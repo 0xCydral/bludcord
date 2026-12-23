@@ -46,9 +46,13 @@ which looks nothing like Chrome's. After the first “401” it stops asking and
 
 ## Signing in
 
-- **Sign in** opens Discord's own page in a private browser window; the window closes once you are in. bludcord takes the
-  account's token from what that page asks Discord for. Your password stays in the browser. Needs Chrome, Chromium,
-  Brave, Vivaldi or Edge; Firefox does not work for this.
+- **Sign in** opens Discord's own page in a private browser window; the window closes once you are in. On Windows it is
+  an ordinary window with its address bar, in your default browser when that is Chrome, Chromium, Brave, Vivaldi, Edge
+  or Opera, otherwise in the first of those that is there (and it says which and why). Its profile is a throwaway folder
+  that never signs in with your Windows account and never syncs. bludcord takes the account's token from what that page
+  asks Discord for. Your password stays in the browser. Needs Chrome, Chromium, Brave, Vivaldi or Edge; Firefox does not
+  work for this. If no browser can be opened, the error and `~/.cache/bludcord/sign-in.txt` say what happened and what
+  to do; the QR code and a token are the other ways in.
   If Discord does not let you in, bludcord shows its answer; `~/.cache/bludcord/sign-in.txt` lists all of them, without
   password or token
 - with a token; for a bot, `Bot ` and its token
@@ -222,7 +226,9 @@ gateway's messages come compressed.
 
 The second runs the program unseen against a small Discord of its own (`tools/fake_discord.py`) and checks what it
 asked for: signing in, sending, waiting when told to, files, picking up after a lost connection. It takes a minute,
-needs `openssl` and Chrome or Chromium, and does not touch your settings or keyring. The third puts bludcord into calls with
+needs `openssl` and Chrome, Chromium or Edge (on Windows the sign-in runs use Edge, or Chrome when it is installed, in
+an off-screen window; set `BLUDCORD_TEST_BROWSER` to the path of the one to use), and does not touch your settings or
+keyring. The third puts bludcord into calls with
 someone else through a voice server of its own (`helpers/av/test/server.py`): both hear and see each other. The last one
 tries `bludcord-av` alone. Microphone, speakers, camera and screen are made up in all of them.
 
