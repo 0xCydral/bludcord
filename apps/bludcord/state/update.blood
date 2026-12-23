@@ -218,7 +218,8 @@ priv fn App.effect(mut a: App, move x: Effect) {
             // Sent quietly, it is not told of.
             if !loud || (message.flags & FLAG_SILENT) != 0 || !a.prefs.notify || a.store.status == "dnd" { return }
             let from = a.store.name_in(message.guild, message.author.id)
-            let where = if message.guild != 0 { " · #${a.store.title(message.channel)}" } else { "" }
+            let group = if a.store.channels.get_view(message.channel) is .Some(c) { c.kind is .Group } else { false }
+            let where = if message.guild != 0 { " · #${a.store.title(message.channel)}" } else if group { " · ${a.store.title(message.channel)}" } else { "" }
             let text = flat_text(a.store, message.guild, message.text)
             a.wish(.Notify { title: "$from$where", body: if text == "" { "sent a picture or a file" } else { text } })
         }
