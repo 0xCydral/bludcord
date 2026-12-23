@@ -165,8 +165,10 @@ pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale:
         let p = k.spots[i].clone()
         if p.act is .Reveal { n } {
             if a.revealed(id, n) { continue }
-            let big = n >= 1000
-            tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(if big { s.raise } else { ui.Color.clear() }), hover_bg: .Some(if big { mix(s.raise, s.text, 0.08) } else { s.fade(s.text, 0.12) }) }, .Act { id, act: p.act.clone() }) { mut v =>
+            // Hidden words lie under a bar as long as they are, larger things under a lid with an eye.
+            let big = p.h > 40.0
+            let lid = if big { s.raise } else { mix(s.raise, s.text, 0.14) }
+            tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(lid), hover_bg: .Some(mix(lid, s.text, 0.12)), cursor: .Some(.Pointer) }, .Act { id, act: p.act.clone() }) { mut v =>
                 if big { icon(mut v, "eye", 0, .Eye, p.w * 0.5 - 13.0, p.h * 0.5 - 13.0, 26.0, s.dim) }
             }
             continue

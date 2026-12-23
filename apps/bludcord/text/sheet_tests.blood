@@ -52,6 +52,17 @@ test "a hidden part has a lid" {
     assert s.words[1].veil == 1
 }
 
+test "the preview of a hidden link is hidden with it" {
+    let e = Embed { url: "https://a.b/c", title: "What it is", text: "all of it" }
+    let s = message(Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "look ||https://a.b/c||", at: 1767323045678, embeds: [e.clone()] })
+    for w in s.words { if w.text.contains("What it is") || w.text.contains("all of it") { assert w.veil == 1 } }
+    let lids: u64 = 0
+    for p in s.spots { if p.act is .Reveal { n } { if n == 1 { lids += 1 } } }
+    assert lids == 2
+    let open = message(Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "look https://a.b/c", at: 1767323045678, embeds: [e.clone()] })
+    for w in open.words { assert w.veil == 0 }
+}
+
 test "a message has its writer, words and reactions" {
     let s = message(Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: 1767323045678, reacts: [React { emoji: Emoji { name: "👍" }, count: 3 }] })
     assert s.words[0].text == "Annie"

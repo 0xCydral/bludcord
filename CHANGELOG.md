@@ -2,6 +2,10 @@
 
 What people who use bludcord will notice, newest first.
 
+## Not released yet
+
+- Hidden words (spoilers) are drawn as bars that open with a click; before, there was only a gap. The preview of a hidden link is hidden too.
+
 ## 0.1.0
 
 The first release, for Linux, macOS (Apple's processors) and Windows.
