@@ -1,8 +1,9 @@
 # bludcord-av
 
-`bludcord-av` is the program beside `bludcord` that handles sound and moving pictures: calls, screen
-shares, and the videos and sounds in messages. It is separate so that `bludcord` stays small, gets its
-memory back when a call ends, and does not fall over a broken video a stranger sent.
+`bludcord-av` (on Windows `bludcord-av.exe`) is the program beside `bludcord` that handles sound and
+moving pictures: calls, screen shares, and the videos and sounds in messages. It is separate so that
+`bludcord` stays small, gets its memory back when a call ends, and does not fall over a broken video a
+stranger sent.
 
 `bludcord` starts it when it is first needed, writes one JSON object per line to its standard input and
 reads one per line from its standard output. It ends when its input closes, after leaving every call.
@@ -21,14 +22,14 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `talk` | `on` | For `hold`. |
 | `devices` | | Answered by `devices`. |
 | `camera` | `id`, `on`, `device`, `w`, `h`, `fps` | |
-| `screen` | `id`, `on`, `w`, `h`, `fps`, `sound` | Asks the desktop's portal which screen or window. |
+| `screen` | `id`, `on`, `w`, `h`, `fps`, `sound` | Asks which screen or window to share: the desktop's portal on Linux, the Windows.Graphics.Capture picker on Windows. |
 | `look` | `id`, `user`, `on`, `w`, `h` | Whether, and how large, that person's video is shown. Off by default. With the user's own number: what they show themselves. |
 | `play` | `id`, `url`, `at`, `loop`, `quiet`, `film`, `w`, `h` | Plays a file from the web. `film` false: sound only. |
 | `hold` | `id`, `on` | Pause. |
 | `seek` | `id`, `to` | Seconds. |
 | `loud` | `id`, `to` | 0–100. |
 | `stop` | `id` | |
-| `record` | `path` | Records the microphone into an Ogg Opus file. `path` must be under `$XDG_RUNTIME_DIR`, `/tmp` or `~/.cache/bludcord`: the helper can write nowhere else. |
+| `record` | `path` | Records the microphone into an Ogg Opus file. `path` must be under `$XDG_RUNTIME_DIR`, `/tmp` or `~/.cache/bludcord` on Linux, or under the system's temporary folder (`%TEMP%`, `%TMP%` or `%SystemRoot%\Temp`) on Windows: the helper can write nowhere else. |
 | `recorded` | `keep` | Ends that. |
 | `sound` | `url`, `gain` | Plays a short sound once (soundboard). |
 | `chime` | `what` (`join`, `leave`, `mute`, `unmute`, `ring`, `off`) | Made up on the spot, no files. `ring` goes on until `off`. |
@@ -44,7 +45,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `talk` | `id`, `user`, `is` | Whether that person speaks, including the user's own microphone. |
 | `video` | `id`, `user`, `is`, `w`, `h` | Whether that person has a camera or stream to look at. |
 | `sharing` | `id`, `what` (`camera`, `screen`), `is`, `why` | The user's own; off also when the desktop ended it. |
-| `film` | `key`, `path`, `size` | Where the pictures of `key` are: `call:<id>:<user>` or `play:<id>`. Sent before the first `frame`, and again when they move. |
+| `film` | `key`, `path`, `size` | Where the pictures of `key` are: `call:<id>:<user>` or `play:<id>`. On Linux and macOS `path` is a file; on Windows it is the name of a shared memory object. Sent before the first `frame`, and again when they move. |
 | `frame` | `key`, `w`, `h` | A new picture. Not sent again for this `key` before `seen`. |
 | `dark` | `key` | No more pictures. |
 | `time` | `id`, `at`, `of`, `held` | A player's place, four times a second and at each change. |
@@ -56,7 +57,13 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 
 ## Pictures
 
-`path` is a file under `$XDG_RUNTIME_DIR` (0600, removed at the end) to be mapped, little-endian:
+On Linux and macOS, `path` is a file under `$XDG_RUNTIME_DIR` (0600, removed at the end) to be mapped. On
+Windows it is the name of a named shared memory object,
+`Local\bludcord-av-<pid>-<n>-<16 random hex digits>`, made with `CreateFileMappingW(INVALID_HANDLE_VALUE,
+<only this user>, PAGE_READWRITE, ...)`; an existing name is an error and the helper keeps the mapping
+for as long as it keeps a file on Linux. In JSON the two backslashes are written as `\\`. `bludcord` opens
+the name with `OpenFileMappingW(FILE_MAP_READ)`, maps it, and takes its size from `VirtualQuery`. What is
+inside is the same everywhere, little-endian:
 
 | offset | |
 |---|---|
@@ -68,5 +75,5 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 
 The helper only writes the picture that is not the newest, and only after `seen` (or before the first
 `frame`), so what `bludcord` reads never changes under it. A `film` event with a new `path` follows when
-a picture outgrows the file. Pictures are scaled down to what `look`/`play` asked for, never up, with
-an even width and height and the shape kept.
+a picture outgrows the file or memory. Pictures are scaled down to what `look`/`play` asked for, never up,
+with an even width and height and the shape kept.
