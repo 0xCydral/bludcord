@@ -1,0 +1,282 @@
+/// What the mouse holds on to: the tools of the message under it, the bars that show how far a list
+/// is scrolled, and the suggestions under the search.
+namespace bludcord
+
+// ---- the tools of a message ----
+
+/// How many tools the message under the mouse has.
+pub fn App.tool_count(a: App, m: Message) -> u64 {
+    let n: u64 = 1
+    if a.store.can(a.open, REACT) { n += 1 }
+    if a.store.can_send(a.open) { n += 1 }
+    if a.chained(m) { n += 1 }
+    if m.author.id == a.store.me.id && m.is_talk() { n += 1 }
+    n
+}
+
+/// Where in the message list the tools of the message under the mouse stand.
+pub fn App.tools_at(a: App) -> Option<ui.Rect> {
+    if a.hover == 0 { return .None }
+    for r in a.rows {
+        let .Some(m) = a.row_message(r) else { continue }
+        if m.id != a.hover { continue }
+        if !(m.delivery is .Sent) { return .None }
+        let y = r.y
+        if a.laid.get_view(m.id) is .Some(k) { y += if k.top.day != "" { 36.0 } else if k.top.fresh { 18.0 } else { 0.0 } }
+        let w = a.tool_count(m).to_f32() * 32.0 + 6.0
+        if a.office() { if a.laid.get_view(m.id) is .Some(k) { for p in k.sheet.plates { if p.fill is .Said | .Mine { return .Some(ui.Rect.new(std.num.max(std.num.min(std.num.max(p.x + p.w, p.x + w + 60.0), a.log_w - 20.0) - w, 20.0), std.num.max(r.y + p.y - 24.0, 4.0), w, 36.0)) } } } }
+        return .Some(ui.Rect.new(a.log_w - w - 20.0, std.num.max(y - 15.0, 4.0), w, 36.0))
+    }
+    .None
+}
+
+/// How far beside its tools the mouse still counts as on them.
+const TOOL_EDGE: f32 = 5.0
+
+pub fn App.on_tools(a: App, x: f32, y: f32) -> bool {
+    let .Some(r) = a.tools_at() else { return false }
+    x >= r.x - TOOL_EDGE && x <= r.x + r.w + TOOL_EDGE && y >= r.y - TOOL_EDGE && y <= r.y + r.h + TOOL_EDGE
+}
+
+/// The message under a point of the list. Its tools reach over the message above, and belong to it
+/// all the same: else they would leap away from the mouse that goes for them.
+pub fn App.hover_at(a: App, x: f32, y: f32) -> u64 { if a.on_tools(x, y) { a.hover } else { a.row_at_height(y) } }
+
+/// Whether words that can be marked are at a point of the list.
+pub fn App.words_at(a: App, x: f32, y: f32) -> bool {
+    if a.on_tools(x, y) { return false }
+    for r in a.rows {
+        if y < r.y || y >= r.y + r.h { continue }
+        let .Some(m) = a.row_message(r) else { return false }
+        let .Some(k) = a.laid.get_view(m.id) else { return false }
+        for w in k.sheet.words { if w.body && x >= w.x - 3.0 && x <= w.x + w.w + 3.0 && y - r.y >= w.y && y - r.y <= w.y + w.h { return true } }
+        return false
+    }
+    false
+}
+
+/// The mouse is at a point of the list. What can be clicked there keeps the mouse's moves to itself,
+/// so this is looked at each turn and not only when the list hears of a move.
+pub fn App.log_over(mut a: App, x: f32, y: f32) -> bool {
+    if a.grab is .Some(g) { if g.held { return false } }
+    let hover = a.hover_at(x, y)
+    let words = a.words_at(x, y)
+    let react = a.react_at(x, y)
+    if hover == a.hover && words == a.on_words && react == a.on_react { return false }
+    a.mouse_x = x
+    a.mouse_y = y
+    a.hover = hover
+    a.on_words = words
+    a.look_at_react(react)
+    true
+}
+
+/// The mouse went off the list.
+pub fn App.log_left(mut a: App) -> bool {
+    if a.hover == 0 && !a.on_words && a.on_react.message == 0 && a.mouse_y < 0.0 { return false }
+    a.look_at_react(ReactAt {})
+    a.hover = 0
+    a.on_words = false
+    a.mouse_y = -1.0
+    true
+}
+
+// ---- bars ----
+
+/// The part of a bar that is held, from its top, and where the mouse was last.
+@derive(Copy, Eq, Show)
+pub struct Grip { pub pane: Pane, pub off: f32, pub y: f32 }
+
+@derive(Copy, Eq, Show)
+pub enum Pull { Down, Move, Up }
+
+/// How long the bar of a list is, in a track `h` high.
+pub fn bar_len(most: f32, h: f32) -> f32 { std.num.min(std.num.max(h * h / (h + most), 28.0), h) }
+
+/// What the mouse does to a bar, `y` from the top of its track.
+pub fn App.pull_bar(mut a: App, pane: Pane, what: Pull, y: f32, h: f32) {
+    let i = pane.ix()
+    let most = a.slide_most[i]
+    let len = bar_len(most, h)
+    let span = std.num.max(h - len, 1.0)
+    match what {
+        .Up => a.grip = .None
+        .Down => {
+            let top = span * a.slides[i] / std.num.max(most, 1.0)
+            // Beside the bar: it comes to the mouse first.
+            if y < top || y > top + len {
+                let to = std.num.min(std.num.max((y - len * 0.5) / span, 0.0), 1.0) * most
+                a.slide_by(pane, to - a.slides[i])
+                top = span * to / std.num.max(most, 1.0)
+            }
+            a.grip = .Some(Grip { pane, off: y - top, y })
+        }
+        .Move => {
+            let .Some(g) = a.grip else { return }
+            if g.pane != pane { return }
+            // The messages can become more while they are pulled, so there only the way since last time counts.
+            if pane is .Log { a.slide_by(pane, (y - g.y) * most / span) } else { a.slide_by(pane, (y - g.off) / span * most - a.slides[i]) }
+            a.grip = .Some(Grip { y, ..g })
+        }
+    }
+}
+
+/// Scrolls a list, down is positive.
+pub fn App.slide_by(mut a: App, pane: Pane, by: f32) {
+    let i = pane.ix()
+    if pane is .Log {
+        if by == 0.0 { return }
+        a.glide = 0.0
+        a.pull -= by
+        let _ = a.holds.modify(a.open) { mut h => h.stick = false }
+        return
+    }
+    a.slides[i] = std.num.min(std.num.max(a.slides[i] + by, 0.0), a.slide_most[i])
+    if pane is .Side2 { a.chain.stick = a.slides[i] >= a.slide_most[i] - 2.0 }
+    if pane is .Side2 && a.panel_now() is .People { a.reach_people() }
+    if pane is .Side2 && a.panel_now() is .Find && a.slides[i] + 200.0 > a.slide_most[i] { a.search_on() }
+}
+
+pub fn bar_reply(pane: Pane, held: bool, h: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let y = ev.y
+    match ev.kind {
+        .Down { button, .. } => if button is .Left { .Send(.Bar { pane, what: .Down, y, h }) } else { .Pass }
+        .Move => if held { .Send(.Bar { pane, what: .Move, y, h }) } else { .Pass }
+        .Up { .. } | .Cancel => .Send(.Bar { pane, what: .Up, y, h })
+        .Wheel { .. } => wheel(pane, move ev)
+        _ => .Pass
+    }
+}
+
+// ---- suggestions under the search ----
+
+/// The filters by name, and what each takes.
+const FILTERS: [(str, str); 8] = [("from:", "who wrote it"), ("in:", "a channel"), ("has:", "a picture, a link, a file"), ("mentions:", "who is named in it"), ("before:", "a day"), ("after:", "a day"), ("during:", "a day"), ("pinned:", "yes or no")]
+const KINDS: [(str, str, Icon); 8] = [("link", "", .Link), ("picture", "", .Eye), ("file", "", .File), ("video", "", .Play), ("sound", "", .Speaker), ("sticker", "", .Sticker), ("poll", "", .Poll), ("embed", "a preview card", .Chat)]
+const DAYS: [(str, i64); 5] = [("today", 0), ("yesterday", 1), ("a week ago", 7), ("a month ago", 30), ("a year ago", 365)]
+pub const FIND_HINTS: u64 = 8
+
+/// The word at the end of the search, which is the one being written.
+pub fn find_word(text: str) -> str { let w = text.split(" "); if w.len() == 0 { "" } else { w[w.len() - 1].clone() } }
+
+pub fn day_word(ms: i64, zone: i64) -> str {
+    let d = day_of(ms, zone)
+    "${d.year}-${if d.month < 10 { "0" } else { "" }}${d.month}-${if d.day < 10 { "0" } else { "" }}${d.day}"
+}
+
+/// What the word being written in the search could become.
+pub fn App.suggest_find(mut a: App) {
+    a.find_hints.clear()
+    a.find_at = .None
+    if !(a.panel is .Find) { return }
+    let last = find_word(a.find)
+    if last == "" { return }
+    let cut_at = last.find(":") ?? last.len()
+    let key = std.text.lower(part(last, 0, cut_at))
+    if cut_at == last.len() {
+        for (word, takes) in FILTERS { if word.starts_with(key) { a.find_hints.push(Hint { label: word.clone(), note: takes.clone(), put: word.clone(), wire: "" }) } }
+        return
+    }
+    let value = std.text.lower(part(last, cut_at + 1, last.len()))
+    let guild = a.guild()
+    let found: Vec<(u64, str, Hint)> = []
+    match key {
+        "from" | "mentions" => {
+            let want = value.replace("@", "")
+            let ids: Vec<u64> = []
+            if guild == 0 { if a.store.channels.get_view(a.open) is .Some(c) { ids = c.people.clone() } }
+            else if a.store.members.get_view(guild) is .Some(all) { ids = all.keys() }
+            let me = a.store.me.id
+            if want == "" || "me".starts_with(want) { found.push((0, "", Hint { label: "me", note: a.store.me.name.clone(), put: "$key:me", wire: "", user: me })) }
+            for id in ids {
+                let shown = a.store.name_in(guild, id)
+                let name = a.store.user(id).name.clone()
+                let fit = std.num.max(near(shown, want), near(name, want))
+                if want == "" || fit > 1 { found.push((9 - fit, std.text.lower(shown), Hint { label: shown.clone(), note: name.clone(), put: "$key:${name.replace(" ", "")}", wire: "", user: id })) }
+            }
+            // Names not known yet are asked for.
+            if guild != 0 && want.len() >= 2 && a.asked != "$guild $want" { a.asked = "$guild $want"; a.wish(.Say(members_json(guild, want, 20))) }
+        }
+        "in" => {
+            let want = value.replace("#", "")
+            for id in a.store.inside.get_cloned(guild) ?? [] {
+                let .Some(c) = a.store.channels.get_view(id) else { continue }
+                if c.kind is .Category || !a.store.can(id, VIEW) { continue }
+                let word = c.name.replace(" ", "-")
+                let fit = near(word, want)
+                // The one that is open comes first while nothing is written.
+                if want == "" || fit > 1 { found.push((if id == a.open && want == "" { 0 } else { 9 - fit }, c.name.clone(), Hint { label: c.name.clone(), note: "", put: "in:$word", wire: "", run: id })) }
+            }
+        }
+        "has" => for i in 0..KINDS.len() { let (kind, more, _) = KINDS[i]; if kind.starts_with(value) { found.push((i, "", Hint { label: kind.clone(), note: more.clone(), put: "has:$kind", wire: "" })) } }
+        "before" | "after" | "during" => for i in 0..DAYS.len() {
+            let (label, back) = DAYS[i]
+            let day = day_word(a.now - back * DAY, a.zone)
+            if label.contains(value) || day.starts_with(value) { found.push((i, "", Hint { label: label.clone(), note: day.clone(), put: "$key:$day", wire: "" })) }
+        }
+        "pinned" => for w in ["yes", "no"] { if w.starts_with(value) { found.push((if w == "yes" { 0 } else { 1 }, "", Hint { label: w.clone(), note: "", put: "pinned:$w", wire: "" })) } }
+        _ => return
+    }
+    found.sort_by_key { p => (p.0, p.1.clone()) }
+    let whole = false
+    for (_, _, h) in move found {
+        if std.text.lower(h.put) == std.text.lower(last) { whole = true }
+        if a.find_hints.len() < FIND_HINTS { a.find_hints.push(h.clone()) }
+    }
+    // Written in full: Enter searches, as it does when nothing is suggested.
+    if whole && a.find_hints.len() == 1 { a.find_hints.clear() }
+    if !whole && a.find_hints.len() > 0 { a.find_at = .Some(0) }
+}
+
+/// More names became known: what is being written may be one of them.
+pub fn App.suggest_again(mut a: App) {
+    if a.edit.hint() is .Some((sign, _, _)) { if sign == '@' && a.hint_at == 0 { a.suggest() } }
+    let word = std.text.lower(find_word(a.find))
+    let first = if a.find_at is .Some(n) { n == 0 } else { true }
+    if first && !a.find_done && !a.hits_busy && (word.starts_with("from:") || word.starts_with("mentions:")) { a.suggest_find() }
+}
+
+/// Puts suggestion `n` into the search in place of the word it was made for.
+pub fn App.take_find(mut a: App, n: u64) {
+    if n >= a.find_hints.len() { return }
+    let put = a.find_hints[n].put.clone()
+    let keep = part(a.find, 0, a.find.len() - find_word(a.find).len())
+    a.find = "$keep$put${if put.ends_with(":") { "" } else { " " }}"
+    a.find_done = false
+    a.suggest_find()
+    a.wish(.FocusField)
+}
+
+pub fn App.find_key(mut a: App, by: i64) {
+    let n = a.find_hints.len().to_i64()
+    if n == 0 { return }
+    let at = if a.find_at is .Some(i) { i.to_i64() + by } else if by > 0 { 0 } else { n - 1 }
+    a.find_at = .Some(((at + n) % n).to_u64())
+}
+
+pub fn draw_find_hints(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
+    let n = a.find_hints.len()
+    if n == 0 { return }
+    put(mut v, "finds", 0, 12.0, y, w, n.to_f32() * 34.0 + 10.0, ui.Style { radius: 12.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.raise), shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: 0.3 }) { mut v =>
+        let key = std.text.lower(find_word(a.find))
+        for i in 0..n {
+            let k = a.find_hints[i].clone()
+            let lit = if a.find_at is .Some(at) { at == i } else { false }
+            tap(mut v, "find", i, 5.0, 5.0 + i.to_f32() * 34.0, w - 10.0, 34.0, ui.Style { radius: 8.0, bg: .Some(if lit { s.fade(s.iris, 0.2) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.iris, 0.26)) }, .FindTake { n: i }) { mut v =>
+                if k.user != 0 { face(mut v, a, s, "f", 0, a.store.user(k.user), 8.0, 5.0, 24.0, AVATAR) }
+                else { icon(mut v, "f", 0, if k.run != 0 { channel_icon(a, k.run) } else { find_icon(key, k.label) }, 11.0, 8.0, 18.0, s.faint) }
+                let label = cut(mut v, k.label, 13.5, ui.FACE_MEDIUM, w * 0.55)
+                tell_line(mut v, a, label, 40.0, 0.0, w, 34.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: s.text })
+                let lw = width_of(mut v, label, 13.5, ui.FACE_MEDIUM)
+                let note = cut(mut v, k.note, 12.0, 0, w - 10.0 - 40.0 - lw - 26.0)
+                tell_line(mut v, a, note, 40.0 + lw + 10.0, 0.0, w - 10.0 - 50.0 - lw - 12.0, 34.0, Pen { size: 12.0, color: s.faint, end: true })
+            }
+        }
+    }
+}
+
+priv fn find_icon(key: str, label: str) -> Icon {
+    if key.starts_with("has:") { for (kind, _, i) in KINDS { if kind == label { return i } } }
+    let word = if key.contains(":") { key } else { label.clone() }
+    if word.starts_with("from") || word.starts_with("mentions") { .People } else if word.starts_with("in") { .Hash } else if word.starts_with("has") { .File } else if word.starts_with("pinned") { .Pin } else { .Clock }
+}

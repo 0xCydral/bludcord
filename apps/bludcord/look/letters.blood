@@ -1,0 +1,30 @@
+/// Which letters words are drawn in: the program's own, Teams', or those the system has for everything.
+namespace bludcord
+
+/// The program's own letters in place of the usual faces, by their files in `fonts/`.
+pub const OWN_FACES: [(u8, str); 5] = [(19, "regular"), (20, "medium"), (21, "semibold"), (22, "bold"), (23, "mono")]
+
+/// Set in the number of a look whose words are in the system's letters.
+pub const PLAIN: u8 = 128
+
+/// The look things are drawn in, with whether the letters are the program's own.
+pub fn App.look_no(a: App) -> u8 { if a.office() || a.own_letters && a.prefs.letters { a.prefs.skin } else { a.prefs.skin | PLAIN } }
+
+/// The face that stands in for one of the usual ones in a look. Teams has none of middling weight.
+pub fn face_in(look: u8, face: u8) -> u8 {
+    if look == OFFICE { return match face { 0 | 1 => 24, 2 => 25, 3 | FACE_TALL => 26, FACE_ITALIC => 27, FACE_BOLD_ITALIC => 28, _ => face } }
+    if look >= PLAIN { return face }
+    match face { 0 | ui.FACE_LIGHT => 19, 1 => 20, 2 => 21, 3 => 22, ui.FACE_MONO | ui.FACE_TABULAR_MONO => 23, _ => face }
+}
+
+test "each look has letters of its own, and any can do without" {
+    let a = App { own_letters: true }
+    assert face_in(a.look_no(), ui.FACE_REGULAR) == 19 && face_in(a.look_no(), ui.FACE_MONO) == 23 && face_in(a.look_no(), FACE_TALL) == FACE_TALL
+    a.prefs.letters = false
+    assert face_in(a.look_no(), ui.FACE_REGULAR) == ui.FACE_REGULAR
+    // Teams' look is not itself in others.
+    a.prefs.skin = OFFICE
+    assert face_in(a.look_no(), ui.FACE_REGULAR) == 24
+    // Without the files there is nothing to choose.
+    assert App {}.look_no() == PLAIN
+}

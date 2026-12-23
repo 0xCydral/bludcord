@@ -1,0 +1,179 @@
+/// GIFs that play by themselves, and what can be done with pictures.
+namespace bludcord
+
+const FILM: str = "https://images-ext-1.discordapp.net/external/x/https/media.tenor.com/a/cat.mp4"
+
+priv fn cat_embed() -> Embed {
+    Embed { kind: "gifv", url: "https://tenor.com/view/cat-1", video: FILM, thumb: .Some(Picture { url: "https://media.tenor.com/a/cat.png", proxy: "https://images-ext-1.discordapp.net/external/y/https/media.tenor.com/a/cat.png", w: 320, h: 200 }) }
+}
+
+/// An account looking at messages with these files and embeds.
+priv fn looker(files: Vec<File>, embeds: Vec<Embed>) -> App {
+    let a = signed_in()
+    a.w = 1240.0
+    a.h = 800.0
+    a.focused = true
+    let _ = a.store.touch(201, 6000) { mut m => m.text = ""; m.files = [f.clone() for f in files]; m.embeds = [e.clone() for e in embeds] }
+    settle(mut a)
+    a
+}
+priv fn settle(mut a: App) { provide { Meter.Fixed } { a.arrange() } }
+priv fn clip_lines(mut a: App, what: str) -> u64 {
+    let n: u64 = 0
+    for w in a.wishes { if w is .Av(x) { if x.contains("\"do\":\"$what\"") { n += 1 } } }
+    a.wishes.clear()
+    n
+}
+priv fn labels(a: App) -> Vec<str> { if a.over is .Menu { items, .. } { [i.label.clone() for i in items] } else { [] } }
+priv fn act(mut a: App, move m: Msg) { provide { Meter.Fixed } { let _ = a.update(move m) } }
+
+test "an address is a GIF's by its name, not by what follows it" {
+    assert is_gif("https://cdn.discordapp.com/attachments/1/2/a.gif?ex=1&is=2&hm=3&") && is_gif("https://a.b/C.GIF") && is_gif("a.gif")
+    assert !is_gif("https://a.b/a.png?x=.gif") && !is_gif("") && !is_gif("https://a.gif.b/c")
+}
+
+test "a GIF of the search plays while it is in sight and looked at" {
+    let a = looker([], [cat_embed()])
+    assert a.clips.len() == 1 && a.clips[0].url == FILM
+    assert clip_lines(mut a, "play") == 1
+    settle(mut a)
+    assert clip_lines(mut a, "play") == 0
+    a.focused = false
+    settle(mut a)
+    assert clip_lines(mut a, "hold") == 1
+    a.focused = true
+    settle(mut a)
+    assert clip_lines(mut a, "hold") == 1
+    a.prefs.calm = true
+    settle(mut a)
+    assert a.clips.len() == 0 && clip_lines(mut a, "stop") == 1
+}
+
+test "what cannot be played is not tried again and again" {
+    let a = looker([], [cat_embed()])
+    let id = a.clips[0].id.clone()
+    assert a.heard_av(.End { id, why: "no" })
+    a.wishes.clear()
+    for _ in 0..5 { settle(mut a) }
+    assert clip_lines(mut a, "play") == 0 && a.clip_id(FILM, false) == ""
+    // The same when the helper falls over; without it nothing is asked of it at all.
+    let b = looker([], [cat_embed()])
+    let _ = b.heard_av(.Hello)
+    let _ = b.heard_av(.Gone)
+    b.wishes.clear()
+    settle(mut b)
+    assert clip_lines(mut b, "play") == 0
+}
+
+test "a window left alone lets go of what played" {
+    let a = looker([], [cat_embed()])
+    a.focused = false
+    a.left_at = a.now
+    a.rest_clips()
+    assert a.clips.len() == 1
+    a.now += 70_000
+    a.wishes.clear()
+    a.rest_clips()
+    assert a.clips.len() == 0 && clip_lines(mut a, "stop") == 1
+    settle(mut a)
+    assert clip_lines(mut a, "play") == 0
+}
+
+test "a message with a picture offers to copy and save it" {
+    let pic = File { id: 5, name: "a.png", mime: "image/png", w: 300, h: 200, url: "https://cdn.discordapp.com/attachments/1/5/a.png?ex=1", proxy: "https://media.discordapp.net/attachments/1/5/a.png?ex=1" }
+    let a = looker([pic.clone()], [])
+    a.menu_message(6000, 10.0, 10.0, .None)
+    assert labels(a).contains("Copy image") && labels(a).contains("Save image")
+    a.wishes.clear()
+    let shot = stills(a.find_message(6000))[0].clone()
+    act(mut a, .Do(.CopyPicture(shot)))
+    let from: Vec<str> = []
+    for w in a.wishes { if w is .CopyPicture(x) { from = [u.clone() for u in x] } }
+    assert from.len() == 3 && from[0] == pic.url && from[1].ends_with("format=png")
+    // With several, the one under the mouse; with the mouse on none, the menu asks which.
+    let two = looker([pic.clone(), File { id: 6, name: "b.png", ..pic.clone() }], [])
+    two.menu_message(6000, 10.0, 10.0, .Some(1))
+    let which = ""
+    if two.over is .Menu { items, .. } { for i in items { if i.deed is .CopyPicture(k) { which = k.name.clone() } } }
+    assert which == "b.png"
+    two.menu_message(6000, 10.0, 10.0, .None)
+    let ask: u64 = 0
+    if two.over is .Menu { items, .. } { for i in items { if i.label == "Copy image" { if i.deed is .More(l) { ask = l.len() } } } }
+    assert ask == 2
+    // One without pictures offers nothing of the kind.
+    let none = looker([], [])
+    none.menu_message(6000, 10.0, 10.0, .None)
+    assert !labels(none).contains("Copy image")
+}
+
+test "the menu of an opened picture closes back to the picture" {
+    let a = looker([], [cat_embed()])
+    act(mut a, .Act { id: 6000, act: .View { n: 0 } })
+    assert a.over is .View { .. }
+    act(mut a, .ViewMenu { x: 50.0, y: 60.0 })
+    assert labels(a) == ["Copy image", "Save GIF", "Open in the browser", "Copy image address"]
+    act(mut a, .Close)
+    assert a.over is .View { .. }
+    act(mut a, .ViewMenu { x: 50.0, y: 60.0 })
+    act(mut a, .Do(.CopyPicture(cat_still())))
+    assert a.over is .View { .. }
+    act(mut a, .Close)
+    assert a.over is .None
+    // A menu opened later has nothing behind it.
+    a.menu_message(6000, 10.0, 10.0, .None)
+    act(mut a, .Close)
+    assert a.over is .None
+}
+priv fn cat_still() -> Still { stills(Message { id: 1, author: User { id: 2 }, embeds: [cat_embed()] })[0].clone() }
+
+test "a picture is saved under a name of its own" {
+    assert saved_name(cat_still()) == "cat.mp4"
+    assert saved_name(Still { url: "u", name: "hill.png", whole: "https://a.b/1.png" }) == "hill.png"
+    assert saved_name(Still { url: "https://a.b/c.webp?x=1", name: "A title" }) == "c.webp"
+    assert saved_name(Still { url: "https://a.b/" }) == "picture.png"
+}
+
+test "only Discord and the GIF search are asked for a picture to copy" {
+    let a = App {}
+    assert a.sources(Still { url: "https://evil.example/a.png", whole: "https://evil.example/a.png" }).len() == 0
+    let l = a.sources(cat_still())
+    assert l.len() >= 1
+    for u in l { assert trusted(a.site, u) }
+}
+
+/// A GIF of `n` frames, each shown for `cs` hundredths of a second.
+priv fn long_gif(n: u64, cs: u8) -> Vec<u8> {
+    let one = image.gif_encode(image.Image { w: 2, h: 2, pixels: [200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255, 200, 0, 0, 255] }) catch { _ => return [] }
+    // Its picture block goes in again and again, each time with its delay before it.
+    let at: u64 = 13 + if one[10] >= 128 { 3 * (2u64 << (one[10] & 7).to_u64()) } else { 0 }
+    let out: Vec<u8> = [one[i] for i in 0..at]
+    let from = at
+    while from < one.len() && one[from] == 0x21 { from += 2; while one[from] != 0 { from += one[from].to_u64() + 1 }; from += 1 }
+    for _ in 0..n {
+        for b in [0x21u8, 0xF9, 4, 4, cs, 0, 0, 0] { out.push(b) }
+        for i in from..(one.len() - 1) { out.push(one[i]) }
+    }
+    out.push(0x3B)
+    out
+}
+
+test "a GIF keeps its pace, and one too long is spread over all of it" {
+    let .Some(short) = shaped(long_gif(5, 10), 2, 2, false, 1_000_000) else { assert false; return }
+    assert short.frames.len() == 5 && short.waits == [100, 100, 100, 100, 100] && !short.long
+    // Those without a pace of their own go at ten a second, as in a browser.
+    let .Some(plain) = shaped(long_gif(3, 0), 2, 2, false, 1_000_000) else { assert false; return }
+    assert plain.waits == [100, 100, 100]
+    let .Some(much) = shaped(long_gif(200, 5), 2, 2, false, 1_000_000) else { assert false; return }
+    let all: u64 = 0
+    for w in much.waits { all += w.to_u64() }
+    assert much.frames.len() <= 40 && much.frames.len() > 20 && all == 10_000 && much.long
+}
+
+test "a picture for the clipboard is a PNG, whatever it was" {
+    let .Some(p) = png_of(long_gif(2, 10)) else { assert false; return }
+    assert p[1] == 'P' && p[2] == 'N' && p[3] == 'G'
+    let .Some(same) = png_of(p) else { assert false; return }
+    assert same == p
+    let junk: Vec<u8> = Vec.filled(64, 7)
+    assert png_of(junk) is .None && png_of([]) is .None
+}

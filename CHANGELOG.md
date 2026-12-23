@@ -1,0 +1,15 @@
+# Changes
+
+What people who use bludcord will notice, newest first.
+
+## 0.1.0
+
+The first release, for Linux, macOS (Apple's processors) and Windows.
+
+- Servers, channels, threads, forums, private and group conversations, friends, search, reactions, pins, polls, files,
+  GIFs, stickers and emoji; making and running servers; slash commands, buttons and forms of bots.
+- Chains: one conversation of a busy channel, beside it.
+- Linux: calls with camera, screen sharing and end-to-end encryption, films in the window, voice messages. Calls have been
+  tried against made-up voice servers, not yet against Discord's own.
+- macOS and Windows: no calls or voice messages yet, and films open in the browser. Both have been built and drawn by a machine,
+  but not used by anyone yet.

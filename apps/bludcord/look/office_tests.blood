@@ -1,0 +1,48 @@
+namespace bludcord
+
+/// A channel where two others and the user talk, in the look numbered `skin`.
+priv fn office_at(skin: u8) -> App needs { Meter } {
+    let a = signed_in()
+    a.prefs.skin = skin
+    a.w = 1240.0
+    a.h = 800.0
+    let long = "a word and another and one more until it takes several lines of a wide window, which it does by going on and on and on, well past what anybody would want to read"
+    a.store.fill(201, .Latest, [
+        Message { id: 7000, channel: 201, guild: 100, author: User { id: 1, name: "me" }, text: long.clone(), at: 1_700_000_000_000 }
+        Message { id: 7001, channel: 201, guild: 100, author: User { id: 1, name: "me" }, text: "short", at: 1_700_000_060_000 }
+        Message { id: 7002, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: long, at: 1_700_000_120_000 }
+        Message { id: 7003, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "short", at: 1_700_000_180_000 }
+    ], 50)
+    a.arrange()
+    a
+}
+
+priv fn far_right(k: Sheet) -> f32 { let most: f32 = 0.0; for w in k.words { most = std.num.max(most, w.x) }; most }
+priv fn far_left(k: Sheet) -> f32 { let least: f32 = 9999.0; for w in k.words { least = std.num.min(least, w.x) }; least }
+
+test "in the Teams look your own messages stand at the right, the others' at the left" {
+    provide { Meter.Fixed } {
+        let a = office_at(OFFICE)
+        assert a.rows.len() >= 4
+        // Told by the short ones, which leave most of the line free.
+        let .Some(own) = a.laid.get_view(7001) else { assert false; return }
+        assert far_left(own.sheet) > a.log_w * 0.6 && far_right(own.sheet) < a.log_w
+        let .Some(other) = a.laid.get_view(7003) else { assert false; return }
+        assert far_left(other.sheet) < a.log_w * 0.25
+        for r in a.rows { assert r.h > 20.0 }
+    }
+}
+
+test "the Teams bar takes its room from the page, and gives it back with another look" {
+    provide { Meter.Fixed } {
+        let a = office_at(OFFICE)
+        assert a.barred == 48.0 && a.h == 752.0
+        a.arrange()
+        assert a.h == 752.0
+        let plain = office_at(0)
+        let _ = a.update(.Skin(0))
+        a.arrange()
+        assert a.barred == 0.0 && a.h == 800.0
+        assert [(r.y, r.h) for r in a.rows] == [(r.y, r.h) for r in plain.rows]
+    }
+}

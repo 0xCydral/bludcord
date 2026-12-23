@@ -1,0 +1,185 @@
+/// Pictures: fetched or drawn, made as small as they are shown, and kept on disk.
+namespace bludcord
+
+@derive(Eq, Show)
+pub enum Pic {
+    /// From the network, to fill (`cover`) or fit inside `w`×`h` pixels.
+    Net { url: str, w: u32, h: u32, cover: bool }
+    /// An emoji of Unicode's.
+    Glyph { text: str, size: u32 }
+    /// A file on this machine.
+    Disk { path: str, w: u32, h: u32 }
+}
+
+/// What the picture is known by in the window.
+pub fn Pic.key(p: Pic) -> str {
+    match p {
+        .Net { url, w, h, cover } => "$url $w $h ${if cover { "c" } else { "f" }}"
+        .Glyph { text, size } => "$text $size"
+        .Disk { path, w, h } => "file $path $w $h"
+    }
+}
+
+const MOST_FRAMES: u64 = 40
+pub const FETCH_LIMIT: u64 = 26_214_400
+/// The largest picture that is decoded: one from elsewhere, and one of the user's own. Each pixel
+/// takes four bytes until it has been made smaller.
+const FAR_PIXELS: u64 = 16_000_000
+pub const OWN_PIXELS: u64 = 40_000_000
+
+pub fn media_worker(site: Site, cache: str, key: std.sync.Shared<std.sync.Mutex<Pass>>, asks: std.sync.Channel<Pic>, news: std.sync.Channel<News>) needs {
+    http.Client, std.sys.Clock, std.sys.Fs, desk.Native,
+} {
+    loop {
+        let p = asks.recv() catch { _ => return }
+        let film = match p {
+            .Glyph { text, size } => glyph(text, size)
+            .Net { url, w, h, cover } => if site.cdn == "demo:" { demo_paint(url, w, h) } else {
+                let face = key.with_mutex { mut p => p.face.clone() }
+                fetched(site, cache, face, url, w, h, cover)
+            }
+            .Disk { path, w, h } => {
+                let data: Vec<u8> = std.sys.Fs.read(path) catch { _ => [] }
+                shaped(data, w, h, false, OWN_PIXELS)
+            }
+        }
+        tell(news, .Image { key: p.key(), film })
+    }
+}
+
+priv fn glyph(text: str, size: u32) -> Option<Film> needs { desk.Native } {
+    let out: Vec<u8> = Vec.filled(size.to_u64() * size.to_u64() * 4, 0)
+    if desk.Native.emoji(std.bytes.of_str(text), size.to_u64(), mut out) == 0 { return .None }
+    .Some(Film { frames: [Pixels { w: size, h: size, rgba: out }], waits: [0] })
+}
+
+/// Only Discord's own hosts and those of the GIF search: an address in a message must not tell its
+/// sender who read it.
+pub fn trusted(site: Site, url: str) -> bool {
+    if url.starts_with("${site.cdn}/") { return true }
+    for host in ["https://cdn.discordapp.com/", "https://media.discordapp.net/", "https://images-ext-1.discordapp.net/", "https://images-ext-2.discordapp.net/", "https://media.tenor.com/", "https://media.tenor.co/", "https://media1.tenor.com/", "https://static.klipy.com/", "https://media.klipy.com/"] {
+        if url.starts_with(host) { return true }
+    }
+    false
+}
+
+/// What an address is kept under: without its signature, which is new each time, but with the size
+/// and form of the picture.
+pub fn lasting(url: str) -> str {
+    let bits = url.split("?")
+    if bits.len() < 2 { return url.clone() }
+    let rest = [p.clone() for p in bits[1].split("&") if p != "" && !p.starts_with("ex=") && !p.starts_with("is=") && !p.starts_with("hm=")]
+    if rest.len() == 0 { bits[0].clone() } else { "${bits[0]}?${std.text.join(rest, "&")}" }
+}
+
+priv fn fetched(site: Site, cache: str, face: Face, named: str, w: u32, h: u32, cover: bool) -> Option<Film> needs { http.Client, std.sys.Clock, std.sys.Fs, desk.Native } {
+    let still = named.ends_with(STILL)
+    let url = if still { part(named, 0, named.len() - STILL.len()) } else { named.clone() }
+    if !trusted(site, url) { return .None }
+    let digest = std.crypto.sha256(std.bytes.of_str(lasting(url)))
+    let name = ""
+    for i in 0..16 { std.text.push_hex_u64(mut name, digest[i].to_u64(), 2) }
+    let path = "$cache/$name"
+    if cache != "" {
+        let kept: Vec<u8> = std.sys.Fs.read(path) catch { _ => [] }
+        if kept.len() > 0 { return played(url, kept, w, h, cover, still) }
+    }
+    for _ in 0..3 {
+        let req = http.ClientRequest.get(url).with_max_response_bytes(FETCH_LIMIT)
+        // As the page would ask; a bot's pictures come as they always did.
+        if face.agent != "" { for (k, v) in face.looking() { req = (move req).with_header(k, v) catch { _ => return .None } } }
+        let resp = http.Client.execute(req) catch { _ => { std.sys.Clock.sleep(std.time.millis(700)); continue } }
+        if resp.status == 429 || resp.status >= 500 { std.sys.Clock.sleep(std.time.millis(1_000)); continue }
+        if resp.status != 200 { return .None }
+        let film = played(url, resp.body, w, h, cover, still)
+        if cache != "" && film is .Some(_) { std.sys.Fs.write_atomic(path, resp.body) catch { _ => {} } }
+        return move film
+    }
+    .None
+}
+
+/// What came from an address, as pictures.
+priv fn played(url: str, data: [u8], w: u32, h: u32, cover: bool, still: bool) -> Option<Film> needs { desk.Native, std.sys.Fs } {
+    if url.ends_with(".json") { return vector_film(data, w, still) }
+    let made = shaped(data, w, h, cover, FAR_PIXELS)
+    if !still { return move made }
+    let .Some(f) = move made else { return .None }
+    let first: Vec<Pixels> = []
+    for p in f.frames { first.push(p.clone()); break }
+    .Some(Film { frames: move first, waits: [0] })
+}
+
+/// Decodes a picture and makes it the size it is shown at.
+pub fn shaped(data: [u8], w: u32, h: u32, cover: bool, most: u64) -> Option<Film> {
+    if data.len() < 12 { return .None }
+    let caps = image.Caps { max_pixels: most }
+    if data[0] == 'G' && data[1] == 'I' && data[2] == 'F' { return moving(data, caps, w, h, cover) }
+    if png_film(data, w, h, cover, most) is .Some(f) { return .Some(f.clone()) }
+    let img = image.decode(data, caps) catch { _ => return .None }
+    match move sized(img, w, h, cover) {
+        .Some(p) => .Some(Film { frames: [move p], waits: [0] })
+        .None => .None
+    }
+}
+
+priv fn moving(data: [u8], caps: image.Caps, w: u32, h: u32, cover: bool) -> Option<Film> {
+    let (film, span) = frames_of(data, caps, w, h, cover, 60)?
+    if span == 0 { return .Some(film) }
+    // Too long to keep all of it: what is kept is spread over the whole of it.
+    let gap = std.num.max(span / MOST_FRAMES.to_u32() + 1, 60)
+    let (spread, _) = frames_of(data, caps, w, h, cover, gap)?
+    // The helper knows no glass.
+    spread.long = true
+    for p in spread.frames { let i: u64 = 3; while i < p.rgba.len() { if p.rgba[i] < 250 { spread.long = false; break }; i += 4 }; if !spread.long { break } }
+    .Some(spread)
+}
+
+/// The frames of a GIF at least `least` ms apart; and when they were too many, how long all of it is.
+priv fn frames_of(data: [u8], caps: image.Caps, w: u32, h: u32, cover: bool, least: u32) -> Option<(Film, u32)> {
+    let film = Film {}
+    let r = image.gif_open(data, caps) catch { _ => return .None }
+    let span: u32 = 0
+    let more = false
+    let count: u64 = 0
+    while (image.gif_next(data, mut r) catch { _ => .None }) is .Some(f) {
+        count += 1
+        // As browsers do with those that say nothing sensible.
+        let wait = if f.delay_ms <= 10 { 100 } else { std.num.min(f.delay_ms, 60_000) }
+        span += wait
+        if count > 3_000 { break }
+        let n = film.frames.len()
+        // Frames closer together than the eye can follow are joined.
+        if n > 0 && film.waits[n - 1] < least { film.waits[n - 1] += wait; continue }
+        if more { continue }
+        if n >= MOST_FRAMES { more = true; continue }
+        match move sized(r.frame, w, h, cover) { .Some(p) => film.frames.push(move p), .None => return .None }
+        film.waits.push(wait)
+    }
+    if film.frames.len() == 0 { .None } else { .Some((film, if more { span } else { 0 })) }
+}
+
+/// Fits or fills; a small picture is not blown up when it only has to fit.
+pub fn sized(img: image.Image, w: u32, h: u32, cover: bool) -> Option<Pixels> {
+    if img.w == 0 || img.h == 0 || w == 0 || h == 0 { return .None }
+    let sx = w.to_f32() / img.w.to_f32()
+    let sy = h.to_f32() / img.h.to_f32()
+    let s = if cover { std.num.max(sx, sy) } else { std.num.min(std.num.min(sx, sy), 1.0) }
+    let tw = std.num.max((img.w.to_f32() * s + 0.5).to_u32(), 1)
+    let th = std.num.max((img.h.to_f32() * s + 0.5).to_u32(), 1)
+    let small = if tw == img.w && th == img.h { img.clone() } else { image.resample(img, tw, th, if s < 1.0 { .Lanczos } else { .Bicubic }) catch { _ => return .None } }
+    if !cover || (small.w == w && small.h == h) {
+        let image.Image { w: sw, h: sh, pixels } = move small
+        return .Some(Pixels { w: sw, h: sh, rgba: move pixels })
+    }
+    // The middle of what is larger than asked for.
+    let cw = std.num.min(w, small.w)
+    let ch = std.num.min(h, small.h)
+    let x0 = ((small.w - cw) / 2).to_u64()
+    let y0 = ((small.h - ch) / 2).to_u64()
+    let out: Vec<u8> = Vec.with_capacity(cw.to_u64() * ch.to_u64() * 4)
+    for y in 0..ch.to_u64() {
+        let at = ((y0 + y) * small.w.to_u64() + x0) * 4
+        for i in at..(at + cw.to_u64() * 4) { out.push(small.pixels[i]) }
+    }
+    .Some(Pixels { w: cw, h: ch, rgba: out })
+}

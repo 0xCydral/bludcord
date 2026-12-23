@@ -1,0 +1,26 @@
+/// The helper program beside this one, for sound and moving pictures. A thread listens to it; the
+/// window writes to it.
+namespace bludcord
+
+/// How many moving pictures can be shown at once.
+pub const SLOTS: u64 = 32
+
+/// Reads what the helper says, from each start until it ends.
+pub fn av_worker(starts: std.sync.Channel<desk.Child>, news: std.sync.Channel<News>) needs { desk.Native } {
+    let room: Vec<u8> = Vec.filled(65_536, 0)
+    loop {
+        let helper = starts.recv() catch { _ => return }
+        let rest: Vec<u8> = []
+        while helper.hear(mut room, .None) is .Some(n) {
+            for i in 0..n {
+                let b = room[i]
+                if b != 10 { rest.push(b); continue }
+                let line = std.text.from_utf8_lossy(rest)
+                rest.clear()
+                if av_news(line) is .Some(x) { tell(news, .Av(x)) }
+            }
+        }
+        let _ = helper.end(5000)
+        tell(news, .Av(.Gone))
+    }
+}

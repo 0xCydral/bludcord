@@ -1,0 +1,86 @@
+/// The picture a server hangs over its channels, and what the server of the Blood language has beside it: its
+/// banner bleeds (ooze.blood), `#123` leads to that issue, and code without a name is taken for Blood.
+namespace bludcord
+
+/// Blood's own server, and where its issues are.
+pub const HOME_OF_BLOOD: u64 = 1_585_068_616_708_128_942
+const ISSUES: str = "https://github.com/anomalyco/blood/issues"
+
+/// Banners are 16 to 9, as wide as the list under them.
+pub const BANNER_H: f32 = 137.0
+
+/// The banner over the open server's channels, if it has one and the window is tall enough to spare the room.
+pub fn App.banner(a: App) -> Option<Pic> {
+    if a.place == 0 || a.h < 480.0 || a.office() { return .None }
+    let .Some(g) = a.store.guilds.get_view(a.place) else { return .None }
+    if g.banner == "" { return .None }
+    let w = px(SIDE, a.scale)
+    .Some(.Net { url: "${a.site.cdn}/banners/${g.id}/${g.banner}.png?size=${up_to(w)}", w, h: px(BANNER_H, a.scale), cover: true })
+}
+
+/// Where the list beside the rail begins: under the server's name, or behind it when a banner scrolls along.
+pub fn App.side_top(a: App) -> f32 { if a.banner() is .Some(_) { 0.0 } else { HEAD } }
+pub fn App.side_room(a: App) -> f32 { a.side_h() + HEAD - a.side_top() }
+/// How far down in it the first channel is.
+pub fn App.side_lead(a: App) -> f32 { if a.banner() is .Some(_) { BANNER_H + if a.place == HOME_OF_BLOOD { a.ooze.room() } else { 0.0 } } else { 0.0 } }
+
+priv fn banner_reply(a: App, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        .Move => if !a.ooze.fed && a.place == HOME_OF_BLOOD && !a.prefs.calm { .Send(.Drip(true)) } else { .Pass }
+        .Leave => if a.ooze.fed { .Send(.Drip(false)) } else { .Pass }
+        _ => menu_reply(a, .Side, .Guild(a.place), move ev)
+    }
+}
+
+/// The banner, as the first thing in the list.
+pub fn draw_banner(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let .Some(p) = a.banner() else { return }
+    let up = a.slides[Pane.Side.ix()]
+    if up > BANNER_H + 30.0 { return }
+    let blood = a.place == HOME_OF_BLOOD
+    put_in(mut v, "banner", 0, 0.0, 0.0, SIDE, BANNER_H, ui.Style { bg: .Some(s.card), clip_children: true }, { move ev => banner_reply(a, move ev) }) { mut v =>
+        let _ = picture(mut v, a, "p", 0, p, 0.0, 0.0, SIDE, BANNER_H, 0.0)
+        // It ends in the page, not at an edge.
+        if !blood { shade(mut v, "low", 0.0, BANNER_H - 34.0, SIDE, 34.0, fade(s.back, 0.0), s.back) }
+    }
+    if blood { draw_ooze(a, mut v) }
+}
+
+pub fn shade(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, from: ui.Color, to: ui.Color) {
+    put(mut v, key, 0, x, y, w, h, ui.Style { gradient: .Some(ui.Gradient { from, to, vertical: true }), blocks_input: false }) { mut _ => }
+}
+
+/// How much of the banner is scrolled away, from 0 to 1.
+pub fn App.banner_gone(a: App) -> f32 { if a.banner() is .Some(_) { ui.clamp01((a.slides[Pane.Side.ix()] - BANNER_H + HEAD + 40.0) / 40.0) } else { 1.0 } }
+
+/// What lies behind the server's name: enough of the page to read it, and all of it once the banner is gone.
+pub fn draw_scrim(a: App, s: Skin, mut v: ui.View<Msg>) {
+    if a.banner() is .None { return }
+    let gone = a.banner_gone()
+    if a.place == HOME_OF_BLOOD { shade(mut v, "scrim", 0.0, 0.0, SIDE, HEAD, fade(s.back, gone), fade(s.back, gone)); return }
+    shade(mut v, "scrim", 0.0, 0.0, SIDE, HEAD, fade(s.back, std.f32.lerp(0.86, 1.0, gone)), fade(s.back, gone))
+}
+
+/// The numbers of issues in a text: where each begins, where it ends, and which.
+pub fn issues_in(text: str) -> Vec<(u64, u64, str)> {
+    let out: Vec<(u64, u64, str)> = []
+    let b = std.bytes.of_str(text)
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] != '#' || (i > 0 && (is_word(b[i - 1]) || b[i - 1] == '#' || b[i - 1] == '/' || b[i - 1] == '&')) { i += 1; continue }
+        let end = i + 1
+        while end < b.len() && std.text.is_ascii_digit(b[end]) { end += 1 }
+        // One digit is rather a place in a ranking.
+        if end - i > 2 && end - i < 8 && b[i + 1] != '0' && (end == b.len() || !is_word(b[end])) { out.push((i, end, part(text, i + 1, end))) }
+        i = end
+    }
+    out
+}
+
+pub fn issue_url(n: str) -> str { "$ISSUES/$n" }
+
+/// Whether code that does not say what it is reads like Blood.
+pub fn reads_like_blood(code: str) -> bool {
+    for w in ["pub fn ", "priv fn ", "is .Some(", "let .Some(", "fails {", "needs {", "namespace ", "@derive(", "mut v =>", "std.sys."] { if code.contains(w) { return true } }
+    code.contains("fn ") && (code.contains("let ") || code.contains("-> "))
+}

@@ -1,0 +1,435 @@
+/// The open channel: its messages, who is writing, and the box for writing.
+namespace bludcord
+
+pub fn App.revealed(a: App, id: u64, veil: u32) -> bool {
+    if veil == 0 { return true }
+    if a.shown.get_view(id) is .Some(v) { v.contains(veil) } else { false }
+}
+
+/// What the message list does with the mouse. Moves are told only when they change something.
+priv fn log_reply(a: App, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        .Wheel { .. } | .Down { .. } | .Up { .. } | .Cancel => .Send(.Log(move ev))
+        .Move => {
+            let held = if a.grab is .Some(g) { g.held } else { false }
+            if held || a.hover_at(ev.x, ev.y) != a.hover || a.words_at(ev.x, ev.y) != a.on_words || a.react_at(ev.x, ev.y) != a.on_react { .Send(.Log(move ev)) } else { .Pass }
+        }
+        _ => .Pass
+    }
+}
+
+pub fn draw_log(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let marking = if a.grab is .Some(g) { g.held } else { false }
+    let clip = v.style(ui.Style { clip_children: true, cursor: .Some(if a.on_words || marking { .Text } else { .Default }) })
+    let hold = v.open_stack_at("loghold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: a.log_top() } })
+    v.stack("log", ui.Box { w: .Fixed { pt: a.log_w }, h: .Fixed { pt: a.log_h }, style: clip }) { mut v =>
+        let .Some(l) = a.store.logs.get_view(a.open) else { return }
+        if l.msgs.len() == 0 {
+            if l.busy { skeleton(s, mut v, a.log_w, a.log_h) }
+            else if l.trouble != "" { nothing(a, s, mut v, a.log_w, a.log_h, "The messages could not be fetched", l.trouble) }
+            else if l.top { nothing(a, s, mut v, a.log_w, a.log_h, "Nothing here yet", "Say the first word") }
+            return
+        }
+        if a.rows.len() > 0 {
+            let first = a.rows[0]
+            let n = a.rows.len()
+            v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: first.ix, end: first.ix + n, anchor: first.ix, top: first.y, sticky: .None, count: l.msgs.len() + 1 }) { mut v =>
+                for r in a.rows { draw_row(a, s, mut v, r, l.top, l.busy) }
+            }
+        }
+        if a.hover != 0 && a.grab is .None { draw_bar(a, s, mut v) }
+        if a.on_react.message != 0 && a.grab is .None { draw_reactors(a, s, mut v) }
+        if !a.at_bottom() || !(l.tail || a.cold) {
+            let news = a.store.unread(a.open)
+            let label = if news { "New messages" } else { "Jump to the newest" }
+            let w: f32 = if news { 142.0 } else { 172.0 }
+            tap(mut v, "down", 0, a.log_w - w - 22.0, a.log_h - 48.0, w, 36.0, ui.Style { bg: .Some(if news { s.iris } else { s.raise }), hover_bg: .Some(mix(if news { s.iris } else { s.raise }, s.text, 0.15)), radius: 12.0, shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.3 }, .Bottom) { mut v =>
+                let c = if news { s.back } else { s.text }
+                icon(mut v, "i", 0, .Down, 11.0, 9.0, 18.0, c)
+                say(mut v, label, 34.0, 0.0, w - 34.0, 36.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: c })
+            }
+        }
+        slider(a, s, mut v, .Log, a.log_w, 4.0, a.log_h - 8.0)
+    }
+    v.on_input({ move ev => log_reply(a, move ev) })
+    v.end(move hold)
+}
+
+/// Grey lines where messages will be.
+priv fn skeleton(s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let y = h - 74.0
+    let n: u64 = 0
+    while y > 0.0 {
+        let c = s.fade(s.raise, 0.55)
+        let cast: f32 = 64.0
+        let left = gutter(cast)
+        let one = std.num.min(180.0 + ((n * 131) % 320).to_f32(), w - left - 40.0)
+        let k = 34.0 + ((n * 37) % 30).to_f32()
+        tally(mut v, cast_end(cast) - k, y + 5.0, k, 10.0, 1.0, c, c)
+        plate(mut v, seat(cast), y + 2.0, SEAT_W, SEAT_W, SEAT_W * 0.5, c)
+        tally(mut v, left, y + 5.0, one, 10.0, 1.0, c, c)
+        tally(mut v, left, y + 24.0, one * 0.6, 10.0, 1.0, c, c)
+        y -= 66.0
+        n += 1
+    }
+}
+
+priv fn draw_row(a: App, s: Skin, mut v: ui.View<Msg>, r: Seen, top: bool, busy: bool) {
+    let g = v.open_stack_ix(r.ix, ui.Box { w: .Fixed { pt: a.log_w }, h: .Fixed { pt: r.h } })
+    if r.ix == 0 { if top { beginning(a, s, mut v) } else if busy { say(mut v, "Fetching older messages…", 0.0, 0.0, a.log_w, r.h, Pen { size: 12.5, color: s.faint, mid: true }) } }
+    if a.row_message(r) is .Some(m) { if a.laid.get_view(m.id) is .Some(k) { draw_message(a, s, mut v, m, k, r) } }
+    v.end(move g)
+}
+
+priv fn beginning(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let title = a.store.title(a.open)
+    let dm = a.guild() == 0
+    let other = if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm && c.people.len() > 0 { c.people[0] } else { 0 } } else { 0 }
+    if s.office && other != 0 { face(mut v, a, s, "big", 0, a.store.user(other), 18.0, 26.0, 52.0, AVATAR) } else { put(mut v, "big", 0, 18.0, 26.0, 52.0, 52.0, ui.Style { radius: 18.0, squircle: true, bg: .Some(s.fade(s.iris, 0.18)) }) { mut v => icon(mut v, "i", 0, channel_icon(a, a.open), 12.0, 12.0, 28.0, s.iris) } }
+    let shown = cut(mut v, s.head(title), 34.0, FACE_TALL, a.log_w - 60.0)
+    tell_line(mut v, a, shown, 18.0, 82.0, a.log_w - 40.0, 40.0, Pen { size: if s.office { 24.0 } else { 34.0 }, face: FACE_TALL, color: s.text })
+    say(mut v, if dm { "This is where your conversation begins." } else { "This is where the channel begins." }, 18.0, 118.0, a.log_w - 40.0, 20.0, Pen { size: 13.5, color: s.dim })
+}
+
+priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, r: Seen) {
+    let h = r.h
+    let lit = a.hover == m.id || (a.over is .Menu { .. } && a.menu_of == m.id)
+    let from = if k.top.day != "" { 36.0 } else if k.top.fresh { 18.0 } else { 0.0 }
+    if a.flash == m.id && a.now < a.flash_until { plate(mut v, 0.0, from, a.log_w, h - from, 0.0, s.fade(s.iris, 0.16)) }
+    else if m.id == a.reply_to || m.id == a.editing { plate(mut v, 0.0, from, a.log_w, h - from, 0.0, s.fade(s.iris, 0.09)) }
+    else if lit && !s.office { plate(mut v, 0.0, from, a.log_w, h - from, 0.0, s.fade(s.text, 0.025)) }
+    // What is meant for the user stands out from everything else on the page.
+    if a.store.to_me(m) && !s.office {
+        plate(mut v, 0.0, from, a.log_w, h - from, 0.0, s.fade(s.love, if s.dark { 0.15 } else { 0.1 }))
+        plate(mut v, 0.0, from, 4.0, h - from, 0.0, s.love)
+    }
+    if m.is_talk() && s.office {
+        if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.zone), 0.0, from + 11.0, gutter(BUBBLES) - 9.0, LINE, Pen { size: 10.5, color: s.faint, end: true }) }
+    } else if m.is_talk() {
+        // From the face down along all they say.
+        let low = if k.top.first { avatar_top(m, k.top) + SEAT_W + 5.0 } else { std.num.max(from, r.foot) }
+        if h - low > 16.0 || h > low && (r.on || r.foot == 0.0 && !k.top.first) { plate(mut v, spine(a.cast), low, 1.0, h - low, 0.0, if a.mark != 0 && m.id > a.mark { s.love } else { s.line }) }
+        // Not over what the writer's own column has there.
+        if lit && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 1.0, cast_end(a.cast), LINE, Pen { size: 11.0, color: s.faint, end: true }) }
+    }
+    if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
+    draw_sheet(a, s, mut v, k.sheet, m.id, m.delivery is .Sending)
+    if a.tune.id != "" && a.tune.message == m.id { draw_tune(a, s, mut v, k.sheet) }
+    if k.top.first && m.is_talk() && !(s.office && m.author.id == a.store.me.id && !m.webhook) {
+        let y = if s.office { k.sheet.seat } else { avatar_top(m, k.top) }
+        tap(mut v, "face", 0, seat(a.cast), y, SEAT_W, SEAT_W, ui.Style { radius: AVATAR * 0.5, hover_opacity: .Some(0.85) }, .Card { user: m.author.id, x: a.main_x() + gutter(a.cast), y: a.h * 0.3 }) { mut v =>
+            face(mut v, a, s, "f", 0, m.author, 0.0, 0.0, SEAT_W, AVATAR)
+            if s.office && !m.webhook { let st = a.store.presence(m.author.id).status; if !(st is .Offline | .Hidden) { office_dot(mut v, s, "dot", 0, st, 21.0, 21.0, 15.0, s.ground) } }
+        }
+    }
+}
+
+/// A laid message: plates, words, pictures and what can be clicked.
+pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale: bool) {
+    for p in k.plates {
+        if p.fill is .Stamp { stamped(mut v, p.x, p.y, p.w, p.h, s.fill(p.fill), (id & 0xFFFF) + p.x.to_u64()); continue }
+        if p.fill is .Rest | .Share | .ShareMine { tally(mut v, p.x, p.y, p.w, p.h, 1.0, s.fill(p.fill), s.fill(p.fill)); continue }
+        if p.fill is .Veil { if !a.revealed(id, p.veil) { plate(mut v, p.x, p.y, p.w, p.h, p.radius, s.fill(p.fill)) }; continue }
+        if a.revealed(id, p.veil) {
+            // White on white needs an edge.
+            if s.office && p.fill is .Chip | .ChipMine { plate(mut v, p.x, p.y, p.w, p.h, p.radius, if p.fill is .Chip { hue(0xd8d8d8) } else { s.iris }); plate(mut v, p.x + 1.0, p.y + 1.0, p.w - 2.0, p.h - 2.0, p.radius - 1.0, s.fill(p.fill)); continue }
+            plate(mut v, p.x, p.y, p.w, p.h, p.radius, s.fill(p.fill))
+        }
+    }
+    for w in k.words {
+        if w.size == 0.0 || !a.revealed(id, w.veil) { continue }
+        let c = s.ink(w.ink)
+        if pale { c = s.fade(c, 0.55) }
+        // Without the space that may hang over the edge: its box ends there, and the last word would be cut.
+        tell_line(mut v, a, std.text.trim_end_view(w.text), w.x, w.y, w.w + 6.0, w.h, Pen { size: w.size, face: w.face, color: c })
+        if w.under { plate(mut v, w.x, w.y + w.h * 0.5 + w.size * 0.52, w.w, 1.0, 0.0, s.fade(c, 0.8)) }
+        if w.strike { plate(mut v, w.x, w.y + w.h * 0.5 + 0.5, w.w, 1.0, 0.0, c) }
+    }
+    for i in 0..k.pics.len() {
+        let p = k.pics[i].clone()
+        if !a.revealed(id, p.veil) { continue }
+        match p.what {
+            .Disc => put(mut v, "disc", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.w * 0.5, bg: .Some(fade(hue(0x08070d), 0.6)) }) { mut _ => }
+            .Icon(n) => icon(mut v, "mark", i, n, p.x, p.y, p.w, s.ink(p.ink))
+            .Pic(x) => if !picture(mut v, a, "pic", i, x, p.x, p.y, p.w, p.h, p.radius) && p.w > 60.0 {
+                let gone = if a.pics.get_view(x.key()) is .Some(q) { q.failed } else { false }
+                put(mut v, "pic", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(s.fade(s.raise, 0.5)) }) { mut v => if gone { icon(mut v, "gone", 0, .Warn, p.w * 0.5 - 11.0, p.h * 0.5 - 11.0, 22.0, s.faint) } }
+            }
+        }
+        if p.what is .Pic(_) {
+            let film = a.film_of(p)
+            if film != "" { draw_clip(a, mut v, i, film, false, p.film != "", p.x, p.y, p.w, p.h, p.radius) }
+        }
+    }
+    for i in 0..k.spots.len() {
+        let p = k.spots[i].clone()
+        if p.act is .Reveal { n } {
+            if a.revealed(id, n) { continue }
+            let big = n >= 1000
+            tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(if big { s.raise } else { ui.Color.clear() }), hover_bg: .Some(if big { mix(s.raise, s.text, 0.08) } else { s.fade(s.text, 0.12) }) }, .Act { id, act: p.act.clone() }) { mut v =>
+                if big { icon(mut v, "eye", 0, .Eye, p.w * 0.5 - 13.0, p.h * 0.5 - 13.0, 26.0, s.dim) }
+            }
+            continue
+        }
+        if !a.revealed(id, p.veil) { continue }
+        let over = on(mut v, "spot", i)
+        let glow = if p.touch is .Glow { s.fade(s.text, 0.09) } else { ui.Color.clear() }
+        tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(glow) }, .Act { id, act: p.act.clone() }) { mut v =>
+            if over && p.touch is .Under { plate(mut v, 0.0, p.h * 0.5 + 8.0, p.w, 1.0, 0.0, s.fade(s.text, 0.6)) }
+        }
+        if p.act is .React(_) { continue }
+        if over && p.hint != "" {
+            let hint = cut(mut v, p.hint, 11.5, ui.FACE_MEDIUM, 380.0)
+            tip(mut v, s, hint, std.num.max(p.x + p.w * 0.5, 60.0), p.y + p.h + 5.0)
+        }
+    }
+}
+
+/// The words marked with the mouse.
+priv fn draw_grab(s: Skin, mut v: ui.View<Msg>, k: Sheet, g: Grab) {
+    let (from, to) = g.ends()
+    for i in from.word..std.num.min(to.word + 1, k.words.len()) {
+        let w = k.words[i].clone()
+        if !w.body { continue }
+        let x0: f32 = 0.0
+        let x1 = w.w
+        if w.size > 0.0 {
+            if i == from.word { x0 = width_of(mut v, part(w.text, 0, std.num.min(from.byte, w.text.len())), w.size, w.face) }
+            if i == to.word { x1 = width_of(mut v, part(w.text, 0, std.num.min(to.byte, w.text.len())), w.size, w.face) }
+        } else {
+            if i == from.word && from.byte > 0 { x0 = w.w }
+            if i == to.word && to.byte == 0 { x1 = 0.0 }
+        }
+        plate(mut v, w.x + x0, w.y, x1 - x0, w.h, 3.0, s.fade(s.iris, 0.35))
+    }
+}
+
+/// What can be done with the message under the mouse.
+priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let .Some(at) = a.tools_at() else { return }
+    let id = a.hover
+    let m = a.find_message(id)
+    let mine = m.author.id == a.store.me.id && m.is_talk()
+    let react = a.store.can(a.open, REACT)
+    let write = a.store.can_send(a.open)
+    let chain = a.chained(m)
+    let w = at.w
+    let at_x = at.x
+    let at_y = at.y
+    put(mut v, "tools", 0, at_x, at_y, w, 36.0, ui.Style { bg: .Some(s.card), radius: 11.0, border_w: 1.0, border: .Some(s.raise), shadow_blur: 12.0, shadow_dy: 3.0, shadow_alpha: 0.22 }) { mut v =>
+        let x: f32 = 3.0
+        if react { knob(mut v, s, "react", .Smile, x, 2.0, 32.0, false, "", .ReactBar { id }); x += 32.0 }
+        if write { knob(mut v, s, "reply", .Reply, x, 2.0, 32.0, false, "", .Do(.Reply { id })); x += 32.0 }
+        if chain { knob(mut v, s, "chain", .Chat, x, 2.0, 32.0, false, "", .Do(.Chain { id })); x += 32.0 }
+        if mine { knob(mut v, s, "edit", .Edit, x, 2.0, 32.0, false, "", .Do(.Edit { id })); x += 32.0 }
+        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.main_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0 })
+    }
+}
+
+// ---- writing ----
+
+/// Where the box for writing begins, and in it the words.
+pub fn App.box_x(a: App) -> f32 { if !a.office() { 16.0 } else if a.log_w < 640.0 { 20.0 } else { 76.0 } }
+pub fn App.box_in(a: App) -> f32 { if a.office() { 13.0 } else { 54.0 } }
+
+pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
+    let w = a.log_w - a.box_x() * 2.0
+    let y = a.log_top() + a.log_h
+    draw_typists(a, s, mut v, h)
+    let c = a.store.channels.get_cloned(a.open) ?? Channel { id: 0 }
+    if !a.store.can_send(a.open) {
+        put(mut v, "closed", 0, a.box_x(), h - FOOT - 8.0 - 46.0, w, 46.0, ui.Style { radius: 13.0, bg: .Some(s.card) }) { mut v =>
+            icon(mut v, "i", 0, .Lock, 15.0, 14.0, 18.0, s.faint)
+            say(mut v, if c.archived || c.locked { "This thread is closed" } else if c.kind is .News { "Only some may write in this channel" } else { "You may read here, but not write" }, 42.0, 0.0, w - 50.0, 46.0, Pen { size: 14.0, color: s.faint })
+        }
+        return
+    }
+    if a.rec.on || a.rec.path != "" { draw_recorder(a, s, mut v, y, w); return }
+    if a.hints.len() > 0 && !a.hint_side { draw_hints(a, s, mut v, a.box_x(), y, w) }
+    let extra = a.compose_more()
+    put(mut v, "compose", 0, a.box_x(), y, w, a.box_h + extra, if s.office { ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(0xc7c7c7)), clip_children: true } } else { ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(if a.box_on { s.fade(s.iris, 0.45) } else { s.card }) } }) { mut v =>
+        let top: f32 = 0.0
+        if a.reply_to != 0 || a.editing != 0 { draw_answer(a, s, mut v, w); top += 34.0 }
+        if a.files.len() > 0 { draw_files(a, s, mut v, a.files, a.veils, false, top, w); top += 50.0 }
+        let low = top + a.box_h - 41.0
+        knob(mut v, s, "attach", .Plus, if s.office { w - 90.0 } else { 7.0 }, low, 36.0, false, "", .Plus)
+        if s.office {
+            plate(mut v, w - 49.0, low + 8.0, 1.0, 20.0, 0.0, hue(0xd1d1d1))
+            if a.box_on { plate(mut v, 0.0, a.box_h + extra - 2.0, w, 2.0, 0.0, s.iris) }
+        }
+        let hint = if c.kind is .Forum { if a.posting { "Posting…" } else { "New post: its title, then Shift+Enter and the rest" } } else if s.office { "Type a message" } else if a.guild() == 0 || c.kind is .Thread { "Message ${a.store.title(a.open)}" } else { "Message #${a.store.title(a.open)}" }
+        draw_box(a, s, mut v, a.edit, a.lines, a.stands, a.box_on, false, a.box_in(), top, a.box_w() + 8.0, a.box_h, hint)
+        draw_tools(a, s, mut v, w, low)
+        let ready = std.text.trim(a.edit.text) != "" || a.files.len() > 0
+        tap(mut v, "send", 0, w - 43.0, low, 36.0, 36.0, ui.Style { radius: 11.0, bg: .Some(if ready && !s.office { s.iris } else { ui.Color.clear() }), hover_bg: .Some(if s.office { s.fade(s.text, 0.05) } else if ready { mix(s.iris, s.text, 0.2) } else { ui.Color.clear() }) }, .Send) { mut v => icon(mut v, "i", 0, if a.editing != 0 { .Check } else { .Send }, 8.5, 8.0, 20.0, if s.office { if ready { s.iris } else { s.faint } } else if ready { s.back } else { s.fade(s.faint, 0.6) }) }
+    }
+}
+
+/// Where the plus is, from the messages' left edge.
+pub fn App.plus_x(a: App) -> f32 { if a.office() { a.log_w - a.box_x() - 90.0 } else { a.box_x() + 7.0 } }
+
+/// A box for writing: the one under the messages, or with `side` the one beside them.
+pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row>, stands: Vec<(str, str)>, lit: bool, side: bool, x: f32, y: f32, w: f32, h: f32, said: str) {
+    let hold = v.open_stack_at("boxhold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let clip = v.style(ui.Style { clip_children: true, cursor: .Some(.Text) })
+    v.stack("box", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: clip }) { mut v =>
+        let text = shown_text(edit)
+        if text == "" {
+            let hint = cut(mut v, said, COMPOSE, 0, w - 10.0)
+            tell_line(mut v, a, hint, 0.0, 12.0, w, LINE, Pen { size: COMPOSE, color: s.faint })
+        }
+        let first = top_line(lines, edit.at)
+        let last = std.num.min(first + 12, lines.len())
+        let (x0, x1) = edit.span()
+        // While something is composed there is no selection, only the caret after it.
+        let caret = if edit.draft != "" { x0 + edit.draft.len() } else { edit.at }
+        let line_of = row_at(lines, caret)
+        for i in first..last {
+            let r = lines[i]
+            let ly = 12.0 + (i - first).to_f32() * LINE
+            let to = std.num.min(r.to, text.len())
+            let from = std.num.min(r.from, to)
+            if edit.draft == "" && x1 > x0 && x1 > from && x0 <= to {
+                let p = std.num.max(x0, from)
+                let q = std.num.min(x1, to)
+                let sx = width_of(mut v, part(text, from, p), COMPOSE, 0)
+                let ex = width_of(mut v, part(text, from, std.num.max(q, p)), COMPOSE, 0) + if x1 > to { 5.0 } else { 0.0 }
+                plate(mut v, sx, ly, ex - sx, LINE, 3.0, s.fade(s.iris, 0.35))
+            }
+            if edit.draft != "" && i == line_of {
+                let sx = width_of(mut v, part(text, from, std.num.max(from, std.num.min(x0, to))), COMPOSE, 0)
+                let ex = width_of(mut v, part(text, from, std.num.min(caret, to)), COMPOSE, 0)
+                plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.0, s.iris)
+            }
+            draw_line(a, s, mut v, stands, part(text, from, to), ly, w)
+            if i == line_of && lit && a.focused && ((a.tick - std.num.min(a.caret_at, a.tick)) / 530_000_000) % 2 == 0 {
+                let cx = width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), COMPOSE, 0)
+                plate(mut v, cx, ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose)
+            }
+        }
+    }
+    v.on_input({ move ev => box_reply(a, side, move ev) })
+    v.end(move hold)
+}
+
+/// A line of what is being written, with the names that stand for mentions in colour.
+priv fn draw_line(a: App, s: Skin, mut v: ui.View<Msg>, stands: Vec<(str, str)>, text: str, y: f32, w: f32) {
+    let from: u64 = 0
+    let x: f32 = 0.0
+    loop {
+        let best: u64 = text.len()
+        let len: u64 = 0
+        for p in stands {
+            if p.0 == "" { continue }
+            let hit = part(text, from, text.len()).find(p.0) ?? text.len()
+            if from + hit < best || (from + hit == best && p.0.len() > len && hit < text.len()) { best = from + hit; len = p.0.len() }
+        }
+        let plain = part(text, from, best)
+        tell_line(mut v, a, plain, x, y, w, LINE, Pen { size: COMPOSE, color: s.text })
+        x += width_of(mut v, plain, COMPOSE, 0)
+        if len == 0 { return }
+        let name = part(text, best, best + len)
+        tell_line(mut v, a, name, x, y, w, LINE, Pen { size: COMPOSE, color: s.iris })
+        x += width_of(mut v, name, COMPOSE, 0)
+        from = best + len
+    }
+}
+
+priv fn box_reply(a: App, side: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    if side {
+        return match ev.kind {
+            .Move => if a.chain.desk.held { .Send(.Side(.Box(move ev))) } else { .Pass }
+            .KeyUp { .. } | .Mods => .Pass
+            .Key { key, .. } => if key is .Tab && a.hints.len() == 0 { .Pass } else { .Send(.Side(.Box(move ev))) }
+            _ => .Send(.Side(.Box(move ev)))
+        }
+    }
+    match ev.kind {
+        .Move => if a.box_dragged() { .Send(.Box(move ev)) } else { .Pass }
+        .KeyUp { .. } | .Mods => .Pass
+        // Tab moves the keyboard elsewhere, unless there is something to take with it.
+        .Key { key, .. } => if key is .Tab && a.hints.len() == 0 { .Pass } else { .Send(.Box(move ev)) }
+        _ => .Send(.Box(move ev))
+    }
+}
+
+priv fn draw_answer(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
+    let editing = a.editing != 0
+    let m = a.find_message(if editing { a.editing } else { a.reply_to })
+    icon(mut v, "which", 0, if editing { .Edit } else { .Reply }, 16.0, 9.0, 16.0, s.iris)
+    let head = if editing { "Changing your message" } else { "Replying to " }
+    say(mut v, head, 40.0, 0.0, 200.0, 34.0, Pen { size: 12.5, color: s.dim })
+    if !editing {
+        let hw = width_of(mut v, head, 12.5, 0)
+        let name = a.store.name_in(a.guild(), m.author.id)
+        let shown = if name == "unknown" { m.author.shown() } else { name }
+        let short = cut(mut v, shown, 12.5, ui.FACE_SEMIBOLD, w - 200.0)
+        tell_line(mut v, a, short, 40.0 + hw, 0.0, w - 200.0, 34.0, Pen { size: 12.5, face: ui.FACE_SEMIBOLD, color: s.text })
+        if m.author.id != a.store.me.id {
+            tap(mut v, "ping", 0, w - 84.0, 5.0, 40.0, 25.0, ui.Style { radius: 8.0, bg: .Some(if a.reply_ping { s.fade(s.iris, 0.2) } else { s.fade(s.text, 0.05) }), hover_bg: .Some(s.fade(s.iris, 0.3)) }, .TogglePing) { mut v => icon(mut v, "i", 0, if a.reply_ping { .Bell } else { .BellOff }, 12.0, 4.5, 16.0, if a.reply_ping { s.iris } else { s.faint }) }
+        }
+    }
+    knob(mut v, s, "nevermind", .Cross, w - 40.0, 3.0, 28.0, false, "", .Unreply)
+    plate(mut v, 0.0, 33.0, w, 1.0, 0.0, s.line)
+}
+
+/// The files that go along; `side` for those of the box beside the messages.
+pub fn draw_files(a: App, s: Skin, mut v: ui.View<Msg>, files: Vec<str>, veils: Vec<str>, side: bool, y: f32, w: f32) {
+    let _ = a
+    let x: f32 = 12.0
+    for i in 0..files.len() {
+        let name = cut(mut v, file_name(files[i]), 12.5, ui.FACE_MEDIUM, 130.0)
+        let k = width_of(mut v, name, 12.5, ui.FACE_MEDIUM) + 62.0
+        if x + k > w - 10.0 { say(mut v, "+${files.len() - i}", x, y + 9.0, 40.0, 34.0, Pen { size: 13.0, face: ui.FACE_BOLD, color: s.dim }); break }
+        put(mut v, "file", i, x, y + 9.0, k, 34.0, ui.Style { radius: 9.0, bg: .Some(s.raise) }) { mut v =>
+            let veiled = veils.contains(files[i])
+            tap(mut v, "veil", 0, 3.0, 3.0, 28.0, 28.0, soft(s, 8.0), if side { .Side(.Veil(i)) } else { .Veil { n: i } }) { mut v => icon(mut v, "i", 0, if veiled { .Lock } else if picture_name(files[i]) { .Eye } else { .File }, 6.0, 5.0, 18.0, if veiled { s.gold } else { s.foam }) }
+            if on(mut v, "veil", 0) { tip(mut v, s, if veiled { "Goes covered" } else { "Cover it" }, 30.0, -30.0) }
+            say(mut v, name, 32.0, 0.0, k, 34.0, Pen { size: 12.5, face: ui.FACE_MEDIUM, color: s.text })
+            knob(mut v, s, "off", .Cross, k - 30.0, 3.0, 28.0, false, "", if side { .Side(.Detach(i)) } else { .Detach { n: i } })
+        }
+        x += k + 8.0
+    }
+}
+
+priv fn draw_typists(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
+    let who = a.store.typists(a.open, a.now)
+    let y = h - FOOT - 5.0
+    if who.len() == 0 {
+        if a.link is .Down(_) { say(mut v, "Not connected, trying again…", 22.0, y, 320.0, FOOT, Pen { size: 12.0, color: s.gold }) }
+        else if a.store.channels.get_view(a.open) is .Some(c) { if c.slow > 0 { say(mut v, "Slow mode: one message every ${span_of(c.slow)}", 22.0, y, 320.0, FOOT, Pen { size: 12.0, color: s.faint }) } }
+        return
+    }
+    let g = a.guild()
+    let text = if who.len() == 1 { "${a.store.name_in(g, who[0])} is writing" } else if who.len() == 2 { "${a.store.name_in(g, who[0])} and ${a.store.name_in(g, who[1])} are writing" } else { "${who.len()} people are writing" }
+    put(mut v, "dots", 0, 18.0, y, 34.0, FOOT, ui.Style {}) { mut v =>
+        v.canvas("c", ui.Size { w: 34.0, h: FOOT }) { mut c, t =>
+            for i in 0..3 {
+                let up = std.f32.sin(seconds(t) * 6.0 - i.to_f32() * 0.9)
+                dot(mut c, 7.0 + i.to_f32() * 9.0, 13.0 - std.num.max(up, 0.0) * 4.0, 2.7, mix(s.faint, s.iris, std.num.max(up, 0.0)))
+            }
+        }
+    }
+    tell_line(mut v, a, text, 54.0, y, a.log_w - 70.0, FOOT, Pen { size: 12.0, face: ui.FACE_MEDIUM, color: s.dim })
+}
+
+pub fn span_of(n: u64) -> str { if n < 60 { "$n s" } else if n < 3600 { "${n / 60} min" } else { "${n / 3600} h" } }
+
+/// Names, channels or emoji that fit what is being written.
+pub fn draw_hints(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, bottom: f32, w: f32) {
+    let h = a.hints.len().to_f32() * 38.0 + 12.0
+    put(mut v, "hints", 0, x, bottom - h - 8.0, w, h, ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.raise), shadow_blur: 20.0, shadow_dy: 4.0, shadow_alpha: 0.25 }) { mut v =>
+        for i in 0..a.hints.len() {
+            let k = a.hints[i].clone()
+            tap(mut v, "hint", i, 6.0, 6.0 + i.to_f32() * 38.0, w - 12.0, 38.0, ui.Style { radius: 9.0, bg: .Some(if i == a.hint_at { s.fade(s.iris, 0.2) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.iris, 0.26)) }, .Suggest { n: i }) { mut v =>
+                if k.user != 0 { face(mut v, a, s, "f", 0, a.store.user(k.user), 9.0, 6.0, 26.0, AVATAR) }
+                else if k.pic is .Some(p) { let _ = picture(mut v, a, "f", 0, p, 10.0, 7.0, 24.0, 24.0, 0.0) }
+                else { icon(mut v, "f", 0, if k.run != 0 { .Slash } else if k.put.starts_with("@") { .People } else { .Hash }, 11.0, 8.0, 21.0, s.faint) }
+                let label = cut(mut v, k.label, 14.0, ui.FACE_MEDIUM, w * 0.55)
+                tell_line(mut v, a, label, 46.0, 0.0, w, 38.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
+                let note = cut(mut v, k.note, 12.0, 0, w * 0.3)
+                tell_line(mut v, a, note, w * 0.62, 0.0, w * 0.38 - 26.0, 38.0, Pen { size: 12.0, color: s.faint, end: true })
+            }
+        }
+    }
+}

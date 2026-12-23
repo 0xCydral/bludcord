@@ -1,0 +1,45 @@
+namespace desk
+
+test "file names that every folder can have" {
+    assert safe_name_in(.Posix, "../../a.txt") == "_.._a.txt"
+    assert safe_name_in(.Posix, "..") == "file" && safe_name_in(.Posix, "") == "file"
+    assert safe_name_in(.Posix, "what: this?.txt") == "what: this?.txt"
+    assert safe_name_in(.Windows, "what: this?.txt") == "what_ this_.txt"
+    assert safe_name_in(.Windows, "C:\\x\\y. .") == "C__x_y"
+    assert safe_name_in(.Windows, "NUL.txt") == "_NUL.txt" && safe_name_in(.Windows, "com1") == "_com1" && safe_name_in(.Windows, "comet") == "comet"
+}
+
+test "folders that the user has named" {
+    let text = "# made by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$$HOME/Desk\"\nXDG_DOWNLOAD_DIR=\"$$HOME/In\"\nXDG_MUSIC_DIR=\"/data/music\"\nXDG_VIDEOS_DIR=\"$$HOME/\"\n"
+    assert named_dir(text, "XDG_DOWNLOAD_DIR", "/home/a") == .Some("/home/a/In")
+    assert named_dir(text, "XDG_MUSIC_DIR", "/home/a") == .Some("/data/music")
+    assert named_dir(text, "XDG_VIDEOS_DIR", "/home/a") is .None && named_dir(text, "XDG_PICTURES_DIR", "/home/a") is .None
+}
+
+test "a program is spoken to" {
+    if std.os.target() is .Windows { return }
+    provide { Native } {
+        assert answer_of(["cat"], std.bytes.of_str("hello"), 100) == .Some([104, 101, 108, 108, 111])
+        // More than a pipe holds, both ways.
+        let much: Vec<u8> = Vec.filled(3_000_000, 7)
+        assert answer_of(["sh", "-c", "x=$$(mktemp) && cat > $$x && cat $$x && rm $$x"], much, 4_000_000) == .Some(much)
+        // Too much, a bad end, and no such program.
+        assert answer_of(["cat"], std.bytes.of_str("hello"), 3) is .None
+        assert answer_of(["sh", "-c", "cat; exit 3"], std.bytes.of_str("hello"), 100) is .None
+        assert answer_of(["no-such-program-as-this"], [], 100) is .None
+    }
+}
+
+test "a program is spoken to through the pipes of a browser" {
+    if std.os.target() is .Windows { return }
+    provide { Native } {
+        let .Some(c) = Child.start(["sh", "-c", "echo lost; read a <&3; echo \"got $$a\" >&4; sleep 60 & wait"], .Pipes) else { assert false; return }
+        let room: Vec<u8> = Vec.filled(100, 0)
+        assert c.hear(mut room, .Some(20)) is .Quiet
+        assert c.say(std.bytes.of_str("it\n"))
+        assert c.hear(mut room, .Some(5000)) == .Some(7)
+        assert std.text.from_utf8_lossy(room.view_of()[0..7]) == "got it\n"
+        // It would stay for a minute, and so would what it started.
+        assert !c.end(50)
+    }
+}

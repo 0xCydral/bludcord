@@ -1,0 +1,371 @@
+/// The body of the drop, as long as it is one: a smooth outline, and the beads that come off it.
+///
+/// At rest the outline is the teardrop curve x = sin t · sin(t/2), y = -cos t, with t = 0 at the tip.
+/// It wobbles as drops really do: in waves that run around it, each with a pitch and a decay of its own
+/// (Rayleigh 1879 and Lamb 1932: the n-th swings with n(n²-1) times the tension, and dies down with
+/// n(n-1) times the thickness of the liquid). The slowest of them, long and thin to flat and wide, is
+/// kept apart as `long`, since it gets large. How far the tip can lag behind has an end, always.
+///
+/// A bead that leaves takes its share of the volume along, hangs on by a neck for a moment, and gives
+/// it back when it returns, with a wave where it went in.
+///
+/// Lengths are points of the window, times seconds, y goes down.
+namespace bludcord
+
+const POINTS: u64 = 72
+/// The waves around it that are counted: the 3rd to the 6th.
+const WAVES: u64 = 4
+/// The curve in radii of its belly: its size, and where the middle of the belly is on it.
+const SPAN: f32 = 1.30
+const BELLY: f32 = 0.334
+/// How far its lower end is under the middle, in the air and when it stands, a little flat.
+const UNDER: f32 = 0.866
+const SEAT: f32 = 0.77
+/// How round the tip is.
+const NIB: f32 = 2.6
+const MOST_BEADS: u64 = 20
+/// Up to here from the outline distances are known.
+const BAND: f32 = 12.0
+
+@derive(Copy)
+pub struct Bead { pub x: f32, pub y: f32, pub vx: f32, pub vy: f32, pub r: f32, pub age: f32 = 0.0, pub low: bool = false }
+
+pub struct Drop {
+    /// The radius of its belly, with nothing missing, and how much of that is there now.
+    pub r: f32 = 38.0
+    pub full: f32 = 1.0
+    /// The middle of its belly.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub vx: f32 = 0.0
+    pub vy: f32 = 0.0
+    /// Its height is e^long times what it is at rest, its width as much less.
+    pub long: f32 = 0.0
+    pub long_v: f32 = 0.0
+    /// How far it is turned, tip to the right above 0, and how far the tip is bent, in radii.
+    pub turn: f32 = 0.0
+    turn_v: f32 = 0.0
+    pub bend: f32 = 0.0
+    pub bend_v: f32 = 0.0
+    wave: Vec<f32> = []
+    wave_v: Vec<f32> = []
+    /// In the air it is round below, 1, and flatter when it stands, 0.
+    pub air: f32 = 0.0
+    pub beads: Vec<Bead> = []
+    pub px: Vec<f32> = []
+    pub py: Vec<f32> = []
+    /// The curve at rest, which way is out, and the waves on it: worked out once.
+    cx: Vec<f32> = []
+    cy: Vec<f32> = []
+    ox: Vec<f32> = []
+    oy: Vec<f32> = []
+    ring: Vec<f32> = []
+    heel: Vec<f32> = []
+}
+
+const TAU: f32 = 6.2831853
+
+/// Puts it there, at rest.
+pub fn Drop.put(mut d: Drop, x: f32, y: f32, r: f32) {
+    d.r = r
+    d.full = 1.0
+    d.x = x
+    d.y = y
+    d.vx = 0.0
+    d.vy = 0.0
+    d.long = 0.0
+    d.long_v = 0.0
+    d.turn = 0.0
+    d.turn_v = 0.0
+    d.bend = 0.0
+    d.bend_v = 0.0
+    d.wave = Vec.filled(WAVES * 2, 0.0f32)
+    d.wave_v = Vec.filled(WAVES * 2, 0.0f32)
+    d.air = 0.0
+    d.beads.clear()
+    if d.cx.len() > 0 { return }
+    d.px = Vec.filled(POINTS, 0.0f32)
+    d.py = Vec.filled(POINTS, 0.0f32)
+    for i in 0..POINTS {
+        let t = i.to_f32() / POINTS.to_f32() * TAU
+        let half = std.f32.sin(t * 0.5)
+        d.cx.push(SPAN * std.f32.sin(t) * half)
+        d.cy.push(0.0 - SPAN * (std.f32.cos(t) + BELLY))
+        // Out is across the way the curve goes.
+        let gx = std.f32.cos(t) * half + 0.5 * std.f32.sin(t) * std.f32.cos(t * 0.5)
+        let gy = std.f32.sin(t)
+        let l = std.num.max(std.f32.sqrt(gx * gx + gy * gy), 1.0e-4)
+        d.ox.push(gy / l)
+        d.oy.push(0.0 - gx / l)
+        let under = (t - TAU * 0.5) / 0.5
+        d.heel.push(0.07 * std.f32.exp(0.0 - under * under))
+        // The tip keeps out of the waves, it is stiff for being so small.
+        for n in 3..3 + WAVES { d.ring.push(std.f32.cos(n.to_f32() * t) * half); d.ring.push(std.f32.sin(n.to_f32() * t) * half) }
+    }
+}
+
+/// Which part of the outline is there, seen from the middle.
+pub fn Drop.part(d: Drop, x: f32, y: f32) -> f32 {
+    let best: u64 = 0
+    let least: f32 = 1.0e12
+    for i in 0..POINTS {
+        let dx = d.px[i] - x
+        let dy = d.py[i] - y
+        if dx * dx + dy * dy < least { least = dx * dx + dy * dy; best = i }
+    }
+    best.to_f32() / POINTS.to_f32() * TAU
+}
+
+/// Pushes the outline in at `t`, or pulls it out, `much` radii a second: that runs around it as waves.
+pub fn Drop.knock(mut d: Drop, t: f32, much: f32) {
+    for k in 0..WAVES {
+        let n = (k + 3).to_f32()
+        let w = std.f32.exp(0.0 - n * n * 0.045)
+        d.wave_v[k * 2] += much * w * std.f32.cos(n * t)
+        d.wave_v[k * 2 + 1] += much * w * std.f32.sin(n * t)
+    }
+}
+
+/// Swings on: towards `long` and `turn`, with the sideways push `ax` it just felt.
+pub fn Drop.swing(mut d: Drop, dt: f32, long: f32, turn: f32, bend: f32, ax: f32) {
+    // Small ones are quicker.
+    let quick = 46.0 / d.r
+    let off = d.long - long
+    d.long_v += (0.0 - off * (1.0 + 2.0 * off * off) * 430.0 * quick - d.long_v * 7.5) * dt
+    d.long = within(d.long + d.long_v * dt, -0.72, 0.42)
+    d.turn_v += ((turn - d.turn) * 240.0 - d.turn_v * 17.0) * dt
+    d.turn = within(d.turn + d.turn_v * dt, -0.95, 0.95)
+    d.bend_v += ((bend - d.bend) * 330.0 * quick - d.bend_v * 11.0 - within(ax, -9_000.0, 9_000.0) / d.r * 1.3) * dt
+    d.bend = within(d.bend + d.bend_v * dt, -0.62, 0.62)
+    for k in 0..WAVES {
+        let n = (k + 3).to_f32()
+        let pitch = n * (n * n - 1.0) * 62.0 * quick
+        let fade = n * (n - 1.0) * 1.5
+        for s in 0..2 {
+            let i = k * 2 + s
+            d.wave_v[i] += (0.0 - d.wave[i] * pitch - d.wave_v[i] * fade) * dt
+            d.wave[i] = within(d.wave[i] + d.wave_v[i] * dt, -0.11, 0.11)
+        }
+    }
+    let gone: f32 = 0.0
+    for b in d.beads { gone += b.r * b.r }
+    let want = std.f32.sqrt(within(1.0 - gone * 0.87 / (d.r * d.r), 0.5, 1.0))
+    d.full += (want - d.full) * within(dt * 14.0, 0.0, 1.0)
+}
+
+/// How restless it is.
+pub fn Drop.haste(d: Drop) -> f32 {
+    let most = std.num.max(std.num.max(d.long_v.abs(), d.bend_v.abs()), std.num.max(d.turn_v.abs(), (d.vx.abs() + d.vy.abs()) / d.r))
+    for v in d.wave_v { most = std.num.max(most, v.abs()) }
+    most
+}
+
+/// How far its lower end is under the middle.
+pub fn Drop.foot(d: Drop, stands: bool) -> f32 { d.r * d.full * (if stands { SEAT } else { UNDER }) * std.f32.exp(d.long) }
+
+/// Works the outline out. Below `floor` there is nothing: what would be there goes to the sides.
+pub fn Drop.shape(mut d: Drop, floor: f32) {
+    let r = d.r * d.full
+    let k = r - NIB
+    let high = std.f32.exp(d.long)
+    let wide = 1.0 / high
+    let c = std.f32.cos(d.turn)
+    let s = std.f32.sin(d.turn)
+    let base = SPAN * (1.0 - BELLY)
+    for i in 0..POINTS {
+        let out = d.heel[i] * d.air
+        for n in 0..WAVES * 2 { out += d.wave[n] * d.ring[i * WAVES * 2 + n] }
+        let x = (d.cx[i] + d.ox[i] * out) * wide
+        let y = (d.cy[i] + d.oy[i] * out) * high
+        let up = (base * high - y) / (SPAN * 2.0 * high)
+        x += d.bend * up * up
+        d.px[i] = d.x + (x * c - y * s) * k
+        d.py[i] = d.y + (x * s + y * c) * k
+    }
+    // It stands on the ground with round edges.
+    let low = floor - NIB
+    let soft = r * 0.10
+    for i in 0..POINTS {
+        let over = d.py[i] - (low - soft)
+        if over > 0.0 { d.py[i] = low - soft * std.f32.exp(0.0 - over / soft) }
+    }
+    // It keeps its volume: what was pressed away makes it wider.
+    let area: f32 = 0.0
+    for i in 0..POINTS { let j = (i + 1) % POINTS; area += d.px[i] * d.py[j] - d.px[j] * d.py[i] }
+    // The curve has 32/15 of the square of its size.
+    let more = within(2.1333 * SPAN * SPAN * k * k / std.num.max((area * 0.5).abs(), 1.0), 0.80, 1.40)
+    for i in 0..POINTS { d.px[i] = d.x + (d.px[i] - d.x) * more }
+}
+
+/// A bead comes off at `t`, `size` radii large, and flies with (vx, vy).
+pub fn Drop.shed(mut d: Drop, t: f32, size: f32, vx: f32, vy: f32) {
+    if d.beads.len() >= MOST_BEADS { return }
+    let i = (t / TAU * POINTS.to_f32()).to_u64() % POINTS
+    let r = d.r * size
+    // It starts just inside, and so draws a neck out.
+    d.beads.push(Bead { x: d.px[i] - d.ox[i] * r * 0.6, y: d.py[i] - d.oy[i] * r * 0.6, vx, vy, r })
+    d.knock(t, size * 9.0)
+}
+
+/// The beads fly, bounce, break, find each other, and come home over the ground. True when the last one did.
+pub fn Drop.scatter(mut d: Drop, dt: f32, floor: f32, left: f32, right: f32, pull: f32) -> bool {
+    let home = false
+    let i: u64 = 0
+    while i < d.beads.len() {
+        let b = d.beads[i]
+        b.age += dt
+        b.vy += pull * 0.72 * dt
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        let low = floor - b.r * 0.78
+        b.low = false
+        if b.y > low {
+            b.y = low
+            b.low = true
+            let hard = b.vy
+            b.vy = if hard > 190.0 { hard * -0.34 } else { 0.0 }
+            if hard > 430.0 && b.r > 5.2 && d.beads.len() < MOST_BEADS {
+                // Too hard for one this large: it breaks in two.
+                let r = b.r * 0.72
+                b.r *= 0.69
+                d.beads.push(Bead { x: b.x + r * 0.5, y: b.y, vx: b.vx * 0.5 + 95.0, vy: hard * -0.38, r, age: 0.12 })
+                b.vx = b.vx * 0.5 - 80.0
+            }
+            b.vx *= 1.0 - 5.0 * dt
+            let way = d.x - b.x
+            b.vx += (within(way * 3.4, -330.0, 330.0) - b.vx) * 7.0 * dt * within(b.age - 0.35, 0.0, 1.0)
+        }
+        if b.x < left + b.r { b.x = left + b.r; b.vx = b.vx.abs() * 0.5 }
+        if b.x > right - b.r { b.x = right - b.r; b.vx = b.vx.abs() * -0.5 }
+        // Back in: a wave runs from there.
+        let dx = (b.x - d.x) / d.r
+        let dy = (b.y - d.y) / d.r
+        if b.age > 0.4 && dx * dx + dy * dy < 0.86 {
+            d.knock(d.part(b.x, b.y), b.r / d.r * 26.0)
+            d.long_v += b.r / d.r * 9.0
+            d.bend_v += (if dx > 0.0 { -1.0f32 } else { 1.0 }) * b.r / d.r * 14.0
+            home = d.beads.len() == 1
+            let last = d.beads.pop() ?? b
+            if i < d.beads.len() { d.beads[i] = last }
+            continue
+        }
+        d.beads[i] = b
+        i += 1
+    }
+    // Two that touch are one.
+    i = 0
+    while i < d.beads.len() {
+        let j = i + 1
+        while j < d.beads.len() {
+            let a = d.beads[i]
+            let b = d.beads[j]
+            let dx = a.x - b.x
+            let dy = a.y - b.y
+            let near = (a.r + b.r) * 0.72
+            if a.age > 0.4 && b.age > 0.4 && dx * dx + dy * dy < near * near {
+                let ma = a.r * a.r
+                let mb = b.r * b.r
+                let k = mb / (ma + mb)
+                a.x += (b.x - a.x) * k; a.y += (b.y - a.y) * k
+                a.vx += (b.vx - a.vx) * k; a.vy += (b.vy - a.vy) * k
+                a.r = std.f32.sqrt(ma + mb)
+                d.beads[i] = a
+                let last = d.beads.pop() ?? b
+                if j < d.beads.len() { d.beads[j] = last }
+                continue
+            }
+            j += 1
+        }
+        i += 1
+    }
+    home
+}
+
+/// Whether a place is inside of the outline.
+pub fn Drop.holds(d: Drop, x: f32, y: f32) -> bool {
+    let odd = false
+    for i in 0..POINTS {
+        let j = (i + 1) % POINTS
+        if (d.py[i] > y) == (d.py[j] > y) { continue }
+        if x < d.px[i] + (y - d.py[i]) / (d.py[j] - d.py[i]) * (d.px[j] - d.px[i]) { odd = !odd }
+    }
+    odd
+}
+
+/// The skin over the drop and its beads.
+pub fn Coat.drape(mut f: Coat, d: Drop) {
+    let x0: f32 = 1.0e6; let y0: f32 = 1.0e6; let x1: f32 = -1.0e6; let y1: f32 = -1.0e6
+    for i in 0..POINTS { x0 = std.num.min(x0, d.px[i]); x1 = std.num.max(x1, d.px[i]); y0 = std.num.min(y0, d.py[i]); y1 = std.num.max(y1, d.py[i]) }
+    for b in d.beads { x0 = std.num.min(x0, b.x - b.r); x1 = std.num.max(x1, b.x + b.r); y0 = std.num.min(y0, b.y - b.r); y1 = std.num.max(y1, b.y + b.r) }
+    let far = NIB + 8.0
+    let was = f.lay(x0 - far, y0 - far, x1 + far, y1 + far, 2.0)
+    let all = f.cols * f.rows
+    // How far it is to the outline, first without the side it is on.
+    for k in 0..all { f.sum[k] = BAND * BAND; f.diag[k] = 0.0 }
+    let c = f.cell
+    for i in 0..POINTS {
+        let j = (i + 1) % POINTS
+        let ax = d.px[i]; let ay = d.py[i]
+        let ex = d.px[j] - ax; let ey = d.py[j] - ay
+        let e2 = std.num.max(ex * ex + ey * ey, 1.0e-6)
+        let i0 = std.num.max((std.num.min(ax, ax + ex) - BAND - f.gx) / c, 0.0).to_u64()
+        let j0 = std.num.max((std.num.min(ay, ay + ey) - BAND - f.gy) / c, 0.0).to_u64()
+        let i1 = std.num.min(((std.num.max(ax, ax + ex) + BAND - f.gx) / c).to_u64() + 1, f.cols - 1)
+        let j1 = std.num.min(((std.num.max(ay, ay + ey) + BAND - f.gy) / c).to_u64() + 1, f.rows - 1)
+        for v in j0..j1 + 1 {
+            let wy = f.gy + v.to_f32() * c - ay
+            for u in i0..i1 + 1 {
+                let wx = f.gx + u.to_f32() * c - ax
+                let t = within((wx * ex + wy * ey) / e2, 0.0, 1.0)
+                let qx = wx - ex * t
+                let qy = wy - ey * t
+                let q = qx * qx + qy * qy
+                let k = v * f.cols + u
+                if q < f.sum[k] { f.sum[k] = q }
+            }
+        }
+        // Every row that it crosses changes sides there.
+        let top = std.num.min(ay, ay + ey)
+        let end = std.num.max(ay, ay + ey)
+        let v = std.num.max(std.f32.ceil((top - f.gy) / c), 0.0).to_u64()
+        while v < f.rows && f.gy + v.to_f32() * c < end {
+            let y = f.gy + v.to_f32() * c
+            let x = ax + (y - ay) / ey * ex
+            let u = std.num.max(std.f32.ceil((x - f.gx) / c), 0.0).to_u64()
+            if u < f.cols { f.diag[v * f.cols + u] += 1.0 }
+            v += 1
+        }
+    }
+    for v in 0..f.rows {
+        let odd = false
+        for u in 0..f.cols {
+            let k = v * f.cols + u
+            if f.diag[k] == 1.0 || f.diag[k] == 3.0 { odd = !odd }
+            let q = std.f32.sqrt(f.sum[k])
+            f.sum[k] = (if odd { 0.0 - q } else { q }) - NIB
+        }
+    }
+    for b in d.beads {
+        // Near to something it melts into it.
+        let melt = within(b.r * 1.7, 4.0, 9.0)
+        let flat: f32 = if b.low { 1.22 } else { 1.0 }
+        let reach = b.r + BAND
+        let i0 = std.num.max((b.x - reach - f.gx) / c, 0.0).to_u64()
+        let j0 = std.num.max((b.y - reach - f.gy) / c, 0.0).to_u64()
+        let i1 = std.num.min(((b.x + reach - f.gx) / c).to_u64() + 1, f.cols - 1)
+        let j1 = std.num.min(((b.y + reach - f.gy) / c).to_u64() + 1, f.rows - 1)
+        for v in j0..j1 + 1 {
+            let dy = (f.gy + v.to_f32() * c - b.y) * flat
+            for u in i0..i1 + 1 {
+                let dx = f.gx + u.to_f32() * c - b.x
+                let k = v * f.cols + u
+                let one = f.sum[k]
+                let two = std.f32.sqrt(dx * dx + dy * dy) - b.r
+                let h = std.num.max(melt - (one - two).abs(), 0.0) / melt
+                f.sum[k] = std.num.min(one, two) - h * h * melt * 0.25
+            }
+        }
+    }
+    for k in 0..all { f.sum[k] = EDGE - within(f.sum[k], 0.0 - BAND, BAND) * 0.04 }
+    f.swell(was)
+}

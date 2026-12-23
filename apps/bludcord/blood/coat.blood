@@ -1,0 +1,134 @@
+/// The skin over the drop and its beads (`drop.blood`), as a grid of heights.
+///
+/// Where there is liquid, u solves "the Laplacian of u is -4" with u = 0 at the edge; its root is how far
+/// the surface comes towards the viewer. For a circle that is exactly a ball, for a strip a round thread,
+/// and for anything between something between, without a seam.
+namespace bludcord
+
+/// From which sum on there is liquid.
+const EDGE: f32 = 0.55
+pub const MOST_CELLS: u64 = 24_000
+
+pub struct Coat {
+    pub cols: u64 = 0
+    pub rows: u64 = 0
+    pub cell: f32 = 3.0
+    pub gx: f32 = 0.0
+    pub gy: f32 = 0.0
+    pub u: Vec<f32> = []
+    old: Vec<f32> = []
+    sum: Vec<f32> = []
+    diag: Vec<f32> = []
+    inside: Vec<u32> = []
+}
+
+@inline
+fn within(x: f32, a: f32, b: f32) -> f32 { std.num.min(std.num.max(x, a), b) }
+
+/// Makes the grid ready for what is between these, with `sum` at 0. Tells where the last one was on it:
+/// how many cells further, and how large; no columns when that is of no use.
+fn Coat.lay(mut f: Coat, x0: f32, y0: f32, x1: f32, y1: f32, fine: f32) -> (i64, i64, i64, i64) {
+    let cell = fine
+    while (x1 - x0) * (y1 - y0) / (cell * cell) > MOST_CELLS.to_f32() * 0.9 { cell += 1.0 }
+    let gx = std.f32.floor(x0 / cell) * cell
+    let gy = std.f32.floor(y0 / cell) * cell
+    let cols = ((x1 - gx) / cell).to_u64() + 2
+    let rows = ((y1 - gy) / cell).to_u64() + 2
+    let all = cols * rows
+    // What was found last time is nearly right, and saves most of the work.
+    let warm = f.cell == cell && f.cols > 0
+    let sx = if warm { std.f32.round((gx - f.gx) / cell).to_i64() } else { 0i64 }
+    let sy = if warm { std.f32.round((gy - f.gy) / cell).to_i64() } else { 0i64 }
+    std.mem.swap(mut f.u, mut f.old)
+    if f.u.len() < all { f.u = Vec.filled(MOST_CELLS + 2_000, 0.0f32); f.sum = Vec.filled(MOST_CELLS + 2_000, 0.0f32); f.diag = Vec.filled(MOST_CELLS + 2_000, 0.0f32) }
+    if f.old.len() < all { f.old = Vec.filled(MOST_CELLS + 2_000, 0.0f32) }
+    for i in 0..all { f.sum[i] = 0.0; f.u[i] = 0.0 }
+    let was_cols = f.cols.to_i64()
+    let was_rows = f.rows.to_i64()
+    f.cell = cell
+    f.gx = gx
+    f.gy = gy
+    f.cols = cols
+    f.rows = rows
+    (sx, sy, if warm { was_cols } else { 0i64 }, was_rows)
+}
+
+/// Lets the skin rise over all cells where `sum` is above EDGE; the edge is where it crosses that.
+fn Coat.swell(mut f: Coat, was: (i64, i64, i64, i64)) {
+    let (sx, sy, was_cols, was_rows) = was
+    let warm = was_cols > 0
+    let cols = f.cols
+    let rows = f.rows
+    let cell = f.cell
+    let gx = f.gx
+    let gy = f.gy
+    f.inside.clear()
+    for j in 1..rows - 1 {
+        for i in 1..cols - 1 {
+            let k = j * cols + i
+            if f.sum[k] <= EDGE { continue }
+            f.inside.push(k.to_u32())
+            if warm {
+                let oi = i.to_i64() + sx
+                let oj = j.to_i64() + sy
+                if oi >= 0 && oj >= 0 && oi < was_cols && oj < was_rows { f.u[k] = std.num.max(f.old[(oj * was_cols + oi).to_u64()], 0.0) }
+            }
+        }
+    }
+    for t in 0..f.inside.len() {
+        let k = f.inside[t].to_u64()
+        let here = f.sum[k]
+        let d = f.side(k - 1, here) + f.side(k + 1, here) + f.side(k - cols, here) + f.side(k + cols, here)
+        f.diag[k] = 1.0 / std.num.max(d, 0.5)
+    }
+    let more = 4.0 * cell * cell
+    let times: u64 = if warm { 14 } else { 60 }
+    for _ in 0..times {
+        for t in 0..f.inside.len() {
+            let k = f.inside[t].to_u64()
+            let v = f.u[k]
+            f.u[k] = v + 1.72 * ((f.u[k - 1] + f.u[k + 1] + f.u[k - cols] + f.u[k + cols] + more) * f.diag[k] - v)
+        }
+    }
+    f.beyond()
+}
+
+/// What the neighbour adds to a cell's share: 1 for liquid, more the nearer the edge is.
+priv fn Coat.side(f: Coat, o: u64, here: f32) -> f32 {
+    let there = f.sum[o]
+    if there > EDGE { return 1.0 }
+    1.0 / within((here - EDGE) / std.num.max(here - there, 1.0e-4), 0.12, 1.0)
+}
+
+/// Goes on with the slope for two cells outside, so that what is drawn between the cells is 0 at the edge.
+priv fn Coat.beyond(mut f: Coat) {
+    let cols = f.cols
+    let steep = f.cell * 6.0
+    for j in 0..f.rows {
+        for i in 0..cols {
+            let k = j * cols + i
+            if f.sum[k] > EDGE && i > 0 && j > 0 && i + 1 < cols && j + 1 < f.rows { continue }
+            let got: f32 = 0.0
+            let many: f32 = 0.0
+            let here = f.sum[k]
+            for s in 0..4 {
+                if s == 0 && i == 0 || s == 1 && i + 1 == cols || s == 2 && j == 0 || s == 3 && j + 1 == f.rows { continue }
+                let o = if s == 0 { k - 1 } else if s == 1 { k + 1 } else if s == 2 { k - cols } else { k + cols }
+                if f.sum[o] <= EDGE { continue }
+                let t = within((f.sum[o] - EDGE) / std.num.max(f.sum[o] - here, 1.0e-4), 0.25, 1.0)
+                got += f.u[o] * (1.0 - 1.0 / t)
+                many += 1.0
+            }
+            f.u[k] = if many > 0.0 { std.num.min(got / many, -1.0) } else { 0.0 - steep * (1.0 + (EDGE - here) * 6.0) }
+        }
+    }
+}
+
+/// How thick it is at a place: the square of how far it comes forward.
+pub fn Coat.depth(f: Coat, x: f32, y: f32) -> f32 {
+    if f.cols == 0 || x < f.gx || y < f.gy { return -1.0 }
+    let i = ((x - f.gx) / f.cell + 0.5).to_u64()
+    let j = ((y - f.gy) / f.cell + 0.5).to_u64()
+    if i >= f.cols || j >= f.rows { return -1.0 }
+    f.u[j * f.cols + i]
+}

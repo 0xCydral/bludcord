@@ -1,0 +1,281 @@
+/// The gateway: one lasting connection over which Discord tells everything that happens.
+namespace bludcord
+
+pub enum Order {
+    /// Connects with this token and status, looking like `face` unless it is a bot's.
+    Start { token: str, status: str, face: Face }
+    /// A finished frame, as JSON.
+    Say(str)
+    Stop
+}
+
+priv struct Session {
+    id: str = ""
+    url: str = ""
+    seq: u64 = 0
+    me: u64 = 0
+    /// Which set of a bot's intents to ask for: each is smaller than the one before.
+    asks: u64 = 0
+    /// The last connection got as far as working.
+    went_up: bool = false
+    /// And when.
+    up_at: u64 = 0
+    /// What to sign in with; Discord may give a new one.
+    token: str = ""
+    /// Undoes the packing of what comes; anew for each connection.
+    squeeze: Squeeze = Squeeze {}
+}
+
+priv enum End { Stop, Again { resume: bool, why: str }, Refused(str), Barred(str) }
+
+/// Everything; then without who is online and who joins; then also without what others write.
+const INTENTS: [u64; 3] = [
+    1 | 2 | 8 | 128 | 256 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 16777216,
+    1 | 8 | 128 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 32768 | 16777216,
+    1 | 8 | 128 | 512 | 1024 | 2048 | 4096 | 8192 | 16384 | 16777216,
+]
+
+const SECOND: u64 = 1_000_000_000
+/// How long a connection must have held before losing it counts as the first trouble again. Discord
+/// counts how often a day one signs in.
+const STEADY: u64 = 60 * SECOND
+
+/// Holds one session after another, until there are no more orders.
+pub fn keeper(site: Site, key: std.sync.Shared<std.sync.Mutex<Pass>>, orders: std.sync.Channel<Order>, news: std.sync.Channel<News>) needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, desk.Native,
+} {
+    loop {
+        let o = orders.recv() catch { _ => return }
+        if o is .Start { token, status, face } { gateway(site, key, token, status, face, orders, news) }
+    }
+}
+
+/// Stays connected until told to stop or refused for good.
+pub fn gateway(site: Site, key: std.sync.Shared<std.sync.Mutex<Pass>>, token: str, status: str, face: Face, orders: std.sync.Channel<Order>, news: std.sync.Channel<News>) needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, desk.Native,
+} {
+    let s = Session { token: token.clone() }
+    let wait: u64 = 1
+    loop {
+        tell(news, .Link(.Joining))
+        s.went_up = false
+        match session(site, key, s.token.clone(), status, face, mut s, orders, news) {
+            .Stop => return
+            .Refused(why) => { tell(news, .Link(.Refused { why, token: s.token.clone() })); return }
+            .Barred(why) => { tell(news, .Link(.Barred(why))); return }
+            .Again { resume, why } => {
+                if s.went_up && std.sys.Clock.now() > s.up_at + STEADY { wait = 1 }
+                if !resume { s = Session { asks: s.asks, token: s.token.clone() } }
+                tell(news, .Link(.Down(why)))
+            }
+        }
+        // Longer each time, so a Discord in trouble is not made worse.
+        let until = std.sys.Clock.now() + wait * SECOND
+        wait = std.num.min(wait * 2, 30)
+        while std.sys.Clock.now() < until {
+            while orders.try_recv() is .Ok(o) { if o is .Stop { return } }
+            std.sys.Clock.sleep(std.time.millis(100))
+        }
+    }
+}
+
+priv fn session(site: Site, key: std.sync.Shared<std.sync.Mutex<Pass>>, token: str, status: str, face: Face, mut s: Session, orders: std.sync.Channel<Order>, news: std.sync.Channel<News>) -> End needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, desk.Native,
+} {
+    let base = if s.url != "" { s.url.clone() } else { site.gateway.clone() }
+    let version: u64 = if token.starts_with("Bot ") { 10 } else { 9 }
+    let config = http.WsDialConfig {
+        allow_insecure: site.near, allow_private_ips: site.near,
+        // A large account's first message is many megabytes.
+        client: http.WsClientConfig { max_frame_bytes: 134_217_728, max_message_bytes: 134_217_728 },
+    }
+    try {
+        // The page asks in this order.
+        let at = if is_bot(token) { "$base/?v=$version&encoding=json&compress=zlib-stream" } else { "$base/?encoding=json&v=$version&compress=zlib-stream" }
+        let heads: Vec<(str, str)> = if is_bot(token) { [("User-Agent", agent(token))] } else { face.calling() }
+        s.squeeze = Squeeze {}
+        desk.stamp("calling Discord")
+        let c = http.WsConn.connect(at, heads, .None, config)?
+        desk.stamp("Discord answers")
+        let end = talk(key, token, status, face, mut s, mut c, orders, news)
+        http.WsConn.close(move c, if end is .Stop { http.WsClose.normal() } else { http.WsClose.Status { code: 4000, reason: "" } }, 300)
+        end
+    } catch { e => .Again { resume: s.id != "", why: no_line(std.text.show(e)) } }
+}
+
+priv fn no_line(e: str) -> str {
+    if e.contains("NoAddress") || e.contains("Network") { "No connection to Discord" } else if e.contains("Timeout") { "Discord did not answer in time" } else { "The connection to Discord failed" }
+}
+
+priv struct Beat { every: u64 = 0, next: u64 = 0, heard: bool = true }
+
+priv fn talk(key: std.sync.Shared<std.sync.Mutex<Pass>>, token: str, status: str, face: Face, mut s: Session, mut c: http.WsConn, orders: std.sync.Channel<Order>, news: std.sync.Channel<News>) -> End needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, desk.Native,
+} {
+    let beat = Beat {}
+    let lost = "The connection to Discord was lost"
+    let hello_by = std.sys.Clock.now() + 20 * SECOND
+    loop {
+        while orders.try_recv() is .Ok(o) {
+            match o {
+                .Stop | .Start { .. } => return .Stop
+                // Nothing may be asked before Discord has accepted the session.
+                .Say(text) => if s.went_up { if !transmit(mut c, text) { return .Again { resume: true, why: lost } } }
+            }
+        }
+        let now = std.sys.Clock.now()
+        if beat.every == 0 && now > hello_by { return .Again { resume: s.id != "", why: "Discord did not answer in time" } }
+        if beat.every != 0 && now >= beat.next {
+            // No answer to the last one: the connection is dead even if nothing says so.
+            if !beat.heard { return .Again { resume: true, why: lost } }
+            if !transmit(mut c, heartbeat(s)) { return .Again { resume: true, why: lost } }
+            beat.heard = false
+            beat.next = now + beat.every
+        }
+        let until = now + 150_000_000
+        if beat.every != 0 { until = std.num.min(until, beat.next) }
+        match await_word(mut c, mut s.squeeze, until) {
+            .Quiet => {}
+            .Lost => return .Again { resume: true, why: lost }
+            .Word(text) => if hear(key, token, status, face, mut s, mut c, mut beat, text, news) is .Some(end) { return end.clone() }
+            .Gone(how) => return closed(mut s, how)
+        }
+    }
+}
+
+/// What a wait on the line brought.
+priv enum Heard { Word(str), Quiet, Gone(http.WsClosed), Lost }
+
+priv fn await_word(mut c: http.WsConn, mut q: Squeeze, until: u64) -> Heard needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    let ev = c.next_event(until) catch {
+        // Nothing came in time; the line itself is well.
+        http.WsConnError.Transport(why) => return if why is .Timeout { Heard.Quiet } else { Heard.Lost }
+        _ => return .Lost
+    }
+    match ev {
+        .Some(.Message(.Text(t))) => .Word(t.clone())
+        .Some(.Message(.Binary(b))) => match q.take(b) { .Text(t) => .Word(t), .More => .Quiet, .Broken => .Lost }
+        .Some(.Closed(how)) => .Gone(how.clone())
+        .None => .Lost
+        _ => .Quiet
+    }
+}
+
+priv fn transmit(mut c: http.WsConn, text: str) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } {
+    try { c.send_text(text, std.sys.Clock.now() + 10 * SECOND)?; true } catch { _ => false }
+}
+
+priv fn heartbeat(s: Session) -> str { if s.seq == 0 { "{\"op\":1,\"d\":null}" } else { "{\"op\":1,\"d\":${s.seq}}" } }
+
+priv fn closed(mut s: Session, how: http.WsClosed) -> End {
+    let .Clean(.Status { code, reason }) = how else { return .Again { resume: true, why: "The connection to Discord was lost" } }
+    match code {
+        4004 => .Refused("Discord did not accept the token")
+        4013 | 4014 => {
+            if s.asks + 1 >= INTENTS.len() { return .Barred("Discord allows this bot none of the events it needs") }
+            s.asks += 1
+            .Again { resume: false, why: "Asking for fewer events" }
+        }
+        4010 | 4011 | 4012 => .Barred("Discord refused the connection: $reason")
+        4007 | 4009 => .Again { resume: false, why: "The session ran out" }
+        _ => .Again { resume: true, why: "Discord closed the connection" }
+    }
+}
+
+priv fn hear(key: std.sync.Shared<std.sync.Mutex<Pass>>, token: str, status: str, face: Face, mut s: Session, mut c: http.WsConn, mut beat: Beat, text: str, news: std.sync.Channel<News>) -> Option<End> needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, desk.Native,
+} {
+    if text.len() > 20_000 { desk.stamp("${text.len() / 1000} kB came") }
+    let doc = std.json.Doc.parse(text) catch { _ => return .None }
+    let n = doc.root()
+    if jget(n, "s") is .Some(q) { if q.as_u64() is .Some(v) { s.seq = v } }
+    match jnum(n, "op") {
+        10 => {
+            let ms: u64 = 41_250
+            if jget(n, "d") is .Some(d) { ms = std.num.max(jnum(d, "heartbeat_interval"), 1_000) }
+            beat.every = ms * 1_000_000
+            // Discord asks for a random first wait, so that clients do not all come at once.
+            let r: Vec<u8> = std.sys.Random.bytes(1) catch { _ => [128] }
+            beat.next = std.sys.Clock.now() + beat.every / 256 * r[0].to_u64()
+            desk.stamp("Discord says hello")
+            let hello = if s.id != "" { resume(token, s) } else { identify(token, status, s.asks, face) }
+            if !transmit(mut c, hello) { return .Some(.Again { resume: s.id != "", why: "The connection to Discord was lost" }) }
+        }
+        11 => beat.heard = true
+        1 => if !transmit(mut c, heartbeat(s)) { return .Some(.Again { resume: true, why: "The connection to Discord was lost" }) }
+        7 => return .Some(.Again { resume: true, why: "Discord asked to connect again" })
+        9 => {
+            let again = if jget(n, "d") is .Some(d) { d.as_bool() ?? false } else { false }
+            std.sys.Clock.sleep(std.time.millis(1_500))
+            return .Some(.Again { resume: again, why: "The session ran out" })
+        }
+        0 => {
+            let kind = jstr(n, "t")
+            let .Some(d) = jget(n, "d") else { return .None }
+            // Its second half: people, who is online and in voice, for each server in the first.
+            if kind == "READY_SUPPLEMENTAL" { for e in later_of(d) { tell(news, .Event(e.clone())) }; return .None }
+            if kind == "READY" {
+                // With AUTH_TOKEN_REFRESH Discord may hand out a new token; the old one is then done.
+                let fresh = jstr(d, "auth_token")
+                if fresh != "" && fresh != s.token {
+                    // The request workers are told here and not by way of the window: until they know, a
+                    // refusal of the old token would look like the end of the account's sign-in.
+                    key.with_mutex { mut p => if p.token == s.token { p.token = fresh.clone() } }
+                    tell(news, .Renewed { old: s.token.clone(), new: fresh.clone() })
+                    s.token = fresh
+                }
+                s.id = jstr(d, "session_id")
+                s.url = if site_like(jstr(d, "resume_gateway_url")) { jstr(d, "resume_gateway_url") } else { "" }
+                if jget(d, "user") is .Some(u) { s.me = jid(u, "id") }
+            }
+            if kind == "READY" || kind == "RESUMED" { s.went_up = true; s.up_at = std.sys.Clock.now() }
+            // The user's own place in a call, which a call is begun with.
+            if kind == "VOICE_STATE_UPDATE" && jid(d, "user_id") == s.me { tell(news, .Event(.Seated { session: jstr(d, "session_id"), guild: jid(d, "guild_id"), channel: jid(d, "channel_id") })) }
+            match event_of(kind, d, s.me) { .Some(e) => tell(news, .Event(move e)), .None => {} }
+            if kind == "READY" || kind == "RESUMED" { desk.stamp("the account is read"); tell(news, .Link(.Up)) }
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// The address to resume at comes from Discord; only a WebSocket address is of use.
+priv fn site_like(url: str) -> bool { url.starts_with("wss://") || url.starts_with("ws://") }
+
+priv fn presence_json(status: str) -> str {
+    "{\"status\":${quoted(status)},\"since\":0,\"activities\":[],\"afk\":false}"
+}
+
+pub fn identify(token: str, status: str, asks: u64, face: Face) -> str {
+    if is_bot(token) {
+        let bare = token.strip_prefix("Bot ") ?? token.clone()
+        return "{\"op\":2,\"d\":{\"token\":${quoted(bare)},\"intents\":${INTENTS[asks]},\"properties\":{\"os\":\"$OS_NAME\",\"browser\":\"bludcord\",\"device\":\"bludcord\"},\"compress\":false,\"large_threshold\":250,\"presence\":${presence_json(status)}}}"
+    }
+    // As the web client: its own description, its capabilities, and the status the account keeps.
+    "{\"op\":2,\"d\":{\"token\":${quoted(token)},\"capabilities\":$CAPABILITIES,\"properties\":${face.props},\"presence\":{\"status\":\"unknown\",\"since\":0,\"activities\":[],\"afk\":false},\"compress\":false,\"client_state\":{\"guild_versions\":{}}}}"
+}
+
+priv fn resume(token: str, s: Session) -> str {
+    let bare = token.strip_prefix("Bot ") ?? token.clone()
+    "{\"op\":6,\"d\":{\"token\":${quoted(bare)},\"session_id\":${quoted(s.id)},\"seq\":${s.seq}}}"
+}
+
+/// Asks for a server's member list, typing and threads, around the channel being looked at.
+pub fn subscribe_json(guild: u64, channel: u64, upto: u64) -> str {
+    let ranges = ""
+    let from: u64 = 0
+    // Discord hands the list out by the hundred, three hundreds at most.
+    while from <= upto && from < 300 { ranges = "$ranges${if from > 0 { "," } else { "" }}[$from,${from + 99}]"; from += 100 }
+    "{\"op\":14,\"d\":{\"guild_id\":\"$guild\",\"typing\":true,\"activities\":true,\"threads\":true,\"channels\":{\"$channel\":[$ranges]}}}"
+}
+
+/// Asks for members by the start of their name, or for the first `limit`.
+pub fn members_json(guild: u64, start: str, limit: u64) -> str {
+    "{\"op\":8,\"d\":{\"guild_id\":\"$guild\",\"query\":${quoted(start)},\"limit\":$limit,\"presences\":true}}"
+}
+
+/// The user's status, and in words what they are up to.
+pub fn status_json(status: str, text: str) -> str {
+    let doing = if text == "" { "" } else { "{\"name\":\"Custom Status\",\"type\":4,\"state\":${quoted(text)}}" }
+    "{\"op\":3,\"d\":{\"status\":${quoted(status)},\"since\":0,\"activities\":[$doing],\"afk\":false}}"
+}

@@ -1,0 +1,201 @@
+/// Errands on the desktop.
+namespace desk
+
+const PATIENCE: u64 = 15_000_000_000
+/// A vault may first ask for its password.
+const VAULT_PATIENCE: u64 = 20_000_000_000
+const PNG_MOST: u64 = 50_000_000
+
+/// Something that can not be done here, and in words why.
+@derive(Eq, Show)
+pub enum Error { Cannot(str) }
+
+/// What a desktop does for a program. From any thread; most of it waits until it is done.
+pub shareable service Desk {
+    /// Opens a web address where such are opened.
+    fn browse(url: str) -> bool
+    /// A note beside the clock. The words may come from strangers: they are never read as options or markup.
+    fn notify(app: str, title: str, body: str)
+    /// Lets the user choose files; none of them when they thought better of it. Fails where that can not be asked.
+    fn pick_files(title: str) -> Vec<str> fails { Error }
+    /// The picture on the clipboard, as a PNG.
+    fn picture_held() -> Option<Vec<u8>>
+    /// Puts a PNG on the clipboard. Fails where that can not be done.
+    fn hold_picture(png: [u8]) fails { Error }
+    /// Keeps a secret in the desktop's keyring, the Keychain, or the Credential Manager. False when there is none.
+    fn keep_secret(name: str, secret: str) -> bool
+    /// "" when it is not there.
+    fn read_secret(name: str) -> str
+    fn forget_secret(name: str)
+}
+
+/// On Linux each is done by the program that is there for it, on macOS and Windows by the system.
+pub layer Desk.Live: Desk needs { std.sys.Process, Native, ui.desktop.Host, ui.desktop.CredentialHost } {
+    fn browse(url: str) -> bool {
+        if std.os.target() is .Linux {
+            let _ = Native.huge(1)
+            let good = ran(["xdg-open", url.clone()])
+            let _ = Native.huge(0)
+            return good
+        }
+        try { ui.desktop.open_url(url)?; true } catch { _ => false }
+    }
+
+    fn notify(app: str, title: str, body: str) {
+        match std.os.target() {
+            .Windows => { let _ = Native.note(std.bytes.of_str(title), std.bytes.of_str(body)) }
+            .MacOs => ui.desktop.notify(ui.desktop.Notification { title: title.clone(), body: body.clone() }) catch { _ => {} }
+            _ => { let _ = ran(["notify-send", "--app-name=$app", "--icon=user-available", "--", bare(title), bare(body)]) }
+        }
+    }
+
+    fn pick_files(title: str) -> Vec<str> fails { Error } {
+        if std.os.target() is .Linux {
+            let cmd = command_of(["zenity", "--file-selection", "--multiple", "--separator=\n", "--title=$title"])
+            let out = std.sys.Process.run_status(cmd) catch { _ => fail .Cannot("Choosing files needs zenity") }
+            return [l.clone() for l in out.stdout.split("\n") if l != ""]
+        }
+        let got = ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some(title.clone()), allows_multiple: true }) catch { _ => fail .Cannot("Files can not be chosen here") }
+        got ?? []
+    }
+
+    fn picture_held() -> Option<Vec<u8>> {
+        if std.os.target() is .Linux {
+            let ways: Vec<Vec<str>> = [["wl-paste", "--no-newline", "--type", "image/png"], ["xclip", "-selection", "clipboard", "-t", "image/png", "-o"]]
+            for words in ways {
+                let cmd = command_of(words)
+                std.sys.timeout(mut cmd, 5_000_000_000)
+                let got: Vec<u8> = try { std.sys.run_bytes(cmd, PNG_MOST)?.stdout } catch { _ => continue }
+                if got.len() > 8 && got[1] == 'P' && got[2] == 'N' { return .Some(got) }
+            }
+            return .None
+        }
+        ui.desktop.clipboard_read_png() catch { _ => .None }
+    }
+
+    fn hold_picture(png: [u8]) fails { Error } {
+        if std.os.target() is .Linux {
+            // Hands it to the program that keeps it, which stays for as long as it is there. What that one
+            // prints is not waited for, as it would be until then.
+            let ways: Vec<Vec<str>> = [["wl-copy", "--type", "image/png"], ["xclip", "-selection", "clipboard", "-t", "image/png", "-i"]]
+            for words in ways {
+                let cmd = command_of(words)
+                cmd.stdout = .Null
+                cmd.stderr = .Null
+                std.sys.timeout(mut cmd, PATIENCE)
+                if fed(cmd, png) { return }
+            }
+            fail .Cannot("Copying an image needs wl-copy, or xclip under X11")
+        }
+        ui.desktop.clipboard_write_png(png) catch { _ => fail .Cannot("The clipboard did not take the image") }
+    }
+
+    fn keep_secret(name: str, secret: str) -> bool {
+        match std.os.target() {
+            .Windows => Native.secret_keep(std.bytes.of_str(name), std.bytes.of_str(secret)) != 0
+            .MacOs => try { ui.desktop.CredentialHost.set(name, "token", std.bytes.of_str(secret))?; true } catch { _ => false }
+            _ => fed(command_of(["secret-tool", "store", "--label=$name", "application", name.clone()]), std.bytes.of_str(secret))
+        }
+    }
+
+    fn read_secret(name: str) -> str {
+        match std.os.target() {
+            .Windows => {
+                let room: Vec<u8> = Vec.filled(4096, 0)
+                let n = Native.secret_read(std.bytes.of_str(name), mut room)
+                std.text.from_utf8_lossy(room.view_of()[0..n])
+            }
+            .MacOs => try { std.text.from_utf8_lossy(ui.desktop.CredentialHost.get(name, "token")?) } catch { _ => "" }
+            _ => {
+                let cmd = command_of(["secret-tool", "lookup", "application", name.clone()])
+                std.sys.timeout(mut cmd, VAULT_PATIENCE)
+                try { std.sys.Process.run(cmd)?.stdout } catch { _ => "" }
+            }
+        }
+    }
+
+    fn forget_secret(name: str) {
+        match std.os.target() {
+            .Windows => { let _ = Native.secret_forget(std.bytes.of_str(name)) }
+            .MacOs => ui.desktop.CredentialHost.delete(name, "token") catch { _ => {} }
+            _ => {
+                let cmd = command_of(["secret-tool", "clear", "application", name.clone()])
+                std.sys.timeout(mut cmd, VAULT_PATIENCE)
+                let _ = try { std.sys.Process.run(cmd)?.stdout } catch { _ => "" }
+            }
+        }
+    }
+}
+
+/// Text without the markup that a notification's words can have on Linux.
+pub fn bare(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+// ---- folders ----
+
+/// Where what the user downloads goes.
+pub fn downloads_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.home_dir() ?? "."
+    if std.os.target() is .Linux {
+        if std.sys.Env.var_non_empty("XDG_DOWNLOAD_DIR") is .Some(d) { return d }
+        let text = std.sys.Fs.read_text("${std.sys.config_dir() ?? ""}/user-dirs.dirs") catch { _ => "" }
+        if named_dir(text, "XDG_DOWNLOAD_DIR", home) is .Some(d) { return d }
+    }
+    std.path.join_in(std.path.host_flavor(), home, "Downloads")
+}
+
+/// A folder in the text of `user-dirs.dirs`, where it is written as a shell would read it.
+pub fn named_dir(text: str, name: str, home: str) -> Option<str> {
+    for l in text.split("\n") {
+        let rest = std.text.strip_prefix(std.text.trim(l), "$name=\"") catch { _ => continue }
+        let d = std.text.strip_suffix(rest, "\"") catch { _ => continue }
+        // The home folder itself stands for “none”.
+        if d == "$$HOME" || d == "$$HOME/" { return .None }
+        let path = d.replace("$$HOME", home)
+        if path.starts_with("/") { return .Some(path) }
+    }
+    .None
+}
+
+/// Where files go that nobody needs after this run.
+pub fn scratch_dir() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? std.sys.temp_dir() }
+
+/// A file name that every folder here can have, without a way out of it.
+pub fn safe_name(name: str) -> str { safe_name_in(std.path.host_flavor(), name) }
+
+pub fn safe_name_in(flavor: std.path.PathFlavor, name: str) -> str {
+    let out = name.replace("/", "_").replace("\\", "_").replace("\0", "_")
+    let from: u64 = 0
+    while from < out.len() && out.byte(from) == '.' { from += 1 }
+    let kept = "${out[from..out.len()]}"
+    if flavor is .Windows {
+        for c in ["<", ">", ":", "\"", "|", "?", "*"] { kept = kept.replace(c, "_") }
+        // Such an end would be left out, and these names belong to devices.
+        while kept.ends_with(".") || kept.ends_with(" ") { kept = "${kept[0..(kept.len() - 1)]}" }
+        let stem = std.text.ascii_lower_str(kept.split(".")[0])
+        if stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" || (stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt"))) { kept = "_$kept" }
+    }
+    if kept == "" { "file" } else { kept }
+}
+
+// ---- running programs ----
+
+priv fn command_of(words: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(words[0])
+    for i in 1..words.len() { std.sys.arg(mut cmd, words[i]) }
+    cmd
+}
+
+priv fn ran(words: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = command_of(words)
+    std.sys.timeout(mut cmd, PATIENCE)
+    try { let _ = std.sys.Process.run(cmd)?; true } catch { _ => false }
+}
+
+/// Runs a program that reads `text`. True when it took all of it and ended well.
+priv fn fed(cmd: std.sys.Command, text: [u8]) -> bool needs { std.sys.Process } {
+    let c = std.sys.spawn_stdin(cmd) catch { _ => return false }
+    let whole = try { std.sys.PipeChild.write_all(mut c, text)?; true } catch { _ => false }
+    c.close_stdin()
+    let good = try { std.sys.PipeChild.close_exit(move c)? is .Code { code: 0 } } catch { _ => false }
+    whole && good
+}

@@ -1,0 +1,108 @@
+/// The blood that runs from the banner of Blood's own server.
+namespace bludcord
+
+/// A banner with red blocks in it, each from across to across, all ending at the same height.
+priv fn banner_with(blocks: Vec<(u32, u32)>, foot: u32) -> Pixels {
+    let out: Vec<u8> = []
+    for y in 0u32..137 { for x in 0u32..244 {
+        let red = false
+        for b in blocks { if x >= b.0 && x < b.1 && y >= 40 && y < foot { red = true } }
+        if red { out.push(224); out.push(33); out.push(61) } else { out.push(10); out.push(10); out.push(10) }
+        out.push(255)
+    } }
+    Pixels { w: 244, h: 137, rgba: out }
+}
+
+/// In that server's channel, with the banner there.
+priv fn bleeding(blocks: Vec<(u32, u32)>, foot: u32) -> App needs { Meter } {
+    let a = in_vein()
+    a.arrange()
+    if a.banner() is .Some(p) { a.took(p.key(), [ui.ImageId.none()], [0], 244, 137) }
+    a.ooze.see(banner_with(blocks, foot))
+    // Nobody looks: nothing drips by itself.
+    a.focused = false
+    a
+}
+
+/// So many hundredths of a second go by.
+priv fn go_by(mut a: App, n: u64) -> u64 {
+    let turns: u64 = 0
+    for _ in 0..n { a.tick += 10_000_000; if a.ooze_turn(1.0) { turns += 1 } }
+    turns
+}
+
+test "it runs from under the red letters, and nowhere else" {
+    provide { Meter.Fixed } {
+        let a = bleeding([(50u32, 80u32), (90u32, 110u32)], 88)
+        assert !a.ooze.seeps && a.side_lead() == BANNER_H
+        let _ = go_by(mut a, 3)
+        assert a.ooze.runs.len() >= 4
+        for r in a.ooze.runs { assert r.y == 88.0 && (r.x > 50.0 && r.x < 80.0 || r.x > 90.0 && r.x < 110.0) }
+        assert a.ooze.ink[0] == 224.0
+    }
+}
+
+test "a banner without red letters lets it seep over its edge" {
+    provide { Meter.Fixed } {
+        let none: Vec<(u32, u32)> = []
+        let a = bleeding(none, 88)
+        assert a.ooze.seeps && a.side_lead() > BANNER_H
+        let sky = bleeding([(0u32, 244u32)], 137)
+        assert sky.ooze.seeps
+        let _ = go_by(mut a, 900)
+        for r in a.ooze.runs { assert r.y == BANNER_H && r.len + r.r < a.side_lead() - BANNER_H + 8.0 }
+    }
+}
+
+test "it comes to rest, drips while it is fed, and rests again" {
+    provide { Meter.Fixed } {
+        let a = bleeding([(50u32, 80u32), (90u32, 110u32)], 88)
+        let _ = go_by(mut a, 1_500)
+        assert !a.ooze.moving && go_by(mut a, 50) == 0
+        for r in a.ooze.runs { assert r.len == r.goal && r.y + r.len + r.r < BANNER_H + 8.0 }
+        a.ooze.feed(true)
+        let most: u64 = 0
+        for _ in 0..400 { let _ = go_by(mut a, 1); most = std.num.max(most, a.ooze.beads.len()) }
+        assert most > 1
+        a.ooze.feed(false)
+        let _ = go_by(mut a, 1_500)
+        assert !a.ooze.moving && a.ooze.beads.len() == 0
+    }
+}
+
+test "with Calm it hangs there at once and never moves" {
+    provide { Meter.Fixed } {
+        let a = bleeding([(50u32, 80u32)], 88)
+        a.prefs.calm = true
+        assert go_by(mut a, 1) == 1 && go_by(mut a, 100) == 0
+        for r in a.ooze.runs { assert r.len == r.goal }
+    }
+}
+
+test "left alone it drips now and then, and is never the same for long" {
+    provide { Meter.Fixed } {
+        let a = bleeding([(50u32, 80u32), (90u32, 110u32), (120u32, 140u32)], 88)
+        a.focused = true
+        let _ = go_by(mut a, 1_000)
+        let was: Vec<f32> = [r.x for r in a.ooze.runs]
+        let drops: u64 = 0
+        let drawn: u64 = 0
+        let before: u64 = 0
+        let end = a.tick + 180_000_000_000
+        while a.tick < end {
+            // As the window would do it.
+            a.tick += if a.ooze.moving { a.ooze.pace().to_u64() * 16_000_000 } else { std.num.max(a.ooze.due, a.tick) - a.tick + 1_000_000 }
+            if a.ooze_turn(1.0) { drawn += 1 }
+            let now = a.ooze.beads.len()
+            if now > before { drops += 1 }
+            before = now
+            for r in a.ooze.runs { assert r.y == 88.0 && r.y + r.len < BANNER_H + 8.0 && (r.x > 50.0 && r.x < 80.0 || r.x > 90.0 && r.x < 110.0 || r.x > 120.0 && r.x < 140.0) }
+        }
+        // Three minutes: a drop every few seconds, for about half of the frames there are.
+        assert drops > 20 && drops < 120
+        assert drawn < 6_000
+        let moved: u64 = 0
+        for i in 0..was.len() { if a.ooze.runs[i].x != was[i] { moved += 1 } }
+        assert moved >= 2 && a.ooze.runs.len() == was.len()
+    }
+}

@@ -1,0 +1,257 @@
+/// The little of RSA that signing in with the phone needs: a key made for one sign-in, and
+/// opening what Discord closed with it (OAEP with SHA-256).
+namespace bludcord
+
+const HALF: u64 = 128
+const WHOLE: u64 = 256
+const E_BYTES: [u8; 3] = [1, 0, 1]
+
+/// A 2048-bit key; `n` and `d` are 256 bytes, highest first.
+pub struct Rsa { pub n: Vec<u8>, priv d: Vec<u8> }
+
+priv fn big_of(b: [u8]) -> std.bigint.BigInt {
+    let hex = ""
+    for c in b { std.text.push_hex_u64(mut hex, c.to_u64(), 2) }
+    std.bigint.BigInt.parse_radix(hex, 16) catch { _ => std.bigint.BigInt.zero() }
+}
+
+/// The number in exactly `size` bytes.
+priv fn bytes_of(x: std.bigint.BigInt, size: u64) -> Vec<u8> {
+    let text = x.to_str_radix(16)
+    let hex = std.bytes.of_str(text)
+    let out: Vec<u8> = Vec.filled(size, 0)
+    for i in 0..hex.len() {
+        let at = i / 2
+        if at >= size { break }
+        let v = std.enc.hex_nibble(hex[hex.len() - 1 - i]) ?? 0
+        out[size - 1 - at] = out[size - 1 - at] | if i % 2 == 0 { v } else { v << 4 }
+    }
+    out
+}
+
+/// Numbers of 32-bit limbs, lowest first, so that products fit in 64 bits.
+priv fn limbs_of(b: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = Vec.filled((b.len() + 3) / 4, 0)
+    for i in 0..b.len() {
+        let at = b.len() - 1 - i
+        out[at / 4] = out[at / 4] | (b[i].to_u64() << ((at % 4) * 8).to_u32())
+    }
+    out
+}
+
+const LOW: u64 = 0xFFFF_FFFF
+
+/// Montgomery's product a·b/R mod n, with R just above n and `inv` = -1/n mod 2^32.
+priv fn mont(a: Vec<u64>, b: Vec<u64>, n: Vec<u64>, inv: u64) -> Vec<u64> {
+    let size = n.len()
+    let t: Vec<u64> = Vec.filled(size + 2, 0)
+    for i in 0..size {
+        let x = a[i]
+        let over: u64 = 0
+        for j in 0..size {
+            let v = t[j] + x * b[j] + over
+            t[j] = v & LOW
+            over = v >> 32
+        }
+        let v = t[size] + over
+        t[size] = v & LOW
+        t[size + 1] = v >> 32
+        let m = (t[0] * inv) & LOW
+        over = (t[0] + m * n[0]) >> 32
+        for j in 1..size {
+            let v = t[j] + m * n[j] + over
+            t[j - 1] = v & LOW
+            over = v >> 32
+        }
+        let v = t[size] + over
+        t[size - 1] = v & LOW
+        t[size] = t[size + 1] + (v >> 32)
+    }
+    less_n(t, n)
+}
+
+/// `t`, or `t - n` when it is not below n.
+priv fn less_n(t: Vec<u64>, n: Vec<u64>) -> Vec<u64> {
+    let size = n.len()
+    let above = t[size] != 0
+    if !above {
+        above = true
+        for k in 0..size {
+            let i = size - 1 - k
+            if t[i] != n[i] { above = t[i] > n[i]; break }
+        }
+    }
+    let borrow: u64 = 0
+    let out: Vec<u64> = []
+    for i in 0..size {
+        if !above { out.push(t[i]); continue }
+        let take = n[i] + borrow
+        borrow = if t[i] < take { 1 } else { 0 }
+        out.push((t[i] + (borrow << 32)) - take)
+    }
+    out
+}
+
+/// base^e mod n for an odd n, in as many bytes as n has. The time it takes depends on the key;
+/// that is fine for a key that lives for one sign-in and answers one server once.
+priv fn power(base: Vec<u8>, e: Vec<u8>, n: Vec<u8>) -> Vec<u8> {
+    let m = limbs_of(n)
+    let inv: u64 = 1
+    // Newton's steps double the number of right bits: 1/n mod 2^32, then its negative.
+    for _ in 0..5 { inv = (inv * ((2 + (LOW + 1) - ((m[0] * inv) & LOW)) & LOW)) & LOW }
+    inv = (LOW + 1 - inv) & LOW
+    let two = std.bigint.BigInt.one().shl(m.len() * 64)
+    let left = two.rem(big_of(n)) catch { _ => std.bigint.BigInt.zero() }
+    let square = limbs_of(bytes_of(left, n.len()))
+    let one: Vec<u64> = Vec.filled(m.len(), 0)
+    one[0] = 1
+    let b = mont(limbs_of(base), square, m, inv)
+    let r = mont(one, square, m, inv)
+    for c in e {
+        for k in 0..8 {
+            r = mont(r, r, m, inv)
+            if ((c.to_u64() >> (7 - k).to_u32()) & 1) == 1 { r = mont(r, b, m, inv) }
+        }
+    }
+    let flat = mont(r, one, m, inv)
+    let size = n.len()
+    [((flat[(size - 1 - i) / 4] >> (((size - 1 - i) % 4) * 8).to_u32()) & 255).to_u8() for i in 0..size]
+}
+
+priv fn small_primes() -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n: u64 = 3
+    while out.len() < 600 {
+        let good = true
+        for p in out { if p * p > n { break }; if n % p == 0 { good = false; break } }
+        if good { out.push(n) }
+        n += 2
+    }
+    out
+}
+
+/// Miller and Rabin's test, `rounds` times with random bases.
+priv fn likely_prime(n: Vec<u8>, rounds: u64) -> bool needs { std.sys.Random } {
+    let one = std.bigint.BigInt.one()
+    let less = big_of(n).sub(one)
+    let s: u64 = 0
+    let odd = less.clone()
+    while odd.bit_and(one).is_zero() { odd = odd.shr(1); s += 1 }
+    let e = bytes_of(odd, HALF)
+    let last = bytes_of(less, HALF)
+    let first = bytes_of(one, HALF)
+    for _ in 0..rounds {
+        let a: Vec<u8> = std.sys.Random.bytes(HALF) catch { _ => return false }
+        // Below n, whose highest bits are set.
+        a[0] = a[0] & 0x7F
+        a[HALF - 1] = a[HALF - 1] | 2
+        let x = power(a, e, n)
+        if x == first || x == last { continue }
+        let good = false
+        for _ in 1..s {
+            x = power(x, [2], n)
+            if x == last { good = true; break }
+        }
+        if !good { return false }
+    }
+    true
+}
+
+priv fn new_prime(small: Vec<u64>) -> Option<Vec<u8>> needs { std.sys.Random } {
+    let p: Vec<u8> = std.sys.Random.bytes(HALF) catch { _ => return .None }
+    p[0] = p[0] | 0xC0
+    p[HALF - 1] = p[HALF - 1] | 1
+    let start = big_of(p)
+    let rests: Vec<u64> = [rest_of(p, q) for q in small]
+    // Upwards from a random place, leaving out what a small prime divides.
+    for step in 0..20_000 {
+        let up = step * 2
+        let good = true
+        for i in 0..small.len() { if (rests[i] + up) % small[i] == 0 { good = false; break } }
+        if !good { continue }
+        let c = start.add(std.bigint.BigInt.from_u64(up))
+        if c.bit_len() != HALF * 8 { return .None }
+        let b = bytes_of(c, HALF)
+        // One less must not be a multiple of the public exponent.
+        if rest_of(b, 65537) == 1 { continue }
+        if likely_prime(b, 1) && likely_prime(b, 7) { return .Some(b) }
+    }
+    .None
+}
+
+priv fn rest_of(b: Vec<u8>, q: u64) -> u64 { let r: u64 = 0; for c in b { r = (r * 256 + c.to_u64()) % q }; r }
+
+pub fn new_key() -> Option<Rsa> needs { std.sys.Random } {
+    let small = small_primes()
+    let .Some(p) = new_prime(small) else { return .None }
+    let .Some(q) = new_prime(small) else { return .None }
+    if p == q { return .None }
+    let one = std.bigint.BigInt.one()
+    let x = big_of(p)
+    let y = big_of(q)
+    let n = bytes_of(x.mul(y), WHOLE)
+    let phi = x.sub(one).mul(y.sub(one))
+    let phi_bytes = bytes_of(phi, WHOLE)
+    // d = (1 + k·phi) / e for the k that makes it whole.
+    let r = rest_of(phi_bytes, 65537)
+    let k: u64 = 65537 - inverse(r, 65537)
+    let d = phi.mul(std.bigint.BigInt.from_u64(k)).add(one).div(std.bigint.BigInt.from_u64(65537)) catch { _ => return .None }
+    .Some(Rsa { n, d: bytes_of(d, WHOLE) })
+}
+
+/// The inverse of `a` modulo the prime `m`, as `a` to the power of `m - 2`.
+priv fn inverse(a: u64, m: u64) -> u64 {
+    let r: u64 = 1
+    let b = a % m
+    let e = m - 2
+    while e > 0 { if (e & 1) == 1 { r = r * b % m }; b = b * b % m; e = e >> 1 }
+    r
+}
+
+/// The public half as the file format that others read (SPKI, DER).
+pub fn Rsa.public_der(k: Rsa) -> Vec<u8> {
+    let out: Vec<u8> = [
+        0x30, 0x82, 0x01, 0x22, 0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x00,
+        0x03, 0x82, 0x01, 0x0F, 0x00, 0x30, 0x82, 0x01, 0x0A, 0x02, 0x82, 0x01, 0x01, 0x00,
+    ]
+    for c in k.n { out.push(c) }
+    for c in [0x02u8, 0x03, 0x01, 0x00, 0x01] { out.push(c) }
+    out
+}
+
+/// The mask of `size` bytes that grows out of `seed`.
+priv fn mask(seed: [u8], size: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let n: u32 = 0
+    while out.len() < size {
+        let all: Vec<u8> = [c for c in seed]
+        for s in 0..4 { all.push(((n >> ((3 - s) * 8).to_u32()) & 255).to_u8()) }
+        for c in std.crypto.sha256(all) { if out.len() < size { out.push(c) } }
+        n += 1
+    }
+    out
+}
+
+/// Opens an OAEP message; none when it was not closed with this key.
+pub fn Rsa.open(k: Rsa, sealed: [u8]) -> Option<Vec<u8>> {
+    if sealed.len() != WHOLE { return .None }
+    let all: Vec<u8> = [c for c in sealed]
+    // What is not below n cannot come from this key.
+    for i in 0..WHOLE { if all[i] != k.n[i] { if all[i] > k.n[i] { return .None }; break } }
+    let m = power(all, k.d, k.n)
+    let hash: u64 = 32
+    let body = m[(1 + hash)..WHOLE]
+    let seed_mask = mask(body, hash)
+    let seed: Vec<u8> = [m[1 + i] ^ seed_mask[i] for i in 0..hash]
+    let body_mask = mask(seed, body.len())
+    let text: Vec<u8> = [body[i] ^ body_mask[i] for i in 0..body.len()]
+    // The label is empty; its hash has to stand first, then zeros and a one.
+    let label = std.crypto.sha256([])
+    let bad: u8 = m[0]
+    for i in 0..hash { bad = bad | (text[i] ^ label[i]) }
+    if bad != 0 { return .None }
+    let at = hash
+    while at < text.len() && text[at] == 0 { at += 1 }
+    if at >= text.len() || text[at] != 1 { return .None }
+    .Some([text[i] for i in (at + 1)..text.len()])
+}

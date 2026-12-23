@@ -1,0 +1,579 @@
+/// One conversation out of a busy channel, by itself beside it: what was answered, the answers, and what was said
+/// right after them. It begins with two people (whoever wrote the message it was opened at, and whom they
+/// answered or who answered them) and the user; the faces over it take others in, or put them out.
+///
+/// It has a box for writing of its own. What is sent there is an ordinary answer in the channel, to the other
+/// one's last words or to those that were clicked, and tells them.
+namespace bludcord
+
+/// What a message is to a chain: who wrote it when, and what it answers.
+@derive(Copy, Eq, Show)
+pub struct Knot { pub id: u64, pub who: u64, pub at: i64 = 0, pub up: u64 = 0, pub up_who: u64 = 0, pub talk: bool = true }
+
+/// Everything of a box for writing that differs between the two there are.
+pub struct Desk {
+    pub edit: Edit = Edit {}
+    pub stands: Vec<(str, str)> = []
+    pub files: Vec<str> = []
+    pub veils: Vec<str> = []
+    pub lines: Vec<Row> = []
+    pub on: bool = false
+    pub held: bool = false
+    pub editing: u64 = 0
+    pub reply_to: u64 = 0
+}
+
+pub struct Chain {
+    /// The message it was opened at.
+    pub from: u64 = 0
+    /// Whose messages are shown, unless everyone's are.
+    pub with: Vec<u64> = []
+    pub all: bool = false
+    /// Everyone who takes part, and how many messages are theirs.
+    pub who: Vec<(u64, u64)> = []
+    /// Messages of it that the channel's list does not hold.
+    pub old: Vec<Message> = []
+    /// Those the user deleted, before Discord says so.
+    pub away: Vec<u64> = []
+    /// The message that is answered, 0 for the other one's last; `kept` when it was not clicked but
+    /// stood there when the writing began.
+    pub answer: u64 = 0
+    pub kept: bool = false
+    pub ping: bool = true
+    /// What was asked for already, how often it may still ask by itself, and what is not here.
+    pub asked: Vec<u64> = []
+    pub asks: u64 = 6
+    pub busy: bool = false
+    pub missing: u64 = 0
+    /// It stands at its end.
+    pub stick: bool = true
+    pub tall: f32 = 0.0
+    /// Older messages came in at its top.
+    pub grew: bool = false
+    /// The box here was the last to have the keyboard.
+    pub last: bool = false
+    pub desk: Desk = Desk {}
+    pub box_h: f32 = 0.0
+    /// What is sent again now was only here.
+    pub apart: bool = false
+    turn: u64 = 0
+    seen: Option<(u64, u64, u64, u64)> = .None
+}
+
+/// What the mouse and the keyboard do there.
+pub enum SideDo {
+    Box(ui.InputEvent)
+    Send
+    Pick(u64)
+    Face(u64)
+    All
+    Ping
+    Tray
+    More
+    Detach(u64)
+    Veil(u64)
+    Unpick
+}
+
+/// How long after another message one without an answer still belongs to it.
+const BREATH: i64 = 5 * 60_000
+/// After this long the name is said again.
+const PAUSE: i64 = 7 * 60_000
+const ASKS: u64 = 6
+
+/// Which of the messages, oldest first, belong to the chain of `from`. Only those of `with` count, or of anyone.
+pub fn chain_of(k: Vec<Knot>, from: u64, with: Vec<u64>, all: bool) -> Vec<u64> {
+    let n = k.len()
+    let at: Map<u64, u64> = Map.new()
+    let down: Map<u64, Vec<u64>> = Map.new()
+    for i in 0..n {
+        at.insert(k[i].id, i)
+        if k[i].up != 0 { let slot = down.ensure(k[i].up, []); down.with_value_mut(slot) { mut v => v.push(i) } }
+    }
+    let .Some(start) = at.get_cloned(from) else { return [] }
+    let hit: Vec<bool> = Vec.filled(n, false)
+    hit[start] = true
+    let todo: Vec<u64> = [start]
+    while todo.len() > 0 {
+        let i = todo.pop() ?? 0
+        let next: Vec<u64> = []
+        if k[i].up != 0 { if at.get_cloned(k[i].up) is .Some(j) { next.push(j) } }
+        if down.get_view(k[i].id) is .Some(v) { for x in 0..v.len() { next.push(v[x]) } }
+        // Many go on without pressing "reply". What comes right after is theirs; between the few that were
+        // chosen also what the other one says to it.
+        for j in [i, i + 1] { if j > 0 && j < n && k[j].up == 0 && k[j].talk && k[j].at - k[j - 1].at <= BREATH && (k[j].who == k[j - 1].who || !all) { next.push(if j == i { i - 1 } else { j }) } }
+        for j in next { if !hit[j] && (all || with.contains(k[j].who)) { hit[j] = true; todo.push(j) } }
+    }
+    [i for i in 0..n if hit[i]]
+}
+
+/// The two whose conversation a message is part of. The second is 0 when nobody has answered.
+pub fn pair_of(k: Vec<Knot>, id: u64, me: u64) -> (u64, u64) {
+    let one: u64 = 0
+    for x in k { if x.id == id { one = x.who; if x.up_who != 0 && x.up_who != x.who { return (x.who, x.up_who) } } }
+    let two: u64 = 0
+    for x in k { if x.up == id && x.who != one && (two == 0 || x.who == me) { two = x.who } }
+    (one, two)
+}
+
+priv fn knot_of(m: Message) -> Knot {
+    let k = Knot { id: m.id, who: m.author.id, at: m.at, talk: m.is_talk() }
+    if m.reply is .Some(q) { k.up = q.id; k.up_who = q.author.id; if q.gone { k.up = 0; k.up_who = 0; k.talk = false } }
+    k
+}
+
+pub fn App.chain_on(a: App) -> bool { a.panel is .Chain && a.chain.from != 0 }
+
+/// Whether the box beside the messages is where the keyboard belongs.
+pub fn App.beside(a: App) -> bool { a.chain_on() && a.chain.last && a.store.can_send(a.open) }
+
+/// Whether a message is part of a conversation: it answers one, or is answered.
+pub fn App.chained(a: App, m: Message) -> bool {
+    if !m.is_talk() { return false }
+    if m.reply is .Some(_) { return true }
+    if a.store.logs.get_view(a.open) is .Some(l) { for x in l.msgs { if x.reply is .Some(q) { if q.id == m.id { return true } } } }
+    false
+}
+
+/// What is known of the channel, for the chain to be found in: the list, and what was fetched for it.
+priv fn App.knots(a: App) -> Vec<Knot> {
+    let out: Vec<Knot> = []
+    if a.store.logs.get_view(a.open) is .Some(l) {
+        for m in l.msgs { out.push(knot_of(m)) }
+        for m in a.chain.old { if l.index(m.id) is .None && !a.store.is_gone(m.id) && !a.chain.away.contains(m.id) { out.push(knot_of(m)) } }
+    }
+    out.sort_by_key { k => k.id }
+    out
+}
+
+pub fn App.open_chain(mut a: App, id: u64) {
+    let m = a.find_message(id)
+    if m.channel == 0 { return }
+    if m.channel != a.open { a.enter(m.channel) }
+    a.close_chain()
+    a.panel = .Chain
+    a.hits.clear()
+    a.hit_sheets.clear()
+    a.find_hints.clear()
+    a.find_turn += 1
+    a.hits_busy = false
+    a.slides[Pane.Side2.ix()] = 0.0
+    a.chain = Chain { from: id, last: true }
+    if a.store.message(a.open, id) is .None { a.chain.old.push(m) }
+    let (one, two) = pair_of(a.knots(), id, a.store.me.id)
+    for who in [one, two, a.store.me.id] { if who != 0 && !a.chain.with.contains(who) { a.chain.with.push(who) } }
+    if a.side_drafts.remove(id) is .Some(d) { a.chain.desk.edit = Edit.of(d.text); a.chain.desk.stands = d.stands.clone() }
+    a.wish(.FocusBox)
+}
+
+pub fn App.close_chain(mut a: App) {
+    a.leave_side()
+    if !(a.panel is .Chain) { return }
+    if a.chain.desk.edit.text != "" { a.side_drafts.insert(a.chain.from, Draft { text: a.chain.desk.edit.text.clone(), stands: a.chain.desk.stands.clone() }) }
+    if a.hint_side { a.hints.clear(); a.hint_side = false }
+    a.panel = .People
+    a.hits.clear()
+    a.hit_sheets.clear()
+    a.chain = Chain {}
+}
+
+/// Lets the box beside the messages stand in for the one under them, or the other way round, so that all there is
+/// to writing works in both.
+priv fn App.swap_desk(mut a: App) {
+    let d = std.mem.replace(mut a.chain.desk, Desk {})
+    a.chain.desk = Desk {
+        edit: std.mem.replace(mut a.edit, Edit {}), stands: std.mem.replace(mut a.stands, []), files: std.mem.replace(mut a.files, []), veils: std.mem.replace(mut a.veils, [])
+        lines: std.mem.replace(mut a.lines, []), on: a.box_on, held: a.box_held, editing: a.editing, reply_to: a.reply_to
+    }
+    a.edit = d.edit.clone()
+    a.stands = d.stands.clone()
+    a.files = d.files.clone()
+    a.veils = d.veils.clone()
+    a.lines = d.lines.clone()
+    a.box_on = d.on
+    a.box_held = d.held
+    a.editing = d.editing
+    a.reply_to = d.reply_to
+    a.side = !a.side
+}
+
+pub fn App.leave_side(mut a: App) { if a.side { a.swap_desk() } }
+
+/// To write there: true when that is where the keyboard is, and [[App.leave_side]] has to follow.
+pub fn App.go_beside(mut a: App) -> bool {
+    if !a.beside() || a.side { return false }
+    a.swap_desk()
+    true
+}
+
+pub fn App.side_do(mut a: App, move what: SideDo) -> bool needs { Meter } {
+    let quit = false
+    match move what {
+        .Box(ev) => quit = a.side_input(move ev)
+        .Send => { a.chain.last = true; if a.over is .Emoji { .. } { a.over = .None }; if a.go_beside() { a.send(); a.leave_side() }; a.wish(.FocusBox) }
+        .Pick(id) => { a.chain.answer = if a.chain.answer == id && !a.chain.kept { 0 } else { id }; a.chain.kept = false; a.chain.last = true; a.wish(.FocusBox) }
+        .Unpick => { a.chain.answer = 0; a.chain.kept = false; a.wish(.FocusBox) }
+        .Face(id) => { a.turn_face(id); a.wish(.FocusBox) }
+        .All => {
+            a.chain.all = !a.chain.all
+            a.chain.turn += 1
+            a.wish(.FocusBox)
+        }
+        .Ping => { a.chain.ping = !a.chain.ping; a.wish(.FocusBox) }
+        .Tray => { a.chain.last = true; a.open_tray(.Emoji) }
+        .More => { a.chain.asks = ASKS; a.chain.turn += 1 }
+        .Detach(n) => { let _ = (try a.chain.desk.files.remove(n)).ok() }
+        .Veil(n) => if n < a.chain.desk.files.len() { let f = a.chain.desk.files[n].clone(); if a.chain.desk.veils.contains(f) { a.chain.desk.veils.retain { x => x != f } } else { a.chain.desk.veils.push(f) } }
+    }
+    quit
+}
+
+/// Takes someone in or puts them out. Whoever wrote the message it was opened at stays, and so does the user.
+priv fn App.turn_face(mut a: App, id: u64) {
+    let root = a.find_message(a.chain.from).author.id
+    if id == root || id == a.store.me.id { return }
+    if a.chain.all {
+        a.chain.all = false
+        a.chain.with = [w.0 for w in a.chain.who if w.0 != id]
+        if !a.chain.with.contains(a.store.me.id) { a.chain.with.push(a.store.me.id) }
+    } else if a.chain.with.contains(id) { a.chain.with.retain { w => w != id } } else { a.chain.with.push(id) }
+    a.chain.turn += 1
+}
+
+priv fn App.side_input(mut a: App, move ev: ui.InputEvent) -> bool needs { Meter } {
+    if !a.chain_on() { return false }
+    match ev.kind {
+        .Wheel { dy, .. } => { a.slide_by(.Side2, dy); return false }
+        .Focus => { a.chain.last = true; if !a.hint_side { a.hints.clear() } }
+        .Key { key, .. } => match key {
+            .PageUp => { a.slide_by(.Side2, 0.0 - a.chain_room() * 0.85); return false }
+            .PageDown => { a.slide_by(.Side2, a.chain_room() * 0.85); return false }
+            .Escape if a.hints.len() == 0 => { a.close_from_keys(); return false }
+            _ => {}
+        }
+        _ => {}
+    }
+    let was = a.chain.desk.edit.text == ""
+    a.chain.last = true
+    a.hint_side = true
+    a.swap_desk()
+    let quit = a.box_input(ev)
+    a.leave_side()
+    if !a.chain_on() { return quit }
+    a.settle_answer(was)
+    quit
+}
+
+/// While something is being written, what it answers stays, whoever speaks meanwhile.
+pub fn App.settle_answer(mut a: App, was: bool) {
+    let bare = a.chain.desk.edit.text == ""
+    if was && !bare && a.chain.answer == 0 { a.chain.answer = a.chain_target(); a.chain.kept = true }
+    if bare && a.chain.kept { a.chain.answer = 0; a.chain.kept = false }
+}
+
+/// Escape: first back to answering the last, then the chain goes.
+pub fn App.close_from_keys(mut a: App) {
+    if !(a.over is .None) { a.over = .None; a.wish(.FocusBox); return }
+    if a.chain.answer != 0 && !a.chain.kept { a.chain.answer = 0 } else { a.close_chain() }
+    a.wish(.FocusBox)
+}
+
+/// The message that is answered by what is written there.
+pub fn App.chain_target(a: App) -> u64 {
+    let last: u64 = 0
+    let other: u64 = 0
+    for m in a.hits {
+        if !(m.delivery is .Sent) || !m.is_talk() { continue }
+        if m.id == a.chain.answer { return m.id }
+        last = m.id
+        if m.author.id != a.store.me.id { other = m.id }
+    }
+    if other != 0 { other } else { last }
+}
+
+/// Sends what is written there. The box beside the messages stands in for the other one now.
+pub fn App.send_beside(mut a: App, text: str) {
+    if text == "" && a.files.len() == 0 { return }
+    if !a.store.can_send(a.open) { a.fail("Writing here is not allowed"); return }
+    let wire = a.wired(text)
+    if char_count(wire) > 2_000 { a.fail("Too long by ${char_count(wire) - 2_000} characters: Discord takes 2000"); return }
+    let to = a.chain_target()
+    if to == 0 { a.fail("There is nothing left here to answer"); return }
+    let m = a.find_message(to)
+    let files = std.mem.replace(mut a.files, [])
+    a.edit = Edit {}
+    a.hints.clear()
+    a.stands.clear()
+    a.typed_at = 0
+    a.chain.answer = 0
+    a.chain.kept = false
+    a.chain.stick = true
+    a.post(wire, .Some(Quote { id: m.id, author: m.author.clone(), text: m.text.clone() }), files, a.chain.ping)
+    a.veils.clear()
+}
+
+/// Whether the newest messages are not in the list, so that one more would stand next to a gap.
+pub fn App.far_from_end(a: App) -> bool { if a.store.logs.get_view(a.open) is .Some(l) { !l.tail } else { true } }
+
+/// Keeps a message of the open channel for the chain that the list does not take.
+pub fn App.chain_hear(mut a: App, m: Message) {
+    if !a.chain_on() || m.channel != a.open || a.store.message(m.channel, m.id) is .Some(_) { return }
+    a.chain_drop(m.id)
+    a.chain.old.push(m.clone())
+    a.chain.turn += 1
+}
+
+pub fn App.chain_drop(mut a: App, id: u64) {
+    if a.chain.old.len() == 0 { return }
+    a.chain.old.retain { m => m.id != id }
+    a.chain.turn += 1
+}
+
+pub fn App.chain_touch(mut a: App, id: u64, edit: |mut Message| -> ()) {
+    for m in mut a.chain.old { if m.id == id { edit(mut m) } }
+    a.chain.turn += 1
+}
+
+/// What Discord told of messages that are only here.
+pub fn App.chain_news(mut a: App, e: Event) {
+    if !a.chain_on() { return }
+    match e {
+        .Said { message, .. } => a.chain_hear(message)
+        .Edited { message, has_text, .. } => if has_text && message.channel == a.open { a.chain_touch(message.id) { mut m => m.text = message.text.clone(); m.edited = true } }
+        .Unsaid { .. } => a.chain.turn += 1
+        _ => {}
+    }
+}
+
+pub fn App.chain_came(mut a: App, channel: u64, from: u64, got: Vec<Message>) {
+    if !a.chain_on() || channel != a.open || from != a.chain.from { return }
+    a.chain.busy = false
+    a.chain.turn += 1
+    for m in got {
+        let have = a.store.message(channel, m.id) is .Some(_)
+        for o in a.chain.old { if o.id == m.id { have = true } }
+        if have { continue }
+        if !m.webhook { a.store.meet(m.author) }
+        a.chain.old.push(Message { guild: a.guild(), ..m.clone() })
+    }
+}
+
+/// Finds the chain again when something changed, and lays its messages out where the other lists beside the
+/// messages have theirs.
+pub fn App.arrange_chain(mut a: App) needs { Meter } {
+    if !(a.panel_now() is .Chain) { return }
+    let w = std.num.max(a.side_box_w(), 60.0)
+    a.chain.desk.lines = rows_of(mut a.widths, shown_text(a.chain.desk.edit), COMPOSE, w)
+    a.chain.box_h = std.num.min(a.chain.desk.lines.len(), 12).to_f32() * LINE + 25.0
+    let held = if a.store.logs.get_view(a.open) is .Some(l) { l.msgs.len() } else { 0 }
+    let now = (a.store.rev, a.store.epoch, held, a.chain.turn)
+    if a.chain.seen == .Some(now) { return }
+    a.chain.seen = .Some(now)
+    // What the list let go of, far from where it is read, stays here.
+    let lost: Vec<Message> = []
+    for m in a.hits {
+        if !(m.delivery is .Sent) || a.store.message(a.open, m.id) is .Some(_) || a.store.is_gone(m.id) || a.chain.away.contains(m.id) { continue }
+        let have = false
+        for o in a.chain.old { if o.id == m.id { have = true } }
+        if !have { lost.push(m.clone()) }
+    }
+    for m in lost { a.chain.old.push(m.clone()) }
+    let k = a.knots()
+    let crowd: Vec<(u64, u64)> = []
+    for i in chain_of(k, a.chain.from, [], true) { count_in(mut crowd, k[i].who) }
+    a.chain.who = crowd
+    let mine = chain_of(k, a.chain.from, a.chain.with, a.chain.all)
+    let all: Vec<Message> = []
+    a.chain.missing = 0
+    for i in mine {
+        if a.store.message(a.open, k[i].id) is .Some(m) { all.push(m.to_owned()) } else { for m in a.chain.old { if m.id == k[i].id { all.push(m.clone()) } } }
+        // The newest gap first: what lies behind it is older.
+        let up = k[i].up
+        if up != 0 && !(a.chain.asked.contains(up)) && !a.store.is_gone(up) && (a.chain.all || a.chain.with.contains(k[i].up_who)) {
+            let have = false
+            for x in k { if x.id == up { have = true } }
+            if !have { a.chain.missing = up }
+        }
+    }
+    a.chain.grew = a.hits.len() > 0 && all.len() > a.hits.len() && all[0].id < a.hits[0].id
+    a.hits = all
+    a.hit_sheets.clear()
+    a.ask_chain()
+}
+
+priv fn count_in(mut all: Vec<(u64, u64)>, who: u64) {
+    for i in 0..all.len() { if all[i].0 == who { all[i] = (who, all[i].1 + 1); return } }
+    all.push((who, 1))
+}
+
+/// Fetches what was answered long ago, a stretch around it at a time.
+priv fn App.ask_chain(mut a: App) {
+    let id = a.chain.missing
+    if id == 0 || a.chain.busy || a.chain.asks == 0 || a.cold { return }
+    a.chain.busy = true
+    a.chain.asks -= 1
+    a.chain.asked.push(id)
+    a.wish(.Ask(Job { tag: .Chain { channel: a.open, from: a.chain.from }, path: "/channels/${a.open}/messages?limit=50&around=$id" }))
+}
+
+/// How message `n` of the chain is laid out: its writer is named when another speaks or after a pause, and what it
+/// answers only when that is not right above it.
+pub fn chain_top(all: Vec<Message>, n: u64) -> (bool, bool) {
+    let quote = if all[n].reply is .Some(q) { n == 0 || q.id != all[n - 1].id } else { false }
+    (n == 0 || quote || !all[n - 1].is_talk() || all[n - 1].author.id != all[n].author.id || all[n].at - all[n - 1].at > PAUSE, quote)
+}
+
+// ---- how it looks ----
+
+pub const CHAIN_W: f32 = 372.0
+const CHAIN_TOP: f32 = 50.0
+/// What is answered, above the words.
+const ANSWER_H: f32 = 30.0
+const SIDE_PAD: f32 = 12.0
+
+/// What has its own line above the messages: that there is more.
+pub fn App.chain_more(a: App) -> f32 { if a.chain.busy || a.chain.missing != 0 { 30.0 } else { 0.0 } }
+
+pub fn App.side_box_w(a: App) -> f32 { a.panel_w() - SIDE_PAD * 2.0 - 14.0 - 76.0 }
+
+priv fn App.field_h(a: App) -> f32 { if a.store.can_send(a.open) { a.chain.box_h + ANSWER_H + if a.chain.desk.files.len() > 0 { 50.0 } else { 0.0 } } else { 46.0 } }
+
+/// The height its messages have.
+pub fn App.chain_room(a: App) -> f32 { std.num.max(a.h - 8.0 - HEAD - CHAIN_TOP - a.field_h() - FOOT - 16.0, 40.0) }
+
+/// Where the caret stands there, in the window.
+pub fn App.side_caret(mut a: App) -> Option<(f32, f32)> needs { Meter } {
+    if !a.chain.desk.on || !a.focused || !(a.over is .None) || !a.beside() { return .None }
+    let text = shown_text(a.chain.desk.edit)
+    let (from, _) = a.chain.desk.edit.span()
+    let caret = if a.chain.desk.edit.draft != "" { from } else { a.chain.desk.edit.at }
+    let row = row_at(a.chain.desk.lines, caret)
+    let r = a.chain.desk.lines[row]
+    let before = part(text, std.num.min(r.from, text.len()), std.num.min(std.num.max(caret, r.from), text.len()))
+    let first = top_line(a.chain.desk.lines, a.chain.desk.edit.at)
+    let x = a.main_x() + a.main_w() - a.panel_w() + SIDE_PAD + 14.0 + a.widths.of(before, COMPOSE, 0)
+    let y = a.h - FOOT - 8.0 - a.chain.box_h + 12.0 + (row - std.num.min(first, row)).to_f32() * LINE
+    .Some((x, y))
+}
+
+pub fn side_box_id() -> ui.Id { ui.key("all").child("main").index(0).child("in").child("panel").index(0).child("in").child("sidefield").index(0).child("in").child("boxhold").index(0).child("box") }
+
+pub fn draw_chain(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let room = a.chain_room()
+    let clip = v.style(ui.Style { clip_children: true })
+    let hold = v.open_stack_at("knots", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: CHAIN_TOP } })
+    v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
+        roll(a, mut v, .Side2, w, room) { mut v => draw_knots(a, s, mut v, w, room) }
+        slider(a, s, mut v, .Side2, w, 4.0, room - 8.0)
+    }
+    v.end(move hold)
+    draw_chain_head(a, s, mut v, w)
+    if a.hints.len() > 0 && a.hint_side { draw_hints(a, s, mut v, SIDE_PAD, CHAIN_TOP + room + 8.0, w - SIDE_PAD * 2.0) }
+    draw_side_field(a, s, mut v, w, CHAIN_TOP + room + 8.0)
+    let _ = h
+}
+
+/// Whose conversation it is. A face that is pale takes part too, but is left out; a click changes that.
+priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
+    say(mut v, s.head("Chain"), 16.0, 3.0, 80.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(21.0), face: FACE_TALL, color: s.text })
+    let x: f32 = 76.0
+    let root = a.find_message(a.chain.from).author.id
+    let left: u64 = 0
+    for p in a.chain.who { if !a.chain.with.contains(p.0) { left += 1 } }
+    let word = if a.chain.all { "Just us" } else { "Everyone" }
+    let ww = if left > 0 { width_of(mut v, word, 12.0, ui.FACE_SEMIBOLD) + 16.0 } else { 0.0 }
+    let fit = std.num.max(((w - 52.0 - ww - x) / 33.0).to_u64(), 1)
+    let shown: u64 = 0
+    // Those who count first, then the others.
+    for lit in [true, false] {
+        for p in a.chain.who {
+            let id = p.0
+            let in_it = a.chain.all || a.chain.with.contains(id)
+            if in_it != lit { continue }
+            shown += 1
+            if shown > fit { continue }
+            let fixed = id == root || id == a.store.me.id
+            let over = on(mut v, "one", id)
+            tap(mut v, "one", id, x, 11.0, 29.0, 29.0, ui.Style { opacity: if lit || over { 1.0 } else { 0.34 } }, .Side(.Face(id))) { mut v =>
+                face(mut v, a, s, "f", 0, a.store.user(id), 0.0, 0.0, 29.0, AVATAR)
+            }
+            if lit { plate(mut v, x, 42.0, 29.0, 2.0, 0.0, s.mark()) }
+            if over {
+                let name = a.store.name_in(a.guild(), id)
+                tip(mut v, s, cut(mut v, if fixed || p.0 == a.store.me.id { "$name · ${p.1}" } else if lit { "Leave $name out · ${p.1}" } else { "Take $name in · ${p.1}" }, 11.5, ui.FACE_MEDIUM, 220.0), std.num.max(x + 14.5, 110.0), 46.0)
+            }
+            x += 33.0
+        }
+    }
+    if ww > 0.0 {
+        tap(mut v, "all", 0, w - 46.0 - ww, 13.0, ww, 25.0, ui.Style { bg: .Some(s.fade(if a.chain.all { s.iris } else { s.text }, if a.chain.all { 0.2 } else { 0.06 })), hover_bg: .Some(s.fade(s.iris, 0.3)) }, .Side(.All)) { mut v =>
+            say(mut v, word, 0.0, 0.0, ww, 25.0, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.dim, mid: true })
+        }
+    }
+    knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "", .Panel(.Chain))
+    plate(mut v, 0.0, CHAIN_TOP - 1.0, w, 1.0, 0.0, s.line)
+}
+
+priv fn knot_reply(a: App, id: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        .Down { button, .. } => if button is .Right { .Send(.More { id, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred }) } else { .Pass }
+        .Wheel { .. } => wheel(.Side2, move ev)
+        _ => .Pass
+    }
+}
+
+priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
+    let up = a.slides[Pane.Side2.ix()]
+    let y = 4.0 + a.chain_more()
+    if a.chain.busy { say(mut v, "Fetching what came before…", 0.0, 4.0, w, 26.0, Pen { size: 12.0, color: s.faint, mid: true }) }
+    else if a.chain.missing != 0 { tap(mut v, "older", 0, w * 0.5 - 70.0, 5.0, 140.0, 24.0, soft(s, 7.0), .Side(.More)) { mut v => say(mut v, "What came before", 0.0, 0.0, 140.0, 24.0, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.link, mid: true }) } }
+    let to = if a.store.can_send(a.open) { a.chain_target() } else { 0 }
+    for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
+        let id = a.hits[i].id
+        let tall = a.hit_sheets[i].h
+        if y + tall > up && y < up + room {
+            let (first, _) = chain_top(a.hits, i)
+            let near = on(mut v, "knot", id) || on(mut v, "go", id)
+            tap_in(mut v, "knot", id, 0.0, y, w, tall, ui.Style { bg: .Some(if id == to { s.fade(s.iris, 0.09) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(if id == to { s.iris } else { s.text }, if id == to { 0.13 } else { 0.04 })) }, .Side(.Pick(id)), { move ev => knot_reply(a, id, move ev) }) { mut v =>
+                if id == to { plate(mut v, 0.0, 0.0, 3.0, tall, 0.0, s.mark()) }
+                draw_sheet(a, s, mut v, a.hit_sheets[i], id, a.hits[i].delivery is .Sending)
+                if first && a.hits[i].is_talk() { face(mut v, a, s, "f", 0, a.hits[i].author, seat(0.0), avatar_top_of(a.hits[i], chain_top(a.hits, i).1), SEAT_W, AVATAR) }
+            }
+            if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, "", .Act { id, act: .Jump { channel: a.open, message: id } }) }
+        }
+        y += tall
+    }
+}
+
+priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
+    let fw = w - SIDE_PAD * 2.0
+    if !a.store.can_send(a.open) {
+        put(mut v, "sideshut", 0, SIDE_PAD, y, fw, 46.0, ui.Style { bg: .Some(s.card) }) { mut v => icon(mut v, "i", 0, .Lock, 14.0, 14.0, 18.0, s.faint); say(mut v, "You may read here, but not write", 40.0, 0.0, fw, 46.0, Pen { size: 13.0, color: s.faint }) }
+        return
+    }
+    let d = a.chain.desk.on
+    put(mut v, "sidefield", 0, SIDE_PAD, y, fw, a.field_h(), ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(if d { s.fade(s.iris, 0.45) } else { s.card }) }) { mut v =>
+        let to = a.chain_target()
+        let m = a.find_message(to)
+        let own = m.author.id == a.store.me.id
+        icon(mut v, "to", 0, .Reply, 12.0, 8.0, 14.0, s.iris)
+        let known = a.store.name_in(a.guild(), m.author.id)
+        let name = cut(mut v, if own { "yourself" } else if known == "unknown" { m.author.shown() } else { known }, 12.0, ui.FACE_SEMIBOLD, 130.0)
+        tell_line(mut v, a, name, 32.0, 0.0, 150.0, ANSWER_H, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.text })
+        let x = 40.0 + width_of(mut v, name, 12.0, ui.FACE_SEMIBOLD)
+        let said = flat_text(a.store, a.guild(), m.text)
+        let picked = a.chain.answer != 0 && !a.chain.kept
+        let short = cut(mut v, said, 12.0, 0, fw - x - if picked { 72.0 } else { 42.0 })
+        tell_line(mut v, a, short, x, 0.0, fw - x, ANSWER_H, Pen { size: 12.0, color: s.faint })
+        if picked { knob(mut v, s, "unpick", .Cross, fw - 62.0, 2.0, 26.0, false, "Answer the last again", .Side(.Unpick)) }
+        if !own { knob(mut v, s, "ring", if a.chain.ping { .Bell } else { .BellOff }, fw - 33.0, 2.0, 26.0, a.chain.ping, if a.chain.ping { "Pings" } else { "No ping" }, .Side(.Ping)) }
+        plate(mut v, 0.0, ANSWER_H - 1.0, fw, 1.0, 0.0, s.line)
+        let top = ANSWER_H
+        if a.chain.desk.files.len() > 0 { draw_files(a, s, mut v, a.chain.desk.files, a.chain.desk.veils, true, top, fw); top += 50.0 }
+        draw_box(a, s, mut v, a.chain.desk.edit, a.chain.desk.lines, a.chain.desk.stands, d, true, 14.0, top, a.side_box_w() + 8.0, a.chain.box_h, if own { "Go on" } else { "Answer $name" })
+        let low = top + a.chain.box_h - 41.0
+        knob(mut v, s, "smile", .Smile, fw - 77.0, low, 36.0, a.over is .Emoji { .. } && a.beside(), "", .Side(.Tray))
+        let ready = std.text.trim(a.chain.desk.edit.text) != "" || a.chain.desk.files.len() > 0
+        tap(mut v, "send", 0, fw - 41.0, low, 36.0, 36.0, ui.Style { bg: .Some(if ready { s.iris } else { ui.Color.clear() }), hover_bg: .Some(if ready { mix(s.iris, s.text, 0.2) } else { ui.Color.clear() }) }, .Side(.Send)) { mut v => icon(mut v, "i", 0, .Send, 8.0, 8.0, 20.0, if ready { s.back } else { s.faint }) }
+    }
+}

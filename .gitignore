@@ -1,0 +1,11 @@
+.blood/
+/build/
+__pycache__/
+*.o
+/pkg/ui/linux/third_party/wgpu/
+/helpers/av/.build/
+/helpers/av/third_party/
+/helpers/sticker/third_party/
+dist/
+/shots/
+/.libs/

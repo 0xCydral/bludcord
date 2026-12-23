@@ -1,0 +1,232 @@
+# Tests and builds bludcord. A push builds for Linux; the other systems, whose machines cost more of the
+# account's minutes, are built for a release, or when asked for by hand. A tag vX.Y.Z makes the release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      system:
+        description: Which systems
+        type: choice
+        options: [all, linux, macos, windows]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.system }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  LLVM: 21.1.8
+
+jobs:
+  linux:
+    if: github.event_name != 'workflow_dispatch' || inputs.system == 'all' || inputs.system == 'linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { BLOOD_CC: clang-20 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/blood
+      - name: What it is built with
+        run: sudo tools/release/linux-packages.sh
+      - name: The libraries that are linked in
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: libs
+        with:
+          path: .libs/out
+          key: linux-${{ hashFiles('tools/release/linux-libs.sh') }}
+      - if: steps.libs.outputs.cache-hit != 'true'
+        run: tools/release/linux-libs.sh
+      # Kept at once: it takes long to make, and what is wrong further down has nothing to do with it.
+      - if: steps.libs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .libs/out
+          key: linux-${{ hashFiles('tools/release/linux-libs.sh') }}
+      - name: What is fetched for the helpers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            helpers/sticker/third_party
+            helpers/av/third_party
+            pkg/ui/linux/third_party/wgpu
+          key: helpers-${{ hashFiles('build.sh', 'helpers/*/build.sh') }}
+      - run: tools/release/linux.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: bludcord-linux, path: dist/*.tar.gz, retention-days: 7, compression-level: 0 }
+
+  tests:
+    if: github.event_name != 'workflow_dispatch' || inputs.system == 'all' || inputs.system == 'linux'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env: { BLOOD_CC: clang-20 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/blood
+      - run: sudo tools/release/linux-packages.sh
+      - run: ./build.sh --fetch
+      - run: blood test .
+
+  # What will be downloaded, on a machine that has nothing else of ours, in parts that run side by side.
+  linux-tried:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [names phone stickers day, left page gone files pictures, acts wrong chain, shaky bot plays bots keeper]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: bludcord-linux }
+      - name: What a desktop has, and what the runs need
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libwayland-client0 libxkbcommon0 libxcb1 libxcb-randr0 libfreetype6 libharfbuzz0b libfontconfig1 \
+            libdbus-1-3 libpulse0 libpipewire-0.3-0t64 libsystemd0 mesa-vulkan-drivers xvfb fonts-noto-color-emoji fonts-dejavu-core imagemagick zbar-tools ffmpeg >/dev/null
+          # Ubuntu's ImageMagick has a program for each thing it does instead of one for all.
+          command -v magick >/dev/null || printf '#!/bin/sh\nif [ "$1" = compare ]; then exec "$@"; fi\nexec convert "$@"\n' | sudo install -m 755 /dev/stdin /usr/local/bin/magick
+          tar -xzf bludcord-*-linux-x86_64.tar.gz && mkdir shots
+      - name: End to end
+        # There is no graphics card, so everything gets more time.
+        env: { SLOW: "2.5", PART: "${{ matrix.part }}" }
+        run: xvfb-run -a python3 -B tools/end_to_end.py bludcord/bludcord "shots/${PART%% *}" $PART
+      - name: Look at it
+        if: startsWith(matrix.part, 'names')
+        run: xvfb-run -a bludcord/bludcord --demo --play tools/release/look.play
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: "shots-linux-${{ strategy.job-index }}", path: shots, if-no-files-found: ignore, retention-days: 7 }
+
+  macos:
+    if: startsWith(github.ref, 'refs/tags/') || inputs.system == 'all' || inputs.system == 'macos'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/blood
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q meson ninja
+      - run: ./build.sh
+      - name: The app
+        run: |
+          version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"/\1/p' apps/bludcord/errands/wire.blood)
+          tools/release/macos.sh "$version"
+          ditto -c -k --keepParent dist/bludcord.app "dist/bludcord-$version-macos-arm64.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: bludcord-macos, path: dist/*.zip, retention-days: 7, compression-level: 0 }
+      - name: Look at it
+        run: |
+          mkdir -p shots
+          perl -e 'alarm 90; exec @ARGV' dist/bludcord.app/Contents/MacOS/bludcord --demo --play tools/release/look.play
+      - name: Tests
+        run: blood test .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: shots-macos, path: shots, if-no-files-found: ignore, retention-days: 7 }
+
+  # There is no Blood for Windows yet, so Linux writes the code and Windows compiles it.
+  windows-code:
+    if: startsWith(github.ref, 'refs/tags/') || inputs.system == 'all' || inputs.system == 'windows'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/blood
+      - run: blood pkg fetch
+      - run: blood build --release bludcord.main --emit-ir --target x86_64-pc-windows-msvc -o ir
+      - run: tar -c ir | zstd -9 -T0 -o ir.tar.zst
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: windows-code, path: ir.tar.zst, retention-days: 1, compression-level: 0 }
+
+  windows:
+    needs: windows-code
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run: { shell: bash }
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: windows-code }
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: llvm
+        with:
+          path: C:\llvm
+          key: llvm-${{ env.LLVM }}-3
+      - name: LLVM
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/llvm.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM/clang+llvm-$LLVM-x86_64-pc-windows-msvc.tar.xz"
+          mkdir -p /c/llvm/bin /c/llvm/lib/clang
+          cd "$RUNNER_TEMP"
+          7z x -y llvm.tar.xz >/dev/null && 7z x -y llvm.tar "*/bin/clang.exe" "*/bin/lld-link.exe" "*/bin/llvm-rc.exe" "*/lib/clang/*" >/dev/null
+          cp -r clang+llvm-*/bin/. /c/llvm/bin/ && cp -r clang+llvm-*/lib/clang/. /c/llvm/lib/clang/
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.llvm.outputs.cache-hit != 'true'
+        with:
+          path: C:\llvm
+          key: llvm-${{ env.LLVM }}-3
+      - run: echo 'C:\llvm\bin' >> "$GITHUB_PATH"
+      - name: Compile and link
+        run: |
+          zstd -dc ir.tar.zst | tar -x
+          version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"/\1/p' apps/bludcord/errands/wire.blood | tr -d '\r')
+          python tools/release/windows.py ir dist/bludcord/bludcord.exe "$version"
+          pip install -q --disable-pip-version-check meson==1.9.1 ninja==1.13.0
+          python tools/release/windows_sticker.py dist/bludcord
+          cp -r assets/fonts dist/bludcord/fonts
+          cp LICENSE dist/bludcord/licenses/bludcord.txt
+          cp pkg/LICENSE dist/bludcord/licenses/blood.txt
+          cp pkg/THIRD-PARTY-NOTICES.md dist/bludcord/licenses/blood-third-party.txt
+          cp pkg/UNICODE-LICENSE.txt dist/bludcord/licenses/
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: cd dist && 7z a -tzip "bludcord-$VERSION-windows-x86_64.zip" bludcord >/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: bludcord-windows, path: dist/*.zip, retention-days: 7, compression-level: 0 }
+      - name: Look at it
+        run: |
+          mkdir -p shots
+          timeout 120 dist/bludcord/bludcord.exe --demo --play tools/release/look.play
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: shots-windows, path: shots, if-no-files-found: ignore, retention-days: 7 }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [linux, linux-tried, tests, macos, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { pattern: bludcord-*, path: out, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"/\1/p' apps/bludcord/errands/wire.blood)
+          [ "v$version" = "$TAG" ] || { echo "::error::the program says $version, the tag $TAG"; exit 1; }
+          cd out && ls -l
+          [ "$(ls | wc -l)" = 3 ]
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "bludcord $version" --notes-file ../tools/release/NOTES.md *

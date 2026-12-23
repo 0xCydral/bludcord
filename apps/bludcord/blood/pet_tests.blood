@@ -1,0 +1,93 @@
+/// The drop: that it keeps together, comes to rest and loses nothing.
+namespace bludcord
+
+priv fn run_for(mut p: Pet, seconds: f32) { let left = seconds; while left > 0.0 { p.run(0.016); left -= 0.016 } }
+
+/// The box around the drop itself: left, top, right, bottom.
+priv fn reach(p: Pet) -> (f32, f32, f32, f32) {
+    let a: f32 = 1.0e6; let b: f32 = 1.0e6; let c: f32 = -1.0e6; let d: f32 = -1.0e6
+    for i in 0..p.d.px.len() { a = std.num.min(a, p.d.px[i]); b = std.num.min(b, p.d.py[i]); c = std.num.max(c, p.d.px[i]); d = std.num.max(d, p.d.py[i]) }
+    (a, b, c, d)
+}
+
+test "it lands, loses beads, gets them back, and comes to rest where it belongs" {
+    let p = Pet {}
+    p.stand(600.0, 300.0, 46.0, 300.0)
+    run_for(mut p, 0.2)
+    assert !p.stuck
+    let most: u64 = 0
+    for _ in 0..60 { p.run(0.016); most = std.num.max(most, p.d.beads.len()) }
+    assert most >= 3
+    run_for(mut p, 9.0)
+    assert p.stuck && p.rest && p.d.beads.len() == 0 && (p.d.x - 600.0).abs() < 1.5 && (p.d.full - 1.0).abs() < 0.01
+    let (a, _, c, d) = reach(p)
+    assert (600.0 - a - (c - 600.0)).abs() < 4.0 && d <= 300.0 && d > 294.0
+}
+
+test "however it is thrown about, nothing of it trails behind" {
+    let p = Pet {}
+    p.stand(600.0, 300.0, 46.0, 0.0)
+    run_for(mut p, 0.5)
+    let (a0, b0, c0, d0) = reach(p)
+    p.touch(.Down { x: 600.0, y: 260.0 })
+    let long: f32 = 0.0
+    for k in 0..90 {
+        let t = k.to_f32() * 0.016
+        p.watch(600.0 + 260.0 * std.f32.sin(t * 9.0), 160.0 + 90.0 * std.f32.cos(t * 13.0))
+        p.run(0.016)
+        for i in 0..p.d.px.len() { let dx = p.d.px[i] - p.d.x; let dy = p.d.py[i] - p.d.y; long = std.num.max(long, std.f32.sqrt(dx * dx + dy * dy)) }
+    }
+    p.touch(.Up)
+    for _ in 0..120 { p.run(0.016); let (_, b, _, _) = reach(p); long = std.num.max(long, p.d.y - b) }
+    // At rest the tip is 1.7 radii above the middle; it never gets as far as 3.
+    assert long < 46.0 * 2.8 && d0 - b0 > c0 - a0
+    run_for(mut p, 12.0)
+    assert (p.d.x - 600.0).abs() < 1.5 && p.rest
+}
+
+test "held up for long it drips" {
+    let p = Pet {}
+    p.stand(600.0, 300.0, 46.0, 0.0)
+    p.touch(.Down { x: 600.0, y: 260.0 })
+    p.watch(600.0, 120.0)
+    run_for(mut p, 1.0)
+    assert !p.stuck
+    run_for(mut p, 3.0)
+    assert p.d.beads.len() > 0
+}
+
+test "its picture has it, its face and nothing at the corners, however it moves" {
+    let p = Pet {}
+    let w = Wet {}
+    p.stand(600.0, 300.0, 46.0, 300.0)
+    for k in 0..200 {
+        p.run(0.016)
+        if k % 20 != 0 { continue }
+        for scale in [1.0f32, 1.5, 2.0] {
+            w.paint(p.coat, p.look(hue(0xe0213d), hue(0)), p.room(), scale)
+            assert w.rgba.len() == w.w * w.h * 4 && w.at.x <= p.room().x && w.at.right() >= p.room().right() && w.at.bottom() >= p.room().bottom()
+            // In the middle of the body it is solid and red.
+            let o = ((((p.d.y - w.at.y) * scale).to_u64()) * w.w + ((p.d.x - w.at.x) * scale).to_u64()) * 4
+            assert w.rgba[o + 3] == 255 && w.rgba[o] > 90 && w.rgba[o] > w.rgba[o + 1]
+            assert w.rgba[3] == 0
+        }
+    }
+}
+
+test "eyes are dark, and shut ones take less of the face" {
+    let dark: Vec<u64> = []
+    for shut in [false, true] {
+        let p = Pet {}
+        p.stand(100.0, 150.0, 46.0, 0.0)
+        for _ in 0..90 { p.run(0.016) }
+        let w = Wet {}
+        let l = p.look(hue(0xe0213d), hue(0))
+        l.eyes = if shut { .Shut } else { .Open }
+        l.open = 1.0
+        w.paint(p.coat, l, p.room(), 2.0)
+        let n: u64 = 0
+        for i in 0..w.w * w.h { if w.rgba[i * 4 + 3] == 255 && w.rgba[i * 4] < 40 { n += 1 } }
+        dark.push(n)
+    }
+    assert dark[1] > 20 && dark[0] > dark[1]
+}

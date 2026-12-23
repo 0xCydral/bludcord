@@ -1,0 +1,400 @@
+/// What lies over the window: going somewhere by name, emoji, menus, people, pictures, settings,
+/// questions. And the door, before anyone is signed in.
+namespace bludcord
+
+pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
+    if a.over is .None { return }
+    // Everything behind goes darker for what wants all attention, and a click beside it closes it.
+    let seen = a.looking()
+    let heavy = a.under || seen is .Some(_) || a.over is .Quick | .Film | .View { .. } | .Settings | .Ask { .. } | .Form || (a.over is .Shelf && a.tray_now() is .None)
+    let deep: f32 = if seen is .Some(_) || a.over is .Film { 0.88 } else { 0.55 }
+    let veil = v.style(ui.Style { overlay: true, bg: .Some(if heavy { if s.office && deep < 0.8 { fade(hue(0x000000), if a.over is .Quick { 0.0 } else { 0.4 }) } else { s.fade(hue(0x08070d), deep) } } else { ui.Color.clear() }), fade_enter: heavy })
+    v.stack("over", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: veil }) { mut v =>
+        tap(mut v, "beside", 0, 0.0, 0.0, a.w, a.h, ui.Style { cursor: .Some(.Default) }, .Close) { mut _ => }
+        if a.tray_now() is .Some(_) { draw_reach(a, s, mut v) }
+        // A second click on the plus picks files at once.
+        if a.plus && a.over is .Menu { .. } { tap(mut v, "again", 0, a.main_x() + a.plus_x(), 8.0 + a.log_top() + a.log_h + a.compose_more() + a.box_h - 41.0, 36.0, 36.0, ui.Style {}, .Do(.Files)) { mut _ => } }
+        // What was opened from a shelf stands before it.
+        if a.under && a.over is .Menu { .. } | .Ask { .. } { draw_shelf(a, s, mut v); tap(mut v, "above", 0, 0.0, 0.0, a.w, a.h, ui.Style { bg: .Some(s.fade(hue(0x08070d), 0.25)), cursor: .Some(.Default) }, .Close) { mut _ => } }
+        if a.over is .Menu { .. } { if seen is .Some(look) { draw_view(a, s, mut v, look.0, look.1); tap(mut v, "above", 0, 0.0, 0.0, a.w, a.h, ui.Style { cursor: .Some(.Default) }, .Close) { mut _ => } } }
+        match a.over {
+            .Quick => draw_quick(a, s, mut v)
+            .Emoji { .. } => draw_emoji(a, s, mut v)
+            .Menu { x, y, items } => draw_menu(a, s, mut v, x, y, items)
+            .Card { user, x, y } => draw_card(a, s, mut v, user, x, y)
+            .View { shots, at } => draw_view(a, s, mut v, shots, at)
+            .Film => draw_film(a, s, mut v)
+            .Settings => draw_settings(a, s, mut v)
+            .Ask { title, text, yes, then } => draw_ask(a, s, mut v, title, text, yes, then)
+            .Form => draw_form(a, s, mut v)
+            .Shelf => draw_shelf(a, s, mut v)
+            .None => {}
+        }
+        draw_keys(a, mut v)
+    }
+    let view = a.over is .View { .. }
+    v.on_input({ move ev => match ev.kind { .Down { button, .. } => if button is .Right { ui.Reply<Msg>.Send(if view { .ViewMenu { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred } } else { .Close }) } else { .Pass }, .Wheel { .. } => .Take, _ => .Pass } })
+}
+
+/// The look of everything that floats.
+pub fn sheet_style(s: Skin, radius: f32) -> ui.Style {
+    if s.office { return ui.Style { bg: .Some(s.card), radius: std.num.min(radius, 8.0), border_w: 1.0, border: .Some(hue(0xe0e0e0)), shadow_blur: 28.0, shadow_dy: 14.0, shadow_alpha: 0.24, fade_enter: true, clip_children: true, cursor: .Some(.Default) } }
+    ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(s.faint), fade_enter: true, clip_children: true, cursor: .Some(.Default) }
+}
+
+priv fn still(move ev: ui.InputEvent) -> ui.Reply<Msg> { let _ = ev; .Pass }
+
+/// Room that swallows clicks, so they do not reach what closes it.
+@inline
+pub fn floating(mut v: ui.View<Msg>, s: Skin, key: str, x: f32, y: f32, w: f32, h: f32, radius: f32, hear: |move ui.InputEvent| -> ui.Reply<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.open_stack_at(key, 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let st = v.style(sheet_style(s, radius))
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: st })
+    v.on_click(.Frame)
+    body(mut v)
+    v.end(move g)
+    v.on_input({ move ev => hear(move ev) })
+    v.end(move hold)
+}
+
+priv fn draw_quick(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let w = std.num.min(if s.office { 480.0 } else { 560.0 }, a.w - 40.0)
+    let rows = std.num.min(a.leads.len().to_f32() * 44.0, 396.0)
+    let h = 68.0 + std.num.max(rows, 44.0) + 8.0
+    floating(mut v, s, "quick", (a.w - w) * 0.5, if s.office { 2.0 } else { a.h * 0.16 }, w, h, 16.0, { move ev => wheel(.Quick, move ev) }) { mut v =>
+        line_field(mut v, s, "query", .Search, "Where to?", a.query, 12.0, 12.0, w - 24.0, 44.0, { move t => Msg.Quick(move t) })
+        if a.leads.len() == 0 { say(mut v, "Nothing by that name", 0.0, 64.0, w, 44.0, Pen { size: 13.5, color: s.faint, mid: true }) }
+        let hold = v.open_stack_at("leads", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: 64.0 } })
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: rows }, style: clip }) { mut v => roll(a, mut v, .Quick, w, rows) { mut v =>
+            for i in 0..a.leads.len() {
+                let y = i.to_f32() * 44.0
+                if y < a.slides[Pane.Quick.ix()] - 44.0 || y > a.slides[Pane.Quick.ix()] + 396.0 { continue }
+                let k = a.leads[i].clone()
+                tap(mut v, "lead", i, 8.0, y, w - 16.0, 42.0, ui.Style { radius: if s.office { 4.0 } else { 10.0 }, bg: .Some(if i == a.lead_at { if s.office { hue(0xf0f0f0) } else { s.fade(s.iris, 0.22) } } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.iris, 0.14)) }, .QuickTake { n: i }) { mut v =>
+                    match k.what {
+                        .Channel(id) => {
+                            let dm = if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Dm && c.people.len() > 0 { c.people[0] } else { 0 } } else { 0 }
+                            if dm != 0 { face(mut v, a, s, "f", 0, a.store.user(dm), 10.0, 7.0, 28.0, AVATAR) } else { icon(mut v, "f", 0, channel_icon(a, id), 14.0, 11.0, 20.0, s.faint) }
+                        }
+                        .Guild(id) => {
+                            let art = if a.store.guilds.get_view(id) is .Some(g) { g.icon.clone() } else { "" }
+                            let shown = if art != "" { picture(mut v, a, "f", 0, server_pic(a, id, art), 10.0, 7.0, 28.0, 28.0, 9.0) } else { false }
+                            if !shown { plate(mut v, 10.0, 7.0, 28.0, 28.0, 9.0, s.raise); say(mut v, initials(k.label), 10.0, 7.0, 28.0, 28.0, Pen { size: 10.5, face: ui.FACE_BOLD, color: s.text, mid: true }) }
+                        }
+                        .User(id) => face(mut v, a, s, "f", 0, a.store.user(id), 10.0, 7.0, 28.0, AVATAR)
+                    }
+                    let label = cut(mut v, k.label, 14.5, if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, w * 0.58)
+                    tell_line(mut v, a, label, 50.0, 0.0, w * 0.6, 42.0, Pen { size: 14.5, face: if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, color: s.text })
+                    let note = cut(mut v, k.note, 12.5, 0, w * 0.28)
+                    tell_line(mut v, a, note, w * 0.66, 0.0, w * 0.34 - 32.0, 42.0, Pen { size: 12.5, color: s.faint, end: true })
+                }
+            }
+        } }
+        v.end(move hold)
+    }
+}
+
+pub fn named_emoji_of(e: Emoji) -> str {
+    if e.id != 0 { return ":${e.name}:" }
+    let out = ""
+    let want = std.bytes.of_str(e.name)
+    each_emoji { _, glyph, names, _ => if out == "" && glyph == want { let n = names; let k: u64 = 0; while k < n.len() && n[k] != ' ' { k += 1 }; for b in n[0..k] { std.text.push_byte(mut out, b) } } }
+    ":$out:"
+}
+
+priv fn draw_menu(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, items: Vec<Item>) {
+    floating(mut v, s, "menu", x, y, 240.0, items.len().to_f32() * 34.0 + 12.0, 13.0, { move ev => still(move ev) }) { mut v =>
+        for i in 0..items.len() {
+            let k = items[i].clone()
+            let c = if k.hot { s.love } else { s.text }
+            tap(mut v, "item", i, 6.0, 6.0 + i.to_f32() * 34.0, 228.0, 34.0, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(if k.hot { s.love } else { s.iris }, 0.2)) }, .Do(k.deed.clone())) { mut v =>
+                icon(mut v, "i", 0, k.icon, 9.0, 8.5, 17.0, if k.hot { s.love } else { s.dim })
+                let label = cut(mut v, k.label, 13.5, ui.FACE_MEDIUM, 162.0)
+                tell_line(mut v, a, label, 38.0, 0.0, 185.0, 34.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: c })
+                if k.deed is .More(_) { icon(mut v, "more", 0, .Right, 206.0, 10.0, 14.0, s.faint) }
+            }
+        }
+    }
+}
+
+priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f32) {
+    let u = a.store.user(user)
+    let g = a.guild()
+    let mine = user == a.store.me.id
+    let info = a.profiles.get_cloned(user) ?? Profile {}
+    let p = a.store.presence(user)
+    let st = if mine { Status.of(a.store.status) } else { p.status }
+    let roles: Vec<Role> = []
+    if a.store.member(g, user) is .Some(m) { if a.store.guilds.get_view(g) is .Some(gd) { for r in m.roles { if gd.role(r) is .Some(k) { roles.push(k) } } } }
+    let tint = if info.accent != 0 { hue(info.accent) } else { s.person(user) }
+    let bio: Vec<str> = wrap_plain(mut v, flat_text(a.store, g, info.bio), 13.0, 270.0, 4)
+    let shown_roles = std.num.min(roles.len(), 8)
+    let role_rows = place_roles(mut v, a, s, roles, shown_roles, -1.0)
+    let common = info.guilds.len() + info.friends.len()
+    let note = if mine { a.own_status.clone() } else { a.notes.get_cloned(user) ?? "" }
+    let extra = (if common > 0 && !mine { 26.0 } else { 0.0 }) + if note != "" { 26.0 } else { 0.0 } + if mine { 44.0 } else { 0.0 }
+    let h = 188.0 + extra + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 19.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
+    floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), 306.0, h, 17.0, { move ev => still(move ev) }) { mut v =>
+        plate(mut v, 0.0, 0.0, 306.0, 66.0, 0.0, mix(s.card, tint, 0.55))
+        plate(mut v, 14.0, 26.0, 80.0, 80.0, 40.0, s.card)
+        face(mut v, a, s, "f", 0, u, 18.0, 30.0, 72.0, 72.0)
+        if !(st is .Offline | .Hidden) || mine { status_dot(mut v, s, "dot", 0, st, 68.0, 80.0, 23.0, s.card) }
+        let cy: f32 = 110.0
+        let name = cut(mut v, a.store.name_in(g, user), 19.0, ui.FACE_BOLD, 270.0 - tag_room(mut v, u.tag))
+        let after = 18.0 + width_of(mut v, name, 19.0, ui.FACE_BOLD)
+        draw_tag(a, s, mut v, u.tag, after, cy, 27.0)
+        let c = a.store.color_in(g, user)
+        tell_line(mut v, a, name, 18.0, cy, 270.0, 27.0, Pen { size: 19.0, face: ui.FACE_BOLD, color: if c != 0 { s.named(c) } else { s.text } })
+        let called = cut(mut v, "${u.name}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 12.5, 0, 270.0)
+        tell_line(mut v, a, called, 18.0, cy + 26.0, 270.0, 18.0, Pen { size: 12.5, color: s.dim })
+        say(mut v, "since ${date_of(made_at(user), a.zone)}", 18.0, cy + 44.0, 270.0, 17.0, Pen { size: 11.0, color: s.faint })
+        cy += 72.0
+        if p.doing != "" { let t = cut(mut v, p.doing, 13.0, ui.FACE_MEDIUM, 270.0); tell_line(mut v, a, t, 18.0, cy, 270.0, 20.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.foam }); cy += 24.0 }
+        if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 274.0, 19.0, Pen { size: 13.0, color: s.text }); cy += 19.0 }; cy += 12.0 }
+        if role_rows > 0.0 { let _ = place_roles(mut v, a, s, roles, shown_roles, cy); cy += role_rows + 12.0 }
+        if common > 0 && !mine {
+            let gs = info.guilds.len()
+            let fs = info.friends.len()
+            let text = "${if gs > 0 { "$gs server${if gs == 1 { "" } else { "s" }}" } else { "" }}${if gs > 0 && fs > 0 { " and " } else { "" }}${if fs > 0 { "$fs friend${if fs == 1 { "" } else { "s" }}" } else { "" }} in common"
+            tap(mut v, "common", 0, 10.0, cy - 4.0, 286.0, 26.0, soft(s, 8.0), .Do(.List(.Shared { user }))) { mut v =>
+                icon(mut v, "i", 0, .Friends, 8.0, 5.0, 16.0, s.dim)
+                say(mut v, text, 31.0, 0.0, 240.0, 26.0, Pen { size: 12.5, color: s.dim })
+            }
+            cy += 26.0
+        }
+        if note != "" {
+            tap(mut v, "note", 0, 10.0, cy - 4.0, 286.0, 26.0, soft(s, 8.0), .Do(.Fill(if mine { .Status } else { .Note { user } }))) { mut v =>
+                icon(mut v, "i", 0, if mine { .Chat } else { .Edit }, 8.0, 5.0, 16.0, s.gold)
+                let t = cut(mut v, note, 12.5, 0, 236.0)
+                tell_line(mut v, a, t, 31.0, 0.0, 240.0, 26.0, Pen { size: 12.5, color: s.dim })
+            }
+            cy += 26.0
+        }
+        if mine {
+            word_button(mut v, s, "edit", 0, "Edit profile", 14.0, h - 94.0, 136.0, 36.0, s.raise, s.text, .Do(.Fill(.Myself)))
+            word_button(mut v, s, "say", 0, if note == "" { "Set a status" } else { "Change status" }, 156.0, h - 94.0, 136.0, 36.0, s.raise, s.text, .Do(.Fill(.Status)))
+            let all: [(str, str); 4] = [("online", "Online"), ("idle", "Idle"), ("dnd", "Do not disturb"), ("invisible", "Invisible")]
+            for i in 0..4 {
+                let (wire, label) = all[i]
+                let bx = 14.0 + i.to_f32() * 70.0
+                let lit = a.store.status == wire
+                tap(mut v, "status", i, bx, h - 50.0, 66.0, 36.0, ui.Style { radius: 11.0, bg: .Some(if lit { s.fade(s.iris, 0.24) } else { s.raise }), hover_bg: .Some(if lit { s.fade(s.iris, 0.3) } else { mix(s.raise, s.text, 0.12) }) }, .Status(wire.clone())) { mut v => status_dot(mut v, s, "d", 0, Status.of(wire), 23.0, 8.0, 20.0, if lit { mix(s.card, s.iris, 0.24) } else { s.raise }) }
+                if on(mut v, "status", i) { tip(mut v, s, label, bx + 33.0, h - 82.0) }
+            }
+        } else {
+            word_button(mut v, s, "talk", 0, "Message", 14.0, h - 50.0, 230.0, 36.0, s.iris, s.back, .Do(.Talk { user }))
+            tap(mut v, "more", 0, 252.0, h - 50.0, 40.0, 36.0, ui.Style { radius: 11.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.12)) }, .MenuAt { what: .User(user), x: x + 252.0, y: y + h - 10.0 }) { mut v => icon(mut v, "i", 0, .Dots, 10.0, 8.0, 20.0, s.text) }
+        }
+    }
+}
+
+/// The roles as little plates in rows from `y`; below zero it only measures. Tells the height.
+priv fn place_roles(mut v: ui.View<Msg>, a: App, s: Skin, roles: Vec<Role>, most: u64, y: f32) -> f32 {
+    if most == 0 { return 0.0 }
+    let x: f32 = 18.0
+    let row: f32 = 0.0
+    for i in 0..most {
+        let r = roles[i].clone()
+        let name = cut(mut v, r.name, 12.0, ui.FACE_MEDIUM, 150.0)
+        let w = width_of(mut v, name, 12.0, ui.FACE_MEDIUM) + 29.0
+        if x + w > 292.0 { x = 18.0; row += 28.0 }
+        if y >= 0.0 {
+            plate(mut v, x, y + row, w, 24.0, 8.0, s.raise)
+            plate(mut v, x + 8.0, y + row + 7.5, 9.0, 9.0, 4.5, if r.color != 0 { hue(r.color) } else { s.faint })
+            tell_line(mut v, a, name, x + 22.0, y + row, w, 24.0, Pen { size: 12.0, face: ui.FACE_MEDIUM, color: s.text })
+        }
+        x += w + 5.0
+    }
+    row + 24.0
+}
+
+/// Breaks plain text at spaces into at most `most` lines.
+pub fn wrap_plain(mut v: ui.View<Msg>, text: str, size: f32, w: f32, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let line = ""
+    for word in text.split_whitespace() {
+        let next = if line == "" { word.clone() } else { "$line $word" }
+        if width_of(mut v, next, size, 0) <= w { line = next; continue }
+        if out.len() + 1 >= most { out.push(cut(mut v, "$next…", size, 0, w)); return out }
+        if line != "" { out.push(line) }
+        line = cut(mut v, word, size, 0, w)
+    }
+    if line != "" { out.push(line) }
+    out
+}
+
+priv fn draw_view(a: App, s: Skin, mut v: ui.View<Msg>, shots: Vec<Still>, at: u64) {
+    let k = shots[at].clone()
+    let (w, h) = view_size(a, k)
+    let x = (a.w - w) * 0.5
+    let y = (a.h - h) * 0.5 - 16.0
+    tap(mut v, "shot", 0, x, y, w, h, ui.Style { radius: 12.0, bg: .Some(s.ground), clip_children: true }, .Browse(k.web.clone())) { mut v =>
+        if !picture(mut v, a, "large", 0, view_pic(a, k), 0.0, 0.0, w, h, 12.0) {
+            // The small one stands in until the large one is here.
+            say(mut v, "Fetching…", 0.0, 0.0, w, h, Pen { size: 13.0, color: s.faint, mid: true })
+        }
+        let film = a.film_in_view(k)
+        if film != "" { draw_clip(a, mut v, 1, film, true, k.film != "", 0.0, 0.0, w, h, 12.0) }
+    }
+    let white = hue(0xf2f0fa)
+    say(mut v, "${k.name}${if shots.len() > 1 { "   ${at + 1} of ${shots.len()}" } else { "" }}", 0.0, y + h + 10.0, a.w, 24.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.fade(white, 0.8), mid: true })
+    if shots.len() > 1 {
+        round_knob(mut v, s, "prev", .Left, 26.0, a.h * 0.5 - 24.0, .Turn { by: -1 })
+        round_knob(mut v, s, "next", .Right, a.w - 74.0, a.h * 0.5 - 24.0, .Turn { by: 1 })
+    }
+    round_knob(mut v, s, "shut", .Cross, a.w - 74.0, 26.0, .Close)
+    round_knob(mut v, s, "keep", .Download, a.w - 130.0, 26.0, .Act { id: 0, act: .Copy(k.web.clone()) })
+    if a.over is .Menu { .. } { return }
+    if on(mut v, "keep", 0) { tip(mut v, s, "Copy the address", a.w - 106.0, 80.0) }
+    if on(mut v, "shot", 0) { tip(mut v, s, "Open in the browser", a.w * 0.5, y + 14.0) }
+}
+
+pub fn round_knob(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, x: f32, y: f32, move msg: Msg) {
+    let white = hue(0xf2f0fa)
+    let _ = s
+    tap(mut v, key, 0, x, y, 48.0, 48.0, ui.Style { radius: 24.0, bg: .Some(s.fade(white, 0.1)), hover_bg: .Some(s.fade(white, 0.22)) }, move msg) { mut v => icon(mut v, "i", 0, i, 12.0, 12.0, 24.0, white) }
+}
+
+priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let w = std.num.min(640.0, a.w - 40.0)
+    let h = std.num.min(470.0, a.h - if s.office { 2.0 } else { 40.0 })
+    floating(mut v, s, "settings", (a.w - w) * 0.5, (a.h - h) * 0.5, w, h, 0.0, { move ev => still(move ev) }) { mut v =>
+        say(mut v, s.head("Settings"), 24.0, 14.0, 200.0, 36.0, Pen { size: s.head_size(28.0), face: FACE_TALL, color: s.text })
+        knob(mut v, s, "shut", .Cross, w - 50.0, 13.0, 36.0, false, "", .Close)
+        // The looks, each as a small picture of itself.
+        let k = (w - 48.0 - 40.0) / 5.0
+        for i in 0..5 {
+            let n = i.to_u8()
+            let t = skin_of(n)
+            let lit = a.prefs.skin == n
+            tap(mut v, "skin", i, 24.0 + i.to_f32() * (k + 10.0), 62.0, k, 92.0, ui.Style { bg: .Some(t.ground), border_w: if lit { 2.0 } else { 1.0 }, border: .Some(if lit { s.iris } else { s.raise }), clip_children: true }, .Skin(n)) { mut v =>
+                plate(mut v, 24.0, 0.0, 1.0, 92.0, 0.0, t.line)
+                stamped(mut v, 7.0, 9.0, 12.0, 12.0, t.love, i)
+                plate(mut v, 7.0, 27.0, 12.0, 12.0, 0.0, t.raise)
+                plate(mut v, 7.0, 45.0, 12.0, 12.0, 0.0, t.raise)
+                let inks: [ui.Color; 3] = [t.iris, t.link, t.foam]
+                for j in 0..3 {
+                    let ly = 10.0 + j.to_f32() * 18.0
+                    plate(mut v, 22.0, ly, 5.0, 5.0, 0.0, inks[j])
+                    plate(mut v, 33.0, ly, (k - 40.0) * (0.9 - 0.17 * j.to_f32()), 3.0, 0.0, t.text)
+                    plate(mut v, 33.0, ly + 6.0, (k - 40.0) * (0.55 + 0.15 * j.to_f32()), 3.0, 0.0, t.faint)
+                }
+                say(mut v, SKINS[i], 7.0, 66.0, k - 10.0, 22.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: t.text })
+            }
+        }
+        let rows: [(Icon, str, str, bool, u8); 5] = [
+            (.Bell, "Notifications", "For messages meant for you", a.prefs.notify, 0)
+            (.People, "List of people", "Beside a server's messages", a.prefs.people, 1)
+            (.Moon, "Calm", "No moving pictures, no gliding", a.prefs.calm, 2)
+            (.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3)
+            (.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4)
+        ]
+        let half = (w - 48.0 - 10.0) * 0.5
+        // Closer together where the window leaves no room.
+        let step = if h < 440.0 { 49.0 } else { 56.0 }
+        for i in 0..5 {
+            let (ic, label, note, lit, n) = rows[i]
+            let t = ui.clamp01(v.spring("flag$i", if lit { 1.0 } else { 0.0 }, ui.motion.SETTLE))
+            tap(mut v, "flag", i, 24.0 + (i % 2).to_f32() * (half + 10.0), 168.0 - (56.0 - step) + (i / 2).to_f32() * step, half, step - 4.0, soft(s, 0.0), .Flag { n }) { mut v =>
+                plate(mut v, 0.0, step - 5.0, half, 1.0, 0.0, s.line)
+                icon(mut v, "i", 0, ic, 6.0, 16.0, 19.0, mix(s.faint, s.iris, t))
+                say(mut v, label, 34.0, 6.0, half - 80.0, 21.0, Pen { size: 13.5, face: ui.FACE_BOLD, color: s.text })
+                let small = cut(mut v, note, 11.0, 0, half - 82.0)
+                say(mut v, small, 34.0, 26.0, half - 78.0, 18.0, Pen { size: 11.0, color: s.faint })
+                flick(mut v, s, half - 42.0, 17.0, 36.0, 18.0, t)
+            }
+        }
+        let me = a.store.me.clone()
+        put(mut v, "who", 0, 24.0, h - 118.0, w - 48.0, 60.0, ui.Style { radius: 14.0, bg: .Some(s.raise) }) { mut v =>
+            face(mut v, a, s, "f", 0, me, 12.0, 11.0, 38.0, AVATAR)
+            tell_line(mut v, a, me.shown(), 62.0, 9.0, w - 220.0, 22.0, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: s.text })
+            say(mut v, if a.demo { "made-up account" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 62.0, 30.0, w - 220.0, 19.0, Pen { size: 12.5, color: s.dim })
+            word_button(mut v, s, "out", 0, "Sign out", w - 48.0 - 104.0, 13.0, 92.0, 34.0, s.fade(s.love, 0.18), s.love, .Do(.SignOut))
+        }
+        say(mut v, "bludcord ${VERSION}, written in Blood. Not made by Discord.", 24.0, h - 46.0, w - 52.0, 26.0, Pen { size: 12.0, color: s.faint })
+        if !a.store.bot { word_button(mut v, s, "sound", 0, "Sound and camera", w - 26.0 - 146.0, h - 50.0, 146.0, 34.0, s.raise, s.text, .Do(.Fill(.Sound))) }
+    }
+}
+
+priv fn draw_ask(a: App, s: Skin, mut v: ui.View<Msg>, title: str, text: str, yes: str, then: Vec<Deed>) {
+    let lines = wrap_plain(mut v, text, 13.5, 352.0, 5)
+    let h = 122.0 + lines.len().to_f32() * 21.0
+    floating(mut v, s, "ask", (a.w - 400.0) * 0.5, (a.h - h) * 0.5 - 30.0, 400.0, h, 18.0, { move ev => still(move ev) }) { mut v =>
+        let head = cut(mut v, s.head(title), s.head_size(25.0), FACE_TALL, 352.0)
+        tell_line(mut v, a, head, 24.0, 18.0, 352.0, 28.0, Pen { size: s.head_size(25.0), face: FACE_TALL, color: s.text })
+        for i in 0..lines.len() { tell_line(mut v, a, lines[i], 24.0, 52.0 + i.to_f32() * 21.0, 356.0, 21.0, Pen { size: 13.5, color: s.dim }) }
+        word_button(mut v, s, "no", 0, "Keep", 168.0, h - 54.0, 96.0, 38.0, s.raise, s.text, .Close)
+        word_button(mut v, s, "yes", 0, yes, 272.0, h - 54.0, 104.0, 38.0, s.love, s.back, .All([d.clone() for d in then]))
+    }
+}
+
+// ---- the door ----
+
+pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let w: f32 = 440.0
+    let x = (a.w - w) * 0.5
+    let y = a.door_y()
+    let glad = a.token_text != ""
+    draw_title(a, mut v)
+    draw_pet(a, mut v, 0.0, 0.0)
+    put(mut v, "sheet", 0, x, y + 246.0, w, 350.0, ui.Style { radius: 20.0, bg: .Some(s.ground) }) { mut v =>
+        match a.door {
+            .Closed | .Failed(_) => {
+                word_button(mut v, s, "page", 0, "Sign in", 24.0, 24.0, w - 48.0, 50.0, s.mark(), s.back, .Knock(.Page))
+                say(mut v, "Opens Discord's own page in a window of its own", 24.0, 80.0, w - 48.0, 20.0, Pen { size: 12.5, color: s.faint, mid: true })
+                line_field(mut v, s, "token", .Lock, "Or paste a token", a.token_text, 24.0, 116.0, w - 48.0 - 104.0, 42.0, { move t => Msg.Token(move t) })
+                let gx = w - 24.0 - 94.0
+                tap(mut v, "go", 0, gx, 116.0, 42.0, 42.0, ui.Style { radius: 13.0, bg: .Some(if glad { s.mark() } else { s.raise }), hover_bg: .Some(if glad { mix(s.mark(), s.text, 0.2) } else { s.raise }) }, .TokenGo) { mut v => icon(mut v, "i", 0, .Right, 10.0, 10.0, 22.0, if glad { s.back } else { s.faint }) }
+                tap(mut v, "phone", 0, gx + 52.0, 116.0, 42.0, 42.0, ui.Style { radius: 13.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.1)) }, .Knock(.Phone)) { mut v => icon(mut v, "i", 0, .Phone, 10.0, 10.0, 22.0, s.text) }
+                if on(mut v, "phone", 0) { tip_at(a, s, mut v, "Scan a code with the phone app", gx - 88.0, 164.0, 224.0) }
+                let why = if a.door is .Failed(t) { t.clone() } else { "" }
+                let lines = if why != "" { wrap_plain(mut v, why, 13.0, w - 56.0, 2) } else { [] }
+                for i in 0..lines.len() { say(mut v, lines[i], 24.0, 168.0 + i.to_f32() * 19.0, w - 48.0, 19.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.love, mid: true }) }
+                let ly = 218.0
+                put(mut v, "care", 0, 24.0, ly, w - 48.0, 92.0, ui.Style { bg: .Some(s.fade(s.gold, 0.1)) }) { mut v =>
+                    icon(mut v, "i", 0, .Warn, 16.0, 16.0, 22.0, s.gold)
+                    let warned = wrap_plain(mut v, "Discord does not allow other programs to use a person's account, and may close it for that.", 12.5, w - 112.0, 3)
+                    let told = wrap_plain(mut v, "Bot accounts are allowed: put “Bot ” before the token.", 12.5, w - 112.0, 2)
+                    let n = warned.len()
+                    for i in 0..n + told.len() { say(mut v, if i < n { warned[i].clone() } else { told[i - n].clone() }, 52.0, 9.0 + i.to_f32() * 18.0, w - 108.0, 18.0, Pen { size: 12.5, color: if i < n { s.text } else { s.dim } }) }
+                }
+            }
+            .Page(said) => {
+                put(mut v, "page", 0, w * 0.5 - 34.0, 62.0, 68.0, 68.0, ui.Style { radius: 34.0, bg: .Some(s.fade(s.iris, 0.16)) }) { mut v => icon(mut v, "i", 0, .Door, 16.0, 16.0, 36.0, s.iris) }
+                say(mut v, "Sign in in the window that opened", 0.0, 146.0, w, 30.0, Pen { size: 17.0, face: ui.FACE_BOLD, color: s.text, mid: true })
+                say(mut v, "It closes by itself once you are in", 0.0, 176.0, w, 24.0, Pen { size: 13.5, color: s.dim, mid: true })
+                let lines = if said != "" { wrap_plain(mut v, said, 13.0, w - 56.0, 2) } else { [] }
+                for i in 0..lines.len() { say(mut v, lines[i], 24.0, 208.0 + i.to_f32() * 19.0, w - 48.0, 19.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.gold, mid: true }) }
+                word_button(mut v, s, "back", 0, "Back", (w - 110.0) * 0.5, 262.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
+            }
+            .Opening => say(mut v, "Asking Discord for a code…", 0.0, 120.0, w, 40.0, Pen { size: 14.0, color: s.dim, mid: true })
+            .Code(url) => {
+                put(mut v, "code", 0, (w - 214.0) * 0.5, 18.0, 214.0, 214.0, ui.Style { radius: 16.0, bg: .Some(hue(0xfffaf3)) }) { mut v => draw_code(mut v, url, 14.5, 5.0) }
+                say(mut v, "Scan this in the Discord app: You, Settings, Scan QR code", 0.0, 238.0, w, 24.0, Pen { size: 12.5, color: s.dim, mid: true })
+                word_button(mut v, s, "back", 0, "Back", (w - 110.0) * 0.5, 270.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
+            }
+            .Seen(name) => {
+                put(mut v, "phone", 0, w * 0.5 - 34.0, 62.0, 68.0, 68.0, ui.Style { radius: 34.0, bg: .Some(s.fade(s.foam, 0.16)) }) { mut v => icon(mut v, "i", 0, .Phone, 16.0, 16.0, 36.0, s.foam) }
+                say(mut v, "Hello, $name", 0.0, 146.0, w, 30.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text, mid: true })
+                say(mut v, "Say yes on the phone", 0.0, 176.0, w, 24.0, Pen { size: 13.5, color: s.dim, mid: true })
+                word_button(mut v, s, "back", 0, "Back", (w - 110.0) * 0.5, 252.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
+            }
+        }
+    }
+}
+
+/// A QR code of dark squares, `k` points each.
+priv fn draw_code(mut v: ui.View<Msg>, text: str, at: f32, k: f32) {
+    let q = qr_of(text)
+    let dark = hue(0x191724)
+    for y in 0..QR_SIDE {
+        let x: u64 = 0
+        while x < QR_SIDE {
+            if !q[y * QR_SIDE + x] { x += 1; continue }
+            let from = x
+            while x < QR_SIDE && q[y * QR_SIDE + x] { x += 1 }
+            plate(mut v, at + from.to_f32() * k, at + y.to_f32() * k, (x - from).to_f32() * k, k + 0.2, 0.0, dark)
+        }
+    }
+}

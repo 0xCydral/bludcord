@@ -1,0 +1,394 @@
+/// The drop on the page for signing in, and while everything is fetched: it has a face, looks around, and can be
+/// poked, pulled and thrown.
+/// Its body is a `Drop` (`drop.blood`).
+///
+/// Lengths are points of the window, times seconds, y goes down.
+namespace bludcord
+
+const PULL: f32 = 2_600.0
+const STEP: f32 = 0.0041667
+
+pub enum PetDo { Down { x: f32, y: f32 }, Up }
+
+pub struct Pet {
+    /// It is there.
+    pub here: bool = false
+    /// It waits for something, and hops meanwhile.
+    pub waits: bool = false
+    pub d: Drop = Drop {}
+    pub coat: Coat = Coat {}
+    /// Its size, the ground it stands on, and above which place.
+    pub r: f32 = 38.0
+    pub floor: f32 = 0.0
+    pub home: f32 = 0.0
+    /// It touches the ground.
+    pub stuck: bool = false
+    /// Nothing moves in it: then nothing has to be worked out.
+    pub rest: bool = false
+    quiet: f32 = 0.0
+    /// How tall it makes itself, 1 when it does nothing.
+    crouch: f32 = 1.0
+    slept: bool = false
+    /// When it last lost a bead for being shaken or held up.
+    shook: f32 = 0.0
+    /// The mouse has it, since when, and whether it has gone anywhere with it.
+    pub held: bool = false
+    grab_x: f32 = 0.0
+    grab_y: f32 = 0.0
+    from_x: f32 = 0.0
+    from_y: f32 = 0.0
+    moved: bool = false
+    px: f32 = -1.0
+    py: f32 = -1.0
+    /// When the mouse last did something, when it was last hurt or pleased, when it blinks and may hop.
+    stirred: f32 = 0.0
+    sting: f32 = -9.0
+    joy: f32 = -9.0
+    blink: f32 = 1.0
+    hop: f32 = 0.6
+    glance: f32 = 3.0
+    /// Its face: where, how large, and where it looks.
+    fx: f32 = 0.0
+    fy: f32 = 0.0
+    fr: f32 = 0.0
+    yaw: f32 = 0.0
+    pitch: f32 = 0.0
+    aim_yaw: f32 = 0.0
+    aim_pitch: f32 = 0.0
+    /// Something was typed on the door page.
+    pub glad: bool = false
+    pub t: f32 = 0.0
+    owed: f32 = 0.0
+    seed: u64 = 7
+    /// It keeps still.
+    pub calm: bool = false
+    last: u64 = 0
+}
+
+priv fn Pet.chance(mut p: Pet) -> f32 {
+    p.seed = (p.seed * 48_271) % 2_147_483_647
+    p.seed.to_f32() / 2_147_483_647.0
+}
+
+priv fn Pet.between(mut p: Pet, a: f32, b: f32) -> f32 { a + (b - a) * p.chance() }
+
+/// Puts it at rest on `floor` with its middle over `home`, or, with `up`, so far above it.
+pub fn Pet.stand(mut p: Pet, home: f32, floor: f32, r: f32, up: f32) {
+    p.here = true
+    p.home = home
+    p.floor = floor
+    p.r = r
+    p.held = false
+    p.crouch = 1.0
+    p.stuck = up <= 0.0
+    p.rest = p.stuck && (!p.waits || p.calm)
+    p.slept = false
+    p.quiet = 0.0
+    p.d.put(home, 0.0, r)
+    p.d.y = floor - up - p.d.foot(p.stuck)
+    p.stirred = p.t
+    p.hop = p.t + 0.5
+    p.glance = p.t + 2.5
+    p.owed = 0.0
+    p.dress()
+    p.fr = r
+}
+
+/// Its skin, and the face on it.
+priv fn Pet.dress(mut p: Pet) {
+    p.d.shape(p.floor)
+    p.coat.drape(p.d)
+    p.fx = p.d.x
+    p.fy = p.d.y
+    p.fr = p.r * p.d.full
+}
+
+/// The page around it grew or shrank.
+pub fn Pet.shift(mut p: Pet, home: f32, floor: f32) {
+    let dx = home - p.home
+    let dy = floor - p.floor
+    if dx == 0.0 && dy == 0.0 { return }
+    p.d.x += dx
+    p.d.y += dy
+    for i in 0..p.d.beads.len() { let b = p.d.beads[i]; b.x += dx; b.y += dy; p.d.beads[i] = b }
+    p.home = home
+    p.floor = floor
+    p.dress()
+}
+
+/// It goes, and what it took to show it.
+pub fn Pet.stop(mut p: Pet) { p.here = false; p.waits = false; p.held = false; p.rest = true; p.d = Drop {}; p.coat = Coat {} }
+
+// ---- the mouse ----
+
+pub fn Pet.touch(mut p: Pet, what: PetDo) {
+    p.stirred = p.t
+    match what {
+        .Down { x, y } => {
+            p.held = true
+            p.rest = false
+            p.grab_x = x - p.d.x
+            p.grab_y = y - p.d.y
+            p.shook = p.t + 0.7
+            p.from_x = x
+            p.from_y = y
+            p.px = x
+            p.py = y
+            p.moved = false
+        }
+        .Up => {
+            if !p.held { return }
+            p.held = false
+            p.sting = p.t
+            if p.moved {
+                // It cannot be thrown harder than this.
+                let v = std.f32.sqrt(p.d.vx * p.d.vx + p.d.vy * p.d.vy)
+                if v > 900.0 { p.d.vx *= 900.0 / v; p.d.vy *= 900.0 / v }
+                return
+            }
+            // A poke: a dent goes through it, and then it finds it funny.
+            let side = if p.from_x >= p.d.x { -1.0f32 } else { 1.0 }
+            p.d.knock(p.d.part(p.from_x, p.from_y), -9.0)
+            p.d.bend_v += side * 10.0
+            p.d.long_v -= 6.0
+            for _ in 0..2 { p.spill(0.10, 330.0, 0.0 - side) }
+            p.joy = p.t + 0.35
+        }
+    }
+}
+
+/// Where the mouse is, each turn.
+pub fn Pet.watch(mut p: Pet, x: f32, y: f32) {
+    if x == p.px && y == p.py { return }
+    p.px = x
+    p.py = y
+    p.stirred = p.t
+    let dx = x - p.from_x
+    let dy = y - p.from_y
+    if dx * dx + dy * dy > 36.0 { p.moved = true }
+}
+
+// ---- moving ----
+
+/// Moves everything on to `now`, which counts nanoseconds. Tells whether there is anything to see.
+pub fn Pet.turn(mut p: Pet, now: u64) -> bool {
+    if !p.here { p.last = now; return false }
+    let dt = if p.last == 0 { 0.0f32 } else { ((now - p.last) / 1_000).to_f32() / 1_000_000.0 }
+    p.last = now
+    if p.calm && !p.stirs() { return false }
+    p.run(within(dt, 0.0, 0.034))
+    true
+}
+
+pub fn Pet.run(mut p: Pet, dt: f32) {
+    p.t += dt
+    if p.drowsy() != p.slept { p.slept = !p.slept; p.rest = false }
+    if !p.rest {
+        p.owed += dt
+        while p.owed >= STEP { p.owed -= STEP; p.body(STEP) }
+        p.settle(dt)
+        p.dress()
+    }
+    p.mind()
+}
+
+/// It has come to rest when nothing in it has moved for a moment.
+priv fn Pet.settle(mut p: Pet, dt: f32) {
+    if p.stuck && !p.held && p.d.beads.len() == 0 && p.d.haste() < 0.06 && (p.d.x - p.home).abs() < 1.0 && p.crouch == 1.0 && (!p.waits || p.calm) { p.quiet += dt } else { p.quiet = 0.0 }
+    if p.quiet > 0.3 { p.rest = true }
+}
+
+/// What it wants: to hop while waiting, to be home, to look around, to blink.
+priv fn Pet.mind(mut p: Pet) {
+    if p.waits && !p.calm && p.stuck && !p.held {
+        if p.t > p.hop { p.crouch = 0.62; p.rest = false }
+        if p.t > p.hop + 0.17 {
+            p.jump(within((p.home - p.d.x) * 2.4, -520.0, 520.0), 480.0)
+            p.hop = p.t + p.between(0.95, 1.4)
+        }
+    }
+    // Thrown far off, it hops home.
+    let way = p.home - p.d.x
+    if p.waits && !p.calm {}
+    else if p.stuck && !p.held && !p.calm && way.abs() > p.r * 1.3 {
+        if p.crouch == 1.0 { if p.t > p.hop && p.d.vx.abs() < 90.0 { p.crouch = 0.64; p.hop = p.t + 0.16 } }
+        else if p.t > p.hop {
+            p.jump(within(way * 2.4, -520.0, 520.0), 540.0)
+            p.hop = p.t + 0.62
+        }
+    } else if p.crouch != 1.0 { p.crouch = 1.0 }
+    if p.t > p.blink + 0.14 { p.blink = p.t + p.between(1.6, 4.6) }
+    let rate: f32 = 0.14
+    let mouse = p.px >= 0.0 && p.t - p.stirred < 5.0
+    if mouse {
+        let dx = p.px - p.fx
+        let dy = p.py - p.fy
+        let far = std.f32.sqrt(dx * dx + dy * dy) + 150.0
+        p.aim_yaw = dx / far * 0.62
+        // Below there is less room than above.
+        p.aim_pitch = dy / far * (if dy > 0.0 { 0.24 } else { 0.46 })
+    } else if p.t > p.glance {
+        p.glance = p.t + p.between(0.9, 2.8)
+        if p.chance() < 0.4 { p.aim_yaw = 0.0; p.aim_pitch = 0.0 } else { p.aim_yaw = p.between(-0.45, 0.45); p.aim_pitch = p.between(-0.25, 0.14) }
+    }
+    p.yaw += (p.aim_yaw - p.yaw) * rate
+    p.pitch += (p.aim_pitch - p.pitch) * rate
+}
+
+/// Off the ground, with (vx, up).
+priv fn Pet.jump(mut p: Pet, vx: f32, up: f32) {
+    p.crouch = 1.0
+    p.stuck = false
+    p.d.vx = vx
+    p.d.vy = 0.0 - up
+    p.d.long_v += 6.0
+}
+
+/// The body for one step: on the ground, in the hand, or in the air.
+priv fn Pet.body(mut p: Pet, dt: f32) {
+    let r = p.r
+    let was = p.d.vx
+    let long: f32 = (if p.crouch < 1.0 { -0.42f32 } else { 0.0 }) - if p.drowsy() { 0.07 } else { 0.0 }
+    let turn: f32 = 0.0
+    let bend: f32 = 0.0
+    if p.held && p.moved {
+        let tx = p.px - p.grab_x
+        let ty = p.py - p.grab_y
+        if p.stuck {
+            // The ground holds on to it: it gets long, or flat, until it comes off.
+            let stand = p.floor - p.d.r * SEAT
+            let up = stand - ty
+            let side = tx - p.d.x
+            long = within(up / r * 0.42, -0.5, 0.40)
+            bend = within(side / r * 0.55, -0.6, 0.6)
+            p.d.vx = within(side * 5.0, -240.0, 240.0)
+            if up > r * 0.85 || side.abs() > r * 1.3 && up > r * 0.1 {
+                p.stuck = false
+                p.d.long_v = 4.0
+                for i in 0..3 { p.spill(0.09, 170.0, if i % 2 == 0 { 1.0 } else { -1.0 }) }
+            }
+        } else {
+            p.d.vx += ((tx - p.d.x) * 760.0 - p.d.vx * 42.0) * dt
+            p.d.vy += ((ty - p.d.y) * 760.0 - p.d.vy * 42.0) * dt
+            let v = std.f32.sqrt(p.d.vx * p.d.vx + p.d.vy * p.d.vy)
+            if v > 2_600.0 { p.d.vx *= 2_600.0 / v; p.d.vy *= 2_600.0 / v }
+            // The tip hangs back, but never far.
+            turn = within(p.d.vx * -0.0010, -0.8, 0.8)
+            long = 0.07 + within(v / 7_000.0, 0.0, 0.14)
+            if v > 1_000.0 && p.t > p.shook { p.shook = p.t + 0.17; p.fling() }
+            // Held still for long it drips.
+            if v < 60.0 && p.t > p.shook + 0.5 { p.shook = p.t + p.between(0.8, 1.6); p.d.shed(TAU * 0.5, p.between(0.09, 0.14), p.d.vx, 20.0) }
+        }
+    } else if p.stuck {
+        p.d.vx += within((p.home - p.d.x) * 46.0, -1_700.0, 1_700.0) * dt
+        p.d.vx -= p.d.vx * 11.0 * dt
+    } else {
+        p.d.vy += PULL * dt
+        // Falling, the tip is behind it; rising it is not turned over for that.
+        turn = within(p.d.vx * -0.0009, -0.6, 0.6)
+        long = within(p.d.vy.abs() / 8_000.0, 0.0, 0.16)
+    }
+    p.d.air += ((if p.stuck { 0.0f32 } else { 1.0 }) - p.d.air) * 12.0 * dt
+    p.d.x += p.d.vx * dt
+    p.d.swing(dt, long, turn, bend, (p.d.vx - was) / dt)
+
+    let foot = p.d.foot(p.stuck)
+    if p.stuck {
+        p.d.y = p.floor - foot
+        p.d.vy = 0.0
+        // What it was pressed flat with throws it up again.
+        let up = p.d.long_v * r * 0.44
+        if !p.held && p.crouch == 1.0 && p.d.long > 0.05 && up > 150.0 { p.stuck = false; p.d.vy = 0.0 - up * 0.62 }
+    } else {
+        p.d.y += p.d.vy * dt
+        let low = p.floor - p.d.r * p.d.full * SEAT * std.f32.exp(p.d.long)
+        if p.d.y >= low { p.land(low) }
+    }
+    // The sides of the page.
+    let left = std.num.min(6.0, p.home - r) + r
+    let right = std.num.max(p.home * 2.0 - 6.0, p.home + r) - r
+    if p.d.x < left || p.d.x > right {
+        let v = p.d.vx
+        p.d.x = within(p.d.x, left, right)
+        if v < 0.0 && p.d.x == left || v > 0.0 && p.d.x == right {
+            p.d.vx = v * -0.45
+            p.d.knock(if v > 0.0 { 1.9 } else { TAU - 1.9 }, v.abs() / r * -0.3)
+            p.d.long_v += v.abs() / r * 0.25
+            if v.abs() > 420.0 { for _ in 0..2 { p.spill(0.09, v.abs() * 0.5, if v > 0.0 { -1.0 } else { 1.0 }) } }
+        }
+    }
+    if p.d.scatter(dt, p.floor, left - r, right + r, PULL) && !p.waits && !p.held { p.joy = p.t - 0.75 }
+}
+
+/// It comes down.
+priv fn Pet.land(mut p: Pet, low: f32) {
+    let v = p.d.vy
+    p.d.y = low
+    p.d.vy = 0.0
+    if p.held { if v > 300.0 { p.d.long_v -= within(v / p.r * 0.2, 0.0, 6.0) }; return }
+    p.stuck = true
+    p.d.long_v -= within(v / p.r * 0.56, 0.0, 17.0)
+    p.d.knock(TAU * 0.5, v / p.r * -0.20)
+    p.d.vx *= 0.7
+    if v > 560.0 {
+        if !p.waits { p.sting = p.t }
+        let n = std.num.min((v / 230.0).to_u64(), 6)
+        for i in 0..n { p.spill(0.11, 170.0 + v * 0.20, if i % 2 == 0 { 1.0 } else { -1.0 }) }
+    }
+}
+
+/// A bead comes off one of its sides, `side` -1 or 1, up and away.
+priv fn Pet.spill(mut p: Pet, size: f32, speed: f32, side: f32) {
+    let t = p.between(1.65, 2.5)
+    p.d.shed(if side > 0.0 { t } else { TAU - t }, size * p.between(0.75, 1.55), p.d.vx * 0.5 + side * speed * p.between(0.25, 0.85), p.d.vy * 0.3 - speed * p.between(0.7, 1.6))
+}
+
+/// Shaken hard, it loses one where it was last.
+priv fn Pet.fling(mut p: Pet) {
+    let t = p.d.part(p.d.x - p.d.vx, p.d.y - p.d.vy)
+    p.d.shed(t, p.between(0.09, 0.17), p.d.vx * 0.35 + p.between(-60.0, 60.0), p.d.vy * 0.35 - 60.0)
+}
+
+// ---- how it looks ----
+
+priv fn Pet.drowsy(p: Pet) -> bool { !p.waits && p.t - p.stirred > 22.0 }
+
+/// The middle of its face.
+pub fn Pet.head(p: Pet) -> (f32, f32) { (p.fx, p.fy) }
+
+/// The box around all of it.
+pub fn Pet.room(p: Pet) -> ui.Rect {
+    let x1 = p.coat.gx + p.coat.cols.to_f32() * p.coat.cell
+    let y1 = p.coat.gy + p.coat.rows.to_f32() * p.coat.cell
+    // And its light on the ground.
+    let x0 = std.num.min(p.coat.gx, p.fx - p.r * 2.4)
+    x1 = std.num.max(x1, p.fx + p.r * 2.4)
+    y1 = std.num.max(y1, p.floor + p.r * 0.8)
+    ui.Rect.new(x0, p.coat.gy, std.num.max(x1 - x0, 1.0), std.num.max(y1 - p.coat.gy, 1.0))
+}
+
+/// How it looks right now, in these colours.
+pub fn Pet.look(p: Pet, ink: ui.Color, eye: ui.Color) -> Poise {
+    let sore = p.t - p.sting < 0.34
+    let glee = p.t >= p.joy && p.t - p.joy < 1.3
+    let asleep = !p.here || p.drowsy()
+    Poise {
+        ink, eye, fx: p.fx, fy: p.fy, fr: p.fr, tall: std.f32.exp(p.d.long * 0.6),
+        yaw: p.yaw, pitch: p.pitch, tilt: within(p.d.turn + p.d.bend * 0.45, -0.6, 0.6),
+        eyes: if asleep { .Shut } else if sore { .Sore } else if glee { .Glad } else { .Open },
+        open: if p.t > p.blink { 0.0 } else if !p.stuck { 1.16 } else { 1.0 },
+        smile: if asleep { 0.25 } else if p.glad || glee { 1.3 } else { 0.7 },
+        gape: if asleep || sore { 0.0 } else if p.held && p.moved { 1.0 } else if !p.stuck && !p.waits { 0.7 } else { 0.0 },
+        blush: if glee || p.glad { 1.0 } else { 0.55 },
+        floor: p.floor, breath: if p.rest && !p.calm { 0.014 * std.f32.sin(p.t * 2.0) } else { 0.0 },
+        spread: p.r * std.f32.exp(p.d.long * -0.8), above: std.num.max(p.floor - p.fy - p.r, 0.0) / p.r,
+    }
+}
+
+/// Whether it moves enough to be drawn as often as the screen can.
+pub fn Pet.lively(p: Pet) -> bool {
+    p.here && (p.stirs() || !p.calm && (p.waits || p.t - p.stirred < 1.2))
+}
+
+/// Something was done to it, or it is under way, and has not come to rest.
+priv fn Pet.stirs(p: Pet) -> bool { !p.rest }

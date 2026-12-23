@@ -1,0 +1,31 @@
+/// `desk`: what a desktop does for a program besides windows: opening links, choosing files, notes beside
+/// the clock, pictures on the clipboard, a place for secrets, folders, fonts, and programs that help it.
+/// On Linux most of it is done by the programs that are there for it; elsewhere by the system itself.
+Package {
+    name: "desk"
+    caps: []
+    test_caps: [.Env, .Fs, .Process, .Clock]
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.desktop", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["desk_*"]
+        common: Link { include_dirs: ["."] }
+        linux: Link {
+            c_sources: ["common.c", "posix.c", "linux.c"]
+            c_flags: ["-std=c23", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz"]
+            libs: ["m"]
+        }
+        macos: Link {
+            c_sources: ["common.c", "posix.c", "mac.c"]
+            c_flags: ["-std=c23"]
+            frameworks: ["CoreFoundation", "CoreGraphics", "CoreText"]
+        }
+        windows: Link {
+            c_sources: ["common.c", "win.c"]
+            c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-DCOBJMACROS", "-D_CRT_SECURE_NO_WARNINGS"]
+            libs: ["advapi32", "d2d1", "dwrite", "ole32", "shell32", "user32", "uuid", "windowscodecs"]
+        }
+    }
+}

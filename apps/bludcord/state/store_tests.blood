@@ -1,0 +1,155 @@
+namespace bludcord
+
+priv fn ev(kind: str, json: str, me: u64) -> Event {
+    let doc = std.json.Doc.parse(json) catch { _ => std.json.Doc.new() }
+    match event_of(kind, doc.root(), me) { .Some(e) => move e, .None => .GuildGone { id: 0 } }
+}
+
+const READY_TEXT: str = "{\"session_id\":\"abc\",\"resume_gateway_url\":\"wss://x\",\"user\":{\"id\":\"1\",\"username\":\"me\",\"global_name\":\"Me\"},\"guilds\":[{\"id\":\"100\",\"name\":\"Blood\",\"owner_id\":\"9\",\"member_count\":3,\"roles\":[{\"id\":\"100\",\"name\":\"@everyone\",\"permissions\":\"68608\"},{\"id\":\"101\",\"name\":\"Red\",\"permissions\":\"0\",\"color\":16711680,\"position\":2,\"hoist\":true}],\"channels\":[{\"id\":\"200\",\"type\":4,\"name\":\"TALK\",\"position\":0},{\"id\":\"201\",\"type\":0,\"name\":\"general\",\"position\":1,\"parent_id\":\"200\",\"last_message_id\":\"5000\"},{\"id\":\"202\",\"type\":0,\"name\":\"secret\",\"position\":0,\"parent_id\":\"200\",\"permission_overwrites\":[{\"id\":\"100\",\"type\":0,\"allow\":\"0\",\"deny\":\"1024\"}]},{\"id\":\"203\",\"type\":2,\"name\":\"voice\",\"position\":0,\"parent_id\":\"200\"},{\"id\":\"204\",\"type\":0,\"name\":\"rules\",\"position\":5}],\"members\":[{\"user\":{\"id\":\"1\",\"username\":\"me\"},\"roles\":[]},{\"user\":{\"id\":\"2\",\"username\":\"ana\",\"global_name\":\"Ana\"},\"nick\":\"Annie\",\"roles\":[\"101\"]}],\"presences\":[{\"user\":{\"id\":\"2\"},\"status\":\"idle\",\"activities\":[]}],\"voice_states\":[{\"user_id\":\"2\",\"channel_id\":\"203\"}]}],\"private_channels\":[{\"id\":\"300\",\"type\":1,\"recipients\":[{\"id\":\"2\",\"username\":\"ana\",\"global_name\":\"Ana\"}],\"last_message_id\":\"4000\"}],\"read_state\":[{\"id\":\"201\",\"last_message_id\":\"4999\",\"mention_count\":0},{\"id\":\"300\",\"last_message_id\":\"4000\",\"mention_count\":0}],\"relationships\":[{\"id\":\"2\",\"type\":1,\"user\":{\"id\":\"2\",\"username\":\"ana\",\"global_name\":\"Ana\"}}]}"
+
+priv fn ready() -> Store {
+    let s = Store.new()
+    let _ = s.apply(ev("READY", READY_TEXT, 0), 0)
+    s
+}
+
+priv fn said(id: u64, channel: u64, who: u64, text: str, extra: str) -> Event {
+    ev("MESSAGE_CREATE", "{\"id\":\"$id\",\"channel_id\":\"$channel\",\"type\":0,\"content\":\"$text\",\"timestamp\":\"2026-01-02T03:04:05.678000+00:00\",\"author\":{\"id\":\"$who\",\"username\":\"u$who\"}$extra}", 1)
+}
+
+test "the first event fills the account" {
+    let s = ready()
+    assert s.me.name == "me"
+    assert s.order == [100]
+    assert s.name_in(100, 2) == "Annie"
+    assert s.color_in(100, 2) == 0xFF0000
+    assert s.name_in(0, 2) == "Ana"
+    assert s.title(300) == "Ana"
+    assert s.bond(2) is .Friend
+    assert s.presence(2).status is .Idle
+}
+
+test "channels are listed in order, without the hidden ones" {
+    let s = ready()
+    assert s.lines(100, [], 0) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: false }, .Item { id: 201, deep: false }, .Item { id: 203, deep: false }, .Voice { user: 2 }]
+    // Shut, it still shows what is unread.
+    assert s.lines(100, [200], 0) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: true }, .Item { id: 201, deep: false }]
+}
+
+test "unread and pings" {
+    let s = ready()
+    assert s.unread(201)
+    assert !s.unread(300)
+    assert s.guild_news(100) == (true, 0)
+    let _ = s.mark_read(201)
+    assert s.guild_news(100) == (false, 0)
+    let e = s.apply(said(6000, 201, 2, "hey", ",\"mentions\":[{\"id\":\"1\",\"username\":\"me\"}]"), 0)
+    assert e.len() == 1
+    assert e[0] is .Heard { ping, .. } && ping
+    assert s.guild_news(100) == (true, 1)
+    let _ = s.apply(said(6001, 300, 2, "yo", ""), 0)
+    assert s.direct_pings() == 1
+    // Writing oneself reads the channel.
+    let _ = s.apply(said(6002, 201, 1, "ok", ""), 0)
+    assert s.guild_news(100) == (false, 0)
+}
+
+test "a muted channel is quiet but its pings count" {
+    let s = ready()
+    let _ = s.apply(.Muted { guild: 100, all: [(201, Quiet { muted: true })] }, 0)
+    assert !s.unread(201)
+    let _ = s.apply(said(6000, 201, 2, "hey", ",\"mentions\":[{\"id\":\"1\",\"username\":\"me\"}]"), 0)
+    assert s.unread(201)
+}
+
+priv fn page_from(from: u64) -> Vec<Message> { [Message { id: from + i, channel: 201, text: "m" } for i in 0..5] }
+
+test "history pages join without gaps or doubles" {
+    let s = ready()
+    s.fill(201, .Latest, page_from(5010), 5)
+    // New ones land at the end.
+    let _ = s.apply(said(5020, 201, 2, "new", ""), 0)
+    s.fill(201, .Before(5010), page_from(5005), 5)
+    let l = s.logs.get_view(201)
+    assert l is .Some(_)
+    if l is .Some(x) {
+        assert x.msgs.len() == 11
+        assert x.msgs[0].id == 5005
+        assert x.msgs[10].id == 5020
+        assert !x.top
+        assert x.tail
+    }
+    s.fill(201, .Before(5005), [], 5)
+    if s.logs.get_view(201) is .Some(x) { assert x.top }
+}
+
+test "a message on its way gives way to the real one" {
+    let s = ready()
+    s.fill(201, .Latest, [], 50)
+    s.pend(Message { id: 7000, channel: 201, text: "hi", nonce: "7000", delivery: .Sending })
+    let _ = s.apply(said(7005, 201, 1, "hi", ",\"nonce\":\"7000\""), 0)
+    if s.logs.get_view(201) is .Some(x) { assert x.msgs.len() == 1; assert x.msgs[0].id == 7005; assert x.msgs[0].delivery is .Sent }
+}
+
+test "edits, reactions and deletions" {
+    let s = ready()
+    s.fill(201, .Latest, [], 50)
+    let _ = s.apply(said(7000, 201, 2, "one", ""), 0)
+    let _ = s.apply(ev("MESSAGE_UPDATE", "{\"id\":\"7000\",\"channel_id\":\"201\",\"content\":\"two\",\"edited_timestamp\":\"2026-01-02T03:05:05+00:00\"}", 1), 0)
+    let add = "{\"channel_id\":\"201\",\"message_id\":\"7000\",\"user_id\":\"2\",\"emoji\":{\"id\":null,\"name\":\"x\"}}"
+    let _ = s.apply(ev("MESSAGE_REACTION_ADD", add, 1), 0)
+    s.react(201, 7000, Emoji { name: "x" }, true, true)
+    // Discord repeats what was already shown.
+    let _ = s.apply(ev("MESSAGE_REACTION_ADD", add.replace("\"2\"", "\"1\""), 1), 0)
+    if s.message(201, 7000) is .Some(m) {
+        assert m.text == "two"
+        assert m.edited
+        assert m.reacts == [React { emoji: Emoji { name: "x" }, count: 2, mine: true }]
+        assert m.at == 1767323045678
+    } else { assert false }
+    let _ = s.apply(ev("MESSAGE_DELETE", "{\"id\":\"7000\",\"channel_id\":\"201\"}", 1), 0)
+    assert s.message(201, 7000) is .None
+}
+
+test "typing ends with the message" {
+    let s = ready()
+    let _ = s.apply(ev("TYPING_START", "{\"channel_id\":\"201\",\"user_id\":\"2\"}", 1), 1000)
+    assert s.typists(201, 2000) == [2]
+    assert s.typists(201, 20000).len() == 0
+    let _ = s.apply(said(7000, 201, 2, "one", ""), 3000)
+    assert s.typists(201, 3000).len() == 0
+}
+
+test "the member list follows its edits" {
+    let s = ready()
+    let json = "{\"guild_id\":\"100\",\"id\":\"everyone\",\"online_count\":2,\"member_count\":3,\"ops\":[{\"op\":\"SYNC\",\"range\":[0,99],\"items\":[{\"group\":{\"id\":\"online\",\"count\":1}},{\"member\":{\"user\":{\"id\":\"2\",\"username\":\"ana\"},\"roles\":[\"101\"]}}]},{\"op\":\"INSERT\",\"index\":1,\"item\":{\"member\":{\"user\":{\"id\":\"3\",\"username\":\"bo\"},\"roles\":[],\"presence\":{\"status\":\"dnd\"}}}},{\"op\":\"DELETE\",\"index\":2}]}"
+    let _ = s.apply(ev("GUILD_MEMBER_LIST_UPDATE", json, 1), 0)
+    assert s.roll.seats == [.Head { role: 0, count: 1 }, .One { user: 3 }]
+    assert s.presence(3).status is .Busy
+    let own = s.own_roll(100, 100)
+    assert own.seats.len() > 2
+    assert own.seats[0] == .Head { role: 101, count: 1 }
+}
+
+test "permissions" {
+    let g = Guild { id: 1, owner: 5, mine: [2], roles: [Role { id: 1, perms: VIEW | SEND }, Role { id: 2, perms: ATTACH }] }
+    assert channel_perms(g, [], 7) == VIEW | SEND | ATTACH
+    assert channel_perms(g, [Overwrite { id: 1, deny: SEND }], 7) == VIEW | ATTACH
+    assert channel_perms(g, [Overwrite { id: 1, deny: SEND }, Overwrite { id: 2, allow: SEND }], 7) == VIEW | SEND | ATTACH
+    assert channel_perms(g, [Overwrite { id: 7, member: true, deny: VIEW }], 7) == 0
+    assert channel_perms(g, [Overwrite { id: 1, deny: VIEW }], 5) == ALL
+}
+
+test "request routes count together only what Discord counts together" {
+    assert route_of(.Get, "/channels/123456/messages?limit=50") == "get//channels/123456/messages"
+    assert route_of(.Delete, "/channels/123456/messages/999999") == "delete//channels/123456/messages/:id"
+}
+
+test "frames for the gateway are JSON" {
+    for t in [identify("Bot abc", "online", 0, Face {}), identify("abc", "idle", 0, face_for(Guise {}, Vec.filled(48, 1u8))), subscribe_json(1, 2, 150), members_json(3, "a\"b", 10), status_json("dnd", "in a \"meeting\"")] {
+        let ok = try { let _ = std.json.Doc.parse(t)?; true } catch { _ => false }
+        assert ok
+    }
+    assert subscribe_json(1, 2, 150).contains("[[0,99],[100,199]]")
+    assert !identify("Bot abc", "online", 0, Face {}).contains("Bot ")
+}

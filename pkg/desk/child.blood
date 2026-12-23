@@ -1,0 +1,97 @@
+/// Programs that help this one: started here, spoken to, and listened to.
+namespace desk
+
+/// Which way a program is spoken to.
+@derive(Copy, Eq, Show)
+pub enum Way {
+    /// Its input and output.
+    Input
+    /// The same, but it is told nothing of what is around this program: no variable of the environment.
+    Alone
+    /// The pipes that a browser is steered through, which only it and this program hold.
+    Pipes
+}
+
+@derive(Copy, Eq, Show)
+pub struct Child { id: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Heard {
+    /// This many bytes.
+    Some(u64)
+    /// Nothing within the time it was given.
+    Quiet
+    /// It has said all that it will.
+    Gone
+}
+
+const NO_ANSWER: u64 = 0xffff_ffff_ffff_ffff
+
+/// Starts a program by its path, or by its name when it is where the system looks for programs. None
+/// when there is no such one.
+pub fn Child.start(words: Vec<str>, way: Way) -> Option<Child> needs { Native } {
+    let all = ""
+    for w in words { if w.contains("\0") { return .None }; all.push(w); all.push("\0") }
+    let id = Native.child_start(std.bytes.of_str(all), match way { .Input => 0, .Alone => 1, .Pipes => 3 })
+    if id == 0 { .None } else { .Some(Child { id }) }
+}
+
+/// False when it does not listen any more.
+pub fn Child.say(c: Child, text: [u8]) -> bool needs { Native } { Native.child_say(c.id, text) != 0 }
+
+/// Says that nothing more comes, which most take as the word to end. Any thread may.
+pub fn Child.hush(c: Child) needs { Native } { let _ = Native.child_hush(c.id) }
+
+/// Waits for what it says, for `ms` at most; for as long as it takes without.
+pub fn Child.hear(c: Child, mut room: [u8], ms: Option<u64>) -> Heard needs { Native } {
+    let n = Native.child_hear(c.id, mut room, ms ?? NO_ANSWER)
+    if n == 0 { .Gone } else if n == NO_ANSWER { .Quiet } else { .Some(n) }
+}
+
+/// Gives it `ms` to end by itself and then makes it. True when it ended well. It is not to be used after.
+pub fn Child.end(c: Child, ms: u64) -> bool needs { Native } { Native.child_end(c.id, ms) != 0 }
+
+/// Where a program that comes with this one is: next to it, or wherever the system finds it.
+pub fn beside(name: str) -> str needs { Native, std.sys.Fs } {
+    let path = std.path.join_in(std.path.host_flavor(), program_dir(), "$name${std.os.EXE_SUFFIX}")
+    if std.sys.Fs.exists(path) catch { _ => false } { path } else { "$name" }
+}
+
+/// Everything a program answers to `text`, if it ends well with no more than `most` bytes. It has to read
+/// all before it answers.
+pub fn answer_of(words: Vec<str>, text: [u8], most: u64) -> Option<Vec<u8>> needs { Native } {
+    let c = Child.start(words, .Alone)?
+    let good = c.say(text)
+    c.hush()
+    let all: Vec<u8> = []
+    let room: Vec<u8> = Vec.filled(65_536, 0)
+    while good && c.hear(mut room, .None) is .Some(n) {
+        if all.len() + n > most { good = false } else { for b in room.view_of()[0..n] { all.push(b) } }
+    }
+    if c.end(if good { 1000 } else { 0 }) && good { .Some(all) } else { .None }
+}
+
+/// The browsers that can be steered, by where they are: the first that is there is taken.
+pub fn browsers() -> Vec<str> needs { std.sys.Env } {
+    match std.os.target() {
+        .MacOs => {
+            let out: Vec<str> = []
+            for top in ["", std.sys.home_dir() ?? ""] {
+                for (app, bin) in [("Google Chrome", "Google Chrome"), ("Chromium", "Chromium"), ("Brave Browser", "Brave Browser"), ("Vivaldi", "Vivaldi"), ("Microsoft Edge", "Microsoft Edge")] {
+                    out.push("$top/Applications/$app.app/Contents/MacOS/$bin")
+                }
+            }
+            out
+        }
+        .Windows => {
+            let out: Vec<str> = []
+            for at in ["Google\\Chrome\\Application\\chrome.exe", "Chromium\\Application\\chrome.exe", "BraveSoftware\\Brave-Browser\\Application\\brave.exe", "Vivaldi\\Application\\vivaldi.exe", "Microsoft\\Edge\\Application\\msedge.exe"] {
+                for top in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+                    if std.sys.Env.var_non_empty(top) is .Some(d) { out.push("$d\\$at") }
+                }
+            }
+            out
+        }
+        _ => ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave", "brave-browser", "vivaldi-stable", "microsoft-edge-stable", "helium"]
+    }
+}

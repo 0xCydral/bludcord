@@ -1,0 +1,246 @@
+/// Beside the messages: people, pins and what was searched for. And the pages without messages:
+/// friends, and a forum's posts.
+namespace bludcord
+
+pub fn draw_panel(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let k = a.panel_now()
+    if k is .None { return }
+    let pw = a.panel_w()
+    let top = HEAD
+    put_in(mut v, "panel", 0, w - pw, top, pw, h - top, ui.Style { bg: .Some(mix(s.ground, s.back, 0.45)), clip_children: true }, { move ev => wheel(.Side2, move ev) }) { mut v =>
+        plate(mut v, 0.0, 0.0, 1.0, h, 0.0, s.line)
+        match k {
+            .People => { roll(a, mut v, .Side2, pw, h - top) { mut v => draw_people(a, s, mut v, pw, h - top) }; slider(a, s, mut v, .Side2, pw, 4.0, h - top - 8.0) }
+            .Chain => draw_chain(a, s, mut v, pw, h - top)
+            _ => draw_hits(a, s, mut v, pw, h - top, k is .Find)
+        }
+    }
+}
+
+priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let up = a.slides[Pane.Side2.ix()]
+    let y: f32 = 8.0
+    let g = a.guild()
+    if g == 0 {
+        // A group: everyone in it.
+        let who: Vec<u64> = [a.store.me.id]
+        if a.store.channels.get_view(a.open) is .Some(c) { for p in c.people { who.push(p) } }
+        if s.office { say(mut v, "People (${who.len()})", 18.0, y + 8.0, w, 24.0, Pen { size: 13.0, color: s.faint }) } else { say(mut v, "PEOPLE [${who.len()}]", 18.0, y + 8.0, w, 24.0, Pen { size: 15.0, face: FACE_TALL, color: s.faint }) }
+        y += 36.0
+        for id in who { person(a, s, mut v, id, y, w); y += 44.0 }
+        return
+    }
+    let rows = a.store.roll.seats
+    if rows.len() == 0 {
+        say(mut v, if a.store.bot { "No one to show. The bot needs the “Server Members” intent for this list." } else { "Fetching people…" }, 14.0, 20.0, w - 28.0, 60.0, Pen { size: 12.5, color: s.faint, mid: true })
+        return
+    }
+    for i in 0..rows.len() {
+        let r = rows[i].clone()
+        let k = seat_h(r)
+        if y + k > up && y < up + h {
+            match r {
+                .Head { role, count } => {
+                    let name = if role == 0 { "Online" } else if role == 1 { "Offline" } else if a.store.guilds.get_view(g) is .Some(x) { if x.role(role) is .Some(y) { y.name.clone() } else { "Role" } } else { "Role" }
+                    if s.office { let shown = cut(mut v, name, 13.0, 0, w - 80.0); tell_line(mut v, a, "$shown ($count)", 16.0, y + 10.0, w, 24.0, Pen { size: 13.0, color: s.faint }); y += k; continue }
+                    let shown = cut(mut v, std.text.upper(name), 15.0, FACE_TALL, w - 80.0)
+                    tell_line(mut v, a, "$shown [$count]", 18.0, y + 10.0, w, 24.0, Pen { size: 15.0, face: FACE_TALL, color: s.faint })
+                }
+                .One { user } => person(a, s, mut v, user, y, w)
+                .Gap => {
+                    plate(mut v, 16.0, y + 5.0, 32.0, 32.0, 16.0, s.fade(s.raise, 0.5))
+                    plate(mut v, 58.0, y + 15.0, 70.0 + ((i * 41) % 60).to_f32(), 11.0, 5.5, s.fade(s.raise, 0.5))
+                }
+            }
+        }
+        y += k
+    }
+}
+
+priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
+    let g = a.guild()
+    let p = a.store.presence(id)
+    let gone = p.status is .Offline | .Hidden
+    let over = on(mut v, "person", id)
+    let base = mix(s.ground, s.back, 0.45)
+    let mine = id == a.store.me.id
+    let st = if mine { Status.of(a.store.status) } else { p.status }
+    tap_in(mut v, "person", id, 8.0, y, w - 16.0, 42.0, ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.05)), opacity: if gone && !over && !mine { 0.45 } else { 1.0 } }, .Card { user: id, x: a.w - w - 320.0, y: y + HEAD }, { move ev => menu_reply(a, .Side2, .User(id), move ev) }) { mut v =>
+        let u = a.store.user(id)
+        face(mut v, a, s, "f", 0, u, 8.0, 5.0, 32.0, AVATAR)
+        if !(st is .Offline | .Hidden) { status_dot(mut v, s, "dot", 0, st, 28.0, 24.0, 15.0, if over { mix(base, s.text, 0.05) } else { base }) }
+        let c = a.store.color_in(g, id)
+        let tagged = tag_room(mut v, u.tag)
+        let room = w - 80.0 - tagged - if u.bot { 34.0 } else { 0.0 }
+        let name = cut(mut v, a.store.name_in(g, id), 14.0, ui.FACE_MEDIUM, room)
+        let ink = if s.office { s.text } else if c != 0 { s.named(c) } else { s.dim }
+        let two = p.doing != ""
+        tell_line(mut v, a, name, 50.0, if two { 3.0 } else { 0.0 }, room + 6.0, if two { 20.0 } else { 42.0 }, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: ink })
+        let after = 50.0 + width_of(mut v, name, 14.0, ui.FACE_MEDIUM)
+        if tagged > 0.0 { draw_tag(a, s, mut v, u.tag, after, if two { 3.0 } else { 0.0 }, if two { 20.0 } else { 42.0 }) }
+        if u.bot {
+            let x = 56.0 + tagged + width_of(mut v, name, 14.0, ui.FACE_MEDIUM)
+            let ty: f32 = if two { 6.0 } else { 13.5 }
+            plate(mut v, x, ty, 28.0, 15.0, 4.0, s.iris)
+            say(mut v, "BOT", x, ty, 28.0, 15.0, Pen { size: 9.0, face: ui.FACE_BOLD, color: s.back, mid: true })
+        }
+        if two { let t = cut(mut v, p.doing, 11.5, 0, w - 76.0); tell_line(mut v, a, t, 50.0, 21.0, w - 72.0, 17.0, Pen { size: 11.5, color: s.faint }) }
+    }
+}
+
+priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding: bool) {
+    let top: f32 = 0.0
+    if finding {
+        top = FIND_TOP
+        let x: f32 = 12.0
+        for i in 0..NARROW.len() {
+            let (word, name) = NARROW[i]
+            let k = width_of(mut v, name, 11.5, ui.FACE_SEMIBOLD) + 14.0
+            tap(mut v, "narrow", i, x, 52.0, k, 24.0, ui.Style { radius: 8.0, bg: .Some(if a.find.contains(word) { s.fade(s.iris, 0.22) } else { s.fade(s.text, 0.05) }), hover_bg: .Some(s.fade(s.iris, 0.3)) }, .Narrow(word.clone())) { mut v => say(mut v, name, 0.0, 0.0, k, 24.0, Pen { size: 11.5, face: ui.FACE_SEMIBOLD, color: s.dim, mid: true }) }
+            x += k + 5.0
+        }
+        line_field(mut v, s, "find", .Search, "Search", a.find, 12.0, 10.0, w - 24.0, 36.0, { move t => Msg.Find(move t) })
+    }
+    let room = h - top
+    let clip = v.style(ui.Style { clip_children: true })
+    let hold = v.open_stack_at("hits", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
+    v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
+        if a.hits_busy && a.hits.len() == 0 { say(mut v, "Looking…", 0.0, 24.0, w, 30.0, Pen { size: 13.0, color: s.faint, mid: true }); return }
+        if a.hits.len() == 0 {
+            say(mut v, if !finding { "Nothing is pinned here" } else if a.find_done { "Nothing found" } else { "Enter searches the whole server" }, 0.0, 24.0, w, 30.0, Pen { size: 13.0, color: s.faint, mid: true })
+            return
+        }
+        let up = a.slides[Pane.Side2.ix()]
+        roll(a, mut v, .Side2, w, room) { mut v =>
+        let y: f32 = 12.0
+        if finding && a.hits_all > 0 { say(mut v, "${a.hits_all} found", 0.0, y - 12.0, w - 14.0, 12.0, Pen { size: 10.5, color: s.faint, end: true }) }
+        for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
+            let tall = a.hit_sheets[i].h
+            if y + tall > up && y < up + room {
+                put(mut v, "hit", i, 12.0, y, a.hit_w(), tall + 4.0, ui.Style { radius: 11.0, bg: .Some(s.card), clip_children: true }) { mut v =>
+                    draw_sheet(a, s, mut v, a.hit_sheets[i], a.hits[i].id, false)
+                    face(mut v, a, s, "f", 0, a.hits[i].author, seat(0.0), avatar_top_alone(a.hits[i]), SEAT_W, AVATAR)
+                    tap(mut v, "go", 0, a.hit_w() - 62.0, 8.0, 54.0, 22.0, ui.Style { radius: 7.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.14)) }, .Act { id: a.hits[i].id, act: .Jump { channel: a.hits[i].channel, message: a.hits[i].id } }) { mut v => say(mut v, "Go to", 0.0, 0.0, 54.0, 22.0, Pen { size: 11.5, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
+                }
+            }
+            y += tall + 12.0
+        }
+        }
+        slider(a, s, mut v, .Side2, w, 4.0, room - 8.0)
+    }
+    v.end(move hold)
+    if finding { draw_find_hints(a, s, mut v, 50.0, w - 24.0) }
+}
+
+// ---- friends ----
+
+pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    if a.store.bot { nothing(a, s, mut v, w, h, "Signed in as a bot", "Pick a server on the left"); return }
+    fold_knob(a, s, mut v, .Friends)
+    if s.office { say(mut v, "Friends", 50.0, 0.0, 100.0, HEAD, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 48.0, 0.0, 100.0, HEAD, Pen { size: 26.0, face: FACE_TALL, color: s.text }) }
+    plate(mut v, 0.0, HEAD - 1.0, w, 1.0, 0.0, s.line)
+    let x: f32 = 142.0
+    let tabs: [(Tab, str); 4] = [(.Online, "Online"), (.All, "All"), (.Waiting, "Waiting"), (.Blocked, "Blocked")]
+    for i in 0..4 {
+        let (t, name) = tabs[i]
+        let lit = a.tab == t
+        let k = width_of(mut v, name, 13.5, ui.FACE_SEMIBOLD) + 24.0
+        tap(mut v, "tab", i, x, 11.0, k, 30.0, ui.Style {}, .Tab(t)) { mut v =>
+            if lit { stroke(mut v, 6.0, 28.0, k - 12.0, s.mark(), i) } else if !s.office { plate(mut v, 6.0, 29.0, k - 12.0, 1.0, 0.0, s.line) }
+            say(mut v, name, 0.0, 0.0, k, 30.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
+        }
+        x += k + 6.0
+    }
+    line_field(mut v, s, "add", .Plus, "Add a friend by their username", a.friend_name, 18.0, HEAD + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
+    word_button(mut v, s, "ask", 0, "Ask", w - 102.0, HEAD + 16.0, 84.0, 42.0, if a.friend_name == "" { s.card } else { s.iris }, if a.friend_name == "" { s.faint } else { s.back }, .FriendGo)
+    let top = HEAD + 76.0
+    let who = a.friends()
+    if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => "None of your friends are here right now", .All => "No friends added yet", .Waiting => "No requests are waiting", .Blocked => "No one is blocked" }, ""); return }
+    let clip = v.style(ui.Style { clip_children: true })
+    let hold = v.open_stack_at("friendhold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
+    v.stack("list", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h - top }, style: clip }) { mut v =>
+        let up = a.slides[Pane.Friends.ix()]
+        roll(a, mut v, .Friends, w, h - top) { mut v =>
+            let y: f32 = 0.0
+            for id in who { if y > up - 60.0 && y < up + h { friend(a, s, mut v, id, y, w) }; y += 60.0 }
+        }
+        slider(a, s, mut v, .Friends, w, 4.0, h - top - 8.0)
+    }
+    v.on_input({ move ev => wheel(.Friends, move ev) })
+    v.end(move hold)
+}
+
+priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
+    let bond = a.store.bond(id)
+    let p = a.store.presence(id)
+    let over = on(mut v, "friend", id)
+    tap_in(mut v, "friend", id, 10.0, y, w - 20.0, 56.0, soft(s, 12.0), if bond is .Friend { .Do(.Talk { user: id }) } else { .Card { user: id, x: a.main_x() + 60.0, y: y - a.slides[Pane.Friends.ix()] + 130.0 } }, { move ev => menu_reply(a, .Friends, .User(id), move ev) }) { mut v =>
+        let u = a.store.user(id)
+        face(mut v, a, s, "f", 0, u, 10.0, 9.0, 38.0, AVATAR)
+        if bond is .Friend && !(p.status is .Offline | .Hidden) { status_dot(mut v, s, "dot", 0, p.status, 34.0, 33.0, 16.0, if over { mix(s.ground, s.text, 0.08) } else { s.ground }) }
+        let name = cut(mut v, u.shown(), 14.5, ui.FACE_SEMIBOLD, w - 200.0 - tag_room(mut v, u.tag))
+        tell_line(mut v, a, name, 62.0, 9.0, w - 200.0, 21.0, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: s.text })
+        let after = 62.0 + width_of(mut v, name, 14.5, ui.FACE_SEMIBOLD)
+        draw_tag(a, s, mut v, u.tag, after, 9.0, 21.0)
+        let note = match bond { .Asking => "wants to be friends", .Asked => "has not answered yet", .Blocked => "blocked", _ => if p.doing != "" { p.doing.clone() } else { p.status.label() } }
+        let short = cut(mut v, note, 12.5, 0, w - 240.0)
+        tell_line(mut v, a, short, 62.0, 29.0, w - 200.0, 19.0, Pen { size: 12.5, color: s.faint })
+    }
+    let right = w - 60.0
+    let cy = y + 10.0
+    let r = v.open_stack_at("tools", id, ui.Box { w: .Hug, h: .Hug })
+    match bond {
+        .Asking => { knob(mut v, s, "yes", .Check, right - 40.0, cy, 36.0, true, "", .Accept { user: id }); knob(mut v, s, "no", .Cross, right, cy, 36.0, false, "", .Do(.Unfriend { user: id })) }
+        .Friend => knob(mut v, s, "talk", .Chat, right, cy, 36.0, false, "", .Do(.Talk { user: id }))
+        _ => knob(mut v, s, "undo", .Cross, right, cy, 36.0, false, "", .Do(.Unfriend { user: id }))
+    }
+    v.end(move r)
+}
+
+// ---- forums ----
+
+pub fn draw_forum(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let may = a.store.can_send(a.open)
+    if may { draw_compose(a, s, mut v, h) }
+    if a.posts.len() == 0 { nothing(a, s, mut v, w, h, "No open posts", if may { "Write the first one" } else { "" }); return }
+    let room = a.forum_h()
+    let hold = v.open_stack_at("forum", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: HEAD } })
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
+        let up = a.slides[Pane.Forum.ix()]
+        roll(a, mut v, .Forum, w, room) { mut v =>
+            let y: f32 = 16.0
+            for i in 0..a.posts.len() {
+                let p = a.posts[i].clone()
+                if y + 84.0 > up && y < up + room { if a.store.channels.get_view(p.channel) is .Some(c) { post(a, s, mut v, p, c, y, w) } }
+                y += 84.0
+            }
+        }
+        slider(a, s, mut v, .Forum, w, 4.0, room - 8.0)
+    }
+    v.on_input({ move ev => wheel(.Forum, move ev) })
+    v.end(move hold)
+}
+
+priv fn post(a: App, s: Skin, mut v: ui.View<Msg>, p: Post, c: Channel, y: f32, w: f32) {
+    let k = std.num.min(w - 32.0, 900.0)
+    tap(mut v, "post", p.channel, 16.0, y, k, 74.0, ui.Style { radius: 13.0, bg: .Some(s.card), hover_bg: .Some(mix(s.card, s.text, 0.06)) }, .Open { id: p.channel }) { mut v =>
+        let u = a.store.user(p.who)
+        face(mut v, a, s, "f", 0, u, 16.0, 18.0, AVATAR, AVATAR)
+        let title = cut(mut v, c.name, 15.0, ui.FACE_BOLD, k - 200.0)
+        tell_line(mut v, a, title, 68.0, 12.0, k - 180.0, 24.0, Pen { size: 15.0, face: ui.FACE_BOLD, color: if a.store.unread(p.channel) { s.text } else { s.dim } })
+        let g = a.guild()
+        let line = cut(mut v, "${a.store.name_in(g, p.who)}${if p.first != "" { ": " } else { "" }}${p.first}", 13.0, 0, k - 200.0)
+        tell_line(mut v, a, line, 68.0, 37.0, k - 180.0, 21.0, Pen { size: 13.0, color: s.faint })
+        icon(mut v, "n", 0, .Chat, k - 104.0, 28.0, 17.0, s.faint)
+        say(mut v, "${c.count}", k - 82.0, 0.0, 40.0, 74.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.dim })
+        let last = if c.last != 0 { made_at(c.last) } else { made_at(c.id) }
+        say(mut v, short_ago(last, a.now), k - 66.0, 0.0, 52.0, 74.0, Pen { size: 12.0, color: s.faint, end: true })
+    }
+}
+
+/// How long ago, in as few letters as will do.
+pub fn short_ago(at: i64, now: i64) -> str {
+    let m = std.num.max((now - at) / 60_000, 0)
+    if m < 1 { "now" } else if m < 60 { "$m min" } else if m < 1440 { "${m / 60} h" } else if m < 525_600 { "${m / 1440} d" } else { "${m / 525_600} y" }
+}

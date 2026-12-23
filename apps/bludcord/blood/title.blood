@@ -1,0 +1,895 @@
+/// BLUDCORD over the door, and the blood that comes for it: it seeps along all of the window's upper edge,
+/// gathers into drops that hang, draw a thread and let go, lands on the letters, runs down them in
+/// beads, and soaks in from every wet track until the word is red. What the letters cannot take drips
+/// from their feet onto the floor that the living drop stands on.
+///
+/// Blood is a thin liquid that holds together: a drop starts slowly while its neck still carries it, the
+/// neck thins to a thread and snaps, often with a tiny drop left over, and a bead on a dry surface stops
+/// where it has become too small, until another one comes down its track.
+///
+/// The soaking is a front that eats its way through the letters (Fisher 1937: spreading, and growth up to
+/// full), so it goes at a steady pace from wherever it is wet, faster downwards.
+///
+/// It is a picture as wide as the window, in slabs. Lengths are its pixels, times seconds, y goes down.
+/// Only the squares in which something changed are drawn anew, and only their slabs sent to the window.
+namespace bludcord
+
+const HEAVY: f32 = 900.0
+const MOST_CAP: f32 = 150.0
+const SQUARE: u64 = 16
+/// A slab is so many pixels wide and high: a whole number of squares.
+const SLAB: u64 = 256
+/// So many places over the word drip, and beside it one for every so many points.
+const TOPS: u64 = 15
+const APART: f32 = 85.0
+/// How many liquid shapes count in one square.
+const NEAR: u64 = 20
+/// So often the soaking is worked out, in seconds.
+const SOAK: f32 = 0.1
+/// And so often what only grows is drawn.
+const UNHURRIED: f32 = 0.06
+
+/// Where the title is in the window: its corner, how large a thousandth of its letters is.
+@derive(Copy)
+pub struct Title { pub x: f32, pub y: f32, pub k: f32 }
+
+/// It fills what is free between the upper edge and the living drop, with room to fall.
+pub fn App.title(a: App) -> Title {
+    let room = a.door_y() + DOOR_FLOOR - 112.0
+    let cap = std.num.min(std.num.min(room * 0.54, MOST_CAP), (a.w - 72.0) * TITLE_CAP / TITLE_W)
+    let k = cap / TITLE_CAP
+    Title { x: (a.w - TITLE_W * k) * 0.5, y: std.num.min((room - cap) * 0.7, 110.0), k }
+}
+
+@derive(Copy, Eq)
+pub enum Hang { Wait, Swell, Stretch, Recoil }
+
+/// A drop that hangs from something: from the upper edge, or from a letter's foot.
+@derive(Copy)
+pub struct Hanging {
+    pub x: f32
+    pub y: f32
+    pub r: f32 = 0.0
+    /// How large it gets before it lets go, and how fast it grows.
+    pub full: f32 = 3.0
+    pub feed: f32 = 1.0
+    /// How far its middle is under what it hangs from, how fast that grows, and how thick its neck is.
+    pub down: f32 = 0.0
+    pub v: f32 = 0.0
+    pub neck: f32 = 0.0
+    pub how: Hang = .Wait
+    pub wait: f32 = 0.0
+    pub top: bool = true
+    /// It hangs beside the word, and only falls to the floor.
+    pub aside: bool = false
+}
+
+/// A drop in the air.
+@derive(Copy)
+pub struct Flying { pub x: f32, pub y: f32, pub vx: f32 = 0.0, pub vy: f32 = 0.0, pub r: f32 }
+
+/// A bead that runs down a letter.
+@derive(Copy)
+pub struct Running { pub x: f32, pub y: f32, pub v: f32 = 0.0, pub r: f32, pub turn: f32 = 0.0 }
+
+/// Where a drop met the floor.
+@derive(Copy)
+pub struct Spill { pub x: f32, pub r: f32, pub age: f32 = 0.0 }
+
+/// A round thread, from one end to the other. A slow one is not drawn anew each time.
+@derive(Copy)
+pub struct Thread { ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32, slow: bool = false }
+
+/// A part of the picture. One in which there was never anything has no image.
+pub struct Slab { pub image: ui.ImageId = ui.ImageId.none(), pub rgba: Vec<u8> = [], pub w: u64, pub h: u64, pub used: bool = false, pub fresh: bool = false }
+
+pub struct Gore {
+    pub tiles: Vec<Slab> = []
+    /// Images of a picture of another size, to be given back.
+    pub gone: Vec<ui.ImageId> = []
+    pub w: u64 = 0
+    pub h: u64 = 0
+    /// Pixels for a point, and for a hundredth of the letters' height.
+    scale: f32 = 1.0
+    pub u: f32 = 1.0
+    /// The part with the letters in it: its corner and size.
+    pub left: u64 = 0
+    pub top: u64 = 0
+    /// The letters' own corner, and how large a thousandth of them is.
+    pub ox: f32 = 0.0
+    pub oy: f32 = 0.0
+    pub k: f32 = 0.0
+    pub bw: u64 = 0
+    pub bh: u64 = 0
+    /// How much of each pixel is letter, how soaked it is, how fast it soaks, and how much liquid lies on it.
+    pub mask: Vec<f32> = []
+    pub soaked: Vec<f32> = []
+    next: Vec<f32> = []
+    thirst: Vec<f32> = []
+    film: Vec<f32> = []
+    dirty: Vec<bool> = []
+    /// What was in each square: nothing, something slow, or something quick.
+    was: Vec<u8> = []
+    /// How thick the liquid along the upper edge gets.
+    lip: Vec<f32> = []
+    pub hangs: Vec<Hanging> = []
+    pub flies: Vec<Flying> = []
+    pub runs: Vec<Running> = []
+    pub spills: Vec<Spill> = []
+    shapes: Vec<Thread> = []
+    pub age: f32 = 0.0
+    since: f32 = 0.0
+    drawn: f32 = 0.0
+    /// How much of the word is red, 0 to 1.
+    pub red: f32 = 0.0
+    last: u64 = 0
+    seed: u64 = 12
+    skin: u8 = 255
+    still: bool = false
+}
+
+priv fn Gore.luck(mut g: Gore, from: f32, to: f32) -> f32 {
+    g.seed = (g.seed * 1_103_515_245 + 12_345) & 0x7fffffff
+    from + (to - from) * ((g.seed >> 8) & 0xffff).to_f32() / 65_535.0
+}
+
+fn softly(from: f32, to: f32, x: f32) -> f32 { let t = ui.clamp01((x - from) / (to - from)); t * t * (3.0 - 2.0 * t) }
+
+/// Moves it on to now. Tells whether it has to be drawn again.
+pub fn App.gore_turn(mut a: App, scale: f32) -> bool {
+    let at = a.title()
+    let s = std.num.clamp(scale, 1.0, 2.0)
+    let w = std.f32.ceil(a.w * s).to_u64()
+    let h = ((a.door_y() + DOOR_FLOOR + 3.0) * s).to_u64()
+    if w < 40 || h < 40 { return false }
+    let dt = if a.gore.last == 0 { 0.0 } else { std.num.min((a.tick - std.num.min(a.gore.last, a.tick)).to_f32() / 1_000_000_000.0, 0.05) }
+    a.gore.last = a.tick
+    if a.gore.w != w || a.gore.h != h || a.gore.scale != s || a.gore.still != a.prefs.calm { a.gore.set_up(w, h, s, at.x * s, at.y * s, at.k * s, a.prefs.calm) }
+    else if a.prefs.calm && a.gore.skin == a.prefs.skin { return false }
+    if a.gore.skin != a.prefs.skin { a.gore.skin = a.prefs.skin; a.gore.stir_all() }
+    if !a.prefs.calm {
+        a.gore.pass(dt * 0.5)
+        a.gore.pass(dt * 0.5)
+    }
+    a.gore.paint(skin_of(a.prefs.skin))
+}
+
+pub fn draw_title(a: App, mut v: ui.View<Msg>) {
+    let g = a.gore
+    if g.w == 0 { return }
+    put(mut v, "title", 0, 0.0, 0.0, a.w, g.h.to_f32() / g.scale, ui.Style { blocks_input: false }) { mut v =>
+        let cols = (g.w + SLAB - 1) / SLAB
+        for i in 0..g.tiles.len() {
+            let t = g.tiles[i]
+            if t.image.is_none() { continue }
+            put(mut v, "tile", i, (i % cols * SLAB).to_f32() / g.scale, (i / cols * SLAB).to_f32() / g.scale, t.w.to_f32() / g.scale, t.h.to_f32() / g.scale, ui.Style { blocks_input: false }) { mut v =>
+                v.image("p", ui.Size { w: t.w.to_f32() / g.scale, h: t.h.to_f32() / g.scale }, t.image)
+            }
+        }
+    }
+}
+
+/// It moves, and needs every frame.
+pub fn Gore.lively(g: Gore) -> bool { !g.still && g.w > 0 }
+
+// ---- the letters ----
+
+pub fn Gore.set_up(mut g: Gore, w: u64, h: u64, scale: f32, x: f32, y: f32, k: f32, calm: bool) {
+    // What there was stays where it was on the letters, however large they are now.
+    let was = g.kept()
+    let wide = g.w.to_f32()
+    let moves = was.k > 0.0 && !calm && !g.still
+    g.w = w
+    g.ox = x
+    g.oy = y
+    g.k = k
+    g.h = h
+    g.scale = scale
+    g.u = TITLE_CAP * k / 100.0
+    // A little more than the letters, so that each of their pixels has one beside it.
+    g.left = std.num.max(x - 2.0, 0.0).to_u64()
+    g.top = std.num.max(y - 10.0 * k - 2.0, 0.0).to_u64()
+    g.bw = std.num.min((TITLE_W * k).to_u64() + 5, w - g.left)
+    g.bh = std.num.min(((TITLE_CAP + 20.0) * k).to_u64() + 5, h - g.top)
+    let n = g.bw * g.bh
+    g.mask = Vec.filled(n, 0.0)
+    g.soaked = Vec.filled(n, 0.0)
+    g.next = Vec.filled(n, 0.0)
+    g.film = Vec.filled(n, 0.0)
+    g.thirst = Vec.filled(n, 0.0)
+    for t in g.tiles { if !t.image.is_none() { g.gone.push(t.image) } }
+    g.tiles = []
+    for j in 0..(h + SLAB - 1) / SLAB {
+        for i in 0..(w + SLAB - 1) / SLAB {
+            let tw = std.num.min(SLAB, w - i * SLAB)
+            let th = std.num.min(SLAB, h - j * SLAB)
+            g.tiles.push(Slab { rgba: Vec.filled(tw * th * 4, 0), w: tw, h: th })
+        }
+    }
+    let squares = ((w + SQUARE - 1) / SQUARE) * ((h + SQUARE - 1) / SQUARE)
+    g.dirty = Vec.filled(squares, true)
+    g.was = Vec.filled(squares, 0)
+    g.fill_letters(x - g.left.to_f32(), y - g.top.to_f32(), k)
+    for j in 0..g.bh {
+        for i in 0..g.bw {
+            let at = j * g.bw + i
+            let fx = i.to_f32() / g.u
+            let fy = j.to_f32() / g.u
+            // Nothing soaks evenly.
+            g.thirst[at] = 1.0 + 0.32 * std.f32.sin(fx * 0.71 + 1.7 * std.f32.sin(fy * 0.23)) + 0.28 * std.f32.sin(fy * 0.47 + fx * 0.19 + 2.0)
+            if was.k > 0.0 && g.mask[at] > 0.0 {
+                let lx = ((g.left + i).to_f32() + 0.5 - x) / k * was.k + was.x
+                let ly = ((g.top + j).to_f32() + 0.5 - y) / k * was.k + was.y
+                g.soaked[at] = was.at(was.soaked, lx, ly)
+                g.film[at] = was.at(was.film, lx, ly)
+                if g.soaked[at] > 0.985 { g.soaked[at] = 1.0 }
+            }
+            if calm && g.mask[at] > 0.0 { g.soaked[at] = 1.0 }
+        }
+    }
+    g.lip = []
+    for i in 0..w {
+        let fx = i.to_f32() / g.u
+        g.lip.push((2.5 + 0.8 * std.f32.sin(fx * 0.13 + 1.0) + 0.6 * std.f32.sin(fx * 0.31) + 0.5 * std.f32.sin(fx * 0.047 + 2.0)) * g.u)
+    }
+    // All of it is looked at again.
+    g.red = std.num.min(g.red, 0.999)
+    g.still = calm
+    let asides = ((w - std.num.min(g.bw, w)).to_f32() / (APART * scale)).to_u64()
+    if moves { g.move_along(was, w.to_f32() / wide, asides) }
+    else {
+        g.hangs = []
+        g.flies = []
+        g.runs = []
+        g.spills = []
+        for _ in 0..TOPS { let wait = 0.35 + g.luck(0.0, 1.0) * 2.6; g.hangs.push(Hanging { x: 0.0, y: 0.0, wait }) }
+    }
+    let had: u64 = 0
+    for h in g.hangs { if h.aside { had += 1 } }
+    for _ in had..std.num.max(asides, had) { let wait = 0.8 + g.luck(0.0, 1.0) * 5.0; g.hangs.push(Hanging { x: 0.0, y: 0.0, wait, aside: true }) }
+    if calm {
+        // As if it had come to a stop.
+        g.age = 9.0
+        let n = g.hangs.len()
+        for i in 0..n {
+            let r = g.luck(1.0, 2.8) * g.u
+            let hx = (i.to_f32() + g.luck(0.2, 0.8)) / n.to_f32() * w.to_f32()
+            g.hangs[i] = Hanging { x: hx, y: 0.0, r, full: 3.4 * g.u, down: r * 0.9, how: .Swell }
+        }
+    }
+}
+
+/// The letters as they were at another size: how soaked they were and what lay on them.
+struct Before { k: f32, ox: f32, oy: f32, x: f32, y: f32, w: u64, h: u64, soaked: Vec<f32>, film: Vec<f32> }
+
+/// Between the four pixels around a place.
+priv fn Before.at(o: Before, of: Vec<f32>, x: f32, y: f32) -> f32 {
+    let fx = std.num.clamp(x - 0.5, 0.0, (o.w - 1).to_f32())
+    let fy = std.num.clamp(y - 0.5, 0.0, (o.h - 1).to_f32())
+    let i = std.num.min(fx.to_u64(), o.w - 2)
+    let j = std.num.min(fy.to_u64(), o.h - 2)
+    let tx = fx - i.to_f32()
+    let ty = fy - j.to_f32()
+    let at = j * o.w + i
+    let up = of[at] + (of[at + 1] - of[at]) * tx
+    let low = of[at + o.w] + (of[at + o.w + 1] - of[at + o.w]) * tx
+    up + (low - up) * ty
+}
+
+priv fn Gore.kept(g: Gore) -> Before {
+    if g.k <= 0.0 || g.bw < 3 || g.bh < 3 { return Before { k: 0.0, ox: 0.0, oy: 0.0, x: 0.0, y: 0.0, w: 0, h: 0, soaked: [], film: [] } }
+    let soaked = g.soaked.clone()
+    // A little beyond the letters too, or their edges would come out dry at the new size.
+    let there: Vec<bool> = [m > 0.0 for m in g.mask]
+    for _ in 0..3 {
+        let now = there.clone()
+        for j in 0..g.bh {
+            for i in 0..g.bw {
+                let at = j * g.bw + i
+                if there[at] { continue }
+                let sum: f32 = 0.0
+                let n: f32 = 0.0
+                if i > 0 && there[at - 1] { sum += soaked[at - 1]; n += 1.0 }
+                if i + 1 < g.bw && there[at + 1] { sum += soaked[at + 1]; n += 1.0 }
+                if j > 0 && there[at - g.bw] { sum += soaked[at - g.bw]; n += 1.0 }
+                if j + 1 < g.bh && there[at + g.bw] { sum += soaked[at + g.bw]; n += 1.0 }
+                if n > 0.0 { soaked[at] = sum / n; now[at] = true }
+            }
+        }
+        there = move now
+    }
+    Before { k: g.k, ox: g.ox, oy: g.oy, x: g.ox - g.left.to_f32(), y: g.oy - g.top.to_f32(), w: g.bw, h: g.bh, soaked: move soaked, film: g.film.clone() }
+}
+
+/// Takes along what hangs, falls and runs: with the letters, and beside them with the window's width.
+priv fn Gore.move_along(mut g: Gore, was: Before, wider: f32, asides: u64) {
+    let r = g.k / was.k
+    let cx = g.ox - was.ox * r
+    let cy = g.oy - was.oy * r
+    for h in mut g.hangs {
+        if h.aside { h.x *= wider } else { h.x = h.x * r + cx }
+        if !h.top { h.y = h.y * r + cy }
+        h.r *= r
+        h.full *= r
+        h.feed *= r
+        h.down *= r
+        h.v *= r
+        h.neck *= r
+    }
+    // A narrower window has room for fewer.
+    let seen: u64 = 0
+    let left: Vec<Hanging> = []
+    for h in g.hangs { if h.aside { seen += 1 }; if !h.aside || seen <= asides { left.push(h) } }
+    g.hangs = left
+    for f in mut g.flies { f.x = f.x * r + cx; f.y = f.y * r + cy; f.r *= r }
+    for b in mut g.runs { b.x = b.x * r + cx; b.y = b.y * r + cy; b.r *= r; b.v *= r }
+    for s in mut g.spills { s.x = s.x * r + cx; s.r *= r }
+}
+
+/// How much of each pixel the letters cover: four lines through each row, and on those exactly.
+priv fn Gore.fill_letters(mut g: Gore, x: f32, y: f32, k: f32) {
+    let cuts: Vec<f32> = []
+    for j in 0..g.bh {
+        for part in 0..4 {
+            let line = (j.to_f32() + (part.to_f32() + 0.5) * 0.25 - y) / k
+            cuts.clear()
+            let i: u64 = 0
+            while i < TITLE_LINES.len() {
+                let ay = TITLE_LINES[i + 1].to_f32()
+                let by = TITLE_LINES[i + 3].to_f32()
+                if (ay <= line) != (by <= line) {
+                    let ax = TITLE_LINES[i].to_f32()
+                    cuts.push(x + (ax + (TITLE_LINES[i + 2].to_f32() - ax) * (line - ay) / (by - ay)) * k)
+                }
+                i += 4
+            }
+            // Few and nearly in order.
+            for a in 1..std.num.max(cuts.len(), 1) { let b = a; while b > 0 && cuts[b - 1] > cuts[b] { let c = cuts[b]; cuts[b] = cuts[b - 1]; cuts[b - 1] = c; b -= 1 } }
+            let c: u64 = 0
+            while c + 1 < cuts.len() {
+                let l = std.num.max(cuts[c], 0.0)
+                let r = std.num.min(cuts[c + 1], g.bw.to_f32())
+                let p = l.to_u64()
+                while p.to_f32() < r {
+                    let share = std.num.min(r, p.to_f32() + 1.0) - std.num.max(l, p.to_f32())
+                    g.mask[j * g.bw + p] = std.num.min(g.mask[j * g.bw + p] + share * 0.25, 1.0)
+                    p += 1
+                }
+                c += 2
+            }
+        }
+    }
+}
+
+/// The place of a pixel among the letters', or as many as there are when it is outside.
+priv fn Gore.spot(g: Gore, x: f32, y: f32) -> u64 {
+    let i = x - g.left.to_f32()
+    let j = y - g.top.to_f32()
+    if i < 0.0 || j < 0.0 || i >= g.bw.to_f32() || j >= g.bh.to_f32() { return g.mask.len() }
+    j.to_u64() * g.bw + i.to_u64()
+}
+pub fn Gore.solid(g: Gore, x: f32, y: f32) -> bool { let at = g.spot(x, y); at < g.mask.len() && g.mask[at] > 0.5 }
+priv fn Gore.wet(g: Gore, x: f32, y: f32) -> bool { let at = g.spot(x, y); at < g.mask.len() && g.soaked[at] > 0.5 }
+
+// ---- what moves ----
+
+pub fn Gore.pass(mut g: Gore, dt: f32) {
+    if dt <= 0.0 { return }
+    g.age += dt
+    g.since += dt
+    for i in 0..g.hangs.len() { g.hang(i, dt) }
+    g.hangs.retain { h => h.top || h.how != .Wait }
+    g.fly(dt)
+    g.run(dt)
+    for s in mut g.spills { s.age += dt }
+    g.spills.retain { s => s.age < 1.1 }
+    if g.since >= SOAK { g.soak(g.since); g.since = 0.0 }
+}
+
+/// Where the next one gathers beside the word.
+priv fn Gore.choose_aside(mut g: Gore) -> f32 {
+    for _ in 0..4 {
+        let x = g.luck(0.004, 0.996) * g.w.to_f32()
+        if x > g.left.to_f32() - 6.0 * g.u && x < (g.left + g.bw).to_f32() + 6.0 * g.u { continue }
+        let near = false
+        for h in g.hangs { if h.top && h.how != .Wait && (h.x - x).abs() < 16.0 * g.u { near = true } }
+        if !near { return x }
+    }
+    -1.0
+}
+
+/// Where the next drop gathers: over the letter that has had the least, of a few.
+priv fn Gore.choose(mut g: Gore) -> f32 {
+    let best: f32 = -1.0
+    let least: f32 = 9.0
+    for _ in 0..5 {
+        let x = g.left.to_f32() + g.luck(0.01, 0.99) * g.bw.to_f32()
+        let j: u64 = 0
+        while j < g.bh && !g.solid(x, (g.top + j).to_f32()) { j += 2 }
+        if j >= g.bh { continue }
+        let near = false
+        for h in g.hangs { if h.top && h.how != .Wait && (h.x - x).abs() < 11.0 * g.u { near = true } }
+        if near { continue }
+        let had: f32 = 0.0
+        for q in 0..12 { let at = g.spot(x, (g.top + j).to_f32() + q.to_f32() * 7.0 * g.u); if at < g.soaked.len() && g.mask[at] > 0.5 { had += g.soaked[at] / 12.0 } }
+        if had < least { least = had; best = x }
+    }
+    best
+}
+
+priv fn Gore.hang(mut g: Gore, i: u64, dt: f32) {
+    let u = g.u
+    let h = g.hangs[i]
+    match h.how {
+        .Wait => {
+            h.wait -= dt
+            if h.top && h.wait <= 0.0 {
+                let aside = h.aside
+                let x = if aside { g.choose_aside() } else { g.choose() }
+                // Later there is less of it.
+                let slow = if aside { 2.2 } else { 1.0 + g.red * 1.6 }
+                if x < 0.0 { h.wait = 0.3 }
+                else {
+                    let full = g.luck(2.7, 4.4) * u
+                    h = Hanging { x, y: 0.0, r: 0.4 * u, full, feed: full / (g.luck(0.7, 1.9) * slow), how: .Swell, aside }
+                }
+            }
+        }
+        .Swell => {
+            h.r += h.feed * dt
+            h.down = h.r * (0.25 + 0.65 * h.r / h.full)
+            if h.r >= h.full { h.how = .Stretch; h.neck = h.r * 0.72; h.v = 0.0 }
+        }
+        .Stretch => {
+            // The neck still holds most of it; the longer it is, the less.
+            let free = ui.clamp01((h.down - h.r * 0.8) / (15.0 * u))
+            h.v += HEAVY * g.scale * (0.05 + 0.6 * free) * dt
+            h.down += h.v * dt
+            h.neck *= std.f32.exp(0.0 - dt * (3.0 + 8.0 * free))
+            let y = h.y + h.lip(g) + h.down
+            let hit = h.top && g.solid(h.x, y + h.r * 0.5)
+            if h.neck < 0.36 * u || hit {
+                g.flies.push(Flying { x: h.x, y, vy: h.v, r: h.r * 0.95 })
+                if !hit && h.down > 9.0 * u && g.luck(0.0, 1.0) < 0.7 { g.flies.push(Flying { x: h.x, y: y - h.down * 0.5, vy: h.v * 0.55, r: 0.75 * u }) }
+                h.how = .Recoil
+                h.down = h.down * 0.45
+                h.r = h.full * 0.42
+            }
+        }
+        .Recoil => {
+            h.down *= std.f32.exp(-24.0 * dt)
+            h.neck *= std.f32.exp(-10.0 * dt)
+            h.r *= std.f32.exp(-3.0 * dt)
+            if h.down < 0.5 * u {
+                if h.top { h.how = .Wait; h.wait = g.luck(0.1, 1.6) * if h.aside { 4.0 } else { 1.0 + g.red * 2.0 } }
+                else { h.how = .Swell; h.full = g.luck(2.4, 3.2) * u; h.feed = 0.16 * u }
+            }
+        }
+    }
+    g.hangs[i] = h
+}
+
+/// How far down the liquid along the upper edge comes over a hanging drop.
+priv fn Hanging.lip(h: Hanging, g: Gore) -> f32 { if h.top { std.num.max(g.edge(h.x), 0.0) * 0.6 } else { 0.0 } }
+priv fn Gore.edge(g: Gore, x: f32) -> f32 {
+    let i = std.num.min(std.num.max(x, 0.0).to_u64(), g.w - 1)
+    // It comes from the middle outwards, and gets thicker.
+    let far = (x / g.w.to_f32() - 0.5).abs() * 2.0
+    g.lip[i] - 4.4 * g.u * (1.0 - softly(0.0, 1.5, g.age - far * 0.7))
+}
+
+priv fn Gore.fly(mut g: Gore, dt: f32) {
+    let u = g.u
+    let floor = g.h.to_f32() - 3.0 * g.scale
+    let left: Vec<Flying> = []
+    let born: Vec<Flying> = []
+    for i in 0..g.flies.len() {
+        let f = g.flies[i]
+        let from = f.y
+        f.vy += HEAVY * g.scale * dt
+        f.x += f.vx * dt
+        f.y += f.vy * dt
+        let tiny = f.r < 1.1 * u
+        // Not past the edge of a letter within one step.
+        let y = from
+        let met = false
+        while f.vy > 0.0 && y <= f.y { if g.solid(f.x, y + f.r * 0.4) { met = true; break }; y += 1.0 }
+        if met {
+            g.stain(f.x, y + f.r * 0.6, f.r * if tiny { 1.0 } else { 1.5 })
+            if !tiny {
+                g.runs.push(Running { x: f.x, y: y + f.r * 0.5, v: std.num.min(f.vy * 0.12, 30.0 * u), r: f.r, turn: g.luck(0.0, 6.28) })
+                for _ in 0..2 + (g.luck(0.0, 2.99)).to_u64() { let vx = g.luck(-62.0, 62.0) * g.scale; let vy = g.luck(-135.0, -50.0) * g.scale; let r = g.luck(0.45, 0.85) * u; born.push(Flying { x: f.x + vx * 0.02, y: y - f.r * 0.5, vx, vy, r }) }
+            }
+            continue
+        }
+        if f.y >= floor - f.r * 0.5 {
+            g.spills.push(Spill { x: f.x, r: f.r })
+            if !tiny { for _ in 0..3 { let vx = g.luck(-70.0, 70.0) * g.scale; let vy = g.luck(-120.0, -50.0) * g.scale; let r = g.luck(0.4, 0.75) * u; born.push(Flying { x: f.x, y: floor - f.r, vx, vy, r }) } }
+            continue
+        }
+        left.push(f)
+    }
+    for b in born { left.push(b) }
+    g.flies = left
+}
+
+priv fn Gore.run(mut g: Gore, dt: f32) {
+    let u = g.u
+    let left: Vec<Running> = []
+    for i in 0..g.runs.len() {
+        let b = g.runs[i]
+        let wet = g.wet(b.x, b.y + b.r + 1.0)
+        // On a dry surface it holds on to it, and leaves more of itself behind.
+        let least = (if wet { 0.95 } else { 1.55 }) * u
+        let pace = std.num.max(b.r - least, 0.0) * if wet { 38.0 } else { 27.0 }
+        b.v += (pace - b.v) * std.num.min(dt * 9.0, 1.0)
+        let dy = b.v * dt
+        b.r -= dy * (if wet { 0.006 } else { 0.013 }) + dt * 0.10 * u
+        if b.r < 0.55 * u { continue }
+        let reach = b.r * 0.6 + 1.0
+        if g.solid(b.x, b.y + dy + reach) {
+            b.y += dy
+            b.turn += dy * 0.16 / u
+            let x = b.x + std.f32.sin(b.turn) * dy * 0.16
+            if g.solid(x - b.r * 0.6, b.y) && g.solid(x + b.r * 0.6, b.y) { b.x = x }
+            // Along the edge, but not over it.
+            else if !g.solid(b.x - b.r * 0.6, b.y) && g.solid(b.x + b.r, b.y) { b.x += dy * 0.3 }
+            else if !g.solid(b.x + b.r * 0.6, b.y) && g.solid(b.x - b.r, b.y) { b.x -= dy * 0.3 }
+        } else {
+            // Under it the letter ends: around the corner, if it goes on there, and else it hangs.
+            let way: f32 = 0.0
+            let off: f32 = 1.0
+            while off < 17.0 * u && way == 0.0 {
+                if g.solid(b.x - off, b.y + reach + 1.0) && g.solid(b.x - off * 0.5, b.y) { way = -1.0 }
+                else if g.solid(b.x + off, b.y + reach + 1.0) && g.solid(b.x + off * 0.5, b.y) { way = 1.0 }
+                off += 1.0
+            }
+            if way != 0.0 { b.x += way * std.num.min(off, std.num.max(b.v, 14.0 * u) * dt * 1.4) }
+            else { g.gather(b); continue }
+        }
+        g.lay(b, dy)
+        left.push(b)
+    }
+    // Two that touch are one.
+    for i in 0..left.len() {
+        for j in i + 1..left.len() {
+            let p = left[i]
+            let q = left[j]
+            if p.r <= 0.0 || q.r <= 0.0 || (p.x - q.x).abs() + (p.y - q.y).abs() > (p.r + q.r) * 0.95 { continue }
+            let low = if p.y > q.y { p } else { q }
+            left[i] = Running { r: std.num.min(std.f32.pow(p.r * p.r * p.r + q.r * q.r * q.r, 0.3333), 4.6 * u), v: std.num.max(p.v, q.v), ..low }
+            left[j].r = 0.0
+        }
+    }
+    left.retain { b => b.r > 0.0 }
+    g.runs = left
+}
+
+/// A bead at a letter's foot joins what hangs there.
+priv fn Gore.gather(mut g: Gore, b: Running) {
+    let u = g.u
+    for h in mut g.hangs {
+        if h.top || h.how is .Stretch || (h.x - b.x).abs() > 8.0 * u || (h.y - b.y).abs() > 8.0 * u { continue }
+        h.r = std.num.min(std.f32.pow(h.r * h.r * h.r + b.r * b.r * b.r, 0.3333), h.full)
+        h.x += (b.x - h.x) * 0.3
+        return
+    }
+    let full = std.num.max(g.luck(2.4, 3.2) * u, b.r)
+    // From where the letter ends.
+    let y = b.y
+    while g.solid(b.x, y) && y < b.y + 6.0 * u { y += 1.0 }
+    g.hangs.push(Hanging { x: b.x, y: y - 1.0, r: b.r * 0.8, full, feed: 0.16 * u, how: .Swell, top: false })
+}
+
+/// What a bead leaves where it was: liquid, and red.
+priv fn Gore.lay(mut g: Gore, b: Running, dy: f32) {
+    let wide = b.r * 0.95
+    let high = ui.clamp01(b.r / (3.0 * g.u))
+    let y = std.f32.floor(b.y - dy - 1.0) + 0.5
+    while y <= b.y + b.r * 0.4 {
+        let x = std.f32.floor(b.x - wide) + 0.5
+        while x <= b.x + wide {
+            let at = g.spot(x, y)
+            if at < g.mask.len() && g.mask[at] > 0.0 {
+                let f = (x - b.x) / wide
+                let h = std.num.max(1.0 - f * f, 0.0) * high
+                if h > g.film[at] { g.film[at] = h }
+                if h > 0.2 * high { g.soaked[at] = 1.0 }
+            }
+            x += 1.0
+        }
+        y += 1.0
+    }
+    g.stir(b.x - wide, b.y - dy - 1.0, b.x + wide, b.y + b.r)
+}
+
+priv fn Gore.stain(mut g: Gore, x: f32, y: f32, r: f32) {
+    let j = y - r
+    while j <= y + r {
+        let i = x - r
+        while i <= x + r {
+            let at = g.spot(i, j)
+            if (i - x) * (i - x) + (j - y) * (j - y) <= r * r && at < g.mask.len() && g.mask[at] > 0.0 { g.soaked[at] = 1.0 }
+            i += 1.0
+        }
+        j += 1.0
+    }
+    g.stir(x - r, y - r, x + r, y + r)
+}
+
+/// The red spreads, and the liquid on it sinks in.
+priv fn Gore.soak(mut g: Gore, dt: f32) {
+    let w = g.bw
+    let dry = std.f32.exp(0.0 - dt / 1.9)
+    // In few enough steps that it stays steady, whatever the size.
+    let spread = 2.4 * g.u * g.u * dt
+    let steps = std.f32.ceil(spread / 0.2).to_u64()
+    let far = spread / steps.to_f32()
+    let grow = 0.62 * dt / steps.to_f32()
+    let sink = std.num.min(2.2 * g.u * dt / steps.to_f32(), 0.3)
+    let cols = (g.w + SQUARE - 1) / SQUARE
+    let red: f32 = 0.0
+    let all: f32 = 0.0
+    if g.red < 0.9995 {
+        for _ in 0..steps {
+            red = 0.0
+            all = 0.0
+            for j in 1..g.bh - 1 {
+                for i in 1..w - 1 {
+                    let at = j * w + i
+                    let m = g.mask[at]
+                    if m <= 0.0 { continue }
+                    let c = g.soaked[at]
+                    let t = c
+                    let up = g.soaked[at - w]
+                    // Most of it is all dry or all red.
+                    if c < 1.0 && c + up + g.soaked[at + w] + g.soaked[at - 1] + g.soaked[at + 1] > 0.0 {
+                        let round = (up - c) * g.mask[at - w] + (g.soaked[at + w] - c) * g.mask[at + w] + (g.soaked[at - 1] - c) * g.mask[at - 1] + (g.soaked[at + 1] - c) * g.mask[at + 1]
+                        t = c + g.thirst[at] * (far * round + grow * c * (1.0 - c)) + sink * std.num.max(up - c, 0.0) * g.mask[at - w]
+                        if t > 0.985 { t = 1.0 }
+                        if t - c > 0.003 { g.dirty[((j + g.top) / SQUARE) * cols + (i + g.left) / SQUARE] = true }
+                    }
+                    g.next[at] = t
+                    red += t * m
+                    all += m
+                }
+            }
+            std.mem.swap(mut g.soaked, mut g.next)
+        }
+        g.red = red / std.num.max(all, 1.0)
+        // The average is there before the last few pixels are, and nothing soaks after this: they are finished here.
+        if g.red >= 0.9995 {
+            for at in 0..g.soaked.len() {
+                if g.mask[at] > 0.0 && g.soaked[at] < 1.0 { g.soaked[at] = 1.0; g.dirty[((at / w + g.top) / SQUARE) * cols + (at % w + g.left) / SQUARE] = true }
+            }
+            g.red = 1.0
+        }
+    }
+    // Its own tension levels what lies on the letters.
+    for j in 1..g.bh - 1 {
+        for i in 1..w - 1 {
+            let at = j * w + i
+            let f = g.film[at]
+            let round = f * 4.0 + (g.film[at - 1] + g.film[at + 1]) * 1.2 + (g.film[at - w] + g.film[at + w]) * 0.8
+            if round <= 0.0 { g.next[at] = 0.0; continue }
+            let t = round * 0.125 * dry
+            g.next[at] = if t < 0.02 || g.mask[at] <= 0.0 { 0.0 } else { t }
+            g.dirty[((j + g.top) / SQUARE) * cols + (i + g.left) / SQUARE] = true
+        }
+    }
+    std.mem.swap(mut g.film, mut g.next)
+}
+
+// ---- the picture ----
+
+priv fn Gore.stir_all(mut g: Gore) { for i in 0..g.dirty.len() { g.dirty[i] = true } }
+
+priv fn Gore.stir(mut g: Gore, l: f32, t: f32, r: f32, b: f32) {
+    if r < 0.0 || b < 0.0 || l >= g.w.to_f32() || t >= g.h.to_f32() { return }
+    let cols = (g.w + SQUARE - 1) / SQUARE
+    for j in std.num.max(t, 0.0).to_u64() / SQUARE..std.num.min(b.to_u64(), g.h - 1) / SQUARE + 1 {
+        for i in std.num.max(l, 0.0).to_u64() / SQUARE..std.num.min(r.to_u64(), g.w - 1) / SQUARE + 1 { g.dirty[j * cols + i] = true }
+    }
+}
+
+/// All liquid that is not on the letters' surface, as threads.
+priv fn Gore.gather_shapes(mut g: Gore) {
+    let u = g.u
+    g.shapes.clear()
+    for h in g.hangs {
+        if h.how is .Wait { continue }
+        let y = h.y + h.lip(g)
+        let low = y + h.down
+        match h.how {
+            .Swell => g.shapes.push(Thread { ax: h.x, ay: y - h.r * 0.4, ar: h.r * 1.05, bx: h.x, by: low, br: h.r, slow: true })
+            .Stretch => {
+                // What stays above, the neck, and the drop with a point towards it.
+                g.shapes.push(Thread { ax: h.x, ay: y - 1.0, ar: h.neck * 1.3 + 0.5 * u, bx: h.x, by: y + std.num.min(h.down * 0.35, 4.0 * u), br: h.neck })
+                g.shapes.push(Thread { ax: h.x, ay: y, ar: h.neck, bx: h.x, by: low, br: h.neck })
+                g.shapes.push(Thread { ax: h.x, ay: low - std.num.min(h.down * 0.5, h.r * 1.5), ar: h.neck, bx: h.x, by: low, br: h.r })
+            }
+            _ => g.shapes.push(Thread { ax: h.x, ay: y - 1.0, ar: h.r, bx: h.x, by: low, br: std.num.max(h.neck, 0.4 * u) })
+        }
+    }
+    for f in g.flies {
+        // Fast ones are long, against the way they go.
+        let v = std.f32.sqrt(f.vx * f.vx + f.vy * f.vy) + 1.0
+        let tail = f.r * std.num.min(v / (190.0 * g.scale), 2.0)
+        g.shapes.push(Thread { ax: f.x - f.vx / v * tail, ay: f.y - f.vy / v * tail, ar: f.r * 0.3, bx: f.x, by: f.y, br: f.r })
+    }
+    for b in g.runs {
+        let tail = b.r * (0.5 + std.num.min(b.v / (26.0 * u), 1.6))
+        g.shapes.push(Thread { ax: b.x, ay: b.y - tail, ar: b.r * 0.55, bx: b.x, by: b.y, br: b.r })
+    }
+    let floor = g.h.to_f32() - 3.0 * g.scale
+    for s in g.spills {
+        let f = s.age / 1.1
+        let r = s.r * 0.5 * (1.0 - f * f)
+        let far = s.r * (0.6 + 2.4 * softly(0.0, 0.22, f))
+        g.shapes.push(Thread { ax: s.x - far, ay: floor - r, ar: r * 0.8, bx: s.x + far, by: floor - r, br: r * 0.8, slow: f > 0.3 })
+    }
+}
+
+/// How bright a surface is, and how much it shines, that leans this way.
+@inline
+pub fn lit(nx: f32, ny: f32, nz: f32) -> (f32, f32) {
+    let h = nx * -0.32 + ny * -0.5 + nz * 0.805
+    let p = std.num.max(h, 0.0)
+    let p2 = p * p
+    let p4 = p2 * p2
+    let p8 = p4 * p4
+    let p16 = p8 * p8
+    (std.num.max(nx * -0.45 + ny * -0.68 + nz * 0.58, 0.0), p16 * p16 * p8)
+}
+
+/// From an amount of light to what a picture has for it, up to 255.
+fn stored(v: f32) -> f32 { (if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f32.pow(v, 1.0 / 2.4) - 0.055 }) * 255.0 }
+priv fn seen_as(c: ui.Color) -> [f32; 3] { [stored(c.r), stored(c.g), stored(c.b)] }
+
+/// Draws the squares that changed. Tells whether there were any.
+pub fn Gore.paint(mut g: Gore, s: Skin) -> bool {
+    g.gather_shapes()
+    let cols = (g.w + SQUARE - 1) / SQUARE
+    let join = 1.9 * g.u
+    if g.age < 3.5 { g.stir(0.0, 0.0, g.w.to_f32() - 1.0, 5.0 * g.u) }
+    // Where something is now is drawn, and next time once more.
+    let now: Vec<u8> = Vec.filled(g.dirty.len(), 0)
+    let all = g.age - g.drawn >= UNHURRIED || g.still
+    if all { g.drawn = g.age }
+    for t in g.shapes {
+        let far = std.num.max(t.ar, t.br) + join + 1.0
+        let l = std.num.max(std.num.min(t.ax, t.bx) - far, 0.0).to_u64() / SQUARE
+        let r = std.num.min(std.num.max(std.num.max(t.ax, t.bx) + far, 0.0).to_u64(), g.w - 1) / SQUARE
+        let u = std.num.max(std.num.min(t.ay, t.by) - far, 0.0).to_u64() / SQUARE
+        let b = std.num.min(std.num.max(std.num.max(t.ay, t.by) + far, 0.0).to_u64(), g.h - 1) / SQUARE
+        for j in u..b + 1 { for i in l..r + 1 {
+            let at = j * cols + i
+            now[at] = std.num.max(now[at], if t.slow { 1u8 } else { 2 })
+            if all || !t.slow { g.dirty[at] = true }
+        } }
+    }
+    let bone = seen_as(s.text)
+    let blood = seen_as(s.love)
+    let any = false
+    for q in 0..g.dirty.len() {
+        if g.dirty[q] || g.was[q] == 2 || g.was[q] == 1 && now[q] == 0 { any = true; g.paint_square(q % cols, q / cols, bone, blood, join) }
+        g.dirty[q] = false
+    }
+    g.was = move now
+    any
+}
+
+priv fn Gore.paint_square(mut g: Gore, col: u64, row: u64, bone: [f32; 3], blood: [f32; 3], join: f32) {
+    let x0 = col * SQUARE
+    let y0 = row * SQUARE
+    let x1 = std.num.min(x0 + SQUARE, g.w)
+    let y1 = std.num.min(y0 + SQUARE, g.h)
+    let near: [Thread; 20] = [Thread { ax: 0.0, ay: 0.0, ar: 0.0, bx: 0.0, by: 0.0, br: 0.0 }; 20]
+    let n: u64 = 0
+    for t in g.shapes {
+        let far = std.num.max(t.ar, t.br) + join + 1.0
+        if n < NEAR && std.num.max(t.ax, t.bx) + far >= x0.to_f32() && std.num.min(t.ax, t.bx) - far <= x1.to_f32() && std.num.max(t.ay, t.by) + far >= y0.to_f32() && std.num.min(t.ay, t.by) - far <= y1.to_f32() { near[n] = t; n += 1 }
+    }
+    let tile = (y0 / SLAB) * ((g.w + SLAB - 1) / SLAB) + x0 / SLAB
+    let tw = g.tiles[tile].w
+    let used = g.tiles[tile].used
+    let rim = y0.to_f32() < 7.0 * g.u
+    for y in y0..y1 {
+        let py = y.to_f32() + 0.5
+        for x in x0..x1 {
+            let px = x.to_f32() + 0.5
+            let r: f32 = 0.0
+            let gr: f32 = 0.0
+            let b: f32 = 0.0
+            let alpha: f32 = 0.0
+            // The letter, as red as it is soaked, and what lies on it.
+            if x >= g.left && y >= g.top && x < g.left + g.bw && y < g.top + g.bh {
+                let at = (y - g.top) * g.bw + x - g.left
+                let m = g.mask[at]
+                if m > 0.0 {
+                    let c = g.soaked[at]
+                    let t = softly(0.22, 0.62, c)
+                    // The front is darker, where it dries.
+                    let deep = 1.0 - 0.2 * t * (1.0 - softly(0.6, 1.0, c))
+                    let shine: f32 = 0.0
+                    let f = g.film[at]
+                    if f > 0.0 && x > g.left && y > g.top && x + 1 < g.left + g.bw && y + 1 < g.top + g.bh {
+                        let nx = (g.film[at - 1] - g.film[at + 1]) * 1.5
+                        let ny = (g.film[at - g.bw] - g.film[at + g.bw]) * 1.5
+                        let k = 1.0 / std.f32.sqrt(nx * nx + ny * ny + 1.0)
+                        let (day, spark) = lit(nx * k, ny * k, k)
+                        let f1 = std.num.min(f * 2.0, 1.0)
+                        deep *= 1.0 + (day - 0.64) * f1
+                        shine = spark * f1 * 0.55
+                    }
+                    r = between_of(bone[0], blood[0], t) * deep
+                    gr = between_of(bone[1], blood[1], t) * deep
+                    b = between_of(bone[2], blood[2], t) * deep
+                    r += (255.0 - r) * shine
+                    gr += (255.0 - gr) * shine
+                    b += (255.0 - b) * shine
+                    alpha = m
+                }
+            }
+            // The free liquid: how far its skin is, and which way that is.
+            if n > 0 || rim {
+                let d: f32 = 99.0
+                let nx: f32 = 0.0
+                let ny: f32 = 1.0
+                let thick: f32 = 1.0
+                if rim { d = py - g.edge(px); thick = 2.4 * g.u }
+                for i in 0..n {
+                    let t = near[i]
+                    let ex = t.bx - t.ax
+                    let ey = t.by - t.ay
+                    let long = ex * ex + ey * ey
+                    let at = if long > 0.0001 { ui.clamp01(((px - t.ax) * ex + (py - t.ay) * ey) / long) } else { 1.0 }
+                    let vx = px - t.ax - ex * at
+                    let vy = py - t.ay - ey * at
+                    let len = std.f32.sqrt(vx * vx + vy * vy) + 0.0001
+                    let tr = t.ar + (t.br - t.ar) * at
+                    let e = len - tr
+                    if e > d + join { continue }
+                    if d > e + join { d = e; nx = vx / len; ny = vy / len; thick = tr; continue }
+                    // Two skins that come near each other join.
+                    let k = 0.5 + 0.5 * (d - e) / join
+                    d = d + (e - d) * k - join * k * (1.0 - k)
+                    nx += (vx / len - nx) * k
+                    ny += (vy / len - ny) * k
+                    thick += (tr - thick) * k
+                }
+                let cover = ui.clamp01(0.5 - d)
+                if cover > 0.0 {
+                    let lean = 1.0 - ui.clamp01((0.0 - d) / std.num.max(thick, 0.6))
+                    let flat = std.f32.sqrt(std.num.max(1.0 - lean * lean, 0.0))
+                    let (day, spark) = lit(nx * lean, ny * lean, flat)
+                    let deep = 0.70 + 0.44 * day
+                    let shine = std.num.min(spark, 1.0) * 0.85
+                    let lr = std.num.min(blood[0] * deep, 255.0)
+                    let lg = blood[1] * deep
+                    let lb = blood[2] * deep
+                    lr += (255.0 - lr) * shine
+                    lg += (255.0 - lg) * shine
+                    lb += (255.0 - lb) * shine
+                    let out = cover + alpha * (1.0 - cover)
+                    let share = cover / out
+                    r += (lr - r) * share
+                    gr += (lg - gr) * share
+                    b += (lb - b) * share
+                    alpha = out
+                }
+            }
+            let o = ((y % SLAB) * tw + x % SLAB) * 4
+            g.tiles[tile].rgba[o] = std.num.clamp(r, 0.0, 255.0).to_u8()
+            g.tiles[tile].rgba[o + 1] = std.num.clamp(gr, 0.0, 255.0).to_u8()
+            g.tiles[tile].rgba[o + 2] = std.num.clamp(b, 0.0, 255.0).to_u8()
+            g.tiles[tile].rgba[o + 3] = (alpha * 255.0 + 0.5).to_u8()
+            if alpha > 0.0 { used = true }
+        }
+    }
+    g.tiles[tile].used = used
+    if used { g.tiles[tile].fresh = true }
+}
+
+@inline
+priv fn between_of(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }

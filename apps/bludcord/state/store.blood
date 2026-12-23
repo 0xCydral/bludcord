@@ -1,0 +1,933 @@
+/// Everything known about the account, and how each event changes it. Nothing here waits or draws.
+namespace bludcord
+
+/// A channel's messages, oldest first, without gaps.
+pub struct Log {
+    pub msgs: Vec<Message> = []
+    /// The channel's very first message is here.
+    pub top: bool = false
+    /// The newest message is here, so new ones go at the end.
+    pub tail: bool = false
+    pub busy: bool = false
+    pub trouble: str = ""
+    /// What to load once the page on its way is here, when something else was asked for meanwhile.
+    pub next: Option<Page> = .None
+    /// Came while the newest page was not here yet; that page may be too old to hold them.
+    late: Vec<Message> = []
+}
+
+@derive(Copy, Eq)
+pub struct Typist { pub channel: u64, pub user: u64, pub until: i64 }
+
+/// The member list on the right, as Discord orders it.
+pub struct Roll {
+    pub guild: u64 = 0
+    pub list: str = ""
+    pub seats: Vec<Seat> = []
+    pub online: u64 = 0
+    pub total: u64 = 0
+}
+
+/// What an event asks of the program beyond the change itself.
+pub enum Effect {
+    /// The account's state arrived anew.
+    Fresh
+    /// Someone wrote; `ping` when it is addressed to the signed-in user, `loud` when a notice is wanted.
+    Heard { message: Message, ping: bool, loud: bool }
+    ChannelLost { id: u64 }
+    GuildLost { id: u64 }
+}
+
+pub struct Store {
+    pub me: User = User {}
+    pub bot: bool = false
+    pub ready: bool = false
+    pub status: str = "online"
+    /// What the user pays for: 0 nothing, 1 Nitro Classic, 2 Nitro, 3 Nitro Basic.
+    pub nitro: u8 = 0
+    pub users: Map<u64, User> = Map.new()
+    pub guilds: Map<u64, Guild> = Map.new()
+    pub order: Vec<u64> = []
+    pub folders: Vec<Folder> = []
+    pub channels: Map<u64, Channel> = Map.new()
+    /// The channels of each server, in no order.
+    pub inside: Map<u64, Vec<u64>> = Map.new()
+    pub direct: Vec<u64> = []
+    pub members: Map<u64, Map<u64, Member>> = Map.new()
+    pub seen: Map<u64, Presence> = Map.new()
+    pub reads: Map<u64, Read> = Map.new()
+    pub quiet: Map<u64, Quiet> = Map.new()
+    pub bonds: Map<u64, Bond> = Map.new()
+    pub voices: Map<u64, Voice> = Map.new()
+    pub logs: Map<u64, Log> = Map.new()
+    pub typing: Vec<Typist> = []
+    pub roll: Roll = Roll {}
+    /// Counts changes to servers, their roles and channels, which any layout may show.
+    pub epoch: u64 = 0
+    /// People whose name, colour or picture changed since the messages were last marked for it.
+    renamed: Map<u64, bool> = Map.new()
+    /// The last messages Discord said are deleted: an answer that was slower must not bring one back.
+    gone: Vec<u64> = []
+    /// The last messages told of, as Discord may tell one twice.
+    told: Vec<u64> = []
+    pub rev: u64 = 0
+}
+
+pub fn Store.new() -> Store { Store {} }
+
+const DAY: i64 = 86_400_000
+/// How many messages a channel nobody is looking at keeps.
+pub const KEEP: u64 = 100
+const TYPING_MS: i64 = 9_000
+/// The most messages the open channel holds, and how many are left once there are more. A page
+/// that is loaded in reaches further than that, so what is on screen is never cut.
+const MOST_OPEN: u64 = 400
+const MOST_READ: u64 = 600
+const MOST_GONE: u64 = 64
+const MOST_TOLD: u64 = 128
+
+// ---- people ----
+
+pub fn Store.meet(mut s: Store, u: User) {
+    if u.id == 0 { return }
+    let new = u.clone()
+    if s.users.get_view(u.id) is .Some(old) {
+        if !new.tag.told { new.tag = old.tag.clone() }
+        if old == new { return }
+        // Some events carry only an id.
+        if u.name == "" { return }
+        s.rename(u.id)
+    }
+    s.users.insert(u.id, new)
+}
+
+priv fn Store.rename(mut s: Store, user: u64) { s.renamed.insert(user, true) }
+
+/// Has the messages that show someone who changed laid out again, and no others.
+pub fn Store.relabel(mut s: Store) {
+    if s.renamed.len() == 0 { return }
+    let who = std.mem.replace(mut s.renamed, Map.new<u64, bool>())
+    let rev = s.next_rev()
+    s.logs.for_each_mut { _, mut l => for m in mut l.msgs { if shows(m, who) { m.rev = rev } } }
+}
+
+/// Whether a message may show one of `who`. Text may name people that Discord does not list.
+priv fn shows(m: Message, who: Map<u64, bool>) -> bool {
+    if who.contains(m.author.id) || m.embeds.len() > 0 || m.text.contains("<@") { return true }
+    for u in m.mentions { if who.contains(u.id) { return true } }
+    if m.reply is .Some(q) { who.contains(q.author.id) || q.text.contains("<@") } else { false }
+}
+
+pub fn Store.user(s: Store, id: u64) -> User {
+    if id == s.me.id && id != 0 { return s.me.clone() }
+    s.users.get_cloned(id) ?? User { id, name: "unknown" }
+}
+
+pub fn Store.member(s: Store, guild: u64, user: u64) -> Option<view Member> from { s } {
+    let .Some(all) = s.members.get_view(guild) else { return .None }
+    all.get_view(user)
+}
+
+/// The nickname in this server, else the display name.
+pub fn Store.name_in(s: Store, guild: u64, user: u64) -> str {
+    if s.member(guild, user) is .Some(m) { if m.nick != "" { return m.nick.clone() } }
+    s.user(user).shown()
+}
+
+/// The colour of the highest role that has one, or 0.
+pub fn Store.color_in(s: Store, guild: u64, user: u64) -> u32 {
+    let .Some(g) = s.guilds.get_view(guild) else { return 0 }
+    let .Some(m) = s.member(guild, user) else { return 0 }
+    let best: i64 = -1
+    let color: u32 = 0
+    for r in g.roles {
+        if r.color != 0 && r.position > best && m.roles.contains(r.id) { best = r.position; color = r.color }
+    }
+    color
+}
+
+pub fn Store.join(mut s: Store, guild: u64, m: Member) {
+    if m.user == 0 { return }
+    let at = s.members.ensure(guild, Map.new<u64, Member>())
+    let fresh = false
+    s.members.with_value_mut(at) { mut all =>
+        if all.get_view(m.user) is .Some(old) { if old == m { return } }
+        fresh = true
+        all.insert(m.user, m.clone())
+    }
+    if !fresh { return }
+    if m.user != s.me.id { s.rename(m.user); return }
+    s.epoch += 1
+    let _ = s.guilds.modify(guild) { mut g => g.mine = m.roles.clone() }
+}
+
+pub fn Store.presence(s: Store, user: u64) -> Presence {
+    if user == s.me.id { return Presence { status: Status.of(s.status), doing: "" } }
+    s.seen.get_cloned(user) ?? Presence {}
+}
+
+pub fn Store.bond(s: Store, user: u64) -> Bond { s.bonds.get_cloned(user) ?? .None }
+
+// ---- channels ----
+
+pub fn Store.perms(s: Store, channel: u64) -> u64 {
+    let .Some(c) = s.channels.get_view(channel) else { return 0 }
+    if c.guild == 0 { return ALL }
+    let .Some(g) = s.guilds.get_view(c.guild) else { return 0 }
+    // A thread has its parent's rights.
+    if c.kind is .Thread { if s.channels.get_view(c.parent) is .Some(p) { return channel_perms(g, p.overwrites, s.me.id) } }
+    channel_perms(g, c.overwrites, s.me.id)
+}
+
+pub fn Store.can(s: Store, channel: u64, right: u64) -> bool { (s.perms(channel) & right) == right }
+
+/// Whether writing here is allowed: threads have a right of their own.
+pub fn Store.can_send(s: Store, channel: u64) -> bool {
+    let .Some(c) = s.channels.get_view(channel) else { return false }
+    if c.locked && !s.can(channel, MANAGE_MESSAGES) { return false }
+    s.can(channel, if c.kind is .Thread { SEND_THREADS } else { SEND })
+}
+
+/// What a channel is called: its name, or the people in it.
+pub fn Store.title(s: Store, channel: u64) -> str {
+    let .Some(c) = s.channels.get_view(channel) else { return "" }
+    if c.name != "" { return c.name.clone() }
+    let out = ""
+    for p in c.people { out = if out == "" { s.user(p).shown() } else { "$out, ${s.user(p).shown()}" } }
+    if out == "" { "Unnamed" } else { out }
+}
+
+priv fn Store.put_channel(mut s: Store, c: Channel) {
+    if c.guild == 0 {
+        if !s.direct.contains(c.id) { s.direct.push(c.id) }
+    } else {
+        let at = s.inside.ensure(c.guild, [])
+        s.inside.with_value_mut(at) { mut ids => if !ids.contains(c.id) { ids.push(c.id) } }
+    }
+    let last = if s.channels.get_view(c.id) is .Some(old) { std.num.max(old.last, c.last) } else { c.last }
+    s.channels.insert(c.id, Channel { last, ..c.clone() })
+}
+
+priv fn Store.drop_channel(mut s: Store, id: u64) {
+    let guild: u64 = 0
+    if s.channels.get_view(id) is .Some(c) { guild = c.guild }
+    if guild == 0 { s.direct.retain { d => d != id } } else { let _ = s.inside.modify(guild) { mut ids => drop_id(mut ids, id) } }
+    let _ = s.channels.remove(id)
+    let _ = s.logs.remove(id)
+}
+
+/// One line of the channel list.
+@derive(Copy, Eq, Show)
+pub enum Line {
+    Group { id: u64, shut: bool }
+    Item { id: u64, deep: bool }
+    /// Someone in the voice channel above.
+    Voice { user: u64 }
+}
+
+priv fn rank(k: ChannelKind) -> i64 { if k is .Voice | .Stage { 1 } else { 0 } }
+
+priv fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
+    let keyed: Vec<(i64, i64, u64)> = []
+    for id in ids { if s.channels.get_view(id) is .Some(c) { keyed.push((rank(c.kind), c.position, id)) } }
+    keyed.sort_by_key { k => (k.0, k.1, k.2) }
+    [k.2 for k in keyed]
+}
+
+/// The server's channels that may be seen, under their categories. A shut category still shows
+/// what is unread in it, and the open channel.
+pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let .Some(all) = s.inside.get_view(guild) else { return out }
+    let loose: Vec<u64> = []
+    let groups: Vec<u64> = []
+    let under: Map<u64, Vec<u64>> = Map.new()
+    let threads: Map<u64, Vec<u64>> = Map.new()
+    for id in all.view_of() {
+        let .Some(c) = s.channels.get_view(id) else { continue }
+        if c.kind is .Category { groups.push(id); continue }
+        if c.kind is .Other || !s.can(id, VIEW) { continue }
+        if c.kind is .Thread {
+            if !c.archived { threads.push_entry(c.parent, id) }
+        } else if c.parent == 0 || !s.channels.contains(c.parent) { loose.push(id) } else { under.push_entry(c.parent, id) }
+    }
+    for id in s.sorted(move loose) { s.add_lines(mut out, id, threads, false, open) }
+    for g in s.sorted(move groups) {
+        let kids = s.sorted(under.get_cloned(g) ?? [])
+        if kids.len() == 0 { continue }
+        let closed = shut.contains(g)
+        out.push(.Group { id: g, shut: closed })
+        for id in kids { s.add_lines(mut out, id, threads, closed, open) }
+    }
+    out
+}
+
+priv fn Store.add_lines(s: Store, mut out: Vec<Line>, id: u64, threads: Map<u64, Vec<u64>>, closed: bool, open: u64) {
+    if !closed || id == open || s.unread(id) { out.push(.Item { id, deep: false }) }
+    for t in s.sorted(threads.get_cloned(id) ?? []) {
+        if !closed || t == open || s.unread(t) { out.push(.Item { id: t, deep: true }) }
+    }
+    if closed { return }
+    s.voices.for_each { user, v => if v.channel == id { out.push(.Voice { user }) } }
+}
+
+/// Private conversations, the latest first.
+pub fn Store.talks(s: Store) -> Vec<u64> {
+    let out = s.direct.clone()
+    out.sort_by_key { id => ALL - s.newest(id) }
+    out
+}
+
+priv fn Store.newest(s: Store, id: u64) -> u64 {
+    if s.channels.get_view(id) is .Some(c) { if c.last != 0 { c.last } else { id } } else { 0 }
+}
+
+// ---- what has been read ----
+
+pub fn Store.is_muted(s: Store, channel: u64) -> bool {
+    if s.quiet.get_view(channel) is .Some(q) { if q.muted { return true } }
+    let .Some(c) = s.channels.get_view(channel) else { return false }
+    if c.parent != 0 { if s.quiet.get_view(c.parent) is .Some(q) { if q.muted { return true } } }
+    false
+}
+
+pub fn Store.unread(s: Store, channel: u64) -> bool {
+    let .Some(c) = s.channels.get_view(channel) else { return false }
+    if !c.kind.reads() || c.last == 0 { return false }
+    // A channel never opened has no mark; calling all of those unread would drown the rest.
+    let .Some(r) = s.reads.get_view(channel) else { return false }
+    r.pings > 0 || (c.last > r.last && !s.is_muted(channel))
+}
+
+pub fn Store.pings(s: Store, channel: u64) -> u64 { if s.reads.get_view(channel) is .Some(r) { r.pings } else { 0 } }
+
+/// Whether anything in the server is unread, and how many times the user was addressed there.
+pub fn Store.guild_news(s: Store, guild: u64) -> (bool, u64) {
+    let .Some(all) = s.inside.get_view(guild) else { return (false, 0) }
+    let hushed = if s.quiet.get_view(guild) is .Some(q) { q.muted } else { false }
+    let any = false
+    let pings: u64 = 0
+    for id in all.view_of() {
+        let n = s.pings(id)
+        if n == 0 && (hushed || any) { continue }
+        if !s.can(id, VIEW) { continue }
+        pings += n
+        if !hushed && s.unread(id) { any = true }
+    }
+    (any || pings > 0, pings)
+}
+
+pub fn Store.direct_pings(s: Store) -> u64 {
+    let n: u64 = 0
+    for id in s.direct { n += s.pings(id) }
+    n
+}
+
+pub fn Store.all_pings(s: Store) -> u64 {
+    let n: u64 = 0
+    s.reads.for_each { id, r => if r.pings > 0 && s.channels.contains(id) { n += r.pings } }
+    n
+}
+
+/// Marks a channel read up to its newest message. True when that changed something.
+pub fn Store.mark_read(mut s: Store, channel: u64) -> bool {
+    let last = if s.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
+    if last == 0 { return false }
+    let old = s.reads.get_cloned(channel) ?? Read {}
+    if old.last >= last && old.pings == 0 { return false }
+    s.reads.insert(channel, Read { last, pings: 0 })
+    true
+}
+
+priv fn Store.addressed(s: Store, m: Message) -> bool {
+    let .Some(c) = s.channels.get_view(m.channel) else { return false }
+    if c.guild == 0 { return !s.is_muted(m.channel) }
+    for u in m.mentions { if u.id == s.me.id { return true } }
+    let hush = if s.quiet.get_view(c.guild) is .Some(q) { q.no_everyone } else { false }
+    if m.everyone && !hush && !s.is_muted(m.channel) { return true }
+    let .Some(g) = s.guilds.get_view(c.guild) else { return false }
+    let quiet = s.quiet.get_cloned(c.guild) ?? Quiet {}
+    if !quiet.no_roles { for r in m.roles { if g.mine.contains(r) { return true } } }
+    false
+}
+
+/// Whether a message of a server speaks to the user: by name, by an answer, or by a role of theirs.
+pub fn Store.to_me(s: Store, m: Message) -> bool {
+    if s.me.id == 0 || m.author.id == s.me.id { return false }
+    if m.reply is .Some(q) { if q.author.id == s.me.id { return true } }
+    for u in m.mentions { if u.id == s.me.id { return true } }
+    let .Some(c) = s.channels.get_view(m.channel) else { return false }
+    c.guild != 0 && (m.everyone || m.roles.len() > 0) && s.addressed(m)
+}
+
+/// How much of a channel is worth a notice: 0 everything, 1 what addresses the user, 2 nothing.
+pub fn Store.level(s: Store, channel: u64) -> u64 {
+    let .Some(c) = s.channels.get_view(channel) else { return 1 }
+    if c.guild == 0 { return 0 }
+    // The nearest that says something counts: the channel, its category, the server for this user, the server.
+    for id in [channel, c.parent, c.guild] { if s.quiet.get_view(id) is .Some(q) { if q.level < 3 { return q.level } } }
+    if s.guilds.get_view(c.guild) is .Some(g) { std.num.min(g.level, 1) } else { 1 }
+}
+
+priv fn Store.is_loud(s: Store, channel: u64, ping: bool) -> bool {
+    let l = s.level(channel)
+    if l == 2 || s.is_muted(channel) { return false }
+    if let_guild_be(s, channel) { return false }
+    l == 0 || ping
+}
+
+/// Whether the whole server is muted.
+priv fn let_guild_be(s: Store, channel: u64) -> bool {
+    let g = if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    if s.quiet.get_view(g) is .Some(q) { q.muted && g != 0 } else { false }
+}
+
+/// Ends the mutes whose time is over.
+pub fn Store.unhush(mut s: Store, now: i64) {
+    let done: Vec<u64> = []
+    s.quiet.for_each { id, q => if q.muted && q.until != 0 && q.until < now { done.push(id) } }
+    for id in done { let _ = s.quiet.modify(id) { mut q => q.muted = false; q.until = 0 } }
+}
+
+// ---- messages ----
+
+pub fn Store.log_at(mut s: Store, channel: u64) -> u64 { s.logs.ensure(channel, Log {}) }
+
+pub fn Store.message(s: Store, channel: u64, id: u64) -> Option<view Message> from { s } {
+    let .Some(l) = s.logs.get_view(channel) else { return .None }
+    let .Some(i) = l.index(id) else { return .None }
+    .Some(l.msgs[i])
+}
+
+/// The newest message Discord has, of those here; 0 for none.
+pub fn Log.newest(l: Log) -> u64 {
+    let i = l.msgs.len()
+    while i > 0 { i -= 1; if l.msgs[i].delivery is .Sent { return l.msgs[i].id } }
+    0
+}
+
+pub fn Log.index(l: Log, id: u64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = l.msgs.len()
+    while lo < hi { let mid = (lo + hi) / 2; if l.msgs[mid].id < id { lo = mid + 1 } else { hi = mid } }
+    if lo < l.msgs.len() && l.msgs[lo].id == id { .Some(lo) } else { .None }
+}
+
+/// Puts a message where its id belongs, over an older copy of itself or the note it was sent as.
+priv fn Log.put(mut l: Log, move m: Message) {
+    if m.nonce != "" && m.delivery is .Sent {
+        let nonce = m.nonce.clone()
+        l.msgs.retain { o => o.delivery is .Sent || o.nonce != nonce }
+    }
+    if l.index(m.id) is .Some(i) { l.msgs[i] = move m; return }
+    let at = l.msgs.len()
+    while at > 0 && l.msgs[at - 1].id > m.id { at -= 1 }
+    l.msgs.insert(at, move m) catch { _ => {} }
+}
+
+priv fn Store.next_rev(mut s: Store) -> u64 { s.rev += 1; s.rev }
+
+/// Runs `edit` on a loaded message and notes that it changed.
+pub fn Store.touch(mut s: Store, channel: u64, id: u64, edit: |mut Message| -> ()) -> bool {
+    let rev = s.next_rev()
+    let done = false
+    s.logs.modify(channel) { mut l =>
+        if l.index(id) is .Some(i) { edit(mut l.msgs[i]); l.msgs[i].rev = rev; done = true }
+    }
+    done
+}
+
+/// Learns who and what a message names.
+priv fn Store.learn(mut s: Store, m: Message) {
+    if !m.webhook { s.meet(m.author) }
+    for u in m.mentions { s.meet(u) }
+    if m.reply is .Some(q) { if !q.gone { s.meet(q.author) } }
+    if m.thread is .Some(t) { if !s.channels.contains(t.id) { s.put_channel(t) } }
+}
+
+pub enum Page {
+    /// The newest messages.
+    Latest
+    Before(u64)
+    After(u64)
+    Around(u64)
+}
+
+/// Takes in a page of history, in any order. `asked` is how many were asked for.
+pub fn Store.fill(mut s: Store, channel: u64, page: Page, move got: Vec<Message>, asked: u64) {
+    got.sort_by_key { m => m.id }
+    for m in mut got { m.rev = s.next_rev() }
+    for m in got { s.learn(m) }
+    let last = if s.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
+    let at = s.log_at(channel)
+    s.logs.with_value_mut(at) { mut l => take_page(mut l, page, got, asked, last) }
+    let newest: u64 = 0
+    if s.logs.get_view(channel) is .Some(l) { if l.tail { newest = l.newest() } }
+    // A page may be older than what was heard since it was asked for.
+    if newest > last { let _ = s.channels.modify(channel) { mut c => c.last = newest } }
+}
+
+/// Lets go of history in channels nobody looks at.
+pub fn Store.tidy(mut s: Store, open: u64) {
+    s.logs.for_each_mut { id, mut l =>
+        if id == open || l.msgs.len() <= KEEP { return }
+        if !l.tail { l.msgs.clear(); l.late.clear(); l.top = false; return }
+        l.msgs.drop_front(l.msgs.len() - KEEP)
+        l.top = false
+    }
+}
+
+/// Lets go of the oldest messages of a channel that is read at its end, where they are out of sight.
+pub fn Store.shorten(mut s: Store, channel: u64) {
+    let _ = s.logs.modify(channel) { mut l =>
+        if l.tail && l.msgs.len() > MOST_OPEN { l.msgs.drop_front(l.msgs.len() - MOST_OPEN / 2); l.top = false }
+    }
+}
+
+/// Lets go of what is far from message `near`, after older (`up`) or newer ones were loaded.
+pub fn Store.bound(mut s: Store, channel: u64, near: u64, up: bool) {
+    let _ = s.logs.modify(channel) { mut l =>
+        let n = l.msgs.len()
+        if n <= MOST_READ { return }
+        let at: u64 = 0
+        while at < n && l.msgs[at].id < near { at += 1 }
+        let left = MOST_READ - 100
+        if up {
+            if at + 100 > left { return }
+            for i in left..n { if !(l.msgs[i].delivery is .Sent) { return } }
+            l.msgs.truncate(left)
+            l.tail = false
+        } else if at > n - left + 100 { l.msgs.drop_front(n - left); l.top = false }
+    }
+}
+
+/// Shows a message before Discord has it.
+pub fn Store.pend(mut s: Store, move m: Message) {
+    m.rev = s.next_rev()
+    let at = s.log_at(m.channel)
+    s.logs.with_value_mut(at) { mut l => l.put(m.clone()) }
+}
+
+/// The real message is here, so the note it was sent as goes.
+pub fn Store.forget_pending(mut s: Store, channel: u64, id: u64) {
+    let _ = s.logs.modify(channel) { mut l => drop_messages(mut l.msgs, [id]) }
+}
+
+pub fn Store.unsent(mut s: Store, channel: u64, id: u64, why: str) {
+    let _ = s.touch(channel, id) { mut m => m.delivery = .Failed(why.clone()) }
+}
+
+pub fn Store.forget(mut s: Store, channel: u64, ids: Vec<u64>) {
+    let _ = s.logs.modify(channel) { mut l => drop_messages(mut l.msgs, ids); drop_messages(mut l.late, ids) }
+    // Answers to it say so.
+    let rev = s.next_rev()
+    let _ = s.logs.modify(channel) { mut l =>
+        for m in mut l.msgs {
+            let hit: u64 = 0
+            if m.reply is .Some(q) { if ids.contains(q.id) && !q.gone { hit = q.id } }
+            if hit != 0 { m.rev = rev; m.reply = .Some(Quote { id: hit, gone: true }) }
+        }
+    }
+}
+
+/// The message next to another, 0 when it is alone.
+pub fn Store.beside(s: Store, channel: u64, id: u64) -> u64 {
+    let .Some(l) = s.logs.get_view(channel) else { return 0 }
+    let .Some(i) = l.index(id) else { return 0 }
+    if i + 1 < l.msgs.len() { l.msgs[i + 1].id } else if i > 0 { l.msgs[i - 1].id } else { 0 }
+}
+
+/// Whether Discord has said that a message was deleted.
+pub fn Store.is_gone(s: Store, id: u64) -> bool { s.gone.contains(id) }
+
+/// Undoes [[Store.forget]] for one message: Discord kept it.
+/// `beside` is a message that was right next to it.
+pub fn Store.put_back(mut s: Store, m: Message, beside: u64) {
+    if s.is_gone(m.id) { return }
+    let rev = s.next_rev()
+    let _ = s.logs.modify(m.channel) { mut l =>
+        // Outside of what is loaded it would sit next to a gap.
+        let n = l.msgs.len()
+        let near = beside == 0 || l.index(beside) is .Some(_)
+        if n == 0 && !l.tail || !near && n > 0 && (m.id < l.msgs[0].id && !l.top || m.id > l.msgs[n - 1].id && !l.tail) { return }
+        l.put(Message { rev, ..m.clone() })
+        for x in mut l.msgs {
+            let hit = false
+            if x.reply is .Some(q) { hit = q.id == m.id && q.gone }
+            if hit { x.rev = rev; x.reply = .Some(Quote { id: m.id, author: m.author.clone(), text: m.text.clone() }) }
+        }
+    }
+}
+
+pub fn Store.react(mut s: Store, channel: u64, message: u64, emoji: Emoji, mine: bool, add: bool) {
+    let _ = s.touch(channel, message) { mut m =>
+        for i in 0..m.reacts.len() {
+            let r = m.reacts[i].clone()
+            if !same_emoji(r.emoji, emoji) { continue }
+            // This program shows its own reaction at once, before Discord repeats it.
+            if mine && r.mine == add { return }
+            let count = if add { r.count + 1 } else { std.num.max(r.count, 1) - 1 }
+            if count == 0 { m.reacts.remove(i) catch { _ => return }; return }
+            m.reacts[i] = React { emoji: r.emoji.clone(), count, mine: if mine { add } else { r.mine } }
+            return
+        }
+        if add { m.reacts.push(React { emoji: emoji.clone(), count: 1, mine }) }
+    }
+}
+
+pub fn same_emoji(a: Emoji, b: Emoji) -> bool { a.id == b.id && (a.id != 0 || a.name == b.name) }
+
+/// Who is writing in a channel now, without the signed-in user.
+pub fn Store.typists(s: Store, channel: u64, now: i64) -> Vec<u64> {
+    [t.user for t in s.typing if t.channel == channel && t.until > now && t.user != s.me.id]
+}
+
+// ---- events ----
+
+priv fn Store.arrive(mut s: Store, a: Arrival) {
+    let id = a.guild.id
+    let old = s.guilds.get_cloned(id)
+    // A server that is down says only its id; what was known stays.
+    if !a.guild.up && old is .Some(_) { s.guilds.modify(id) { mut g => g.up = false }; return }
+    s.guilds.insert(id, a.guild.clone())
+    if !s.order.contains(id) { s.order.insert(0, id) catch { _ => {} } }
+    for u in a.people { s.meet(u) }
+    for c in a.channels { s.put_channel(c) }
+    for m in a.members { s.join(id, m) }
+    for (user, p) in a.seen { s.seen.insert(user, p.clone()) }
+    for v in a.voices { s.voices.insert(v.user, v) }
+    s.epoch += 1
+}
+
+priv fn Store.begin(mut s: Store, b: Start) {
+    let bot = b.me.bot
+    s.guilds.clear()
+    s.inside.clear()
+    s.channels.clear()
+    s.direct.clear()
+    s.order.clear()
+    s.voices.clear()
+    s.seen.clear()
+    // Loaded messages may have gaps now; they are asked for again when shown.
+    s.logs.for_each_mut { _, mut l => l.tail = false; l.busy = false }
+    s.roll = Roll {}
+    s.me = b.me.clone()
+    s.nitro = std.num.min(b.nitro, 9).to_u8()
+    s.bot = bot
+    if b.status != "" { s.status = b.status.clone() }
+    for u in b.people { s.meet(u) }
+    for a in b.guilds { s.arrive(a) }
+    // The user's own order first, then what it does not name, newest at the top.
+    s.sort_rail(b.folders)
+    for c in b.direct { s.put_channel(c) }
+    s.reads.clear()
+    for (id, r) in b.reads { s.reads.insert(id, r) }
+    s.quiet.clear()
+    for (id, q) in b.quiet { s.quiet.insert(id, q) }
+    s.bonds.clear()
+    for (id, k) in b.bonds { s.bonds.insert(id, k) }
+    for (id, p) in b.seen { s.seen.insert(id, p.clone()) }
+    s.ready = true
+    s.epoch += 1
+    s.renamed.clear()
+}
+
+/// Takes what was kept from the last time. Discord's own word replaces all of it.
+pub fn Store.recall(mut s: Store, p: Past) {
+    s.me = p.me.clone()
+    s.nitro = p.nitro
+    if p.status != "" { s.status = p.status.clone() }
+    for u in p.users { s.users.insert(u.id, u.clone()) }
+    for g in p.guilds { s.guilds.insert(g.id, Guild { id: g.id, name: g.name.clone(), icon: g.icon.clone(), banner: g.banner.clone(), owner: g.owner, up: g.up, roles: [r.clone() for r in g.roles], mine: [r for r in g.mine] }); s.order.push(g.id) }
+    s.folders = [f.clone() for f in p.folders]
+    for c in p.channels { s.put_channel(c) }
+    s.direct = [d for d in p.direct]
+    let here: Map<u64, Member> = Map.new()
+    for m in p.members { here.insert(m.user, m.clone()) }
+    if p.place != 0 { s.members.insert(p.place, here) }
+    for r in p.reads { s.reads.insert(r.channel, r.read) }
+    for q in p.quiet { s.quiet.insert(q.id, q.quiet) }
+    if p.messages.len() > 0 {
+        let msgs = [m.clone() for m in p.messages]
+        for m in mut msgs { m.rev = s.next_rev() }
+        s.logs.insert(p.open, Log { msgs, top: p.top })
+    }
+    s.ready = true
+    s.epoch += 1
+}
+
+pub fn Store.sort_rail(mut s: Store, folders: Vec<Folder>) {
+    let order: Vec<u64> = []
+    let own: Vec<Folder> = []
+    for f in folders {
+        let here = [g for g in f.guilds if s.guilds.contains(g) && !order.contains(g)]
+        for g in here { order.push(g) }
+        if f.id != 0 && here.len() > 0 { own.push(Folder { guilds: here, ..f.clone() }) }
+    }
+    let rest: Vec<u64> = [g for g in s.order if !order.contains(g)]
+    for g in order { rest.push(g) }
+    s.order = move rest
+    s.folders = own
+}
+
+/// All folders in the order of the rail; a server outside of any is one of its own without a number.
+pub fn Store.rail_folders(s: Store) -> Vec<Folder> {
+    let out: Vec<Folder> = []
+    let done: Vec<u64> = []
+    for g in s.order {
+        if done.contains(g) { continue }
+        let f = s.folder(g) ?? Folder { guilds: [g] }
+        for x in f.guilds { done.push(x) }
+        out.push(f)
+    }
+    out
+}
+
+/// The folder a server is in.
+pub fn Store.folder(s: Store, guild: u64) -> Option<Folder> {
+    for f in s.folders { if f.guilds.contains(guild) { return .Some(f.clone()) } }
+    .None
+}
+
+/// Applies one event. `now` is milliseconds since 1970.
+pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
+    match e {
+        .Start(b) => { s.begin(b); return [.Fresh] }
+        .Arrive(a) => {
+            s.arrive(a)
+            // A bot has no marks of its own, so what is there on arrival counts as read.
+            if s.bot { for c in a.channels { if !s.reads.contains(c.id) { s.reads.insert(c.id, Read { last: c.last }) } } }
+        }
+        .GuildEdit { guild } => {
+            s.guilds.modify(guild.id) { mut g =>
+                g.name = guild.name.clone(); g.icon = guild.icon.clone(); g.banner = guild.banner.clone(); g.owner = guild.owner
+                if guild.roles.len() > 0 { g.roles = guild.roles.clone() }
+                if guild.emojis.len() > 0 { g.emojis = guild.emojis.clone() }
+                if guild.stickers.len() > 0 { g.stickers = guild.stickers.clone() }
+                g.about = guild.about.clone(); g.level = guild.level; g.verify = guild.verify; g.filter = guild.filter; g.system = guild.system; g.afk = guild.afk
+            }
+            s.epoch += 1
+        }
+        .GuildGone { id } => {
+            for c in s.inside.get_cloned(id) ?? [] { s.drop_channel(c) }
+            s.inside.remove(id); s.guilds.remove(id); s.members.remove(id)
+            s.order.retain { g => g != id }
+            return [.GuildLost { id }]
+        }
+        .GuildDown { id } => { s.guilds.modify(id) { mut g => g.up = false }; s.epoch += 1 }
+        .Emojis { guild, emojis, bound } => { s.guilds.modify(guild) { mut g => g.emojis = emojis.clone(); g.bound = [(b.0, b.1.clone()) for b in bound] } }
+        .Stickers { guild, stickers } => { s.guilds.modify(guild) { mut g => g.stickers = stickers.clone() } }
+        .Folders(all) => s.sort_rail(all)
+        .InThread { channel, on } => { s.channels.modify(channel) { mut c => c.joined = on } }
+        // For the window, not for what is kept.
+        .Answered { .. } | .Modal(_) | .Offers { .. } | .CallAt { .. } | .Seated { .. } | .Stream { .. } | .StreamAt { .. } | .StreamGone { .. } | .Played { .. } => {}
+        .RoleSet { guild, role } => {
+            s.guilds.modify(guild) { mut g => drop_role(mut g.roles, role.id); g.roles.push(role.clone()); g.roles.sort_by({ a, b => if a.position != b.position { b.position.cmp(a.position) } else { a.id.cmp(b.id) } }) }
+            s.epoch += 1
+        }
+        .RoleGone { guild, id } => {
+            s.guilds.modify(guild) { mut g => drop_role(mut g.roles, id) }
+            s.epoch += 1
+        }
+        .ChannelSet { channel, people } => { for u in people { s.meet(u) }; s.put_channel(channel); s.epoch += 1 }
+        .ChannelGone { id } => { s.drop_channel(id); return [.ChannelLost { id }] }
+        .Said { message, member } => return s.said(message, member, now)
+        .Edited { message, has_text, has_files, has_mentions, has_embeds, has_pinned, has_parts, has_flags } => {
+            s.touch(message.channel, message.id) { mut m =>
+                if has_text { m.text = message.text.clone(); m.edited = message.edited }
+                if has_mentions { m.mentions = message.mentions.clone() }
+                if has_files { m.files = message.files.clone() }
+                if has_embeds { m.embeds = message.embeds.clone() }
+                if has_pinned { m.pinned = message.pinned }
+                if has_parts { m.parts = message.parts.clone() }
+                if has_flags { m.flags = message.flags }
+                if message.poll is .Some(p) { m.poll = .Some(p.clone()) }
+            }
+        }
+        .Unsaid { channel, ids } => {
+            for id in ids { s.gone.push(id) }
+            if s.gone.len() > MOST_GONE { s.gone.drop_front(s.gone.len() - MOST_GONE) }
+            if ids.len() > 0 { s.forget(channel, ids) }
+        }
+        .Reacted { channel, message, user, emoji, add } => s.react(channel, message, emoji, user == s.me.id, add)
+        .ReactsGone { channel, message, emoji } => {
+            s.touch(channel, message) { mut m =>
+                match emoji { .Some(x) => drop_react(mut m.reacts, x), .None => m.reacts.clear() }
+            }
+        }
+        .Voted { channel, message, user, answer, add } => s.vote(channel, message, answer, user == s.me.id, add)
+        .Typing { channel, user, person } => {
+            if person is .Some(u) { s.meet(u) }
+            s.typing.retain { t => t.until > now && !(t.channel == channel && t.user == user) }
+            s.typing.push(Typist { channel, user, until: now + TYPING_MS })
+        }
+        .Seen { user, presence } => { s.seen.insert(user, presence.clone()) }
+        .MemberSet { guild, member, person } => { if person is .Some(u) { s.meet(u) }; s.join(guild, member) }
+        .MemberGone { guild, user } => { s.members.modify(guild) { mut all => let _ = all.remove(user) }; s.rename(user) }
+        .Members { guild, members, people, seen } => {
+            for u in people { s.meet(u) }
+            for m in members { s.join(guild, m) }
+            for (user, p) in seen { s.seen.insert(user, p.clone()) }
+        }
+        .Seats { guild, list, online, total, moves, members, people, seen } => {
+            for u in people { s.meet(u) }
+            for m in members { s.join(guild, m) }
+            for (user, p) in seen { s.seen.insert(user, p.clone()) }
+            // Discord may still tell of the server that was open before.
+            if s.roll.guild != 0 && s.roll.guild != guild { return [] }
+            // Another list has begun only when its people come with it.
+            if s.roll.guild != guild || s.roll.list != list {
+                let whole = false
+                for m in moves { if m is .Sync { .. } { whole = true } }
+                if !whole { return [] }
+                s.roll = Roll { guild, list: list.clone() }
+            }
+            s.roll.online = online
+            s.roll.total = total
+            for m in moves { s.roll.shuffle(m) }
+        }
+        .ReadTo { channel, message, pings } => { s.reads.insert(channel, Read { last: message, pings }) }
+        .Muted { guild, all } => {
+            // It names only what is set, so what it leaves out is no longer muted.
+            let ids = if guild == 0 { s.direct.clone() } else { s.inside.get_cloned(guild) ?? [] }
+            for id in ids { s.quiet.remove(id) }
+            if guild != 0 { s.quiet.remove(guild) }
+            for (id, q) in all { s.quiet.insert(id, q) }
+        }
+        .BondSet { user, bond, person } => {
+            if person is .Some(u) { s.meet(u) }
+            if bond is .None { s.bonds.remove(user) } else { s.bonds.insert(user, bond) }
+        }
+        .Ring { channel, over, voices, .. } => {
+            for v in voices { s.voices.insert(v.user, v.clone()) }
+            if over {
+                let left: Vec<u64> = []
+                s.voices.for_each { user, v => if v.channel == channel { left.push(user) } }
+                for u in left { s.voices.remove(u) }
+            }
+        }
+        .Voiced(v) => if v.channel == 0 { s.voices.remove(v.user) } else { s.voices.insert(v.user, v) }
+        .Me { user, nitro } => { let was = s.me.tag.clone(); s.me = user.clone(); if !user.tag.told { s.me.tag = was }; s.rename(user.id); if nitro is .Some(k) { s.nitro = std.num.min(k, 9).to_u8() }; s.epoch += 1 }
+    }
+    []
+}
+
+pub fn Store.vote(mut s: Store, channel: u64, message: u64, answer: u64, mine: bool, add: bool) {
+    let _ = s.touch(channel, message) { mut m =>
+        let .Some(old) = m.poll.clone() else { return }
+        let p = move old
+        for a in mut p.answers {
+            if a.id != answer { continue }
+            if mine && a.mine == add { continue }
+            a.votes = if add { a.votes + 1 } else { std.num.max(a.votes, 1) - 1 }
+            if mine { a.mine = add }
+        }
+        m.poll = .Some(move p)
+    }
+}
+
+priv fn Store.said(mut s: Store, message: Message, member: Option<Member>, now: i64) -> Vec<Effect> {
+    let guild = if s.channels.get_view(message.channel) is .Some(c) { c.guild } else { message.guild }
+    let m = Message { guild, rev: s.next_rev(), ..message.clone() }
+    s.learn(m)
+    if member is .Some(who) { s.join(guild, who) }
+    let mine = m.author.id == s.me.id
+    let ping = !mine && s.addressed(m)
+    let channel = m.channel
+    let again = s.told.contains(m.id)
+    if !again { s.told.push(m.id); if s.told.len() > MOST_TOLD { s.told.drop_front(MOST_TOLD / 2) } }
+    let prior = if s.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
+    // Told twice, by the gateway and as the answer to sending it, it still counts once.
+    if m.id > prior && !again { s.channels.modify(channel) { mut c => c.last = m.id; c.count += 1 } }
+    let r = s.reads.get_cloned(channel) ?? Read { last: prior }
+    // Writing reads what was there, but not what came after.
+    s.reads.insert(channel, if mine { if m.id > r.last { Read { last: m.id } } else { r } } else { Read { last: r.last, pings: r.pings + if ping && !again { 1 } else { 0 } } })
+    s.typing.retain { t => !(t.channel == channel && t.user == m.author.id) && t.until > now }
+    // Without the newest page the message would sit next to a gap.
+    s.logs.modify(channel) { mut l => if l.tail { l.put(m.clone()) } else if l.busy { l.late.push(m.clone()) } }
+    if mine || again { [] } else { [.Heard { loud: s.is_loud(channel, ping), message: move m, ping }] }
+}
+
+priv fn Roll.shuffle(mut r: Roll, m: Shuffle) {
+    match m {
+        .Sync { from, to, seats } => {
+            // A stretch without anyone is past the end of the list.
+            if seats.len() > 0 { while r.seats.len() < from { r.seats.push(.Gap) } }
+            if seats.len() < to - from + 1 { r.seats.truncate(from + seats.len()) }
+            for i in 0..seats.len() {
+                if from + i < r.seats.len() { r.seats[from + i] = seats[i].clone() } else { r.seats.push(seats[i].clone()) }
+            }
+        }
+        .Insert { at, seat } => {
+            while r.seats.len() < at { r.seats.push(.Gap) }
+            r.seats.insert(at, seat.clone()) catch { _ => {} }
+        }
+        .Update { at, seat } => if at < r.seats.len() { r.seats[at] = seat.clone() }
+        .Delete { at } => { let _ = (try r.seats.remove(at)).ok() }
+        .Forget { from, to } => {
+            for i in from..std.num.min(to + 1, r.seats.len()) { r.seats[i] = .Gap }
+            // At the end they may stand for nobody.
+            let n = r.seats.len()
+            while n > 0 && r.seats[n - 1] is .Gap { n -= 1 }
+            r.seats.truncate(n)
+        }
+    }
+}
+
+/// A member list made here, for bots, whom Discord sends none: each raised role's people, then
+/// everyone else who is online, then the rest.
+pub fn Store.own_roll(s: Store, guild: u64, most: u64) -> Roll {
+    let .Some(g) = s.guilds.get_view(guild) else { return Roll {} }
+    let .Some(all) = s.members.get_view(guild) else { return Roll { guild } }
+    let raised: Vec<Role> = [r.clone() for r in g.roles if r.hoist]
+    raised.sort_by_key { r => -r.position }
+    let groups: Vec<Vec<(str, u64)>> = [[] for _ in 0..(raised.len() + 2)]
+    all.for_each { id, m =>
+        let here = !(s.presence(id).status is .Offline | .Hidden)
+        let at = raised.len() + if here { 0 } else { 1 }
+        if here { for i in 0..raised.len() { if m.roles.contains(raised[i].id) { at = i; break } } }
+        groups[at].push((std.text.lower(s.name_in(guild, id)), id))
+    }
+    let out = Roll { guild, total: std.num.max(g.members, all.len()) }
+    for i in 0..groups.len() {
+        let count = groups[i].len()
+        if count == 0 { continue }
+        if i <= raised.len() { out.online += count }
+        out.seats.push(.Head { role: if i < raised.len() { raised[i].id } else { i - raised.len() }, count })
+        groups[i].sort_by_key { p => (p.0.clone(), p.1) }
+        for (_, user) in groups[i] { if out.seats.len() < most { out.seats.push(.One { user }) } }
+    }
+    out
+}
+
+priv fn drop_id(mut v: Vec<u64>, id: u64) { v.retain { x => x != id } }
+priv fn drop_messages(mut v: Vec<Message>, ids: Vec<u64>) { v.retain { m => !ids.contains(m.id) } }
+priv fn drop_react(mut v: Vec<React>, e: Emoji) { v.retain { r => !same_emoji(r.emoji, e) } }
+priv fn drop_role(mut v: Vec<Role>, id: u64) { v.retain { r => r.id != id } }
+
+priv fn take_page(mut l: Log, page: Page, got: Vec<Message>, asked: u64, last: u64) {
+    l.busy = false
+    l.trouble = ""
+    let count = got.len()
+    match page {
+        .Latest => {
+            // Notes still on their way stay below the history.
+            let all = got.clone()
+            for m in l.msgs { if !(m.delivery is .Sent) { all.push(m.clone()) } }
+            l.msgs = move all
+            l.top = count < asked
+            l.tail = true
+        }
+        .Around(_) => {
+            l.msgs = got.clone()
+            l.top = false
+            l.tail = l.msgs.len() == 0 || l.msgs[l.msgs.len() - 1].id >= last
+        }
+        // Where these belong may have been let go of meanwhile; then they would sit next to a gap.
+        .Before(id) => if l.msgs.len() > 0 && l.msgs[0].id == id { l.top = count < asked; for m in got { l.put(m.clone()) } }
+        .After(id) => if l.newest() == id { l.tail = count < asked; for m in got { l.put(m.clone()) } }
+    }
+    if !l.tail { return }
+    let first = if l.msgs.len() > 0 { l.msgs[0].id } else { 0 }
+    for m in std.mem.replace(mut l.late, []) { if m.id > first { l.put(m.clone()) } }
+}

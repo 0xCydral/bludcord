@@ -1,0 +1,245 @@
+/// What the mouse holds on to, the suggestions under the search, and moving stickers.
+namespace bludcord
+
+priv fn reader() -> App needs { Meter } {
+    let a = App { now: NOW, w: 1240.0, h: 800.0 }
+    a.store = ready()
+    a.signed = true
+    a.link = .Up
+    a.place = 100
+    a.open = 201
+    let all: Vec<Message> = []
+    for i in 0..40 { all.push(Message { id: id_at(NOW - (40 - i).to_i64() * 60_000), channel: 201, guild: 100, author: User { id: if i % 9 < 5 { 2 } else { 1 }, name: "annie" }, text: "message number $i", at: NOW - (40 - i).to_i64() * 60_000 }) }
+    a.store.logs.insert(201, Log { msgs: all, top: true, tail: true })
+    a.arrange()
+    a
+}
+
+priv fn mouse(mut a: App, x: f32, y: f32) needs { Meter } {
+    let ev = ui.InputEvent { kind: .Move, x, y, rect: ui.Rect.new(0.0, 0.0, a.log_w, a.log_h), mods: ui.Mods {}, time_ns: 0 }
+    let _ = a.update(.Log(ev))
+    a.arrange()
+}
+
+test "a message keeps its tools while the mouse goes for them" {
+    provide { Meter.Fixed } {
+        let a = reader()
+        assert a.rows.len() > 6
+        // From the middle of each message up through all of its tools, a point at a time.
+        for k in 2..(a.rows.len() - 1) {
+            mouse(mut a, 300.0, 1.0)
+            let r = a.rows[k]
+            mouse(mut a, 300.0, r.y + r.h - 3.0)
+            let id = a.hover
+            let .Some(t) = a.tools_at() else { continue }
+            let y = std.num.min(r.y + r.h - 3.0, t.y + t.h - 1.0)
+            while y > t.y { mouse(mut a, t.x + 40.0, y); assert a.hover == id && a.tools_at() == .Some(t); y -= 1.0 }
+            // Well above them it is the turn of another.
+            mouse(mut a, t.x + 40.0, t.y - 12.0)
+            assert t.y < 20.0 || a.hover != id
+        }
+        // Off the list nothing is under the mouse.
+        assert a.log_left() && a.hover == 0 && !a.log_left()
+    }
+}
+
+test "words that can be marked are told from the room around them" {
+    provide { Meter.Fixed } {
+        let a = reader()
+        let r = a.rows[a.rows.len() - 1]
+        let .Some(m) = a.row_message(r) else { assert false; return }
+        let .Some(k) = a.laid.get_view(m.id) else { assert false; return }
+        let w = k.sheet.words[k.sheet.words.len() - 1].clone()
+        assert w.body
+        let (x, y) = (w.x + 2.0, r.y + w.y + 5.0)
+        mouse(mut a, x, y)
+        assert a.on_words
+        mouse(mut a, a.log_w - 300.0, y)
+        assert !a.on_words
+    }
+}
+
+test "a list goes where its bar is pulled" {
+    let a = App {}
+    a.slide_most[Pane.Side.ix()] = 1_000.0
+    let h: f32 = 500.0
+    let len = bar_len(1_000.0, h)
+    // Taken a little below its top, it does not leap.
+    a.pull_bar(.Side, .Down, 10.0, h)
+    assert a.slides[Pane.Side.ix()] == 0.0
+    a.pull_bar(.Side, .Move, 10.0 + (h - len) * 0.5, h)
+    assert (a.slides[Pane.Side.ix()] - 500.0).abs() < 0.5
+    a.pull_bar(.Side, .Move, 9_000.0, h)
+    assert a.slides[Pane.Side.ix()] == 1_000.0
+    // Back at the place it was taken, the list is back too.
+    a.pull_bar(.Side, .Move, 10.0, h)
+    assert a.slides[Pane.Side.ix()].abs() < 0.5
+    a.pull_bar(.Side, .Up, 10.0, h)
+    a.pull_bar(.Side, .Move, 300.0, h)
+    assert a.slides[Pane.Side.ix()].abs() < 0.5
+    // A click beside the bar brings its middle there.
+    a.pull_bar(.Side, .Down, h * 0.5, h)
+    assert (a.slides[Pane.Side.ix()] - 500.0).abs() < 0.5
+}
+
+test "the messages follow their bar up and back down" {
+    provide { Meter.Fixed } {
+        let a = reader()
+        let i = Pane.Log.ix()
+        let h = a.log_h - 8.0
+        let end = a.slides[i]
+        assert a.slide_most[i] > 100.0 && (end - a.slide_most[i]).abs() < 1.0 && a.at_bottom()
+        a.pull_bar(.Log, .Down, h - 5.0, h)
+        a.arrange()
+        a.pull_bar(.Log, .Move, h * 0.5, h)
+        a.arrange()
+        assert a.slides[i] < end - 50.0 && !a.at_bottom()
+        a.pull_bar(.Log, .Move, -5_000.0, h)
+        a.arrange()
+        assert a.slides[i] == 0.0
+        a.pull_bar(.Log, .Move, 5_000.0, h)
+        a.arrange()
+        assert (a.slides[i] - a.slide_most[i]).abs() < 1.0 && a.at_bottom()
+    }
+}
+
+test "the search suggests filters and what they take" {
+    provide { Meter.Fixed } {
+        let a = App { now: NOW }
+        a.store = ready()
+        a.place = 100
+        a.open = 201
+        a.panel = .Find
+        let _ = a.update(.Find("synth fr"))
+        assert a.find_hints.len() == 1 && a.find_hints[0].put == "from:"
+        // Only an offer: Enter still searches for what is written.
+        assert a.find_at is .None
+        let _ = a.update(.FindTab)
+        assert a.find == "synth from:" && a.find_hints.len() > 1 && a.find_hints[0].put == "from:me"
+        let _ = a.update(.Find("synth from:ann"))
+        assert a.find_hints[0].put == "from:ana" && a.find_at is .Some(0)
+        let _ = a.update(.FindGo)
+        assert a.find == "synth from:ana " && a.find_hints.len() == 0
+        let (q, wrong) = a.search_query()
+        assert wrong == "" && q == "&content=synth&author_id=2"
+        let _ = a.update(.Find("in:gen"))
+        assert a.find_hints[0].put == "in:general"
+        // Written in full there is nothing left to suggest.
+        let _ = a.update(.Find("in:general"))
+        assert a.find_at is .None
+        let _ = a.update(.Find("has:"))
+        let n = a.find_hints.len()
+        let _ = a.update(.FindKey { by: -1 })
+        assert n == 8 && a.find_at is .Some(7)
+        let _ = a.update(.FindKey { by: 1 })
+        assert a.find_at is .Some(0)
+        for i in 0..n { a.find = "has:"; a.suggest_find(); a.take_find(i); assert a.search_query().1 == "" }
+        for word in ["before:", "after:", "during:", "pinned:"] {
+            a.find = word.clone()
+            a.suggest_find()
+            for i in 0..a.find_hints.len() { a.find = word.clone(); a.suggest_find(); a.take_find(i); assert a.search_query().1 == "" }
+        }
+        assert day_word(NOW, 0).len() == 10 && date_at(day_word(NOW, 0), 0) == NOW - NOW % DAY
+        // Someone Discord only names now shows up without another key.
+        let _ = a.update(.Find("from:zeb"))
+        assert a.find_hints.len() == 0
+        a.wishes.clear()
+        a.hear(.Event(.Members { guild: 100, members: [Member { user: 77 }], people: [User { id: 77, name: "zebra" }], seen: [] }))
+        assert a.find_hints.len() == 1 && a.find_hints[0].put == "from:zebra"
+        // Escape puts them away before it closes anything.
+        let _ = a.update(.Find("has:"))
+        let _ = a.update(.Close)
+        assert a.find_hints.len() == 0 && a.panel is .Find
+    }
+}
+
+// ---- stickers ----
+
+/// A square of one colour as a PNG keeps it, packed without making it any smaller.
+priv fn pressed(n: u32, c: [u8; 4]) -> Vec<u8> {
+    let raw: Vec<u8> = []
+    for _ in 0..n { raw.push(0); for _ in 0..n { for b in c { raw.push(b) } } }
+    let k = raw.len().to_u32()
+    let out: Vec<u8> = [0x78, 1, 1, (k & 255).to_u8(), (k >> 8).to_u8(), (255 - (k & 255)).to_u8(), (255 - (k >> 8)).to_u8()]
+    let x: u32 = 1
+    let y: u32 = 0
+    for b in raw { out.push(b); x = (x + b.to_u32()) % 65_521; y = (y + x) % 65_521 }
+    for b in word4((y << 16) | x) { out.push(b) }
+    out
+}
+
+priv fn word4(n: u32) -> Vec<u8> { [((n >> 24) & 255).to_u8(), ((n >> 16) & 255).to_u8(), ((n >> 8) & 255).to_u8(), (n & 255).to_u8()] }
+
+/// A moving PNG 8 wide: (side, place, what is done after, laid over, colour) for each frame.
+priv fn moving_png(frames: Vec<(u32, u32, u8, u8, [u8; 4])>) -> Vec<u8> {
+    let out: Vec<u8> = [137, 80, 78, 71, 13, 10, 26, 10]
+    png_piece(mut out, "IHDR", [0, 0, 0, 8, 0, 0, 0, 8, 8, 6, 0, 0, 0])
+    png_piece(mut out, "acTL", [0, 0, 0, frames.len().to_u8(), 0, 0, 0, 0])
+    for i in 0..frames.len() {
+        let (n, at, after, over, c) = frames[i]
+        let t: Vec<u8> = []
+        for v in [i.to_u32(), n, n, at, at] { for b in word4(v) { t.push(b) } }
+        // A tenth of a second each.
+        for b in [0u8, 1, 0, 10, after, over] { t.push(b) }
+        png_piece(mut out, "fcTL", t)
+        let d = pressed(n, c)
+        if i == 0 { png_piece(mut out, "IDAT", d) } else { let e: Vec<u8> = [0, 0, 0, 1]; for b in d { e.push(b) }; png_piece(mut out, "fdAT", e) }
+    }
+    png_piece(mut out, "IEND", [])
+    out
+}
+
+priv fn spot_of_film(f: Film, n: u64, x: u64, y: u64) -> [u8; 4] { let i = (y * 8 + x) * 4; let p = f.frames[n].rgba; [p[i], p[i + 1], p[i + 2], p[i + 3]] }
+
+test "a moving PNG is put together frame by frame" {
+    let red: [u8; 4] = [255, 0, 0, 255]
+    let blue: [u8; 4] = [0, 0, 255, 255]
+    let half: [u8; 4] = [0, 0, 255, 128]
+    let none: [u8; 4] = [0, 0, 0, 0]
+    let d = moving_png([(8, 0, 0, 0, red), (4, 2, 1, 0, blue), (4, 0, 2, 1, half), (2, 6, 0, 1, blue)])
+    let .Some(f) = png_film(d, 8, 8, false, 1_000) else { assert false; return }
+    assert f.frames.len() == 4 && f.waits[0] == 100
+    assert spot_of_film(f, 0, 3, 3) == red
+    assert spot_of_film(f, 1, 3, 3) == blue && spot_of_film(f, 1, 0, 0) == red
+    // The second frame's place was cleared; the third is half clear, over red and over nothing.
+    assert spot_of_film(f, 2, 5, 5) == none && spot_of_film(f, 2, 3, 3) == half
+    let mixed = spot_of_film(f, 2, 0, 0)
+    assert mixed[3] == 255 && mixed[0] > 120 && mixed[0] < 135 && mixed[2] > 120
+    // And put back as it was before that.
+    assert spot_of_film(f, 3, 0, 0) == red && spot_of_film(f, 3, 7, 7) == blue && spot_of_film(f, 3, 3, 3) == none
+    // `shaped` shows them all, and a still PNG as ever.
+    assert shaped(d, 8, 8, false, 1_000) is .Some(g) && g.frames.len() == 4
+}
+
+test "a moving PNG that is not whole does no harm" {
+    let d = moving_png([(8, 0, 0, 0, [255, 0, 0, 255]), (4, 2, 1, 0, [0, 0, 255, 255])])
+    for n in 0..d.len() { let _ = png_film(d[0..n], 8, 8, false, 1_000) }
+    let bad = moving_png([(8, 0, 0, 0, [255, 0, 0, 255]), (4, 6, 1, 0, [0, 0, 255, 255])])
+    assert png_film(bad, 8, 8, false, 1_000) is .None
+    // Every byte turned over in its turn.
+    for i in 0..d.len() { let e = d.clone(); e[i] = e[i] ^ 255; let _ = png_film(e, 8, 8, false, 1_000) }
+}
+
+test "what the sticker player writes is looked at first" {
+    let out: Vec<u8> = [2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 50, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+    let .Some(f) = film_of(out) else { assert false; return }
+    assert f.frames.len() == 2 && f.waits[1] == 50 && f.frames[1].rgba[0] == 5
+    for n in 0..out.len() { assert film_of(out[0..n]) is .None }
+    let g = Scene {}
+    assert sticker_pic(Sticker { id: 7, name: "a", format: 3 }, 100.0, true, g).key().contains("/stickers/7.json#still")
+}
+
+test "a found message has its writer's picture beside the name, answer or not" {
+    provide { Meter.Fixed } {
+        let a = reader()
+        let plain = Message { id: id_at(NOW), channel: 201, guild: 100, author: User { id: 2, name: "annie" }, text: "ngmi", at: NOW }
+        let answer = Message { id: id_at(NOW) + 1, reply: .Some(Quote { id: 5, author: User { id: 1, name: "bo" } }), ..plain.clone() }
+        a.panel = .Find
+        a.hits = [plain.clone(), answer.clone()]
+        a.arrange()
+        assert a.hit_sheets.len() == 2 && a.hit_sheets[0].h == a.hit_sheets[1].h
+        for i in 0..2 { assert avatar_top_alone(a.hits[i]) == 14.0 && avatar_top_alone(a.hits[i]) + SEAT_W <= a.hit_sheets[i].h }
+        // In the channel the line above still counts.
+        assert avatar_top(answer, Top {}) == 36.0
+    }
+}

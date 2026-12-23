@@ -1,0 +1,129 @@
+/// Errands on the desktop, done away from the window as each may take its time.
+namespace bludcord
+
+pub enum Chore {
+    Browse(str)
+    Notify { title: str, body: str }
+    PickFiles
+    /// A picture on the clipboard becomes a file to send.
+    PastePicture
+    /// The first of these addresses that can be had goes to the clipboard as a picture.
+    CopyPicture(Vec<str>)
+    /// Clears out old pictures kept on disk.
+    Sweep
+}
+
+/// What to do with the token between runs. Done one after the other, so that signing out and in
+/// again does not end with the wrong one kept.
+pub enum Secret { Keep(str), Forget, Past(str), NoPast }
+
+pub fn secret_worker(home: Home, secrets: std.sync.Channel<Secret>, done: std.sync.Channel<bool>, news: std.sync.Channel<News>) needs { std.sys.Fs, desk.Desk, desk.Native } {
+    loop {
+        let c = secrets.recv() catch { _ => { let _ = done.try_send(true); return } }
+        match c {
+            .Keep(token) => match save_token(home, token) {
+                .Ring => {}
+                .File => tell(news, .Note { text: "No keyring here: the token is in a file only you can read", bad: false })
+                .Nowhere => tell(news, .Note { text: "The token could not be kept: next time you will have to sign in again", bad: true })
+            }
+            .Forget => { forget_token(home); forget_past(home) }
+            .Past(text) => save_past(home, text)
+            .NoPast => forget_past(home)
+        }
+    }
+}
+
+pub fn hands_worker(site: Site, home: Home, key: std.sync.Shared<std.sync.Mutex<Pass>>, chores: std.sync.Channel<Chore>, news: std.sync.Channel<News>) needs {
+    http.Client, std.sys.Fs, std.sys.Clock, desk.Desk, desk.Native,
+} {
+    loop {
+        let c = chores.recv() catch { _ => return }
+        match c {
+            .Browse(url) => if is_web(url) && !desk.Desk.browse(url) { tell(news, .Note { text: "No browser could be opened", bad: true }) }
+            .Notify { title, body } => desk.Desk.notify("bludcord", title, body)
+            .PickFiles => try {
+                let paths = desk.Desk.pick_files("Send files")?
+                tell(news, .Picked { paths })
+            } catch { desk.Error.Cannot(why) => tell(news, .Note { text: why, bad: true }) }
+            .PastePicture => if desk.Desk.picture_held() is .Some(png) {
+                let dir = "${home.cache}/pasted"
+                std.sys.Fs.make_dir_all(dir) catch { _ => {} }
+                let path = "$dir/picture-${std.sys.Clock.wall().ns / 1_000_000}.png"
+                let good = try { std.sys.Fs.write_atomic(path, png)?; true } catch { _ => false }
+                if good { tell(news, .Picked { paths: [path] }) }
+            }
+            .CopyPicture(from) => {
+                let face = key.with_mutex { mut p => p.face.clone() }
+                let got: Option<Vec<u8>> = .None
+                for url in from { if got is .None { got = png_from(site, face, url) } }
+                match got {
+                    .Some(png) => try { desk.Desk.hold_picture(png)?; tell(news, .Note { text: "Image copied", bad: false }) } catch { desk.Error.Cannot(why) => tell(news, .Note { text: why, bad: true }) }
+                    .None => tell(news, .Note { text: "The image could not be fetched", bad: true })
+                }
+            }
+            .Sweep => sweep(home.cache)
+        }
+    }
+}
+
+priv fn png_from(site: Site, face: Face, url: str) -> Option<Vec<u8>> needs { http.Client } {
+    if !trusted(site, url) { return .None }
+    let req = http.ClientRequest.get(url).with_max_response_bytes(FETCH_LIMIT)
+    if face.agent != "" { for (k, v) in face.looking() { req = (move req).with_header(k, v) catch { _ => return .None } } }
+    let resp = http.Client.execute(req) catch { _ => return .None }
+    if resp.status == 200 { png_of(resp.body) } else { .None }
+}
+
+/// A file to save.
+pub struct Load { pub url: str, pub name: str }
+
+/// Downloads have workers of their own, as a large one takes long.
+pub fn load_worker(site: Site, home: Home, loads: std.sync.Channel<Load>, news: std.sync.Channel<News>) needs { std.sys.Fs, http.Client, desk.Native } {
+    loop {
+        let l = loads.recv() catch { _ => return }
+        match fetch_file(site, home, l.url, l.name) { .Some(p) => tell(news, .Note { text: "Saved as $p", bad: false }), .None => tell(news, .Note { text: "${l.name} could not be saved", bad: true }) }
+    }
+}
+
+priv fn fetch_file(site: Site, home: Home, url: str, name: str) -> Option<str> needs { http.Client, std.sys.Fs } {
+    if !trusted(site, url) { return .None }
+    let dir = home.saves.clone()
+    std.sys.Fs.make_dir_all(dir) catch { _ => return .None }
+    let base = desk.safe_name(name)
+    // Never over a file that is there.
+    for n in 0..1000 {
+        let path = std.path.join_in(std.path.host_flavor(), dir, if n == 0 { base.clone() } else { "$n-$base" })
+        // An empty file holds the place, as another download may be after the same name.
+        let held = try { let f = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o644)?; std.sys.Fs.close(move f) catch { _ => {} }; true } catch { _ => false }
+        if !held { if std.sys.Fs.exists(path) catch { _ => false } { continue }; return .None }
+        if save_body(url, path) { return .Some(path) }
+        std.sys.Fs.remove(path) catch { _ => {} }
+        return .None
+    }
+    .None
+}
+
+/// Puts what is at `url` into a file piece by piece, so that a large one takes no memory. The file
+/// is there only once it is whole.
+priv fn save_body(url: str, path: str) -> bool needs { http.Client, std.sys.Fs } {
+    let req = http.ClientRequest.get(url).with_max_response_bytes(1_000_000_000).with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 60_000, total_ms: 7_200_000, idle_ms: 60_000 })
+    let resp = http.Client.open(req) catch { _ => return false }
+    let (status, _, body) = http.OpenedResponse.into_parts(move resp)
+    let good = status == 200 && pour(mut body, path)
+    http.BodyHandle.close_quiet(move body)
+    good
+}
+
+priv fn pour(mut body: http.BodyHandle, path: str) -> bool needs { http.Client, std.sys.Fs } {
+    let f = std.sys.AtomicFile.create(path, 0o644) catch { _ => return false }
+    let good = try {
+        loop {
+            let got = http.Client.read_body(mut body, 262_144)?
+            std.sys.AtomicFile.write_all(f, got.data)?
+            if got.done { break }
+        }
+        true
+    } catch { _ => false }
+    if !good { std.sys.AtomicFile.abort(move f); return false }
+    try { std.sys.AtomicFile.commit(move f)?; true } catch { _ => false }
+}

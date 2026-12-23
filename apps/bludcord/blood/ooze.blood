@@ -1,0 +1,483 @@
+/// What runs from the banner of Blood's own server. It comes out of the banner's red letters: their feet are
+/// looked for in the picture itself, so a new banner bleeds where that one is red. One without red letters
+/// lets it seep over its lower edge instead.
+///
+/// It creeps down and rests, which costs nothing. Every few seconds one run swells at its end, sags, draws a
+/// thread that snaps, and what is left springs back; the drop falls behind the channels. With each drop a run
+/// gets further, until it is spent: then it dries away, and another begins elsewhere, so it never looks the same
+/// for long. While the mouse is there it is fed, and all of them drip. Lengths are points, times seconds, y goes down from the banner's top.
+namespace bludcord
+
+const FALL_PULL: f32 = 900.0
+/// How large the drop in the little picture of a falling one is, and that picture.
+const BEAD: f32 = 4.0
+const BEAD_W: f32 = 12.0
+const BEAD_H: f32 = 28.0
+/// The room under a banner over whose edge it seeps.
+const SEEP: f32 = 24.0
+
+@derive(Copy, Eq)
+pub enum Flow { Creep, Swell, Stretch, Recoil, Dry }
+
+/// One run: where it leaves the red, how thick its end is and becomes, how long it is and becomes.
+@derive(Copy)
+pub struct Run {
+    pub x: f32
+    pub y: f32
+    pub full: f32
+    pub share: f32
+    pub goal: f32 = 0.0
+    pub r: f32 = 0.0
+    pub len: f32 = 0.0
+    /// The drop that leaves it: how far it is, how fast, and what is left of its neck.
+    pub far: f32 = 0.0
+    pub v: f32 = 0.0
+    pub neck: f32 = 1.0
+    pub fill: f32 = 0.0
+    pub how: Flow = .Creep
+    pub wait: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct Fallen { pub x: f32, pub y: f32, pub v: f32, pub r: f32 }
+
+pub struct Ooze {
+    /// For each point across, how far down the red ends there; below zero where there is none.
+    pub low: Vec<f32> = []
+    pub ink: [f32; 3] = [224.0, 33.0, 61.0]
+    pub seeps: bool = false
+    pub runs: Vec<Run> = []
+    pub beads: Vec<Fallen> = []
+    pub fed: bool = false
+    pub moving: bool = false
+    /// When the next one lets go by itself, 0 for not yet known.
+    pub due: u64 = 0
+    here: bool = false
+    /// How far a drop falls until nobody can see it.
+    floor: f32 = 1_600.0
+    news: u64 = 0
+    last: u64 = 0
+    seed: u64 = 7
+    scale: f32 = 0.0
+    top: f32 = 0.0
+    w: u64 = 0
+    h: u64 = 0
+    pub rgba: Vec<u8> = []
+    pub image: ui.ImageId = ui.ImageId.none()
+    pub fresh: bool = false
+    pub drop: Vec<u8> = []
+    pub drop_image: ui.ImageId = ui.ImageId.none()
+}
+
+priv fn Ooze.luck(mut o: Ooze, from: f32, to: f32) -> f32 {
+    o.seed = (o.seed * 1_103_515_245 + 12_345) & 0x7fffffff
+    from + (to - from) * ((o.seed >> 8) & 0xffff).to_f32() / 65_535.0
+}
+
+/// The room it needs between the banner and the first channel.
+pub fn Ooze.room(o: Ooze) -> f32 { if o.seeps { SEEP - 8.0 } else { 0.0 } }
+
+// ---- where it comes from ----
+
+priv fn bleeds_at(p: Pixels, x: u64, y: u64) -> bool {
+    let i = (y * p.w.to_u64() + x) * 4
+    let r = p.rgba[i].to_u64()
+    r > 120 && p.rgba[i + 1].to_u64() * 5 < r * 2 && p.rgba[i + 2].to_u64() * 5 < r * 2
+}
+
+/// Looks at the banner: where its red ends.
+pub fn Ooze.see(mut o: Ooze, p: Pixels) {
+    let w = p.w.to_u64()
+    let h = p.h.to_u64()
+    if w < 40 || h < 40 || p.rgba.len() < w * h * 4 { return }
+    let k = h.to_f32() / BANNER_H
+    let deep = std.num.max((k * 4.0).to_u64(), 2)
+    let low: Vec<f32> = []
+    let sum: [f32; 3] = [0.0, 0.0, 0.0]
+    let seen: f32 = 0.0
+    for i in 0..SIDE.to_u64() {
+        let x = std.num.min(((i.to_f32() + 0.5) * w.to_f32() / SIDE).to_u64(), w - 1)
+        let y = h - 1
+        let at: f32 = -1.0
+        while y > h / 4 {
+            if bleeds_at(p, x, y) && bleeds_at(p, x, y - deep) && bleeds_at(p, x, y - deep / 2) {
+                at = (y + 1).to_f32() / k
+                let q = ((y - deep / 2) * w + x) * 4
+                for c in 0..3 { sum[c] += p.rgba[q + c].to_f32() }
+                seen += 1.0
+                break
+            }
+            y -= 1
+        }
+        low.push(at)
+    }
+    let feet = feet_of(low)
+    let wide: f32 = 0.0
+    let deepest: f32 = 0.0
+    for f in feet { wide += (f.1 - f.0).to_f32(); for x in f.0..f.1 { deepest = std.num.max(deepest, low[x]) } }
+    // Letters stand free over some room. A red sky, or a photograph with red in it, does not.
+    o.seeps = wide < 24.0 || feet.len() > 16 || deepest > BANNER_H - 14.0
+    o.low = if o.seeps { Vec.filled(SIDE.to_u64(), BANNER_H) } else { low }
+    if seen > 0.0 && !o.seeps { for c in 0..3 { o.ink[c] = sum[c] / seen } } else { o.ink = [224.0, 33.0, 61.0] }
+    o.here = false
+}
+
+/// The stretches along which the red ends in one line, from the first column to behind the last.
+pub fn feet_of(low: Vec<f32>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for x in 1..low.len() + 1 {
+        if x < low.len() && low[x] >= 0.0 && low[x - 1] >= 0.0 && (low[x] - low[x - 1]).abs() < 1.3 { continue }
+        if low[from] >= 0.0 && x - from >= 5 { out.push((from, x)) }
+        from = x
+    }
+    out
+}
+
+/// Chooses where it runs. Always the same places on the same banner.
+priv fn Ooze.set_up(mut o: Ooze, calm: bool) {
+    o.seed = 7
+    o.runs = []
+    o.beads = []
+    let feet = feet_of(o.low)
+    let n: u64 = 0
+    for (l, r) in feet {
+        let wide = (r - l).to_f32()
+        let many = std.num.max((wide / if o.seeps { 15.0 } else { 11.0 } + 0.5).to_u64(), 1)
+        let each = wide / many.to_f32()
+        for i in 0..many {
+            let x = l.to_f32() + each * (i.to_f32() + 0.5 + o.luck(-0.27, 0.27))
+            x = std.num.clamp(x, l.to_f32() + 2.4, r.to_f32() - 2.4)
+            // Most stay short, and a few go far.
+            let far = o.luck(0.0, 1.0)
+            let share = if n % 3 == 1 { 0.6 + far * 0.4 } else { far * far * 0.42 }
+            let full = 1.3 + share * 1.05 + o.luck(0.0, 0.5)
+            o.runs.push(Run { x, y: o.low[x.to_u64()], full, share, wait: o.luck(0.0, 0.9) })
+            n += 1
+        }
+    }
+    o.aim()
+    if calm { for r in mut o.runs { r.len = r.goal; r.r = r.full; r.wait = 0.0 } }
+    o.here = true
+    o.moving = true
+    o.due = 0
+}
+
+/// The more is unread there, the further down it gets.
+priv fn Ooze.aim(mut o: Ooze) { for i in 0..o.runs.len() { o.runs[i].goal = o.reach(o.runs[i]) } }
+priv fn Ooze.reach(o: Ooze, r: Run) -> f32 {
+    let more = std.num.min(o.news, 9).to_f32() / 9.0
+    2.5 + r.share * if o.seeps { 7.0 + 7.0 * more } else { std.num.min(21.0 + 25.0 * more, BANNER_H + 4.0 - r.y) }
+}
+
+/// A new run in the place of one that is spent: where there is the most room, of a few places.
+priv fn Ooze.begin(mut o: Ooze, i: u64) -> Run {
+    let feet = feet_of(o.low)
+    let best = o.runs[i].x
+    let most: f32 = -1.0
+    for _ in 0..7 {
+        let (l, r) = feet[std.num.min(o.luck(0.0, feet.len().to_f32()).to_u64(), feet.len() - 1)]
+        let x = o.luck(l.to_f32() + 2.4, r.to_f32() - 2.4)
+        let free: f32 = 999.0
+        for k in 0..o.runs.len() { free = std.num.min(free, (o.runs[k].x - x).abs()) }
+        if free > most { most = free; best = x }
+    }
+    let far = o.luck(0.0, 1.0)
+    let run = Run { x: best, y: o.low[best.to_u64()], full: 1.3 + far * far * 0.6 + o.luck(0.0, 0.5), share: 0.08 + far * far * 0.6 }
+    run.goal = o.reach(run)
+    run
+}
+
+// ---- how it moves ----
+
+priv fn nearer(from: f32, to: f32, dt: f32, pace: f32) -> f32 { to + (from - to) * std.f32.exp(0.0 - dt * pace) }
+
+/// The mouse came or went. They do not all let go at once.
+pub fn Ooze.feed(mut o: Ooze, on: bool) {
+    if on && !o.fed { for i in 0..o.runs.len() { let wait = o.luck(0.0, 2.8); o.runs[i].wait = std.num.max(o.runs[i].wait, wait) } }
+    o.fed = on
+}
+
+pub fn Ooze.pass(mut o: Ooze, dt: f32) {
+    let busy = o.beads.len() > 0
+    for i in 0..o.runs.len() {
+        let r = o.runs[i]
+        match r.how {
+            .Creep => {
+                r.wait = std.num.max(r.wait - dt, 0.0)
+                let gap = (r.goal - r.len).abs()
+                if gap > 0.08 || r.r < r.full * 0.97 {
+                    busy = true
+                    if r.wait <= 0.0 {
+                        // It hesitates where the ground holds it.
+                        let pace = 1.25 * (0.75 + 0.45 * std.f32.sin(r.len * 0.9 + r.x))
+                        r.len = nearer(r.len, r.goal, dt, pace)
+                        r.r = nearer(r.r, r.full, dt, 1.6)
+                    }
+                } else {
+                    r.len = r.goal
+                    r.r = r.full
+                    if o.fed { busy = true; if r.wait <= 0.0 { r.how = .Swell; r.fill = 0.0 } }
+                }
+            }
+            .Swell => {
+                busy = true
+                r.fill += dt / 0.8
+                r.r = r.full * (1.0 + 0.36 * std.num.min(r.fill, 1.0))
+                r.len = r.goal + 1.3 * r.fill * r.fill
+                if r.fill >= 1.0 { r.how = .Stretch; r.far = 0.0; r.v = 2.0; r.neck = 1.0 }
+            }
+            .Stretch => {
+                busy = true
+                // The neck still holds most of it; the longer it is, the less.
+                let free = ui.clamp01(r.far / 9.0)
+                r.v += FALL_PULL * (0.035 + 0.6 * free) * dt
+                r.far += r.v * dt
+                r.neck *= std.f32.exp(0.0 - dt * (1.5 + 11.0 * free))
+                if r.neck < 0.2 || r.far > 17.0 {
+                    let y = r.y + r.len + r.far
+                    o.beads.push(Fallen { x: r.x, y, v: r.v, r: r.r * 0.94 })
+                    // Out of the thread comes a tiny one of its own.
+                    if o.luck(0.0, 1.0) < 0.6 { o.beads.push(Fallen { x: r.x, y: y - r.far * 0.5, v: r.v * 0.5, r: 0.7 }) }
+                    r.how = .Recoil
+                    r.len += r.far * 0.45
+                    r.r = r.full * 0.62
+                }
+            }
+            .Recoil => {
+                busy = true
+                r.len = nearer(r.len, r.goal * 0.82, dt, 16.0)
+                if (r.len - r.goal * 0.82).abs() < 0.2 {
+                    r.far = 0.0
+                    // Each drop has wet the way for the next; the further it is, the sooner nothing comes after.
+                    if o.luck(0.0, 1.0) < 0.25 + r.share * 0.5 { r.how = .Dry; o.runs[i] = r; continue }
+                    r.share = std.num.min(r.share + o.luck(0.05, 0.25), 1.0)
+                    r.full = std.num.min(r.full + 0.12, 2.8)
+                    r.goal = o.reach(r)
+                    r.how = .Creep 
+                    r.wait = if o.fed { o.luck(0.6, 3.4) } else { 0.0 }
+                }
+            }
+            .Dry => {
+                busy = true
+                r.r -= dt * 0.38
+                if r.r < 0.25 { r = o.begin(i) }
+            }
+        }
+        o.runs[i] = r
+    }
+    for b in mut o.beads { b.v += FALL_PULL * dt; b.y += b.v * dt }
+    o.beads.retain { b => b.y < o.floor }
+    o.moving = busy
+}
+
+/// One lets go: of three that hang there, the one with the most in it.
+priv fn Ooze.let_go(mut o: Ooze) {
+    let best = o.runs.len()
+    for _ in 0..3 {
+        if o.runs.len() == 0 { return }
+        let i = std.num.min(o.luck(0.0, o.runs.len().to_f32()).to_u64(), o.runs.len() - 1)
+        let r = o.runs[i]
+        if r.how is .Creep && r.len > r.goal * 0.8 && (best == o.runs.len() || r.share > o.runs[best].share) { best = i }
+    }
+    if best < o.runs.len() { o.runs[best].how = .Swell; o.runs[best].fill = 0.0; o.moving = true }
+}
+
+/// Whether something falls or springs, which needs every frame; what creeps or dries does with fewer.
+pub fn Ooze.quick(o: Ooze) -> bool {
+    if o.beads.len() > 0 { return true }
+    for r in o.runs { if r.how is .Stretch | .Recoil { return true } }
+    false
+}
+
+/// How many frames it may let pass until it is drawn again: none of a fall, most of what only dries or ends its way.
+pub fn Ooze.pace(o: Ooze) -> i64 {
+    if o.quick() { return 1 }
+    for r in o.runs { if r.how is .Swell || r.how is .Creep && r.wait <= 0.0 && r.goal - r.len > 2.5 { return 3 } }
+    8
+}
+
+/// Moves it on to now. Tells whether it has to be drawn again.
+pub fn App.ooze_turn(mut a: App, scale: f32) -> bool {
+    let shown = a.place == HOME_OF_BLOOD && a.ooze.low.len() > 0 && a.banner() is .Some(p) && a.frame_of(p) is .Some(_)
+    if !shown { a.ooze.here = false; a.ooze.moving = false; a.ooze.last = 0; return false }
+    if a.slides[Pane.Side.ix()] > BANNER_H + 20.0 { a.ooze.last = 0; return false }
+    let news: u64 = 0
+    if a.store.inside.get_view(a.place) is .Some(all) { for i in 0..all.len() { if a.store.unread(all[i]) { news += 1 } } }
+    let calm = a.prefs.calm
+    a.ooze.floor = a.slides[Pane.Side.ix()] + a.side_room() + BEAD_H
+    let s = std.num.clamp(scale, 1.0, 3.0)
+    if !a.ooze.here { a.ooze.news = news; a.ooze.set_up(calm); a.ooze.last = 0 }
+    if news != a.ooze.news {
+        let more = news > a.ooze.news
+        a.ooze.news = news
+        a.ooze.aim()
+        a.ooze.moving = true
+        if calm { for r in mut a.ooze.runs { r.len = r.goal } }
+        // Something new: one lets go.
+        else if more && a.ooze.runs.len() > 0 { let i = news * 5 % a.ooze.runs.len(); if a.ooze.runs[i].how is .Creep { a.ooze.runs[i].how = .Swell; a.ooze.runs[i].fill = 0.0 } }
+    }
+    if a.ooze.fed && !calm { a.ooze.moving = true }
+    // Left alone it drips too, one at a time.
+    if !calm && a.focused && !a.ooze.fed && !a.ooze.quick() {
+        if a.ooze.due == 0 { let more = std.num.min(news, 9).to_f32() / 9.0; a.ooze.due = a.tick + (a.ooze.luck(1.8, 6.4) * (1.0 - 0.5 * more) * 1_000.0).to_u64() * 1_000_000 }
+        else if a.tick >= a.ooze.due { a.ooze.due = 0; a.ooze.let_go() }
+    }
+    if s != a.ooze.scale { a.ooze.scale = s; a.ooze.drop = drop_pixels(s, a.ooze.ink); a.ooze.moving = true }
+    if !a.ooze.moving { a.ooze.last = 0; return false }
+    let dt = if a.ooze.last == 0 { 0.0 } else { std.num.min((a.tick - std.num.min(a.ooze.last, a.tick)).to_f32() / 1_000_000_000.0, 0.15) }
+    a.ooze.last = a.tick
+    if calm { a.ooze.moving = false } else { let steps = (dt / 0.012).to_u64() + 1; for _ in 0..steps { a.ooze.pass(dt / steps.to_f32()) } }
+    a.ooze.paint()
+    true
+}
+
+// ---- how it looks ----
+
+/// `slow` stands here for one that catches no light: where it leaves the red it would only be a speck.
+priv fn Thread.of(ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32) -> Thread { Thread { ax, ay, ar, bx, by, br } }
+priv fn Thread.dull(ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32) -> Thread { Thread { ax, ay, ar, bx, by, br, slow: true } }
+/// How thick it stands along the feet.
+priv fn Ooze.brim(o: Ooze, x: f32) -> f32 { (if o.seeps { 2.0 } else { 0.85 }) + 0.3 * std.f32.sin(x * 0.43) + 0.25 * std.f32.sin(x * 0.17 + 1.0) }
+/// Where a run is so far down: never quite straight.
+priv fn Run.side(r: Run, d: f32) -> f32 { r.x + 0.55 * std.f32.sin(d * 0.21 + r.x) - 0.55 * std.f32.sin(r.x) }
+
+/// Its skin, as threads in pixels.
+pub fn Ooze.skin(o: Ooze) -> Vec<Thread> {
+    let out: Vec<Thread> = []
+    // Along the feet it stands a little thick, ready to run.
+    for (l, r) in feet_of(o.low) {
+        let x = l
+        while x + 1 < r {
+            let to = std.num.min(x + 4, r - 1)
+            let ax = if x == l { x.to_f32() + 0.9 } else { x.to_f32() }
+            let bx = if to == r - 1 { to.to_f32() + 0.1 } else { to.to_f32() }
+            out.push(Thread { slow: !o.seeps, ..Thread.of(ax, o.low[x] - 0.5, o.brim(ax), bx, o.low[to] - 0.5, o.brim(bx)) })
+            x = to
+        }
+    }
+    for r in o.runs {
+        if r.len < 0.2 { continue }
+        let thin = if r.how is .Dry { r.r * 0.55 } else { std.num.max(r.r * 0.55, 0.55) }
+        let tip = r.len
+        let neck = std.num.min(tip * 0.5, 5.0)
+        out.push(Thread.dull(r.x, r.y - 0.8, r.r * 1.05 + if r.how is .Dry { 0.0 } else { 0.3 }, r.side(neck), r.y + neck, thin))
+        let d = neck
+        while d < tip - 0.1 { let to = std.num.min(d + 7.0, tip); out.push(Thread.of(r.side(d), r.y + d, thin, r.side(to), r.y + to, thin)); d = to }
+        let ex = r.side(tip)
+        if r.how is .Stretch {
+            let left = std.num.min(0.62 + 0.38 * (1.0 - ui.clamp01(r.far / 4.0)), 1.0)
+            out.push(Thread.of(r.side(std.num.max(tip - r.r * 1.6, 0.0)), r.y + std.num.max(tip - r.r * 1.6, 0.0), thin, ex, r.y + tip, r.r * left))
+            let pull = std.num.max(thin * r.neck, 0.3)
+            out.push(Thread.of(ex, r.y + tip, pull, ex, r.y + tip + r.far, pull))
+            out.push(Thread.of(ex, r.y + tip + r.far - std.num.min(r.r * 1.9, r.far), pull, ex, r.y + tip + r.far, r.r))
+        } else { let up = std.num.max(tip - r.r * 2.0, 0.0); out.push(Thread.of(r.side(up), r.y + up, thin, ex, r.y + tip, r.r)) }
+    }
+    // From points to pixels.
+    for t in mut out { t.ax *= o.scale; t.bx *= o.scale; t.ay = (t.ay - o.top) * o.scale; t.by = (t.by - o.top) * o.scale; t.ar *= o.scale; t.br *= o.scale }
+    out
+}
+
+pub fn Ooze.paint(mut o: Ooze) {
+    let top = BANNER_H
+    for y in o.low { if y >= 0.0 { top = std.num.min(top, y) } }
+    o.top = std.f32.floor(top) - 4.0
+    let w = std.f32.ceil(SIDE * o.scale).to_u64()
+    let h = std.f32.ceil((BANNER_H + 22.0 - o.top) * o.scale).to_u64()
+    if o.w != w || o.h != h || o.rgba.len() != w * h * 4 { o.w = w; o.h = h; o.rgba = Vec.filled(w * h * 4, 0) }
+    let all = o.skin()
+    glisten(all, w, h, o.scale, o.ink, mut o.rgba)
+    o.fresh = true
+}
+
+/// A drop as it falls, once, to be shown at any size.
+priv fn drop_pixels(s: f32, ink: [f32; 3]) -> Vec<u8> {
+    let w = (BEAD_W * s).to_u64()
+    let h = (BEAD_H * s).to_u64()
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0)
+    let x = BEAD_W * 0.5 * s
+    let y = BEAD_H - BEAD - 2.0
+    glisten([Thread { ax: x, ay: (y - BEAD * 3.3) * s, ar: 0.25 * s, bx: x, by: (y - BEAD * 0.9) * s, br: BEAD * 0.66 * s }, Thread { ax: x, ay: (y - BEAD * 0.35) * s, ar: BEAD * 0.93 * s, bx: x, by: y * s, br: BEAD * s }], w, h, s, ink, mut out)
+    out
+}
+
+/// Draws threads of liquid that join where they meet, lit from the upper left as on the page for signing in.
+pub fn glisten(all: Vec<Thread>, w: u64, h: u64, scale: f32, ink: [f32; 3], mut rgba: Vec<u8>) {
+    let join = 1.7 * scale
+    let step: u64 = 16
+    let row: u64 = 0
+    while row < h {
+        let col: u64 = 0
+        let y1 = std.num.min(row + step, h)
+        while col < w {
+            let x1 = std.num.min(col + step, w)
+            let near: Vec<Thread> = []
+            for t in all {
+                let far = std.num.max(t.ar, t.br) + join + 1.0
+                if std.num.max(t.ax, t.bx) + far >= col.to_f32() && std.num.min(t.ax, t.bx) - far <= x1.to_f32() && std.num.max(t.ay, t.by) + far >= row.to_f32() && std.num.min(t.ay, t.by) - far <= y1.to_f32() { near.push(t) }
+            }
+            for y in row..y1 {
+                for x in col..x1 {
+                    let o = (y * w + x) * 4
+                    if near.len() == 0 { rgba[o + 3] = 0; continue }
+                    let px = x.to_f32() + 0.5
+                    let py = y.to_f32() + 0.5
+                    let d: f32 = 99.0
+                    let nx: f32 = 0.0
+                    let ny: f32 = 1.0
+                    let thick: f32 = 1.0
+                    let gleam: f32 = 0.0
+                    for t in near {
+                        let ex = t.bx - t.ax
+                        let ey = t.by - t.ay
+                        let long = ex * ex + ey * ey
+                        let at = if long > 0.0001 { ui.clamp01(((px - t.ax) * ex + (py - t.ay) * ey) / long) } else { 1.0 }
+                        let vx = px - t.ax - ex * at
+                        let vy = py - t.ay - ey * at
+                        let len = std.f32.sqrt(vx * vx + vy * vy) + 0.0001
+                        let tr = t.ar + (t.br - t.ar) * at
+                        let e = len - tr
+                        if e > d + join { continue }
+                        let g: f32 = if t.slow { 0.0 } else { 1.0 }
+                        if d > e + join { d = e; nx = vx / len; ny = vy / len; thick = tr; gleam = g; continue }
+                        let k = 0.5 + 0.5 * (d - e) / join
+                        d = d + (e - d) * k - join * k * (1.0 - k)
+                        nx += (vx / len - nx) * k
+                        ny += (vy / len - ny) * k
+                        thick += (tr - thick) * k
+                        gleam += (g - gleam) * k
+                    }
+                    let cover = ui.clamp01(0.5 - d)
+                    rgba[o + 3] = (cover * 255.0 + 0.5).to_u8()
+                    if cover <= 0.0 { continue }
+                    let lean = 1.0 - ui.clamp01((0.0 - d) / std.num.max(thick, 0.6))
+                    let flat = std.f32.sqrt(std.num.max(1.0 - lean * lean, 0.0))
+                    let (day, spark) = lit(nx * lean, ny * lean, flat)
+                    let deep = 0.70 + 0.44 * day
+                    // Too thin a film has no room for a light on it, only for a speck.
+                    let shine = std.num.min(spark, 1.0) * 0.85 * gleam * ui.clamp01((thick / scale - 0.95) * 1.6)
+                    for c in 0..3 { let v = std.num.min(ink[c] * deep, 255.0); rgba[o + c] = std.num.clamp(v + (255.0 - v) * shine, 0.0, 255.0).to_u8() }
+                }
+            }
+            col += step
+        }
+        row += step
+    }
+}
+
+/// In the list, over the banner and behind the channels.
+pub fn draw_ooze(a: App, mut v: ui.View<Msg>) {
+    let o = a.ooze
+    if !o.here || o.image.is_none() { return }
+    let h = o.h.to_f32() / o.scale
+    let w = o.w.to_f32() / o.scale
+    for i in 0..o.beads.len() {
+        let b = o.beads[i]
+        if o.drop_image.is_none() || b.y - a.slides[Pane.Side.ix()] > a.side_room() + 20.0 { continue }
+        let k = b.r / BEAD
+        // The faster, the longer.
+        let long = BEAD_H * k * (0.8 + std.num.min(b.v / 1_800.0, 0.5))
+        put(mut v, "bead", i, b.x - BEAD_W * k * 0.5, b.y + b.r - long, BEAD_W * k, long, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w: BEAD_W * k, h: long }, o.drop_image) }
+    }
+    put(mut v, "ooze", 0, 0.0, o.top, w, h, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w, h }, o.image) }
+}

@@ -1,0 +1,352 @@
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <mutex>
+
+#include <pulse/pulseaudio.h>
+#include <unistd.h>
+
+#include "sound.hpp"
+
+// All of this runs under the main loop's lock. Functions called from outside are already one at a
+// time (sound.cpp's device lock), except the desktop ones, which take `outer` themselves.
+namespace pulse {
+namespace {
+
+std::recursive_mutex outer;
+pa_threaded_mainloop* loop = nullptr;
+pa_context* context = nullptr;
+pa_stream* in = nullptr;
+pa_stream* out = nullptr;
+
+struct Lock {
+    std::lock_guard<std::recursive_mutex> outside{outer};
+    pa_threaded_mainloop* held = loop;
+    Lock() { if (held) pa_threaded_mainloop_lock(held); }
+    ~Lock() { if (held) pa_threaded_mainloop_unlock(held); }
+};
+
+void wake(pa_context*, void*) { pa_threaded_mainloop_signal(loop, 0); }
+void wake_stream(pa_stream*, void*) { pa_threaded_mainloop_signal(loop, 0); }
+
+void drop_all()
+{
+    if (!loop) return;
+    pa_threaded_mainloop_stop(loop);
+    for (auto s : {&in, &out})
+        if (*s) {
+            pa_stream_unref(*s);
+            *s = nullptr;
+        }
+    if (context) {
+        pa_context_disconnect(context);
+        pa_context_unref(context);
+        context = nullptr;
+    }
+    pa_threaded_mainloop_free(loop);
+    loop = nullptr;
+}
+
+// Connects if need be; waits at most until the server answers or refuses.
+bool connect()
+{
+    if (context && PA_CONTEXT_IS_GOOD(pa_context_get_state(context))) return true;
+    if (loop) drop_all();
+    loop = pa_threaded_mainloop_new();
+    if (!loop) return false;
+    pa_proplist* p = pa_proplist_new();
+    pa_proplist_sets(p, PA_PROP_APPLICATION_NAME, "bludcord");
+    pa_proplist_sets(p, PA_PROP_APPLICATION_ICON_NAME, "audio-headset");
+    context = pa_context_new_with_proplist(pa_threaded_mainloop_get_api(loop), "bludcord", p);
+    pa_proplist_free(p);
+    if (!context) {
+        drop_all();
+        return false;
+    }
+    pa_context_set_state_callback(context, wake, nullptr);
+    if (pa_context_connect(context, nullptr, PA_CONTEXT_NOFLAGS, nullptr) < 0 || pa_threaded_mainloop_start(loop) < 0) {
+        drop_all();
+        return false;
+    }
+    pa_threaded_mainloop_lock(loop);
+    pa_context_state_t s;
+    while (PA_CONTEXT_IS_GOOD(s = pa_context_get_state(context)) && s != PA_CONTEXT_READY) pa_threaded_mainloop_wait(loop);
+    pa_threaded_mainloop_unlock(loop);
+    if (s == PA_CONTEXT_READY) return true;
+    drop_all();
+    return false;
+}
+
+void finish(pa_operation* op)
+{
+    if (!op) return;
+    while (pa_operation_get_state(op) == PA_OPERATION_RUNNING && PA_CONTEXT_IS_GOOD(pa_context_get_state(context)))
+        pa_threaded_mainloop_wait(loop);
+    pa_operation_unref(op);
+}
+
+bool settled(pa_stream* s)
+{
+    pa_stream_state_t t;
+    while (PA_STREAM_IS_GOOD(t = pa_stream_get_state(s)) && t != PA_STREAM_READY) pa_threaded_mainloop_wait(loop);
+    return t == PA_STREAM_READY;
+}
+
+void on_read(pa_stream* s, size_t, void*)
+{
+    const void* data;
+    size_t n;
+    while (pa_stream_readable_size(s) > 0 && pa_stream_peek(s, &data, &n) == 0 && n > 0) {
+        if (data) sound::captured(static_cast<const float*>(data), int(n / sizeof(float)));
+        pa_stream_drop(s);
+    }
+}
+
+void on_write(pa_stream* s, size_t bytes, void*)
+{
+    pa_usec_t us;
+    int negative;
+    if (pa_stream_get_latency(s, &us, &negative) == 0) sound::set_latency(negative ? 0 : int64_t(us));
+    while (bytes >= 8) {
+        void* data = nullptr;
+        size_t n = std::min<size_t>(bytes, 8 * 4800);
+        if (pa_stream_begin_write(s, &data, &n) < 0 || !data) return;
+        n = std::min(n, bytes) / 8 * 8;
+        sound::render(static_cast<float*>(data), int(n / 8));
+        if (pa_stream_write(s, data, n, nullptr, 0, PA_SEEK_RELATIVE) < 0) return;
+        bytes -= n;
+    }
+}
+
+struct Found {
+    bool yes = false;
+};
+void found_sink(pa_context*, const pa_sink_info* i, int, void* d)
+{
+    if (i) static_cast<Found*>(d)->yes = true;
+    pa_threaded_mainloop_signal(loop, 0);
+}
+void found_source(pa_context*, const pa_source_info* i, int, void* d)
+{
+    if (i) static_cast<Found*>(d)->yes = true;
+    pa_threaded_mainloop_signal(loop, 0);
+}
+
+// A device that is gone gives the system's own; the test run gets nothing instead, so that it can
+// never touch real hardware.
+bool pick(const std::string& wanted, bool sink, const char*& name)
+{
+    name = nullptr;
+    if (wanted.empty()) return !testing();
+    Found f;
+    finish(sink ? pa_context_get_sink_info_by_name(context, wanted.c_str(), found_sink, &f)
+                : pa_context_get_source_info_by_name(context, wanted.c_str(), found_source, &f));
+    if (f.yes) name = wanted.c_str();
+    return f.yes || !testing();
+}
+
+void close_stream(pa_stream*& s)
+{
+    if (!s) return;
+    pa_stream_set_read_callback(s, nullptr, nullptr);
+    pa_stream_set_write_callback(s, nullptr, nullptr);
+    pa_stream_set_state_callback(s, nullptr, nullptr);
+    pa_stream_disconnect(s);
+    pa_stream_unref(s);
+    s = nullptr;
+}
+
+const pa_sample_spec mono{PA_SAMPLE_FLOAT32LE, kRate, 1};
+const pa_sample_spec stereo{PA_SAMPLE_FLOAT32LE, kRate, 2};
+
+// ---- the desktop's sound
+
+struct Tap {
+    pa_stream* stream;
+    std::vector<float> pcm;
+};
+std::map<uint32_t, Tap> taps;
+bool tapping = false;
+
+void on_tap(pa_stream* s, size_t, void* d)
+{
+    auto it = taps.find(uint32_t(uintptr_t(d)));
+    const void* data;
+    size_t n;
+    while (pa_stream_readable_size(s) > 0 && pa_stream_peek(s, &data, &n) == 0 && n > 0) {
+        if (data && it != taps.end()) {
+            auto& pcm = it->second.pcm;
+            auto f = static_cast<const float*>(data);
+            pcm.insert(pcm.end(), f, f + n / sizeof(float));
+            // More than 120 ms waiting means our clock is slower than theirs: catch up.
+            if (pcm.size() > 2 * 5760) pcm.erase(pcm.begin(), pcm.end() - 2 * 2880);
+        }
+        pa_stream_drop(s);
+    }
+}
+
+void untap(uint32_t index)
+{
+    auto it = taps.find(index);
+    if (it == taps.end()) return;
+    close_stream(it->second.stream);
+    taps.erase(it);
+}
+
+void on_player(pa_context* c, const pa_sink_input_info* i, int, void*)
+{
+    if (!i || !tapping || taps.contains(i->index) || taps.size() >= 32) return;
+    const char* pid = pa_proplist_gets(i->proplist, PA_PROP_APPLICATION_PROCESS_ID);
+    if (i->client == pa_context_get_index(c) || (pid && atoi(pid) == getpid())) return;
+    if (testing()) {
+        // A test hears only its own sink, never what the person at the desk is listening to.
+        const char* only = getenv("BLUDCORD_AV_TEST_SINK");
+        if (!only || i->sink != uint32_t(atoi(only))) return;
+    }
+    pa_stream* s = pa_stream_new(c, "Shared sound", &stereo, nullptr);
+    if (!s) return;
+    pa_stream_set_monitor_stream(s, i->index);
+    pa_stream_set_read_callback(s, on_tap, reinterpret_cast<void*>(uintptr_t(i->index)));
+    pa_buffer_attr a{uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(-1), 8 * 960};
+    if (pa_stream_connect_record(s, nullptr, &a, pa_stream_flags_t(PA_STREAM_ADJUST_LATENCY | PA_STREAM_DONT_MOVE)) < 0) {
+        pa_stream_unref(s);
+        return;
+    }
+    say("desktop sound: listening to player %u", i->index);
+    taps[i->index] = {s, {}};
+}
+
+void on_change(pa_context* c, pa_subscription_event_type_t t, uint32_t index, void*)
+{
+    if ((t & PA_SUBSCRIPTION_EVENT_FACILITY_MASK) != PA_SUBSCRIPTION_EVENT_SINK_INPUT) return;
+    auto what = t & PA_SUBSCRIPTION_EVENT_TYPE_MASK;
+    if (what == PA_SUBSCRIPTION_EVENT_REMOVE) untap(index);
+    else if (what == PA_SUBSCRIPTION_EVENT_NEW)
+        if (auto op = pa_context_get_sink_input_info(c, index, on_player, nullptr)) pa_operation_unref(op);
+}
+
+} // namespace
+
+bool open_in(const std::string& device)
+{
+    std::lock_guard guard(outer);
+    if (!connect()) return false;
+    Lock lock;
+    const char* name;
+    if (!pick(device, false, name)) return false;
+    in = pa_stream_new(context, "Microphone", &mono, nullptr);
+    if (!in) return false;
+    pa_stream_set_state_callback(in, wake_stream, nullptr);
+    pa_stream_set_read_callback(in, on_read, nullptr);
+    pa_buffer_attr a{uint32_t(-1), uint32_t(-1), uint32_t(-1), uint32_t(-1), 4 * kTick};
+    int flags = PA_STREAM_ADJUST_LATENCY | (testing() ? PA_STREAM_DONT_MOVE : 0);
+    if (pa_stream_connect_record(in, name, &a, pa_stream_flags_t(flags)) < 0 || !settled(in)) {
+        close_stream(in);
+        return false;
+    }
+    return true;
+}
+
+void close_in()
+{
+    Lock lock;
+    if (loop) close_stream(in);
+}
+
+bool open_out(const std::string& device)
+{
+    std::lock_guard guard(outer);
+    if (!connect()) return false;
+    Lock lock;
+    const char* name;
+    if (!pick(device, true, name)) return false;
+    out = pa_stream_new(context, "Sound", &stereo, nullptr);
+    if (!out) return false;
+    pa_stream_set_state_callback(out, wake_stream, nullptr);
+    pa_stream_set_write_callback(out, on_write, nullptr);
+    pa_buffer_attr a{uint32_t(-1), 8 * kFrame * 2, 0, 8 * kTick, uint32_t(-1)};
+    int flags = PA_STREAM_ADJUST_LATENCY | PA_STREAM_AUTO_TIMING_UPDATE | PA_STREAM_INTERPOLATE_TIMING
+        | (testing() ? PA_STREAM_DONT_MOVE : 0);
+    if (pa_stream_connect_playback(out, name, &a, pa_stream_flags_t(flags), nullptr, nullptr) < 0 || !settled(out)) {
+        close_stream(out);
+        return false;
+    }
+    return true;
+}
+
+void close_out()
+{
+    Lock lock;
+    if (loop) close_stream(out);
+}
+
+bool in_good()
+{
+    Lock lock;
+    return loop && in && PA_STREAM_IS_GOOD(pa_stream_get_state(in));
+}
+
+bool out_good()
+{
+    Lock lock;
+    return loop && out && PA_STREAM_IS_GOOD(pa_stream_get_state(out));
+}
+
+void close()
+{
+    std::lock_guard guard(outer);
+    if (!in && !out && !tapping) drop_all();
+}
+
+bool devices(std::vector<Device>& inputs, std::vector<Device>& outputs)
+{
+    std::lock_guard guard(outer);
+    if (!connect()) return false;
+    Lock lock;
+    finish(pa_context_get_source_info_list(context, [](pa_context*, const pa_source_info* i, int, void* d) {
+        if (i && i->monitor_of_sink == PA_INVALID_INDEX)
+            static_cast<std::vector<Device>*>(d)->push_back({i->name, i->description ? i->description : i->name});
+        pa_threaded_mainloop_signal(loop, 0);
+    }, &inputs));
+    finish(pa_context_get_sink_info_list(context, [](pa_context*, const pa_sink_info* i, int, void* d) {
+        if (i) static_cast<std::vector<Device>*>(d)->push_back({i->name, i->description ? i->description : i->name});
+        pa_threaded_mainloop_signal(loop, 0);
+    }, &outputs));
+    return true;
+}
+
+bool open_desktop()
+{
+    std::lock_guard guard(outer);
+    if (!connect()) return false;
+    Lock lock;
+    tapping = true;
+    pa_context_set_subscribe_callback(context, on_change, nullptr);
+    finish(pa_context_subscribe(context, PA_SUBSCRIPTION_MASK_SINK_INPUT, [](pa_context* c, int, void*) { wake(c, nullptr); }, nullptr));
+    if (auto op = pa_context_get_sink_input_info_list(context, on_player, nullptr)) pa_operation_unref(op);
+    return true;
+}
+
+void read_desktop(float* pcm, int frames)
+{
+    std::fill(pcm, pcm + 2 * frames, 0.0f);
+    Lock lock;
+    if (!loop) return;
+    for (auto& [index, tap] : taps) {
+        size_t n = std::min(tap.pcm.size(), size_t(frames) * 2);
+        for (size_t i = 0; i < n; ++i) pcm[i] += tap.pcm[i];
+        tap.pcm.erase(tap.pcm.begin(), tap.pcm.begin() + long(n));
+    }
+    for (int i = 0; i < 2 * frames; ++i) pcm[i] = std::clamp(pcm[i], -1.0f, 1.0f);
+}
+
+void close_desktop()
+{
+    Lock lock;
+    if (!loop || !tapping) return;
+    tapping = false;
+    pa_context_set_subscribe_callback(context, nullptr, nullptr);
+    while (!taps.empty()) untap(taps.begin()->first);
+}
+
+} // namespace pulse

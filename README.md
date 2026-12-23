@@ -1,0 +1,220 @@
+<p align="center"><img src="assets/icon/bludcord.svg" width="128" alt="bludcord's icon: a red drop with a face, shaped as a speech bubble"></p>
+<h1 align="center">bludcord</h1>
+
+A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and
+window, one 14 MB program without a browser in it. Calls, films and voice messages are handled by a small C++ program beside it,
+`bludcord-av`, which runs only while it is needed (on Linux; see [Systems](#systems)), and vector stickers are drawn by an even smaller one, `bludcord-sticker`.
+
+![Messages](docs/messages.png)
+![Going anywhere](docs/quick.png)
+![A chain beside its channel](docs/chain.png)
+![In a call](docs/call.png)
+![The page for signing in, with its drop](docs/drop.png)
+
+The pictures show `bludcord --demo`, a made-up account that works without a network.
+
+## Systems
+
+| | Linux | macOS 15+, Apple's processors | Windows 10+ |
+|---|---|---|---|
+| messages, servers, pictures, stickers | yes | yes | yes |
+| calls, screen sharing, voice messages | yes | not yet | not yet |
+| films and sounds | in the window | in the browser | in the browser |
+| the token is kept in | the keyring, through `secret-tool` | the Keychain | the Credential Manager |
+
+Linux is where it is written and used. The other two are built and drawn once by a machine for each release, and have not
+been used for a day by anyone. The Linux and Windows builds need a processor with AVX2.
+
+The [releases](https://github.com/binoverfl0w/bludcord/releases) have a build for each, and say how to start it.
+
+## Before you sign in
+
+**Discord does not allow other programs to use a person's account, and may limit or close an account for it.** Nobody
+can promise you that it will not happen to yours. Bot accounts are allowed, and a bot says it is bludcord.
+
+Signed in as a person, bludcord shows itself to Discord as the browser you signed in with, the way Abaddon and Discordo
+do: the User-Agent, brand headers and description of itself (`X-Super-Properties`, with its build number) that
+Discord's page sent in the sign-in window, kept in `~/.config/bludcord/guise.json`; new launch numbers each run; the
+web client's headers on each request; the cookies Discord sets, for that run; and at the gateway the web client's
+properties and capabilities. What it does not copy is the connection itself: Blood speaks HTTP/1.1 with its own TLS,
+which looks nothing like Chrome's. After the first “401” it stops asking and goes back to the door.
+
+## Signing in
+
+- **Sign in** opens Discord's own page in a private browser window; the window closes once you are in. bludcord takes the
+  account's token from what that page asks Discord for. Your password stays in the browser. Needs Chrome, Chromium,
+  Brave, Vivaldi or Edge; Firefox does not work for this.
+  If Discord does not let you in, bludcord shows its answer; `~/.cache/bludcord/sign-in.txt` lists all of them, without
+  password or token
+- with a token; for a bot, `Bot ` and its token
+- with the phone app: scan the code in the window (You, Settings, Scan QR code). Discord often wants a captcha solved
+  here, which bludcord cannot show; then use the first way
+
+The token goes to the system's keyring. Without one it goes to
+`~/.config/bludcord/token`, which only you can read. `BLUDCORD_TOKEN` in the environment is used instead when it is set.
+
+## What stays on the disk
+
+So that a start shows something at once, the open channel's last messages, the names in them and the lists beside them
+are kept in `~/.cache/bludcord/past.json`, which only you can read. Signing out deletes it, and so does switching off
+**Start where you left** in the settings. Pictures are kept in the same folder.
+
+## The drop
+
+On the page for signing in lives a drop (`pet.blood`), which hops while everything is fetched and sleeps on empty pages. It
+follows the mouse with its eyes; poke it, pull it or throw it. Its body is a teardrop curve that keeps its volume and
+wobbles as drops do, in Rayleigh's waves, with beads that come off and find their way back (`drop.blood`). The skin over
+both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the settings keeps it still.
+
+## What it does
+
+- servers, server folders, channels, threads, forums, private and group conversations, friends
+- sending, answering, forwarding, editing, deleting, reactions and who gave them (rest on one for the names, right
+  click for everyone), pins, files (picked, pasted or dragged in), GIFs,
+  stickers, polls, voice messages, typing, unread marks, the server tags people wear
+- search, narrowed with `from:` `in:` `has:` `mentions:` `before:` `after:` `during:` `pinned:`, each with suggestions
+  (Up and Down choose, Tab or Enter takes)
+- GIFs, stickers, emoji and voice messages one click from the box, with those used last in front; emoji and stickers
+  you may not use (they need Nitro, or a role) are shown faded, with the reason
+- stickers of every kind that move, Discord's own vector ones among them
+- calls: voice channels, stages, private and group calls, with camera, screen sharing (with its sound) both ways,
+  end-to-end encryption, the soundboard, noise and echo removal, and a loudness for each person
+- GIFs play by themselves while they are in sight; a picture is copied, saved or opened from the menu of its message
+  or, once it is large, with a right click
+- videos, sounds and voice messages play in the window
+- bots: slash commands with suggestions, commands on people and messages, buttons, lists and forms
+- making, joining and leaving servers, invitations; running one: channels, roles and rights, members, kicking, banning
+  and timeouts, emoji, stickers, events, the server's settings, the audit log
+- your profile, status and name per server; notification levels and mutes
+- chains: "Open chain" in the menu of a message puts only that conversation beside the chat (see below)
+- a server's banner over its channels; in Blood's own server (known by its number, not its name) blood
+  runs from the red letters in it, further the more channels are unread; it drips now and then, dries and starts elsewhere, and faster while the
+  mouse is there; `#123` leads to that issue, and code is coloured as Blood when it does not say what it is
+- Markdown, code with colours, embeds, Discord's own and the usual emoji
+- what is meant for you, a mention or an answer to you, stands on red
+- notifications, four looks after [blood-lang.org](https://blood-lang.org) and one after Microsoft Teams, with its own
+  letters or the system's
+- it starts with the page you left, before Discord has answered
+
+What it does not do: Nitro, the shop, quests and boosts, activities (games inside calls), webhooks and AutoMod,
+sharing a screen that the desktop hands out only as GPU memory, more than one camera or
+screen at a time from you, changing password, e-mail or
+two-factor sign-in, and anything Discord wants a captcha for.
+
+Calls were tried against voice servers made for the tests, which speak Discord's protocol as it is documented, **not yet
+against Discord's own**. If one does not come about, `BLUDCORD_AV_LOG=1 bludcord` says why in the terminal.
+
+Good to know: looking for GIFs loads their previews from the services Discord uses (Tenor, Klipy), which see your
+address. A click on a voice channel only opens it; you are in the call after **Join**. There is no push-to-talk.
+
+## Chains
+
+A chain is found from who answered whom. It begins with two people: whoever wrote the message you opened it at, and
+whom they answered or who answered them; you are always in it. What those people wrote right after, without pressing
+reply, belongs to it. The others who answered somewhere in it are the pale faces at the top: a click takes one in, or
+leaves one out, and **Everyone** takes all of them.
+
+What you write there goes into the channel as an ordinary answer, so nobody else needs bludcord to follow. It answers the
+last thing somebody else said, or the message you click, and it goes on answering that one while you write, whoever
+else speaks meanwhile. The bell says whether they are pinged. Escape closes the chain and keeps what you had not sent.
+
+## Keys
+
+| | |
+|---|---|
+| Ctrl+K | go to a server, channel or person |
+| Ctrl+F | search |
+| Ctrl+G, Ctrl+S, Ctrl+E | GIFs, stickers, emoji; what you looked for in one goes along to the next |
+| Shift+click | in there: take one and keep it open for more; Enter then sends |
+| Ctrl+L | put the list of channels away, or back |
+| Alt+Up, Alt+Down | next channel; with Shift, the next unread one |
+| Up | edit your last message |
+| Shift+Enter | new line |
+| Ctrl+Shift+M, Ctrl+Shift+D | in a call: mute; hear nothing |
+| Space, Left, Right | in a film: pause, five seconds back or on |
+| Ctrl+B, Ctrl+I, Ctrl+U | bold, italic, underlined; Ctrl+U in an empty box picks files, as does a double click on the plus |
+
+On a Mac it is Cmd instead of Ctrl.
+
+## Building
+
+    ./build.sh            # makes build/bludcord and what belongs beside it
+    ./build.sh --install  # and, on Linux, links it into ~/.local/bin and adds it to the menu
+
+It takes Blood 0.0.19 and `clang` 19 or newer (`BLOOD_CC=clang-20` where it has a number); on Linux also the headers of
+Wayland, xkbcommon, xcb, FreeType, HarfBuzz and fontconfig. At run time a browser signs you in. On Linux `zenity` chooses
+files, `wl-paste` pastes pictures and `wl-copy` (`xclip` under X11) copies them, `notify-send` notifies.
+
+`bludcord-av` needs a C++20 compiler and the headers of opus, libpulse, PipeWire, FFmpeg, libsodium, OpenSSL, libcurl (with
+WebSockets), libsystemd, webrtc-audio-processing and rnnoise. `build.sh` fetches Discord's own
+[libdave](https://github.com/discord/libdave) for the encryption and checks its sum. Without these bludcord still builds
+and does everything but calls, films and voice messages. Sharing a screen goes through the desktop's portal
+(`xdg-desktop-portal` and the one of your desktop).
+
+`bludcord-sticker` draws Discord's own animated stickers with [ThorVG](https://github.com/thorvg/thorvg), which `build.sh`
+fetches (checking its sum) and builds with `meson` and `ninja`. It is started for one sticker and gone 0.02 seconds later,
+so what comes from the network is not read inside bludcord. Without it those stickers stay blank.
+
+There is no Blood for Windows yet. Linux writes LLVM's code for it, and `tools/release/windows.py` compiles and links that on
+Windows.
+
+### Releases
+
+`.github/workflows/build.yml` tests and builds for Linux on every push, and for macOS and Windows when asked to (Actions, Build,
+Run workflow), since in a private repository their minutes count twice and ten times. To release, set `VERSION` in `apps/bludcord/errands/wire.blood`,
+commit, and push a tag with that number:
+
+    git tag v0.1.0 && git push origin v0.1.0
+
+The Linux build is made on Ubuntu 24.04 with everything linked in that a desktop may lack (`tools/release/linux-libs.sh`).
+
+### What is where
+
+| | |
+|---|---|
+| `apps/bludcord/` | the program: Discord's data (`discord`), signing in (`door`), what is fetched and sent (`errands`), what it knows (`state`), the window (`pages`, `over`, `talk`, `text`, `look`), the drop and the blood (`blood`), the made-up account (`demo`) |
+| `pkg/desk/` | what the desktop does for it, on each system: other programs, notifications, files, secrets, emoji |
+| `pkg/ui`, `pkg/http` | changed copies of Blood's packages; [pkg/README.md](pkg/README.md) says why |
+| `helpers/` | `bludcord-av` and `bludcord-sticker` |
+| `assets/` | letters and the icon |
+| `tools/` | tests, the made-up Discord, and what makes a release |
+
+## Memory
+
+80 to 100 MB with a channel open, most of it (30 to 40 MB) the graphics driver. `bludcord-av` adds about 13 MB in a voice
+call and 50 MB with cameras on, and is let go of 20 seconds after it was last needed. What bludcord keeps itself has an end:
+600 messages in the open channel and 100 in the others, two minutes and 16 MB of pictures that are out of
+sight, and in `~/.cache/bludcord` 200 MB of pictures no older than 30 days.
+
+## Letters
+
+`assets/fonts/` has cuts of Open Mono Kinky (SIL Open Font License, `OFL.txt` in it) and belongs beside `bludcord` as `fonts/`. Without it, or with
+**Its own letters** switched off, the system's fonts are used from the next start on.
+
+`assets/fonts/teams/` is for the Teams look only and is used there either way: Selawik, which Microsoft made to take the same
+room as Segoe UI (SIL Open Font License, `OFL.txt` there), a slanted cut of it under a name of its own, and
+signs from Fluent UI System Icons (MIT, `LICENSE-signs`). bludcord is not made or approved by Microsoft.
+
+## Starting
+
+`BLUDCORD_TIMES=1 bludcord` prints when each step of a start was reached. Discord is called before the window opens, and the
+gateway's messages come compressed.
+
+## Testing
+
+    blood test .
+    tools/end_to_end.py build/bludcord
+    tools/calls.py build/bludcord /tmp/pictures
+    helpers/av/test/run.sh
+
+The second runs the program unseen against a small Discord of its own (`tools/fake_discord.py`) and checks what it
+asked for: signing in, sending, waiting when told to, files, picking up after a lost connection. It takes a minute,
+needs `openssl` and Chrome or Chromium, and does not touch your settings or keyring. The third puts bludcord into calls with
+someone else through a voice server of its own (`helpers/av/test/server.py`): both hear and see each other. The last one
+tries `bludcord-av` alone. Microphone, speakers, camera and screen are made up in all of them.
+
+## More
+
+[Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md) · [Security](SECURITY.md) · [What is in here from others](THIRD-PARTY.md)
+
+MIT, see [LICENSE](LICENSE). Not made by or connected with Discord.

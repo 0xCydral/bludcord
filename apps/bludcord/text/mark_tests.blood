@@ -1,0 +1,81 @@
+namespace bludcord
+
+priv fn shown(blocks: Vec<Block>) -> str {
+    let out = ""
+    for b in blocks {
+        let head = match b.shape { .Body => "", .Head(n) => "h$n:", .Small => "small:", .Item { mark, deep } => "$mark$deep:", .Code { lang } => "code[$lang]:" }
+        out = "$out[${if b.quoted { ">" } else { "" }}$head"
+        for s in b.spans {
+            let l = s.look
+            let marks = "${if l.bold { "b" } else { "" }}${if l.italic { "i" } else { "" }}${if l.under { "u" } else { "" }}${if l.strike { "s" } else { "" }}${if l.code && !(b.shape is .Code { .. }) { "c" } else { "" }}${if l.veil > 0 { "v${l.veil}" } else { "" }}"
+            let body = match s.bit {
+                .Text(t) => t.replace("\n", "/"), .Link { text, url } => "$text->$url", .User { id } => "@$id", .Role { id } => "&$id", .Room { id } => "#$id"
+                .Emoji(e) => if e.id == 0 { ":${e.name}:" } else { ":${e.name}/${e.id}:" }, .Time { at, style } => "t$at$style", .Everyone(n) => "!$n", .Command(n) => "/$n"
+            }
+            out = "$out($marks${if marks != "" { " " } else { "" }}$body)"
+        }
+        out = "$out]"
+    }
+    out
+}
+
+test "plain lines stay together" {
+    assert shown(read_mark("one\ntwo")) == "[(one/two)]"
+    assert shown(read_mark("")) == ""
+}
+
+test "marks nest" {
+    assert shown(read_mark("a **b** c")) == "[(a )(b b)( c)]"
+    assert shown(read_mark("***x***")) == "[(bi x)]"
+    assert shown(read_mark("**a *b* c**")) == "[(b a )(bi b)(b  c)]"
+    assert shown(read_mark("__u__ ~~s~~ ||v|| ||w||")) == "[(u u)( )(s s)( )(v1 v)( )(v2 w)]"
+}
+
+test "marks that are not marks" {
+    assert shown(read_mark("snake_case_name")) == "[(snake_case_name)]"
+    assert shown(read_mark("2 * 3 * 4")) == "[(2 * 3 * 4)]"
+    assert shown(read_mark("\\*no\\*")) == "[(*no*)]"
+    assert shown(read_mark("**open")) == "[(**open)]"
+    assert shown(read_mark("¯\\_(ツ)_/¯")) == "[(¯_(ツ)_/¯)]"
+}
+
+test "code keeps its marks" {
+    assert shown(read_mark("`**a**`")) == "[(c **a**)]"
+    assert shown(read_mark("``a ` b``")) == "[(c a ` b)]"
+    assert shown(read_mark("hi\n```rs\nlet x;\n```\nbye")) == "[(hi)][code[rs]:(let x;)][(bye)]"
+    assert shown(read_mark("```one line```")) == "[code[]:(one line)]"
+}
+
+test "mentions, emoji and times" {
+    assert shown(read_mark("<@12> <@!13> <@&14> <#15>")) == "[(@12)( )(@13)( )(&14)( )(#15)]"
+    assert shown(read_mark("<:ok:77><a:go:78>")) == "[(:ok/77:)(:go/78:)]"
+    assert shown(read_mark("<t:100:R>")) == "[(t100000R)]"
+    assert shown(read_mark("hey @everyone")) == "[(hey )(!@everyone)]"
+    assert shown(read_mark("</play song:12>")) == "[(/play song)]"
+    assert shown(read_mark("a < b > c <@x>")) == "[(a < b > c <@x>)]"
+}
+
+test "links" {
+    assert shown(read_mark("see https://a.b/c.")) == "[(see )(https://a.b/c->https://a.b/c)(.)]"
+    assert shown(read_mark("(https://a.b/x_(y))")) == "[(()(https://a.b/x_(y)->https://a.b/x_(y))())]"
+    assert shown(read_mark("[here](https://a.b)")) == "[(here->https://a.b)]"
+    assert shown(read_mark("<https://a.b>")) == "[(https://a.b->https://a.b)]"
+    assert shown(read_mark("[x](javascript:1)")) == "[([x](javascript:1))]"
+}
+
+test "lines that start with something" {
+    assert shown(read_mark("# Big\ntext")) == "[h1:(Big)][(text)]"
+    assert shown(read_mark("- a\n  - b\n2. c")) == "[•0:(a)][◦1:(b)][2.0:(c)]"
+    assert shown(read_mark("> q\n> r\ns")) == "[>(q/r)][(s)]"
+    assert shown(read_mark(">>> all\nof it")) == "[>(all/of it)]"
+    assert shown(read_mark("-# tiny")) == "[small:(tiny)]"
+    assert shown(read_mark("#nope")) == "[(#nope)]"
+}
+
+test "emoji of Unicode's are found whole" {
+    assert shown(read_mark("a😀b")) == "[(a)(:😀:)(b)]"
+    assert shown(read_mark("👩‍💻👍🏽🇦🇱1️⃣❤️")) == "[(:👩‍💻:)(:👍🏽:)(:🇦🇱:)(:1️⃣:)(:❤️:)]"
+    assert shown(read_mark("™ © 1 #")) == "[(™ © 1 #)]"
+    assert only_emoji(read_mark("😀 😀")) == 2
+    assert only_emoji(read_mark("😀 x")) == 0
+}

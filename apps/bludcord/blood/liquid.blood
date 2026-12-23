@@ -1,0 +1,310 @@
+/// How the drop is lit: its skin (`coat.blood`) made smooth between the points of the grid, and shaded as
+/// something wet, with its face and the light it throws on the ground. The result is an ordinary picture.
+///
+/// Lengths are window points, y goes down and z comes towards the viewer. Light is added up as light, and only
+/// what is stored is turned into a picture's numbers.
+namespace bludcord
+
+@derive(Copy, Eq)
+pub enum Eyes { Open, Glad, Sore, Shut }
+
+/// Everything about it that is not its skin.
+@derive(Copy)
+pub struct Poise {
+    pub ink: ui.Color
+    pub eye: ui.Color
+    /// Where the face is, how large, and how tall for its width.
+    pub fx: f32
+    pub fy: f32
+    pub fr: f32
+    pub tall: f32
+    /// Turned to the side, turned down, tilted.
+    pub yaw: f32 = 0.0
+    pub pitch: f32 = 0.0
+    pub tilt: f32 = 0.0
+    pub eyes: Eyes = .Open
+    /// How open the eyes, how glad and how open the mouth, and how red the cheeks are.
+    pub open: f32 = 1.0
+    pub smile: f32 = 0.7
+    pub gape: f32 = 0.0
+    pub blush: f32 = 0.55
+    /// The ground, how far it breathes, how wide its light on the ground is and how many radii it is above it.
+    pub floor: f32
+    pub breath: f32 = 0.0
+    pub spread: f32
+    pub above: f32 = 0.0
+}
+
+/// A picture of it, and the part of the window it is for.
+pub struct Wet { pub image: ui.ImageId = ui.ImageId.none(), pub rgba: Vec<u8> = [], pub w: u64 = 0, pub h: u64 = 0, pub at: ui.Rect = ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, shades: Vec<u8> = [] }
+
+/// Its light on the ground.
+const GLOW: f32 = 0.34
+const SHADES: u64 = 4096
+/// Pictures are so many pixels wide or a multiple of it, or each would be of another size.
+const STEP_PX: u64 = 64
+
+@derive(Copy)
+struct V3 { x: f32, y: f32, z: f32 }
+@inline fn dot3(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+@inline fn unit(x: f32, y: f32, z: f32) -> V3 { let k = 1.0 / std.f32.sqrt(x * x + y * y + z * z); V3 { x: x * k, y: y * k, z: z * k } }
+@inline fn blend(a: V3, b: V3, t: f32) -> V3 { V3 { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t } }
+@inline fn plus(a: V3, b: V3, k: f32) -> V3 { V3 { x: a.x + b.x * k, y: a.y + b.y * k, z: a.z + b.z * k } }
+@inline fn scaled(a: V3, k: f32) -> V3 { V3 { x: a.x * k, y: a.y * k, z: a.z * k } }
+
+/// The four weights of a uniform cubic at `t` between two points, and of its slope: no seam of the grid shows.
+@inline fn cubic(t: f32) -> ([f32; 4], [f32; 4]) {
+    let s = 1.0 - t
+    ([s * s * s / 6.0, (3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0, (3.0 * s * s * s - 6.0 * s * s + 4.0) / 6.0, t * t * t / 6.0],
+     [s * s * -0.5, (3.0 * t * t - 4.0 * t) * 0.5, (4.0 * s - 3.0 * s * s) * 0.5, t * t * 0.5])
+}
+
+/// What is the same for every place on the face.
+@derive(Copy)
+struct Mask { right: V3, down: V3, fwd: V3, cr: f32, sr: f32, aa: f32, wide: f32, high: f32 }
+
+fn Poise.mask(l: Poise, px: f32) -> Mask {
+    let sy = std.f32.sin(l.yaw)
+    let cy = std.f32.cos(l.yaw)
+    let sp = std.f32.sin(l.pitch)
+    let cp = std.f32.cos(l.pitch)
+    let fwd = V3 { x: sy * cp, y: sp, z: cy * cp }
+    let right = V3 { x: cy, y: 0.0, z: 0.0 - sy }
+    let down = V3 { x: fwd.y * right.z - fwd.z * right.y, y: fwd.z * right.x - fwd.x * right.z, z: fwd.x * right.y - fwd.y * right.x }
+    Mask { right, down, fwd, cr: std.f32.cos(l.tilt), sr: std.f32.sin(l.tilt), aa: 0.75 * px / l.fr, wide: l.fr / l.tall, high: l.fr * l.tall }
+}
+
+/// Where a place on the face is seen: on a ball that looks to where the look says.
+@inline fn Mask.seen(m: Mask, x: f32, y: f32) -> V3 {
+    let k = std.f32.sqrt(std.num.max(1.0 - x * x - y * y, 0.0))
+    V3 { x: m.right.x * x + m.down.x * y + m.fwd.x * k, y: m.right.y * x + m.down.y * y + m.fwd.y * k, z: m.right.z * x + m.down.z * y + m.fwd.z * k }
+}
+
+@inline fn inked(d: f32, half: f32, aa: f32) -> f32 { 1.0 - softly(0.0 - aa, aa, d - half) }
+@inline fn length(x: f32, y: f32) -> f32 { std.f32.sqrt(x * x + y * y) }
+/// What is turned away gets a little narrower.
+@inline fn slim(z: f32, least: f32) -> f32 { least + (1.0 - least) * ui.clamp01(z) }
+
+/// The face at a place: how much ink, how much glint, how much blush. Eyes, mouth and cheeks go where the ball takes
+/// them, but keep their size and shape there. Wrapped around the liquid itself they would be pulled about with it.
+fn Poise.face(l: Poise, m: Mask, x: f32, y: f32) -> (f32, f32, f32) {
+    let u = (x - l.fx) / m.wide
+    let v = (y - l.fy) / m.high
+    let sx = u * m.cr + v * m.sr
+    let sy = v * m.cr - u * m.sr
+    if sx * sx + sy * sy > 2.6 { return (0.0, 0.0, 0.0) }
+    let aa = m.aa
+    let side: f32 = if sx > m.fwd.x { 1.0 } else { -1.0 }
+    let eye = m.seen(side * 0.35, 0.0)
+    // From the eye outwards, and as it is on the page.
+    let ox = (sx - eye.x) / slim(eye.z, 0.72)
+    let oy = sy - eye.y
+    let ex = ox * side
+    let ink: f32 = 0.0
+    let glint: f32 = 0.0
+    match l.eyes {
+        .Open => {
+            let rx = 0.108 + 0.02 * (1.0 - std.num.min(l.open, 1.0))
+            let ry = std.num.max(0.155 * l.open, 0.028)
+            ink = inked((length(ex / rx, oy / ry) - 1.0) * std.num.min(rx, ry), 0.0, aa)
+            if ink > 0.0 { glint = (inked(length(ox + 0.035, oy + 0.062 * l.open), 0.036, aa) + 0.55 * inked(length(ox - 0.04, oy - 0.06 * l.open), 0.017, aa)) * softly(0.4, 0.8, l.open) }
+        }
+        _ => {
+            let within_eye = 1.0 - softly(0.115, 0.115 + 2.0 * aa, ex.abs())
+            if within_eye > 0.0 {
+                ink = within_eye * match l.eyes {
+                    .Glad => inked((oy + 0.07 - 9.0 * ex * ex).abs() / std.f32.sqrt(1.0 + 324.0 * ex * ex), 0.032, aa)
+                    .Sore => inked((oy.abs() - 0.62 * (ex + 0.11)).abs() * 0.85, 0.032, aa)
+                    _ => inked((oy - 0.05 + 6.0 * ex * ex).abs() / std.f32.sqrt(1.0 + 144.0 * ex * ex), 0.028, aa)
+                }
+            }
+        }
+    }
+    let lips = m.seen(0.0, 0.29)
+    let lx = (sx - lips.x) / slim(lips.z, 0.72)
+    let ly = sy - lips.y
+    if l.gape > 0.05 {
+        ink = std.num.max(ink, inked((length(lx / 0.075, (ly - 0.04) / 0.095) - l.gape) * 0.075, 0.0, aa))
+    } else {
+        let bend = 7.0 * l.smile
+        let d = (ly + 0.02 - 0.05 * l.smile + bend * lx * lx).abs() / std.f32.sqrt(1.0 + 4.0 * bend * bend * lx * lx)
+        ink = std.num.max(ink, inked(d, 0.026, aa) * (1.0 - softly(0.115, 0.115 + 2.0 * aa, lx.abs())))
+    }
+    let cheek = m.seen(side * 0.60, 0.23)
+    let bx = (sx - cheek.x) / (0.16 * slim(cheek.z, 0.6))
+    let by = (sy - cheek.y) / 0.10
+    let far = (bx * bx + by * by) * 1.6
+    (ink, glint, if far < 9.0 { std.f32.exp(0.0 - far) * l.blush } else { 0.0 })
+}
+
+/// Draws it for the part `area` of the window, `scale` pixels to a point. The picture may reach further to the right
+/// and down than was asked for.
+pub fn Wet.paint(mut w: Wet, f: Coat, l: Poise, area: ui.Rect, scale: f32) {
+    if w.shades.len() == 0 { w.shades = [std.num.clamp(stored(i.to_f32() / (SHADES - 1).to_f32()) + 0.5, 0.0, 255.0).to_u8() for i in 0..SHADES] }
+    let left = std.f32.floor(area.x * scale) / scale
+    let top = std.f32.floor(area.y * scale) / scale
+    w.w = (std.f32.ceil((area.right() - left) * scale).to_u64() + STEP_PX - 1) / STEP_PX * STEP_PX
+    w.h = (std.f32.ceil((area.bottom() - top) * scale).to_u64() + STEP_PX - 1) / STEP_PX * STEP_PX
+    w.at = ui.Rect { x: left, y: top, w: w.w.to_f32() / scale, h: w.h.to_f32() / scale }
+    let all = w.w * w.h * 4
+    if w.rgba.len() == all { for b in mut w.rgba { b = 0 } } else { w.rgba = Vec.filled(all, 0u8) }
+    let px = 1.0 / scale
+    // A stronger red than the colour of the page's own things: it is thicker than they are.
+    let grey = l.ink.r * 0.2126 + l.ink.g * 0.7152 + l.ink.b * 0.0722
+    let ink = V3 { x: std.num.max(grey + (l.ink.r - grey) * 1.12, 0.0), y: std.num.max(grey + (l.ink.g - grey) * 1.12, 0.0) * 0.80, z: std.num.max(grey + (l.ink.b - grey) * 1.12, 0.0) * 0.80 }
+    w.glow(l, scaled(ink, 1.1), px)
+    if f.cols < 4 || f.rows < 4 { return }
+    let shade = Shade.of(l, ink, px)
+    // For every column of pixels, the cell it is in and its weights there.
+    let cell_of: Vec<u32> = []
+    let across: Vec<([f32; 4], [f32; 4])> = []
+    let first = w.w
+    for i in 0..w.w {
+        let g = (left + (i.to_f32() + 0.5) * px - f.gx) / f.cell
+        if g < 0.0 || g > (f.cols - 1).to_f32() { if first < w.w { break }; continue }
+        if first == w.w { first = i }
+        let c = std.num.min(g.to_u64(), f.cols - 2)
+        cell_of.push(c.to_u32())
+        across.push(cubic(g - c.to_f32()))
+    }
+    let high: Vec<f32> = Vec.filled(f.cols + 2, 0.0f32)
+    let fall: Vec<f32> = Vec.filled(f.cols + 2, 0.0f32)
+    let wet: Vec<bool> = Vec.filled(f.cols + 2, false)
+    for j in 0..w.h {
+        // Breathing.
+        let y = l.floor + (top + (j.to_f32() + 0.5) * px - l.floor) * (1.0 - l.breath)
+        let g = (y - f.gy) / f.cell
+        if g < 0.0 || g > (f.rows - 1).to_f32() { continue }
+        let r = std.num.min(g.to_u64(), f.rows - 2)
+        let (wy, dy) = cubic(g - r.to_f32())
+        let rows = [(if r == 0 { 0 } else { r - 1 }) * f.cols, r * f.cols, (r + 1) * f.cols, std.num.min(r + 2, f.rows - 1) * f.cols]
+        // The four rows around it become one, with a point more at either end.
+        for c in 0..f.cols {
+            let a = f.u[rows[0] + c]
+            let b = f.u[rows[1] + c]
+            let d = f.u[rows[2] + c]
+            let e = f.u[rows[3] + c]
+            high[c + 1] = a * wy[0] + b * wy[1] + d * wy[2] + e * wy[3]
+            fall[c + 1] = (a * dy[0] + b * dy[1] + d * dy[2] + e * dy[3]) / f.cell
+            wet[c + 1] = a > 0.0 || b > 0.0 || d > 0.0 || e > 0.0
+        }
+        high[0] = high[1]; fall[0] = fall[1]; wet[0] = wet[1]
+        high[f.cols + 1] = high[f.cols]; fall[f.cols + 1] = fall[f.cols]; wet[f.cols + 1] = wet[f.cols]
+        for i in 0..cell_of.len() {
+            let c = cell_of[i].to_u64()
+            // Between points without liquid there is none.
+            if !(wet[c] || wet[c + 1] || wet[c + 2] || wet[c + 3]) { continue }
+            let wx = across[i].0
+            let dx = across[i].1
+            let u = high[c] * wx[0] + high[c + 1] * wx[1] + high[c + 2] * wx[2] + high[c + 3] * wx[3]
+            let ux = (high[c] * dx[0] + high[c + 1] * dx[1] + high[c + 2] * dx[2] + high[c + 3] * dx[3]) / f.cell
+            let uy = fall[c] * wx[0] + fall[c + 1] * wx[1] + fall[c + 2] * wx[2] + fall[c + 3] * wx[3]
+            // u over its slope is how far the edge is.
+            let cover = softly(-0.55 * px, 0.55 * px, u / std.num.max(length(ux, uy), 1.0))
+            if cover <= 0.003 { continue }
+            let col = shade.at(left + ((first + i).to_f32() + 0.5) * px, y, std.f32.sqrt(std.num.max(u, 0.0)), ux, uy)
+            w.lay((j * w.w + first + i) * 4, col, cover * l.ink.a, w.shades)
+        }
+    }
+}
+
+/// What shines through it onto the ground.
+fn Wet.glow(mut w: Wet, l: Poise, light: V3, px: f32) {
+    let strong = GLOW / (1.0 + l.above * (2.0 + 4.0 * l.above))
+    let wide = l.spread * 1.1
+    let deep = l.spread * 0.34
+    let from = std.num.max((l.floor - w.at.y) / px, 0.0).to_u64()
+    for j in from..w.h {
+        let y = (w.at.y + (j.to_f32() + 0.5) * px - l.floor) / deep
+        if y <= 0.0 { continue }
+        if y * y > 3.0 { break }
+        for i in 0..w.w {
+            let x = (w.at.x + (i.to_f32() + 0.5) * px - l.fx) / wide
+            let far = x * x + y * y
+            if far > 3.0 { continue }
+            let a = std.f32.exp(far * -1.7) * strong
+            if a >= 0.004 { w.lay((j * w.w + i) * 4, light, a, w.shades) }
+        }
+    }
+}
+
+/// Lays light over what is at `o` in the picture, whose colour does not have its cover in it.
+@inline
+fn Wet.lay(mut w: Wet, o: u64, c: V3, a: f32, shades: Vec<u8>) {
+    let r = c.x
+    let g = c.y
+    let b = c.z
+    let under = w.rgba[o + 3].to_f32() / 255.0 * (1.0 - a)
+    let all = a + under
+    if under > 0.0 {
+        // Only the ground's light can be there already, and that is one colour.
+        let k = under / all
+        r += (lifted(w.rgba[o]) - r) * k
+        g += (lifted(w.rgba[o + 1]) - g) * k
+        b += (lifted(w.rgba[o + 2]) - b) * k
+    }
+    w.rgba[o] = shades[shade_ix(r)]
+    w.rgba[o + 1] = shades[shade_ix(g)]
+    w.rgba[o + 2] = shades[shade_ix(b)]
+    w.rgba[o + 3] = (std.num.min(all, 1.0) * 255.0 + 0.5).to_u8()
+}
+
+@inline fn shade_ix(v: f32) -> u64 { (ui.clamp01(v) * (SHADES - 1).to_f32() + 0.5).to_u64() }
+/// What a picture has, as an amount of light: the way back from `stored`.
+fn lifted(v: u8) -> f32 { let c = v.to_f32() / 255.0; if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) } }
+
+/// What is the same for every place on the skin.
+@derive(Copy)
+struct Shade { l: Poise, m: Mask, ink: V3, bright: V3, eye: V3, rosy: V3, day: V3, back: V3, lamp: V3, rim: V3 }
+
+fn Shade.of(l: Poise, ink: V3, px: f32) -> Shade {
+    let bright = V3 { x: ink.x * 1.45 + 0.04, y: ink.y * 1.45 + 0.004, z: ink.z * 1.45 + 0.006 }
+    Shade {
+        l, m: l.mask(px), ink, bright, eye: V3 { x: l.eye.r, y: l.eye.g, z: l.eye.b }, rosy: blend(bright, V3 { x: 1.0, y: 0.42, z: 0.42 }, 0.40),
+        day: unit(-0.45, -0.75, 0.65), back: unit(0.38, 0.72, 0.42), lamp: unit(0.72, -0.35, 0.55), rim: blend(bright, V3 { x: 1.0, y: 1.0, z: 1.0 }, 0.16),
+    }
+}
+
+/// The light that comes from a place on the skin, `z` in front of the page, where u slopes by (ux, uy).
+fn Shade.at(s: Shade, x: f32, y: f32, z: f32, ux: f32, uy: f32) -> V3 {
+    let l = s.l
+    let n = unit(0.0 - ux, 0.0 - uy, 2.0 * z + 0.02)
+    let wrap = ui.clamp01(dot3(n, s.day) * 0.5 + 0.5)
+    let c = scaled(s.ink, 0.17 + 0.83 * wrap * wrap)
+    // Light gathers on the side away from the lamp, as in anything clear and round.
+    let through = dot3(n, s.back)
+    if through > 0.0 { c = plus(c, s.bright, std.f32.pow(std.num.min(through, 1.0), 2.6) * 0.55) }
+    // Thin, it lets more light through.
+    c = blend(c, s.bright, 0.35 * std.f32.exp(z * -0.11))
+    let (dark, glint, blush) = l.face(s.m, x, y)
+    if blush > 0.0 { c = blend(c, s.rosy, blush * 0.55) }
+    if dark > 0.0 { c = blend(c, s.eye, dark) }
+
+    // A window up on the left with a smaller pane under it, a lamp on the right, and a pale edge.
+    // It runs along the edge, as far in everywhere, and has round ends.
+    let out = length(n.x, n.y)
+    let pane: f32 = 0.0
+    if (out - 0.70).abs() < 0.105 {
+        let turn = std.f32.atan2(n.y, n.x) + 2.30
+        turn -= 6.2831853 * std.f32.floor(turn / 6.2831853 + 0.5)
+        // Towards a tip, where it gets thin, so does the light on it.
+        let tip = y < l.fy - l.fr * 0.55 && length(x - l.fx, y - l.fy) < l.fr * 2.6
+        let up = if tip { 1.0 / within(z / std.num.max(l.fr * 0.42, 1.0), 0.22, 1.0) } else { 1.0 }
+        let along = (turn - within(turn, -0.30, 0.42)) * out * up
+        pane = std.num.max(1.0 - softly(0.055, 0.105, length((out - 0.70) * up, along)), 1.0 - softly(0.035, 0.08, length(out - 0.70, (turn + 0.66) * out)))
+        if tip { pane *= 1.0 - softly(-0.34, -0.10, n.x) }
+    }
+    let r = V3 { x: 2.0 * n.z * n.x, y: 2.0 * n.z * n.y, z: 2.0 * n.z * n.z - 1.0 }
+    // To the sixtieth.
+    let k2 = std.num.max(dot3(r, s.lamp), 0.0)
+    k2 = k2 * k2
+    let k4 = k2 * k2
+    let k8 = k4 * k4
+    let k16 = k8 * k8
+    let shine = (pane * 0.78 + k16 * k16 * k16 * k8 * k4 * 0.22) * (1.0 - dark)
+    c = plus(c, V3 { x: 1.0, y: 0.93, z: 0.92 }, shine)
+    let edge = 1.0 - ui.clamp01(n.z)
+    c = plus(c, s.rim, edge * edge * edge * (0.12 + 0.34 * ui.clamp01(0.5 - n.y * 0.5)))
+    if glint > 0.0 { c = blend(c, V3 { x: 1.0, y: 0.98, z: 0.97 }, glint * 0.95) }
+    c
+}

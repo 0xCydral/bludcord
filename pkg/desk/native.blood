@@ -1,0 +1,60 @@
+/// What C does for `desk`, and what the program asks of it: `desk.h` has the other side.
+namespace desk
+
+pub shareable extern service Native {
+    /// The window that `wake` wakes; 0 for none.
+    fn set_window(host: u64) -> u64 = "desk_set_window"
+    /// Ends the window's wait for input, from any thread. Many calls before the window looks count as one.
+    fn wake() -> u64 = "desk_wake"
+    /// Whether it was woken since the last time.
+    fn woken() -> u64 = "desk_woken"
+    fn stamp(what: [u8]) -> u64 = "desk_stamp"
+    /// Gives memory that was freed back to the system.
+    fn trim() -> u64 = "desk_trim"
+    /// Pages of 2 MB are mostly empty in a small program, so it goes without. What it starts takes that
+    /// over, though: 1 allows them until as many 0.
+    priv fn huge(on: u64) -> u64 = "desk_huge"
+    priv fn program(mut out: [u8]) -> u64 = "desk_program"
+    priv fn font(pattern: [u8], mut out: [u8]) -> u64 = "desk_font"
+    /// Draws the one emoji in `text` as `size` x `size` RGBA. 0 when no font here has a picture of it.
+    fn emoji(text: [u8], size: u64, mut out: [u8]) -> u64 = "desk_emoji"
+
+    priv fn child_start(words: [u8], at: u64) -> u64 = "desk_child_start"
+    priv fn child_say(id: u64, text: [u8]) -> u64 = "desk_child_say"
+    priv fn child_hush(id: u64) -> u64 = "desk_child_hush"
+    priv fn child_hear(id: u64, mut out: [u8], ms: u64) -> u64 = "desk_child_hear"
+    priv fn child_end(id: u64, ms: u64) -> u64 = "desk_child_end"
+
+    /// Moving pictures that another program draws, in a file that both have mapped.
+    fn film_open(slot: u64, path: [u8]) -> u64 = "desk_film_open"
+    fn film_close(slot: u64) -> u64 = "desk_film_close"
+    /// The newest picture: its size as `w << 32 | h`, or 0. With room for it in `out`, also what is on it.
+    fn film_frame(slot: u64, mut out: [u8]) -> u64 = "desk_film_frame"
+
+    @target(os = "windows")
+    priv fn secret_keep(name: [u8], secret: [u8]) -> u64 = "desk_secret_keep"
+    @target(os = "windows")
+    priv fn secret_read(name: [u8], mut out: [u8]) -> u64 = "desk_secret_read"
+    @target(os = "windows")
+    priv fn secret_forget(name: [u8]) -> u64 = "desk_secret_forget"
+    @target(os = "windows")
+    priv fn note(title: [u8], body: [u8]) -> u64 = "desk_notify"
+}
+
+/// Says when something happened, where BLUDCORD_TIMES is set.
+pub fn stamp(what: str) needs { Native } { let _ = Native.stamp(std.bytes.of_str(what)) }
+
+/// The folder that the program itself is in; "" when the system does not say.
+pub fn program_dir() -> str needs { Native } {
+    let out: Vec<u8> = Vec.filled(4096, 0)
+    let n = Native.program(mut out)
+    let whole = std.text.from_utf8_lossy(out.view_of()[0..n])
+    if std.path.parent_view_in(std.path.host_flavor(), whole) is .Some(d) { "$d" } else { "" }
+}
+
+/// The font file that a Fontconfig pattern such as `sans-serif:italic` names; "" where there is no Fontconfig.
+pub fn font_file(pattern: str) -> str needs { Native } {
+    let out: Vec<u8> = Vec.filled(1024, 0)
+    let n = Native.font(std.bytes.of_str(pattern), mut out)
+    std.text.from_utf8_lossy(out.view_of()[0..n])
+}

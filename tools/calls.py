@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+"""Runs a built bludcord with its bludcord-av in calls, unseen and unheard, and checks what the others in the call
+see and hear, and what bludcord shows.
+
+    tools/calls.py path/to/bludcord FOLDER [ONLY THESE RUNS]
+
+Discord is tools/fake_discord.py, its voice servers are helpers/av/test/server.py. The microphone, the speakers, the camera and
+the screen are made up: nothing of this computer's is touched. FOLDER keeps the pictures.
+"""
+import json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, traceback, urllib.request, zlib
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(here, "..", "helpers", "av", "test"))
+import check as av
+from files import Web, make
+from helper import Helper, tone
+from server import Server
+
+app, shots = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+os.makedirs(shots, exist_ok=True)
+work = tempfile.TemporaryDirectory(prefix="bludcord-calls-")
+helper = os.path.join(os.path.dirname(app), "bludcord-av")
+failed = []
+ME, ANA = "1000001", "1000002"
+HALL, ROOM, DM = "2000", "2004", "3001"
+RED, BLUE = (255, 0, 0), (0, 0, 255)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def pixels(path):
+    """A picture bludcord took: width, height, and what gives the colour of a place."""
+    data = open(path, "rb").read()
+    at, idat = 8, b""
+    while at < len(data):
+        n, kind = struct.unpack(">I4s", data[at:at + 8])
+        part = data[at + 8:at + 8 + n]
+        if kind == b"IHDR":
+            w, h, _, colour = struct.unpack(">IIBB", part[:10])
+        if kind == b"IDAT":
+            idat += part
+        at += 12 + n
+    k = {2: 3, 6: 4}[colour]
+    raw, rows, last = zlib.decompress(idat), [], bytes(w * k)
+    for y in range(h):
+        f, row = raw[y * (w * k + 1)], bytearray(raw[y * (w * k + 1) + 1:(y + 1) * (w * k + 1)])
+        for i in range(w * k):
+            a, b, c = row[i - k] if i >= k else 0, last[i], last[i - k] if i >= k else 0
+            if f == 1: row[i] = (row[i] + a) & 255
+            elif f == 2: row[i] = (row[i] + b) & 255
+            elif f == 3: row[i] = (row[i] + (a + b) // 2) & 255
+            elif f == 4:
+                p = a + b - c
+                row[i] = (row[i] + min((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c))[2]) & 255
+        rows.append(bytes(row))
+        last = rows[-1]
+    return w, h, lambda x, y: tuple(rows[y][x * k:x * k + 3])
+
+
+def share(path, colour, box=None):
+    """How much of a picture, or of a part of it, has about this colour."""
+    w, h, at = pixels(path)
+    x0, y0, x1, y1 = box or (0, 0, w, h)
+    spots = [at(x, y) for y in range(y0, y1, 6) for x in range(x0, x1, 6)]
+    return sum(all(abs(a - b) < 60 for a, b in zip(s, colour)) for s in spots) / len(spots)
+
+
+class Run:
+    """One run of the program with servers of its own. `told` answers what it says to the gateway."""
+
+    def __init__(self, name, play, told=None, media=None, ears=None, dave=1):
+        self.name, self.checks = name, []
+        self.port, self.log = free_port(), f"{work.name}/{name}.log"
+        self.home = f"{work.name}/{name}"
+        os.makedirs(f"{self.home}/config/bludcord")
+        self.voice, self.web = Server(dave=dave), Web(media) if media else None
+        self.heard = f"{self.home}/heard.f32"
+        open(self.heard, "wb").close()
+        json.dump({"ears": {"input": "tone:440", "output": "raw:" + self.heard, "gate": 1, "clean": False, "echo": False, **(ears or {})}},
+                  open(f"{self.home}/config/bludcord/prefs.json", "w"))
+        open(f"{self.home}/play", "w").write("\n".join(l.strip().replace("shot ", f"shot {shots}/{name}-") for l in play.strip().split("\n")))
+        self.told, self.over, self.others = told, threading.Event(), []
+        self.discord = subprocess.Popen([sys.executable, f"{here}/fake_discord.py", str(self.port), self.log, "calls"])
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", self.port), 0.1).close()
+                break
+            except OSError:
+                time.sleep(0.05)
+        self.lines = []
+        threading.Thread(target=self.follow, daemon=True).start()
+
+    def check(self, what, good, more=""):
+        self.checks.append(("ok    " if good else "WRONG ") + f"{self.name}: {what}" + ("" if good else f"   {more}"))
+        if not good:
+            failed.append(what)
+
+    def follow(self):
+        f = open(self.log)
+        rest = ""
+        while not self.over.is_set():
+            rest += f.read()
+            *whole, rest = rest.split("\n")
+            for l in map(json.loads, whole):
+                self.lines.append(l)
+                if self.told and "gateway" in l:
+                    try:
+                        self.told(self, l["gateway"], l["d"])
+                    except Exception:
+                        self.check("the answer to " + str(l), False, traceback.format_exc())
+            time.sleep(0.02)
+
+    def control(self, **order):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/control", json.dumps(order).encode())
+        urllib.request.urlopen(req, timeout=3).read()
+
+    def event(self, kind, **d): self.control(event=kind, d=d)
+
+    def place(self, user, channel=ROOM, guild=HALL, **k):
+        """Where someone is."""
+        self.event("VOICE_STATE_UPDATE", guild_id=guild, channel_id=channel, user_id=user, session_id="s" + user, self_mute=False, self_deaf=False, mute=False, deaf=False, suppress=False, **k)
+
+    def let_in(self, d):
+        """What Discord answers to someone who goes somewhere, or changes there."""
+        first = not getattr(self, "inside", False)
+        self.inside = d["channel_id"] is not None
+        self.event("VOICE_STATE_UPDATE", guild_id=d["guild_id"], channel_id=d["channel_id"], user_id=ME, session_id="s" + ME, self_mute=d["self_mute"], self_deaf=d["self_deaf"], self_video=d["self_video"], mute=False, deaf=False, suppress=False)
+        if self.inside and first:
+            where = {"guild_id": d["guild_id"]} if d["guild_id"] else {"guild_id": None, "channel_id": d["channel_id"]}
+            self.event("VOICE_SERVER_UPDATE", **where, token="tok-" + ME, endpoint=self.voice.endpoint)
+
+    def ana(self, room=HALL, channel=ROOM, group=None, kind="voice", id="c", own=False, who=None):
+        """The other one, by way of a helper of their own."""
+        h = who
+        if not h:
+            os.makedirs(f"{self.home}/ana{len(self.others)}")
+            h = Helper(helper, f"{self.home}/ana{len(self.others)}", name="ana", mic="tone:1000")
+            self.others.append(h)
+        h.do("call", id=id, kind=kind, endpoint=self.voice.endpoint, server=room, channel=channel, user=ANA, session="s" + ANA, token="tok-" + ANA, group=group or channel, own=own)
+        h.wait(on="call", id=id, state="up")
+        return h
+
+    def weigh(self, when):
+        """Says how much memory the program and its helper take, each with its part of what they share."""
+        size = lambda pid: sum(int(l.split()[1]) for l in open(f"/proc/{pid}/smaps_rollup") if l.startswith("Pss:")) / 1024
+        kids = open(f"/proc/{self.p.pid}/task/{self.p.pid}/children").read().split() or subprocess.run(["pgrep", "-P", str(self.p.pid)], capture_output=True, text=True).stdout.split()
+        self.checks.append(f"      {self.name}: {when}: bludcord {size(self.p.pid):.0f} MB, bludcord-av {sum(map(size, kids)):.0f} MB")
+
+    def said(self, op): return [l["d"] for l in self.lines if l.get("gateway") == op]
+    def rest(self, verb, end): return [l for l in self.lines if l.get("rest") == verb and l["path"].endswith(end)]
+    def own_sound(self, last=None):
+        """What bludcord played."""
+        import array
+        a = array.array("f")
+        data = open(self.heard, "rb").read()
+        a.frombytes(data[:len(data) // 8 * 8])
+        a = a[::2]
+        return a[-last:] if last else a
+
+    def go(self, during=None):
+        run_dir = f"{self.home}/run"
+        os.makedirs(run_dir, mode=0o700)
+        tools = f"{self.home}/tools"
+        os.makedirs(tools)
+        for x in ("notify-send", "xdg-open", "zenity", "wl-paste", "secret-tool", "google-chrome-stable"):
+            open(f"{tools}/{x}", "w").write(f"#!/bin/sh\necho {x} \"$@\" >> '{self.home}/called'\nexit 1\n")
+            os.chmod(f"{tools}/{x}", 0o755)
+        env = {k: v for k, v in os.environ.items() if k not in ("BLUDCORD_TOKEN", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE")}
+        env.update(PATH=f"{tools}:{env['PATH']}", BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", BLUDCORD_TOKEN="test-token", BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1",
+                   XDG_RUNTIME_DIR=run_dir, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent", XDG_CONFIG_HOME=f"{self.home}/config", XDG_CACHE_HOME=f"{self.home}/cache", TZ="Asia/Kolkata")
+        out = open(f"{shots}/{self.name}.txt", "w")
+        p = subprocess.Popen([app, "--play", f"{self.home}/play"], env=env, stdout=out, stderr=out)
+        self.p = p
+        try:
+            if during:
+                during(self)
+            code = p.wait(60)
+        except Exception:
+            p.kill()
+            code = traceback.format_exc()
+            p.wait()
+        self.check("ends well", code == 0, str(code) + open(f"{shots}/{self.name}.txt").read()[-1500:])
+        time.sleep(0.3)
+        left = [x for x in os.listdir(run_dir) if x.startswith("bludcord")]
+        self.check("leaves nothing behind", not left, left)
+        self.over.set()
+        for h in self.others:
+            h.close()
+        self.discord.kill()
+        self.discord.wait()
+        return self
+
+
+def until(what, seconds=10):
+    end = time.monotonic() + seconds
+    while not what():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.03)
+    return True
+
+
+# ---- the runs
+
+def voice():
+    """Into a voice channel with someone in it, heard, silent, with a camera, and out again."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        a = r.ana()
+        up = until(lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns, 8)
+        r.check("goes to the voice server", up)
+        try:
+            av.hears(a, 440); good = True
+        except Exception as e: good = e
+        r.check("is heard", good is True, good)
+        r.check("the call is closed from end to end", a.all(on="call", state="up")[-1]["secure"], a.all(on="call"))
+        r.check("hears", tone(r.own_sound(24000), 1000)[0] > 0.9, tone(r.own_sound(24000), 1000))
+        r.weigh("talking")
+        a.do("camera", id="c", on=True, device="", w=640, h=360, fps=30)
+        r.place(ANA, self_video=True)
+        until(lambda: len([d for d in r.said(4) if d["self_mute"]]) > 0, 15)
+        time.sleep(0.5)
+        try:
+            av.hears(a); good = True
+        except Exception as e: good = e
+        r.check("is silent when told to be", good is True, good)
+        r.check("the camera is announced", until(lambda: any(d["self_video"] for d in r.said(4)), 12), r.said(4))
+        a.wait(on="video", user=ME, **{"is": True})
+        a.do("look", id="c", user=ME, on=True, w=320, h=320)
+        try:
+            a.wait(on="frame", key=f"call:c:{ME}"); av.sees(a, f"call:c:{ME}"); good = True
+        except Exception as e: good = e
+        r.check("the camera is seen by the other", good is True, good)
+        r.weigh("both cameras on")
+        r.check("leaves", until(lambda: r.said(4)[-1]["channel_id"] is None, 15) and until(lambda: ME not in r.voice.rooms[HALL].conns, 3))
+
+    r = Run("voice", """
+        wait 1200
+        click 40 105
+        wait 1200
+        shot 1.png
+        right 160 180
+        wait 200
+        pick Join the call
+        wait 5500
+        shot 2.png
+        key ctrl+shift+m
+        wait 3500
+        shot 3.png
+        click 624 358
+        wait 3500
+        shot 4.png
+        click 785 358
+        wait 700
+        shot 5.png
+    """, told).go(during)
+    return r
+
+
+def good(what):
+    """True, or what went wrong."""
+    try:
+        what()
+        return True
+    except Exception as e:
+        return e
+
+
+def screens():
+    """Someone's screen is watched, then one's own is shown to them."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op in (18, 20):
+            key = d["stream_key"] if op == 20 else f"guild:{HALL}:{ROOM}:{ME}"
+            r.event("STREAM_CREATE", stream_key=key, rtc_server_id="900" if op == 20 else "910", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=key, guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899, "910": 909})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, w=1280, h=720, fps=30, sound=False)
+        r.check("asks for the other's screen", until(lambda: r.said(20) == [{"stream_key": f"guild:{HALL}:{ROOM}:{ANA}"}], 15), r.said(20))
+        r.check("and goes to it", until(lambda: ME in r.voice.rooms["900"].conns))
+        r.check("lets go of it", until(lambda: r.said(19), 15) and until(lambda: ME not in r.voice.rooms["900"].conns, 3))
+        r.check("shows its own", until(lambda: r.said(18) and "910" in r.voice.rooms and ME in r.voice.rooms["910"].conns, 15), r.said(18))
+        r.ana("910", group="909", kind="stream", id="theirs", who=a)
+        a.do("look", id="theirs", user=ME, on=True, w=640, h=640)
+        def seen(): a.wait(on="frame", key=f"call:theirs:{ME}"); av.sees(a, f"call:theirs:{ME}")
+        g = good(seen)
+        r.check("which the other sees", g is True, g)
+        r.check("ends it", until(lambda: len(r.said(19)) == 2, 15), r.said(19))
+        # The voice server puts the user out of the call.
+        a.mark()
+        r.voice.kick(HALL, ME, 4014)
+        r.event("VOICE_STATE_UPDATE", guild_id=HALL, channel_id=None, user_id=ME, session_id="s" + ME, self_mute=False, self_deaf=False, mute=False, deaf=False, suppress=False)
+
+    return Run("screens", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 180
+        wait 200
+        pick Join the call
+        wait 2500
+        shot 1.png
+        click 657 277
+        wait 2500
+        shot 2.png
+        click 747 229
+        wait 1200
+        click 673 357
+        wait 5000
+        shot 3.png
+        click 673 357
+        wait 2500
+        shot 4.png
+    """, told).go(during)
+
+
+def ring():
+    """Someone calls; the call is taken from its card."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(1.2)
+        a = r.ana(DM, DM)
+        r.event("CALL_CREATE", channel_id=DM, message_id="1", region="here", ringing=[ME], voice_states=[{"channel_id": DM, "user_id": ANA, "session_id": "s" + ANA, "self_mute": False, "self_deaf": False}])
+        time.sleep(1.5)
+        r.check("rings", max(map(abs, r.own_sound() or [0])) > 0.01)
+        r.check("takes it", until(lambda: r.said(4), 8) and r.said(4)[0]["guild_id"] is None and r.said(4)[0]["channel_id"] == DM, r.said(4))
+        g = good(lambda: av.hears(a, 440))
+        r.check("is heard", g is True, g)
+        r.check("asks about calls in direct chats", {"channel_id": DM} in r.said(13), r.said(13))
+        r.check("rings nobody itself", not r.rest("POST", "/call/ring"))
+        # The other goes, and the call with them.
+        a.do("hang", id="c")
+        r.event("VOICE_STATE_UPDATE", guild_id=None, channel_id=None, user_id=ANA, session_id="s" + ANA, self_mute=False, self_deaf=False, mute=False, deaf=False, suppress=False)
+
+    return Run("ring", """
+        wait 3500
+        shot 1.png
+        click 772 102
+        wait 2600
+        shot 2.png
+        wait 2500
+        shot 3.png
+    """, told).go(during)
+
+
+def media():
+    """A voice message and a film play in the window; one's own voice message is recorded and sent."""
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(1.6)
+        url = r.web.url
+        r.control(say="", **{"with": {"flags": 8192, "attachments": [{"id": "81", "filename": "voice-message.ogg", "size": 9000, "url": url + "tone.ogg", "proxy_url": url + "tone.ogg", "content_type": "audio/ogg", "duration_secs": 4.0, "waveform": "AAoYKDxVbo2tyuDw"}]}})
+        r.control(say="look", **{"with": {"attachments": [{"id": "82", "filename": "film.mp4", "size": 9000, "url": url + "film.mp4", "proxy_url": url + "film.mp4", "content_type": "video/mp4", "width": 320, "height": 180}]}})
+        time.sleep(0.5)
+        until(lambda: len(r.web.asked) > 0, 8)
+        r.check("plays a voice message", until(lambda: tone(r.own_sound(24000), 440)[0] > 0.9, 12), r.web.asked)
+        r.check("sends one's own", until(lambda: r.rest("POST", f"/channels/2001/messages"), 25))
+        b = (r.rest("POST", "/channels/2001/messages") or [{"body": ""}])[0]["body"]
+        r.check("with its length and its look", '"flags":8192' in b and '"waveform":"' in b and '"duration_secs":' in b and "OggS" in b, b[:600])
+
+    return Run("media", """
+        wait 1200
+        click 40 105
+        wait 2000
+        shot 1.png
+        click 533 465
+        wait 1500
+        shot 2.png
+        click 660 612
+        wait 1800
+        shot 3.png
+        key space
+        wait 300
+        shot 4.png
+        key esc
+        wait 300
+        click 814 748
+        wait 1800
+        shot 5.png
+        click 976 748
+        wait 1200
+        shot 6.png
+    """, media=av.MEDIA).go(during)
+
+
+runs = {"voice": voice, "screens": screens, "ring": ring, "media": media}
+
+if __name__ == "__main__":
+    av.FOLDER = work.name
+    av.BINARY = helper
+    av.MEDIA = MEDIA = f"{work.name}/media"
+    os.makedirs(MEDIA)
+    made = os.path.join(here, "..", "helpers", "av", ".build", "test", "plain", "media")
+    if os.path.exists(f"{made}/concat.txt"):
+        shutil.copytree(made, MEDIA, dirs_exist_ok=True)
+    else:
+        make(MEDIA)
+    names = sys.argv[3:] or list(runs)
+    done = {}
+
+    def one(n):
+        try:
+            done[n] = runs[n]().checks
+        except Exception:
+            failed.append(n)
+            done[n] = [f"WRONG {n}: {traceback.format_exc()}"]
+    ts = [threading.Thread(target=one, args=(n,)) for n in names]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    for n in names:
+        print("\n".join(done[n]))
+    print("all well" if not failed else f"{len(failed)} wrong")
+    sys.stdout.flush()
+    os._exit(bool(failed))
