@@ -125,7 +125,7 @@ priv fn shape_of(p: Piece, w: f32, h: f32, k: f32) -> (Vec<Lump>, Vec<Thread>) {
 /// How far to the side the middle of a run is on its way, and how thick it is there; at both ends as what it joins.
 priv fn shaft_at(f: f32) -> (f32, f32) {
     let held = std.f32.sin(f * PI)
-    (held * (0.7 * std.f32.sin(f * 7.0 + 0.6) + 0.35 * std.f32.sin(f * 17.0)), 1.7 + held * (0.45 * std.f32.sin(f * 11.0 + 2.0) + 0.25 * std.f32.sin(f * 23.0)))
+    (held * 0.9 * std.f32.sin(f * 5.0 + 0.6), 1.7 + held * (0.4 * std.f32.sin(f * 6.0 + 2.0) - 0.1))
 }
 
 /// How far a place is from the edge of a box with round corners, and which way out is.

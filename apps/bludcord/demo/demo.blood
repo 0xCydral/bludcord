@@ -406,7 +406,7 @@ pub fn demo_av(line: str, me: u64) -> Vec<AvNews> {
         "call" => [.Call { id, state: "up", secure: true, why: "", code: 0 }, .Ping { ms: 24 }, .Talk { user: u[4].id, is: true }]
         "camera" => [.Sharing { id, what: "camera", is: jbool(n, "on"), why: "" }]
         "play" => [.Time { id, at: 7.4, of: 23.4, held: false }]
-        "record" => [for_level(0.2), for_level(0.5), for_level(0.9), for_level(0.6), for_level(0.8), for_level(0.3), for_level(0.7), for_level(1.0), for_level(0.4), for_level(0.6)]
+        "record" => [for_level(x) for x in [0.05f32, 0.1, 0.3, 0.6, 0.5, 0.75, 0.45, 0.2, 0.08, 0.1, 0.35, 0.7, 0.9, 0.7, 0.8, 0.5, 0.25, 0.1, 0.05, 0.05, 0.2, 0.45, 0.65, 0.4, 0.55, 0.3, 0.1, 0.2, 0.5, 0.85, 1.0, 0.75, 0.6, 0.3, 0.12, 0.3, 0.55, 0.7, 0.45, 0.6]]
         "recorded" => { let _ = me; [.Recorded { path: "/tmp/none.ogg", secs: 3.2, wave: "AAoYKDxVbo2tyuDw+uvPsJB0WkQyJBgQ" }] }
         "devices" => [.Devices(Devices { inputs: [Choice { label: "Desk microphone", value: "a" }, Choice { label: "Headset", value: "b" }], outputs: [Choice { label: "Headphones", value: "c" }], cameras: [Choice { label: "Webcam", value: "d" }] })]
         _ => []
