@@ -246,6 +246,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 a.drop = Wet {}
                 trim_at = a.tick + 1_000_000_000
             }
+            if a.door_turn() { fresh = true }
             if !a.signed {
                 let wide: u32 = 0
                 let _ = r.with_window(FAR) { mut win => wide = win.pixel_size().w }
@@ -260,11 +261,17 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 a.gore = Gore {}
                 trim_at = a.tick + 1_000_000_000
             }
+            // The door has a button of it too.
+            if a.settle_blood() { fresh = true }
+            if a.stills.fresh {
+                a.stills.fresh = false
+                let _ = r.with_window(FAR) { mut win => for s in mut a.stills.all { s.image = win.replace_image(s.image, s.rgba, s.pw, s.ph); s.rgba = [] } }
+            }
             if a.signed && !a.office() {
-                if a.settle_blood() { fresh = true }
-                if a.stills.fresh {
-                    a.stills.fresh = false
-                    let _ = r.with_window(FAR) { mut win => for s in mut a.stills.all { s.image = win.replace_image(s.image, s.rgba, s.pw, s.ph); s.rgba = [] } }
+                if a.settle_rises() { fresh = true }
+                if a.rises.fresh {
+                    a.rises.fresh = false
+                    let _ = r.with_window(FAR) { mut win => for s in mut a.rises.all { s.image = win.replace_image(s.image, s.rgba, s.pw, s.ph); s.rgba = [] } }
                 }
                 if a.pour_turn() {
                     fresh = true

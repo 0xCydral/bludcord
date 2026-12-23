@@ -500,7 +500,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             true
         }
         .Call { id, state, secure, why, code } => { a.call_said(id, state, secure, why, code); true }
-        .Ping { ms } => { a.call.ms = ms; true }
+        .Ping { ms } => { let news = a.call.ms != ms; a.call.ms = ms; news }
         .Talk { user, is } => {
             let had = a.call.talking.contains(user)
             if had == is { return false }

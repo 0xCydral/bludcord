@@ -79,6 +79,8 @@ pub enum Door {
     /// What Discord answered on its own page, while that is open.
     Said(str)
     Ended(str)
+    /// Nobody scanned the code while it was good.
+    Late
 }
 
 pub fn tell(news: std.sync.Channel<News>, move n: News) needs { desk.Native } {

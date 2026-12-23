@@ -34,7 +34,7 @@ pub fn media_worker(site: Site, cache: str, key: std.sync.Shared<std.sync.Mutex<
         let p = asks.recv() catch { _ => return }
         let film = match p {
             .Glyph { text, size } => glyph(text, size)
-            .Net { url, w, h, cover } => if site.cdn == "demo:" { demo_paint(url, w, h) } else {
+            .Net { url, w, h, cover } => if site.cdn == "demo:" { if url.ends_with(HAZE) { hazed(demo_paint(part(url, 0, url.len() - HAZE.len()), 64, 64), w, h) } else { demo_paint(url, w, h) } } else {
                 let face = key.with_mutex { mut p => p.face.clone() }
                 fetched(site, cache, face, url, w, h, cover)
             }
@@ -73,6 +73,7 @@ pub fn lasting(url: str) -> str {
 }
 
 priv fn fetched(site: Site, cache: str, face: Face, named: str, w: u32, h: u32, cover: bool) -> Option<Film> needs { http.Client, std.sys.Clock, std.sys.Fs, desk.Native } {
+    if named.ends_with(HAZE) { return hazed(fetched(site, cache, face, part(named, 0, named.len() - HAZE.len()), 64, 64, true), w, h) }
     let still = named.ends_with(STILL)
     let url = if still { part(named, 0, named.len() - STILL.len()) } else { named.clone() }
     if !trusted(site, url) { return .None }
@@ -107,6 +108,35 @@ priv fn played(url: str, data: [u8], w: u32, h: u32, cover: bool, still: bool) -
     let first: Vec<Pixels> = []
     for p in f.frames { first.push(p.clone()); break }
     .Some(Film { frames: move first, waits: [0] })
+}
+
+/// Behind an address: not the picture, but the light it would throw on a wall.
+pub const HAZE: str = "#haze"
+/// How much of its light is left. White then still lets bone be read on it.
+const HAZE_LIGHT: f32 = 0.34
+
+priv fn hazed(film: Option<Film>, w: u32, h: u32) -> Option<Film> {
+    let .Some(f) = film else { return .None }
+    if f.frames.len() == 0 { return .None }
+    let p = f.frames[0]
+    let few = image.resample(image.Image { w: p.w, h: p.h, pixels: p.rgba.clone() }, 5, 4, .Lanczos) catch { _ => return .None }
+    let soft = image.resample(few, w, h, .Bicubic) catch { _ => return .None }
+    let rgba = soft.pixels.clone()
+    let wall: [f32; 3] = [16.0, 13.0, 12.0]
+    let i: u64 = 0
+    while i + 3 < rgba.len() {
+        let clear = rgba[i + 3].to_f32() / 255.0
+        for k in 0..3 { rgba[i + k] = (rgba[i + k].to_f32() * HAZE_LIGHT * clear + wall[k] * (1.0 - HAZE_LIGHT * clear)).to_u8() }
+        rgba[i + 3] = 255
+        i += 4
+    }
+    .Some(Film { frames: [Pixels { w, h, rgba }], waits: [0] })
+}
+
+/// The light of someone's own picture, for the wall behind them.
+pub fn haze_pic(u: User, g: Scene) -> Option<Pic> {
+    if u.avatar == "" { return .None }
+    .Some(.Net { url: "${g.cdn}/avatars/${u.id}/${u.avatar}.png?size=64$HAZE", w: 96, h: 54, cover: true })
 }
 
 /// Decodes a picture and makes it the size it is shown at.

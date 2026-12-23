@@ -426,6 +426,8 @@ pub struct App {
     pub stills: Wettings = Wettings {}
     pub pour: Pour = Pour {}
     pub heave: Heave = Heave {}
+    /// What rises where someone speaks.
+    pub rises: Rises = Rises {}
     /// The title over the door, and the blood on it.
     pub gore: Gore = Gore {}
     pub react_due: i64 = 0
@@ -562,6 +564,8 @@ pub struct App {
     pub toasts: Vec<Toast> = []
     pub token_text: str = ""
     pub door: DoorState = .Closed
+    /// Why the last try to come in went wrong, other than by the code.
+    pub door_why: str = ""
     pub wishes: Vec<Wish> = []
     /// The keyboard goes to the box for writing at the next turn.
     wants_box: bool = false
@@ -965,7 +969,7 @@ priv fn App.arrange_slides(mut a: App) {
     } else { a.limit(.Side2, right, a.h - 8.0 - HEAD - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
     a.limit(.Forum, a.posts.len().to_f32() * 84.0 + 40.0, a.forum_h())
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.h - HEAD - 132.0)
-    a.limit(.Quick, a.leads.len().to_f32() * 44.0, 396.0)
+    a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
     a.limit(.Emoji, emoji_height(a), a.emoji_room())
     a.limit(.Settings, 620.0, 520.0)
 }

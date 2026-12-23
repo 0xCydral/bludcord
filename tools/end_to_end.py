@@ -339,9 +339,7 @@ def main():
 
     def phone():
         out["phone"] = Run("phone", """
-            wait 800
-            click 795 467
-            wait 8300
+            wait 9100
             shot 1.png
             wait 2200
             shot 2.png
@@ -352,7 +350,7 @@ def main():
     def page():
         out["page"] = Run("page", """
             wait 800
-            click 620 379
+            click 822 531
             wait 900
             shot 1.png
             wait 2400
@@ -372,12 +370,12 @@ def main():
                 except ProcessLookupError: pass
         out["left"] = Run("left", """
             wait 800
-            click 620 379
+            click 822 531
             wait 1500
-            click 620 609
+            click 822 531
             wait 2500
             shot 1.png
-            click 620 379
+            click 822 531
             wait 4000
             shot 2.png
         """, controls=[(6.8, shut)])
@@ -386,7 +384,7 @@ def main():
         # Comes in with a bot's token typed at the door, and is first refused what its owner has not allowed.
         out["bot"] = Run("bot", """
             wait 800
-            click 560 467
+            click 390 623
             type Bot test-token
             wait 200
             shot 1.png

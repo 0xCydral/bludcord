@@ -287,10 +287,10 @@ def voice():
         key ctrl+shift+m
         wait 3500
         shot 3.png
-        click 624 358
+        click 623 366
         wait 3500
         shot 4.png
-        click 785 358
+        click 796 366
         wait 700
         shot 5.png
     """, told).go(during)
@@ -348,15 +348,15 @@ def screens():
         pick Join the call
         wait 2500
         shot 1.png
-        click 657 277
+        click 884 181
         wait 2500
         shot 2.png
-        click 747 229
+        click 817 99
         wait 1200
-        click 673 357
+        click 675 285
         wait 5000
         shot 3.png
-        click 673 357
+        click 675 366
         wait 2500
         shot 4.png
     """, told).go(during)
@@ -387,7 +387,7 @@ def ring():
     return Run("ring", """
         wait 3500
         shot 1.png
-        click 772 102
+        click 794 132
         wait 2600
         shot 2.png
         wait 2500
