@@ -119,9 +119,10 @@ priv fn draw_rail(a: App, s: Skin, mut v: ui.View<Msg>) {
     // Letters are cut for the ground they know of: on none they would be cut for a dark one.
     let clip = v.style(if s.office { ui.Style { clip_children: true, bg: .Some(hue(OFFICE_RAIL)) } } else { ui.Style { clip_children: true } })
     let tip: (u64, str, f32) = (0, "", 0.0)
-    v.stack("rail", ui.Box { w: .Fixed { pt: RAIL }, h: .Fixed { pt: h }, style: clip }) { mut v => roll(a, mut v, .Rail, RAIL, h) { mut v => tip = if s.office { office_rail(a, s, mut v, h) } else { rail_rows(a, s, mut v, h) } } }
+    v.stack("rail", ui.Box { w: .Fixed { pt: RAIL }, h: .Fixed { pt: h }, style: clip }) { mut v => roll(a, mut v, .Rail, RAIL, h) { mut v => tip = if s.office { office_rail(a, s, mut v, h) } else { rail_rows(a, s, mut v, h) }; draw_berth(a, s, mut v) } }
     v.on_input({ move ev => wheel(.Rail, move ev) })
     let (named, shut, beside) = tip
+    if a.carry is .Some(c) { if c.far { draw_carried(a, s, mut v); return } }
     // Outside of the rail, whose edge would cut it off.
     if shut != "" { let name = cut(mut v, shut, 13.0, ui.FACE_SEMIBOLD, 320.0); side_tip(a, s, mut v, name, 68.0, beside + 9.0) }
     if named != 0 {
@@ -205,9 +206,11 @@ priv fn rail_badge(s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, count: u64) {
 priv fn server(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, id: u64, name: str, art: str, up: bool) -> bool {
     let here = a.place == id
     let over = on(mut v, "server", n)
+    let what: Rung = .Guild { id, inside: false }
+    let gone = a.carried(what)
     let (news, pings) = a.store.guild_news(id)
     pip(s, mut v, n, y, here, over, news && up)
-    tap_in(mut v, "server", n, 13.0, y, 46.0, 46.0, ui.Style { animate: true, bg: .Some(s.card), border_w: if here { 2.0 } else { 0.0 }, border: .Some(if here { s.love } else { s.card }), opacity: if !up { 0.45 } else if here || over || news { 1.0 } else { 0.72 }, hover_opacity: .Some(if up { 1.0 } else { 0.45 }) }, .Guild { id }, { move ev => menu_reply(a, .Rail, .Guild(id), move ev) }) { mut v =>
+    tap_in(mut v, "server", n, 13.0, y, 46.0, 46.0, ui.Style { animate: true, bg: .Some(s.card), border_w: if here { 2.0 } else { 0.0 }, border: .Some(if here { s.love } else { s.card }), opacity: if gone { 0.3 } else if !up { 0.45 } else if here || over || news { 1.0 } else { 0.72 }, hover_opacity: .Some(if up { 1.0 } else { 0.45 }) }, .Guild { id }, { move ev => rung_reply(a, what, move ev) }) { mut v =>
         let shown = if art != "" { picture(mut v, a, "art", 0, server_pic(a, id, art), if here { 3.0 } else { 0.0 }, if here { 3.0 } else { 0.0 }, if here { 40.0 } else { 46.0 }, if here { 40.0 } else { 46.0 }, 0.0) } else { false }
         if !shown { say(mut v, initials(name), 0.0, 0.0, 46.0, 46.0, Pen { size: 24.0, face: FACE_TALL, color: s.text, mid: true }) }
     }
@@ -218,13 +221,14 @@ priv fn server(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, id: u64, na
 /// Servers put together: small pictures of the first four, or an open folder's sign.
 priv fn folder(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, f: Folder, open: bool) -> bool {
     let over = on(mut v, "folder", n)
+    let what: Rung = .Folder { id: f.id, open }
     let news = false
     let pings: u64 = 0
     let here = false
     for g in f.guilds { let (x, p) = a.store.guild_news(g); news = news || x; pings += p; if g == a.place { here = true } }
     let tint = if f.color != 0 { hue(f.color) } else { s.iris }
     if !open { pip(s, mut v, n, y, here, over, news) } else { plate(mut v, 9.0, y - 4.0, 54.0, 54.0, 0.0, s.fade(s.text, 0.045)) }
-    tap_in(mut v, "folder", n, 13.0, y, 46.0, 46.0, ui.Style { radius: 15.0, squircle: true, bg: .Some(mix(s.card, tint, if over { 0.38 } else { 0.24 })), clip_children: true }, .Folder { id: f.id }, { move ev => menu_reply(a, .Rail, .Folder(f.id), move ev) }) { mut v =>
+    tap_in(mut v, "folder", n, 13.0, y, 46.0, 46.0, ui.Style { radius: 15.0, squircle: true, bg: .Some(mix(s.card, tint, if over { 0.38 } else { 0.24 })), clip_children: true, opacity: if a.carried(what) { 0.3 } else { 1.0 } }, .Folder { id: f.id }, { move ev => rung_reply(a, what, move ev) }) { mut v =>
         if open { icon(mut v, "i", 0, .Folder, 12.0, 12.0, 22.0, mix(tint, s.text, 0.3)); return }
         for i in 0..std.num.min(f.guilds.len(), 4) {
             let x = 5.0 + (i % 2).to_f32() * 19.0
@@ -240,7 +244,7 @@ priv fn folder(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, f: Folder, 
 }
 
 /// A label to the right of what it names, over everything.
-priv fn side_tip(a: App, s: Skin, mut v: ui.View<Msg>, name: str, x: f32, y: f32) {
+pub fn side_tip(a: App, s: Skin, mut v: ui.View<Msg>, name: str, x: f32, y: f32) {
     let w = width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD) + 22.0
     tip_at(a, s, mut v, name, x, y, w)
 }

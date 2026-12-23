@@ -1,0 +1,219 @@
+/// The rail's servers and folders taken hold of with the mouse and put elsewhere.
+namespace bludcord
+
+/// How far the mouse goes until a press is no longer a click.
+const TUG: f32 = 6.0
+
+/// What is held in the rail. `off` is how far down in it the mouse took hold, `far` whether it has left its place.
+@derive(Copy)
+pub struct Carry { pub what: Rung, pub from: (f32, f32), pub x: f32, pub y: f32, pub off: f32, pub far: bool = false }
+
+@derive(Copy)
+pub enum Lift { Take { what: Rung, x: f32, y: f32, off: f32 }, Move { x: f32, y: f32 }, Down, Away }
+
+/// Where something can be put, by its place among the rungs.
+@derive(Copy, Eq, Show)
+pub enum Berth { Nowhere, Before(u64), After(u64), Onto(u64), End }
+
+// ---- where to ----
+
+/// Whether two rungs are the same server or folder, open or not.
+priv fn same_rung(a: Rung, b: Rung) -> bool {
+    match a {
+        .Guild { id, .. } => { let me = id; if b is .Guild { id, .. } { id == me } else { false } }
+        .Folder { id, .. } => { let me = id; if b is .Folder { id, .. } { id == me } else { false } }
+    }
+}
+
+/// Where `held` comes to lie when it is let go `y` below the top of the first rung.
+pub fn berth_at(rail: Vec<Rung>, held: Rung, y: f32) -> Berth {
+    let n = rail.len()
+    if n == 0 { return .Nowhere }
+    if y >= n.to_f32() * RUNG { return .End }
+    let i = std.num.max(y / RUNG, 0.0).to_u64()
+    let deep = y / RUNG - i.to_f32()
+    if held is .Folder { .. } {
+        // A folder goes in no other: an open one is passed as a whole.
+        let first = i
+        while first > 0 && rail[first] is .Guild { inside: true, .. } { first -= 1 }
+        let last = first
+        if rail[first] is .Folder { open: true, .. } { while last + 1 < n && rail[last + 1] is .Guild { inside: true, .. } { last += 1 } }
+        if same_rung(rail[first], held) { return .Nowhere }
+        return if y < (first + last + 1).to_f32() * 0.5 * RUNG { .Before(first) } else { .After(last) }
+    }
+    if same_rung(rail[i], held) { return .Nowhere }
+    match rail[i] {
+        .Guild { inside, .. } => if inside { if deep < 0.5 { .Before(i) } else { .After(i) } } else if deep < 0.28 { .Before(i) } else if deep > 0.72 { .After(i) } else { .Onto(i) }
+        // Under the sign of an open folder is its first place.
+        .Folder { open, .. } => if deep < 0.28 { .Before(i) } else if open || deep > 0.72 { .After(i) } else { .Onto(i) }
+    }
+}
+
+/// The folders with `held` put there. `fresh` is the number of a folder that comes of it.
+pub fn put_there(all: Vec<Folder>, rail: Vec<Rung>, held: Rung, to: Berth, fresh: u64) -> Vec<Folder> {
+    let out = [f.clone() for f in all]
+    if to is .Nowhere { return out }
+    let moved = Folder {}
+    match held {
+        .Guild { id, .. } => { moved = Folder { guilds: [id] }; for f in mut out { f.guilds = [g for g in f.guilds if g != id] } }
+        .Folder { id, .. } => { for f in all { if f.id == id { moved = f.clone() } }; out.retain { f => f.id != id } }
+    }
+    if moved.guilds.len() == 0 { return [f.clone() for f in all] }
+    let i = match to { .Before(n) | .After(n) | .Onto(n) => n, _ => rail.len() }
+    if i >= rail.len() { out.push(move moved) } else {
+        let (at, near, inside) = match rail[i] {
+            .Guild { id, inside } => (place_of(out, id), id, inside)
+            .Folder { id, .. } => { let k = out.len(); for n in 0..out.len() { if out[n].id == id { k = n } }; (k, 0u64, false) }
+        }
+        if at >= out.len() { return [f.clone() for f in all] }
+        let one = held is .Guild { .. }
+        let g = moved.guilds[0]
+        if one && inside {
+            let rest: Vec<u64> = []
+            for x in out[at].guilds { if x == near && to is .Before(_) { rest.push(g) }; rest.push(x); if x == near && !(to is .Before(_)) { rest.push(g) } }
+            out[at].guilds = move rest
+        } else if one && to is .After(_) && rail[i] is .Folder { open: true, .. } {
+            let rest: Vec<u64> = [g]
+            for x in out[at].guilds { rest.push(x) }
+            out[at].guilds = move rest
+        } else if one && to is .Onto(_) {
+            if out[at].id == 0 { out[at].id = fresh }
+            out[at].guilds.push(g)
+        } else {
+            let line: Vec<Folder> = []
+            for n in 0..out.len() {
+                if n == at && to is .Before(_) { line.push(moved.clone()) }
+                line.push(out[n].clone())
+                if n == at && !(to is .Before(_)) { line.push(moved.clone()) }
+            }
+            out = move line
+        }
+    }
+    out.retain { f => f.guilds.len() > 0 }
+    out
+}
+
+/// The place of the folder a server is in; past the end when it is in none.
+priv fn place_of(all: Vec<Folder>, guild: u64) -> u64 {
+    for i in 0..all.len() { if all[i].guilds.contains(guild) { return i } }
+    all.len()
+}
+
+pub fn App.berth(a: App) -> Berth {
+    let .Some(c) = a.carry else { return .Nowhere }
+    // Beside the rail it is let go of without anything coming of it.
+    if !c.far || c.x > RAIL + 60.0 { return .Nowhere }
+    berth_at(a.rail, c.what, c.y - a.rail_first() + a.slides[Pane.Rail.ix()] + 4.0)
+}
+
+// ---- the mouse ----
+
+/// The left button takes hold; the right one opens the menu, and the wheel scrolls.
+pub fn rung_reply(a: App, what: Rung, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = ev.rect.x + ev.x
+    let y = ev.rect.y + ev.y - a.barred
+    match ev.kind {
+        .Down { button, .. } if button is .Left => return .Send(.Carry(.Take { what, x, y, off: ev.y }))
+        .Move => return if a.carry is .Some(_) { .Send(.Carry(.Move { x, y })) } else { .Pass }
+        .Up { .. } => return if a.carry is .Some(_) { .Send(.Carry(.Down)) } else { .Pass }
+        .Cancel => return if a.carry is .Some(_) { .Send(.Carry(.Away)) } else { .Pass }
+        _ => {}
+    }
+    menu_reply(a, .Rail, match what { .Guild { id, .. } => .Guild(id), .Folder { id, .. } => .Folder(id) }, move ev)
+}
+
+pub fn App.carry_on(mut a: App, what: Lift) {
+    match what {
+        .Take { what: rung, x, y, off } => a.carry = .Some(Carry { what: rung, from: (x, y), x, y, off })
+        .Move { x, y } => if a.carry is .Some(c) {
+            // The order of a bot's servers is kept nowhere.
+            let far = c.far || !a.store.bot && ((x - c.from.0).abs() > TUG || (y - c.from.1).abs() > TUG)
+            a.carry = .Some(Carry { x, y, far, ..c })
+        }
+        .Away => a.carry = .None
+        .Down => {
+            let .Some(c) = a.carry else { return }
+            let to = a.berth()
+            a.carry = .None
+            if !c.far {
+                match c.what { .Guild { id, .. } => a.go(id), .Folder { id, .. } => a.open_folder(id) }
+                return
+            }
+            let was = a.store.rail_folders()
+            let now = put_there(was, a.rail, c.what, to, fresh_folder(was, a.now))
+            if now != was { a.set_folders(now) }
+            if a.open != 0 { a.wish(.FocusBox) }
+        }
+    }
+}
+
+/// Any number will do for a folder, as long as no other has it.
+pub fn fresh_folder(all: Vec<Folder>, now: i64) -> u64 {
+    let n = std.num.max((id_at(now) >> 10) & 0x7FFF_FFFF, 1)
+    let taken: Vec<u64> = []
+    for f in all { taken.push(f.id) }
+    while taken.contains(n) { n += 1 }
+    n
+}
+
+/// Held at an end of the rail, it scrolls on by itself.
+pub fn App.carry_scroll(mut a: App) {
+    let .Some(c) = a.carry else { return }
+    if !c.far || c.x > RAIL + 60.0 { return }
+    if c.y < 46.0 { a.slides[Pane.Rail.ix()] -= (46.0 - std.num.max(c.y, 0.0)) * 0.22 }
+    if c.y > a.h - 54.0 { a.slides[Pane.Rail.ix()] += (std.num.min(c.y, a.h) - a.h + 54.0) * 0.22 }
+    a.slides[Pane.Rail.ix()] = std.num.max(a.slides[Pane.Rail.ix()], 0.0)
+}
+
+// ---- how it looks ----
+
+/// Whether this one is on its way, and stays pale where it was.
+pub fn App.carried(a: App, what: Rung) -> bool { if a.carry is .Some(c) { c.far && same_rung(c.what, what) } else { false } }
+
+/// Inside the rail: a line where it would go, or a frame around what it would go into.
+pub fn draw_berth(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let top = a.rail_first()
+    let line: Option<(f32, bool)> = match a.berth() {
+        .Nowhere => .None
+        .Before(i) => .Some((top + i.to_f32() * RUNG, a.rail[i] is .Guild { inside: true, .. }))
+        .After(i) => .Some((top + (i + 1).to_f32() * RUNG, a.carry_is_one() && a.rail[i] is .Guild { inside: true, .. } | .Folder { open: true, .. }))
+        .End => .Some((top + a.rail.len().to_f32() * RUNG, false))
+        .Onto(i) => {
+            put(mut v, "onto", 0, 9.0, top + i.to_f32() * RUNG - 4.0, 54.0, 54.0, ui.Style { radius: 8.0, border_w: 2.0, border: .Some(s.mark()), blocks_input: false }) { mut _ => }
+            .None
+        }
+    }
+    if line is .Some((y, inside)) {
+        let x: f32 = if inside { 18.0 } else { 9.0 }
+        put(mut v, "berth", 0, x, y - if s.office { 2.5 } else { 5.5 }, RAIL - 2.0 * x, 3.0, ui.Style { radius: 1.5, bg: .Some(s.mark()), blocks_input: false }) { mut _ => }
+    }
+}
+
+priv fn App.carry_is_one(a: App) -> bool { if a.carry is .Some(c) { c.what is .Guild { .. } } else { false } }
+
+/// Over everything: what is held, at the mouse, and what letting go would do where the line does not say it.
+pub fn draw_carried(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let .Some(c) = a.carry else { return }
+    if !c.far { return }
+    let name = ""
+    let art: Option<Pic> = .None
+    if c.what is .Guild { id, .. } {
+        name = a.store.guild_name(id)
+        if a.store.guilds.get_view(id) is .Some(g) { if g.icon != "" { art = .Some(server_pic(a, id, g.icon)) } }
+    }
+    // Beside the mouse, so that it does not lie on the line that says where it goes.
+    let y = std.num.max(c.y - 23.0, 0.0)
+    put(mut v, "carried", 0, std.num.max(c.x + 8.0, 0.0), y, 46.0, 46.0, ui.Style { radius: 12.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.mark()), clip_children: true, overlay: true, blocks_input: false, shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.35 }) { mut v =>
+        if c.what is .Folder { .. } { icon(mut v, "i", 0, .Folder, 12.0, 12.0, 22.0, s.text); return }
+        let shown = if art is .Some(p) { picture(mut v, a, "art", 0, p, 0.0, 0.0, 46.0, 46.0, 12.0) } else { false }
+        if !shown { say(mut v, initials(name), 0.0, 0.0, 46.0, 46.0, Pen { size: 20.0, face: FACE_TALL, color: s.text, mid: true }) }
+    }
+    if a.berth() is .Onto(i) {
+        let into = match a.rail[i] {
+            .Guild { id, .. } => "New folder with ${a.store.guild_name(id)}"
+            .Folder { id, .. } => { let n = ""; for f in a.store.folders { if f.id == id { n = "Into ${a.folder_name(f)}" } }; n }
+        }
+        let into = cut(mut v, into, 13.0, ui.FACE_SEMIBOLD, 320.0)
+        side_tip(a, s, mut v, into, c.x + 62.0, std.num.max(c.y - 14.0, 0.0))
+    }
+}

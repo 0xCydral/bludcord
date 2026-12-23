@@ -133,6 +133,7 @@ priv fn slant(mut r: ui.app.Runner<ui.app.Main, Msg>, own: bool) needs { ui.Wind
 priv fn App.beat(a: App) -> i64 {
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if !a.signed && a.focused && a.gore.lively() { return FRAME }
+    if a.carry is .Some(c) { if c.far { return FRAME } }
     if a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     let lively = !a.signed && !a.prefs.calm || a.store.typists(a.open, a.now).len() > 0
     if lively && a.focused { return FRAME * 2 }

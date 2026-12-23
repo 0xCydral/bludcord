@@ -1,0 +1,90 @@
+namespace bludcord
+
+/// Servers 1 and 2 alone, 3 and 4 in the folder 70, 5 alone; the folder open or not.
+priv fn five() -> Vec<Folder> { [Folder { guilds: [1] }, Folder { guilds: [2] }, Folder { id: 70, name: "Two", guilds: [3, 4] }, Folder { guilds: [5] }] }
+priv fn rungs(open: bool) -> Vec<Rung> {
+    let out: Vec<Rung> = [.Guild { id: 1, inside: false }, .Guild { id: 2, inside: false }, .Folder { id: 70, open }]
+    if open { out.push(.Guild { id: 3, inside: true }); out.push(.Guild { id: 4, inside: true }) }
+    out.push(.Guild { id: 5, inside: false })
+    out
+}
+priv fn row_said(all: Vec<Folder>) -> str { std.text.join([if f.id == 0 { "${f.guilds[0]}" } else { "${f.id}${f.guilds}" } for f in all], " ") }
+priv fn lone(id: u64) -> Rung { .Guild { id, inside: false } }
+/// What comes of letting go of `held` so many places down.
+priv fn let_go(open: bool, held: Rung, y: f32) -> str { let r = rungs(open); row_said(put_there(five(), r, held, berth_at(r, held, y * RUNG), 99)) }
+
+test "a server goes between others, before the first and behind the last" {
+    assert let_go(false, lone(1), 1.9) == "2 1 70[3, 4] 5"
+    assert let_go(false, lone(5), 0.1) == "5 1 2 70[3, 4]"
+    assert let_go(false, lone(5), -3.0) == "5 1 2 70[3, 4]"
+    assert let_go(false, lone(1), 40.0) == "2 70[3, 4] 5 1"
+    // On itself nothing changes.
+    assert let_go(false, lone(2), 1.5) == row_said(five())
+}
+
+test "on another server it makes a folder, on a folder it goes in" {
+    assert let_go(false, lone(5), 0.5) == "99[1, 5] 2 70[3, 4]"
+    assert let_go(false, lone(1), 2.5) == "2 70[3, 4, 1] 5"
+}
+
+test "in an open folder it goes where it is put, and out of it again" {
+    assert let_go(true, lone(1), 2.8) == "2 70[1, 3, 4] 5"
+    assert let_go(true, lone(1), 3.8) == "2 70[3, 1, 4] 5"
+    assert let_go(true, .Guild { id: 4, inside: true }, 3.2) == "1 2 70[4, 3] 5"
+    assert let_go(true, .Guild { id: 3, inside: true }, 0.1) == "3 1 2 70[4] 5"
+    assert let_go(true, .Guild { id: 3, inside: true }, 5.1) == "1 2 70[4] 3 5"
+}
+
+test "a folder that is left empty is gone" {
+    let r = rungs(true)
+    let one = put_there(five(), r, .Guild { id: 3, inside: true }, .End, 99)
+    let now: Vec<Rung> = [lone(1), lone(2), .Folder { id: 70, open: true }, .Guild { id: 4, inside: true }, lone(5), lone(3)]
+    assert row_said(put_there(one, now, .Guild { id: 4, inside: true }, .End, 99)) == "1 2 5 3 4"
+}
+
+test "a folder moves as a whole and goes in no other" {
+    let f: Rung = .Folder { id: 70, open: true }
+    assert let_go(true, f, 0.2) == "70[3, 4] 1 2 5"
+    assert let_go(true, f, 5.9) == "1 2 5 70[3, 4]"
+    assert let_go(true, f, 4.5) == row_said(five())
+    let two = five()
+    two.push(Folder { id: 71, guilds: [6, 7] })
+    let r = rungs(true)
+    r.push(.Folder { id: 71, open: false })
+    assert row_said(put_there(two, r, .Folder { id: 71, open: false }, berth_at(r, .Folder { id: 71, open: false }, 3.0 * RUNG), 99)) == "1 2 71[6, 7] 70[3, 4] 5"
+}
+
+test "a press without a pull is a click, with one it moves, and what Discord refuses goes back" {
+    provide { Meter.Fixed } {
+        let a = App { now: 1_800_000_000_000, signed: true, w: 1240.0, h: 800.0 }
+        for id in [1u64, 2, 3] { a.store.guilds.insert(id, Guild { id, name: "s$id", up: true }); a.store.order.push(id) }
+        a.store.ready = true
+        a.arrange()
+        let top = a.rail_first()
+        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Move { x: 32.0, y: top + 22.0 }))
+        let _ = a.update(.Carry(.Down))
+        assert a.place == 1 && a.store.order == [1, 2, 3]
+        a.wishes.clear()
+        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Move { x: 32.0, y: top + 2.0 * RUNG + 44.0 }))
+        a.arrange()
+        assert a.carried(lone(1))
+        let _ = a.update(.Carry(.Down))
+        assert a.store.order == [2, 3, 1] && a.carry is .None
+        let sent: Vec<Fix> = []
+        for w in a.wishes { if w is .Mail(j) { if j.tag is .Fix { fix, .. } { sent.push(fix.clone()) } } }
+        assert sent.len() == 1
+        a.mend(sent[0].clone())
+        assert a.store.order == [1, 2, 3]
+        // Escape, or letting go beside the rail, leaves all as it was.
+        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Move { x: 400.0, y: top + 150.0 }))
+        let _ = a.update(.Carry(.Down))
+        assert a.store.order == [1, 2, 3]
+        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Move { x: 32.0, y: top + 150.0 }))
+        let _ = a.update(.Close)
+        assert a.carry is .None && a.store.order == [1, 2, 3]
+    }
+}

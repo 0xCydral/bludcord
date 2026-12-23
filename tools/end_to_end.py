@@ -670,16 +670,28 @@ def main():
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
     def rail():
-        # Ana writes in private, her face comes up over the servers and is clicked.
+        # Ana writes in private and her face comes up over the servers; the first server is pulled under the second; then her face
+        # is clicked.
         out["rail"] = Run("rail", """
             wait 1500
             click 40 105
             wait 2600
             shot 1.png
+            down 36 155
+            move 38 175
+            move 40 233
+            wait 300
+            shot 2.png
+            up 40 233
+            wait 600
             click 36 90
             wait 1500
-            shot 2.png
+            shot 3.png
         """, token="test-token", controls=[
+            (2.2, {"event": "GUILD_CREATE", "d": {"id": "6000", "name": "Side Hall", "icon": None, "owner_id": "1000002", "member_count": 1,
+                                                  "roles": [{"id": "6000", "name": "@everyone", "permissions": str(1 << 10 | 1 << 11 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False}],
+                                                  "channels": [{"id": "6001", "type": 0, "name": "corner", "position": 0, "permission_overwrites": [], "last_message_id": None}],
+                                                  "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}}),
             (2.8, {"say": "are you there", "in": "3001"})])
 
     all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail)]
@@ -895,6 +907,10 @@ def main():
 
     if "rail" in out:
         c = out["rail"]
+        put = [base64.b64decode(l["body"]["settings"]) for l in c.rest("PATCH", "/users/@me/settings-proto/1")]
+        at = lambda b, g: b.find(g.to_bytes(8, "little"))
+        # The server that came last stood first.
+        check("rail: a server that is pulled under the next is put there at Discord, once", len(put) == 1 and 0 <= at(put[0], 2000) < at(put[0], 6000), put)
         check("rail: a click on the face opens the conversation, which is read then", any("/channels/3001/messages/" in l["path"] and l["path"].endswith("/ack") for l in c.lines if l.get("rest") == "POST"), [l for l in c.lines if l.get("rest") == "POST"])
 
     if "wrong" in out:

@@ -162,10 +162,10 @@ priv fn office_logo(mut v: ui.View<Msg>, s: Skin) {
 
 /// One place of the rail: a sign, its name under it, and a mark at the edge for the one that is open.
 @inline
-priv fn rail_place(mut v: ui.View<Msg>, a: App, s: Skin, key: str, n: u64, y: f32, name: str, here: bool, count: u64, what: Target, move msg: Msg, paint: |mut ui.View<Msg>, bool| -> ()) -> bool {
+priv fn rail_place(mut v: ui.View<Msg>, a: App, s: Skin, key: str, n: u64, y: f32, name: str, here: bool, count: u64, hear: |move ui.InputEvent| -> ui.Reply<Msg>, move msg: Msg, paint: |mut ui.View<Msg>, bool| -> ()) -> bool {
     let over = on(mut v, key, n)
     if here { plate(mut v, 3.0, y + 3.0, 3.0, 46.0, 1.5, s.iris) }
-    tap_in(mut v, key, n, 6.0, y, RAIL - 12.0, 52.0, ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.ground, 0.55)) }, move msg, { move ev => menu_reply(a, .Rail, what, move ev) }) { mut v =>
+    tap_in(mut v, key, n, 6.0, y, RAIL - 12.0, 52.0, ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.ground, 0.55)) }, move msg, { move ev => hear(move ev) }) { mut v =>
         paint(mut v, over)
         let shown = cut(mut v, name, 10.5, 0, RAIL - 16.0)
         tell_line(mut v, a, shown, 0.0, 33.0, RAIL - 12.0, 15.0, Pen { size: 10.5, color: if here || over { s.iris } else { s.text }, mid: true })
@@ -185,10 +185,10 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
     let shut = ""
     let beside: f32 = 0.0
     let home = a.place == 0
-    let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.home_calls(), .Add, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
+    let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.home_calls(), { move ev => menu_reply(a, .Rail, .Add, move ev) }, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
     let y = a.face_first()
     for id in a.faces {
-        let over = rail_place(mut v, a, s, "face", id, y, a.store.title(id), a.open == id, a.store.pings(id), .Channel(id), .Open { id }) { mut v, _ => talk_face(a, s, mut v, id, 17.0, 5.0, 26.0) }
+        let over = rail_place(mut v, a, s, "face", id, y, a.store.title(id), a.open == id, a.store.pings(id), { move ev => menu_reply(a, .Rail, .Channel(id), move ev) }, .Open { id }) { mut v, _ => talk_face(a, s, mut v, id, 17.0, 5.0, 26.0) }
         if over { shut = a.store.title(id); beside = y - up }
         y += RUNG
     }
@@ -204,7 +204,7 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
                         let art = g.icon.clone()
                         let title = g.name.clone()
                         let good = g.up
-                        let over = rail_place(mut v, a, s, "server", n, y, title, a.place == id, pings, .Guild(id), .Guild { id }) { mut v, _ => office_art(a, s, mut v, id, art, title, 17.0, 5.0, 26.0) }
+                        let over = rail_place(mut v, a, s, "server", n, y, title, a.place == id, pings, { move ev => rung_reply(a, k, move ev) }, .Guild { id }) { mut v, _ => office_art(a, s, mut v, id, art, title, 17.0, 5.0, 26.0) }
                         if over { named = id; beside = y - up }
                         if news && good && a.place != id && pings == 0 { plate(mut v, 6.0, y + 16.0, 5.0, 5.0, 2.5, s.iris) }
                     }
@@ -214,7 +214,7 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
                     for g in f.guilds { pings += a.store.guild_news(g).1 }
                     let name = a.folder_name(f)
                     let inner = [g for g in f.guilds]
-                    let over = rail_place(mut v, a, s, "folder", n, y, name, false, if open { 0 } else { pings }, .Folder(id), .Folder { id }) { mut v, over =>
+                    let over = rail_place(mut v, a, s, "folder", n, y, name, false, if open { 0 } else { pings }, { move ev => rung_reply(a, k, move ev) }, .Folder { id }) { mut v, over =>
                         if open { sign(mut v, "i", 0, sign_of(.Folder), 18.0, 6.0, 24.0, if over { s.iris } else { s.dim }) }
                         else { for i in 0..std.num.min(inner.len(), 4) {
                             let art = if a.store.guilds.get_view(inner[i]) is .Some(q) { q.icon.clone() } else { "" }
@@ -229,7 +229,7 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
         y += 54.0
     }
     if a.store.ready && !a.store.bot && y < up + h {
-        let _ = rail_place(mut v, a, s, "add", 0, y, "Apps", false, 0, .Add, .MenuAt { what: .Add, x: 66.0, y: y - up }) { mut v, over =>
+        let _ = rail_place(mut v, a, s, "add", 0, y, "Apps", false, 0, { move ev => menu_reply(a, .Rail, .Add, move ev) }, .MenuAt { what: .Add, x: 66.0, y: y - up }) { mut v, over =>
             let c = if over { s.iris } else { s.dim }
             put(mut v, "edge", 0, 21.0, 9.0, 18.0, 18.0, ui.Style { radius: 4.0, border_w: 1.3, border: .Some(c) }) { mut _ => }
             sign(mut v, "i", 0, sign_of(.Plus), 23.0, 11.0, 14.0, c)

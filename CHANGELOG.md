@@ -4,6 +4,8 @@ What people who use bludcord will notice, newest first.
 
 ## Not released yet
 
+- Servers and folders can be dragged in the bar at the left: between others, onto a server to make a folder, into a folder and
+  out of it. Escape, or letting go beside the bar, leaves all as it was.
 - Unread private and group conversations show up with their faces above the servers.
 - Hidden words (spoilers) are drawn as bars that open with a click; before, there was only a gap. The preview of a hidden link is hidden too.
 - **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to

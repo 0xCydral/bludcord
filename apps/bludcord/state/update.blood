@@ -332,7 +332,7 @@ priv fn App.next_page(mut a: App, channel: u64, page: Page) -> bool {
 }
 
 /// Takes back what was shown before Discord refused it.
-priv fn App.mend(mut a: App, fix: Fix) {
+pub fn App.mend(mut a: App, fix: Fix) {
     match fix {
         .Keep { message, beside } => { a.chain.away.retain { x => x != message.id }; a.chain.turn += 1; a.store.put_back(message, beside) }
         .Text { channel, id, was, now, edited } => { let _ = a.store.touch(channel, id) { mut m => if m.text == now { m.text = was.clone(); m.edited = edited } } }
@@ -340,6 +340,7 @@ priv fn App.mend(mut a: App, fix: Fix) {
         .React { channel, id, emoji, add } => a.store.react(channel, id, emoji, true, add)
         .Vote { channel, id, was } => for (answer, on) in was { a.store.vote(channel, id, answer, true, on) }
         .Quiet { id, quiet } => { a.store.quiet.insert(id, quiet) }
+        .Folders { was, now } => if a.store.rail_folders() == now { a.store.sort_rail(was) }
     }
 }
 
@@ -424,7 +425,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if a.open != 0 { a.wish(.FocusBox) } }
         .All(all) => { for d in all { a.deed(d) }; if a.open != 0 { a.wish(.FocusBox) } }
         .Plus => a.menu_plus()
-        .Folder { id } => { if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }; a.wish(.Save) }
+        .Folder { id } => a.open_folder(id)
+        .Carry(what) => a.carry_on(what)
         .Veil { n } => if n < a.files.len() { let f = a.files[n].clone(); if a.veils.contains(f) { a.veils.retain { x => x != f } } else { a.veils.push(f) } }
         .Field { n, text } => a.write_field(n, text)
         .FieldOn { n } => if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on }
@@ -445,7 +447,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .SlipMenu { n, x, y } => if n < a.shelf.rows.len() { a.menu(x, y, a.shelf.rows[n].more.clone()); a.under = true }
         .TakeShelf => a.take_shelf()
         .Narrow(word) => { a.find = "${std.text.trim(a.find)}${if std.text.trim(a.find) == "" { "" } else { " " }}$word"; a.find_done = false; a.suggest_find(); a.wish(.FocusField) }
-        .Close => if a.over is .None && a.find_hints.len() > 0 { a.find_hints.clear(); a.find_at = .None } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
+        .Close => if a.over is .None && a.carry is .None && a.find_hints.len() > 0 { a.find_hints.clear(); a.find_at = .None } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
         .Panel(p) => a.toggle_panel(p)
         .OpenQuick => a.open_quick()
         .Quick(t) => { a.query = t.clone(); a.gather_leads() }
@@ -523,6 +525,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
 pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.clone())) } }
 
 priv fn App.close_top(mut a: App) {
+    if a.carry is .Some(_) { a.carry = .None; return }
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
@@ -1570,10 +1573,17 @@ priv fn App.quieten(mut a: App, g: u64, channel: u64, what: str, change: |mut Qu
     a.wish(.Mail(Job { tag: .Fix { what: "That could not be changed", fix: .Quiet { id, quiet: was } }, verb: .Patch, path: "/users/@me/guilds/${if g == 0 { "@me" } else { "$g" }}/settings", body }))
 }
 
+/// Opens a folder of the rail, or shuts it.
+pub fn App.open_folder(mut a: App, id: u64) {
+    if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }
+    a.wish(.Save)
+}
+
 /// Puts the servers into these folders, here and at Discord.
 pub fn App.set_folders(mut a: App, all: Vec<Folder>) {
+    let was = a.store.rail_folders()
     a.store.sort_rail(all)
-    if !a.store.bot { a.wish(.Mail(Job { tag: .Do("The folders could not be changed"), verb: .Patch, path: "/users/@me/settings-proto/1", body: "{\"settings\":${quoted(folders_proto(all))}}" })) }
+    if !a.store.bot { a.wish(.Mail(Job { tag: .Fix { what: "The servers could not be put there", fix: .Folders { was, now: a.store.rail_folders() } }, verb: .Patch, path: "/users/@me/settings-proto/1", body: "{\"settings\":${quoted(folders_proto(all))}}" })) }
 }
 
 priv fn last_word(url: str) -> str { let at = url.split("/"); at[at.len() - 1].split("-")[at[at.len() - 1].split("-").len() - 1].clone() }

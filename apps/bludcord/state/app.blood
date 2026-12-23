@@ -170,6 +170,8 @@ pub enum Msg {
     Box(ui.InputEvent)
     Slide { pane: Pane, by: f32 }
     Bar { pane: Pane, what: Pull, y: f32, h: f32 }
+    /// A server or folder of the rail, held with the mouse.
+    Carry(Lift)
     Act { id: u64, act: Act }
     ReactBar { id: u64 }
     /// `link` is the one under the mouse.
@@ -506,6 +508,8 @@ pub struct App {
     pub rail: Vec<Rung> = []
     /// The conversations whose faces stand above the servers.
     pub faces: Vec<u64> = []
+    /// What of the rail is held with the mouse.
+    pub carry: Option<Carry> = .None
     /// What runs from the banner of Blood's own server.
     pub ooze: Ooze = Ooze {}
     /// The files that are sent covered.
@@ -944,6 +948,7 @@ priv fn App.arrange_hits(mut a: App) needs { Meter } {
 priv fn App.arrange_slides(mut a: App) {
     let side: f32 = 16.0
     if a.place == 0 { side += a.store.direct.len().to_f32() * a.talk_h() + 92.0 } else { side += a.side_lead(); for l in a.list { side += line_h(l) } }
+    a.carry_scroll()
     a.limit(.Rail, 80.0 + a.faces.len().to_f32() * RUNG + a.rail.len().to_f32() * 54.0 + 54.0 + 20.0, a.h - 8.0)
     if a.over is .Shelf { a.limit(.Shelf, a.shelf.tall, a.shelf_room()) }
     a.limit(.Side, side, a.side_room())

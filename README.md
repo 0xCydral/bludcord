@@ -68,7 +68,7 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
 
 ## What it does
 
-- servers, server folders, channels, threads, forums, private and group conversations, friends
+- servers and server folders, put in order with the mouse (one server on another makes a folder), channels, threads, forums, private and group conversations, friends
 - sending, answering, forwarding, editing, deleting, reactions and who gave them (rest on one for the names, right
   click for everyone), pins, files (picked, pasted or dragged in), GIFs,
   stickers, polls, voice messages, typing, unread marks, the server tags people wear
