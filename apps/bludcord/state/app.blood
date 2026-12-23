@@ -172,7 +172,8 @@ pub enum Msg {
     Bar { pane: Pane, what: Pull, y: f32, h: f32 }
     Act { id: u64, act: Act }
     ReactBar { id: u64 }
-    More { id: u64, x: f32, y: f32 }
+    /// `link` is the one under the mouse.
+    More { id: u64, x: f32, y: f32, link: str }
     Do(Deed)
     Close
     Panel(Panel)

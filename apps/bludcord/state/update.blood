@@ -409,7 +409,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Bar { pane, what, y, h } => a.pull_bar(pane, what, y, h)
         .Act { id, act } => a.act(id, act)
         .ReactBar { id } => a.open_emoji(.React { channel: a.open, message: id }, "")
-        .More { id, x, y } => a.menu_message(id, x, y, .None)
+        .More { id, x, y, link } => a.menu_message(id, x, y, .None, link)
         .InCall(what) => a.call_do(what)
         .Film(what) => a.film_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
@@ -785,7 +785,7 @@ priv fn App.log_input(mut a: App, ev: ui.InputEvent) needs { Meter } {
             let hit = a.row_under(ev.y)
             let on = a.react_at(ev.x, ev.y)
             if button is .Right && on.message != 0 { a.open_shelf(.Reacted { channel: a.open, message: on.message, emoji: on.emoji.clone() }); return }
-            if button is .Right { if hit is .Some((id, _)) { a.menu_message(id, ev.rect.x + ev.x, ev.rect.y + ev.y - a.barred, a.shot_at(ev.x, ev.y)) }; return }
+            if button is .Right { if hit is .Some((id, _)) { a.menu_message(id, ev.rect.x + ev.x, ev.rect.y + ev.y - a.barred, a.shot_at(ev.x, ev.y), a.link_at(ev.x, ev.y)) }; return }
             if !(button is .Left) { return }
             a.grab = .None
             a.chain.last = false
@@ -1202,8 +1202,8 @@ pub fn App.menu(mut a: App, x: f32, y: f32, move items: Vec<Item>) {
     a.over = .Menu { x: std.num.max(std.num.min(x, a.w - 246.0), 6.0), y: std.num.max(std.num.min(y, a.h - tall - 6.0), 6.0), items }
 }
 
-/// `on` is the picture of it under the mouse.
-pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
+/// `on` is the picture of it under the mouse, `link` the link.
+pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>, link: str) {
     let m = a.find_message(id)
     a.menu_of = id
     let mine = m.author.id == a.store.me.id
@@ -1218,6 +1218,7 @@ pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
     if shot is .None && shots.len() > 1 { pic.0.push(Item { label: "Copy image", icon: .Copy, deed: .More([Item { label: saved_name(shots[i]), icon: .Copy, deed: .CopyPicture(shots[i].clone()) } for i in 0..shots.len()]) }) }
     if (m.flags & FLAG_ONLY_ME) != 0 {
         if m.text != "" { all.push(Item { label: "Copy text", icon: .Copy, deed: .CopyText { id } }) }
+        for i in link_items(m, link) { all.push(i.clone()) }
         for i in pic.0 { all.push(i.clone()) }
         all.push(Item { label: "Put away", icon: .Cross, deed: .Dismiss { id } })
         a.menu(x, y, all)
@@ -1233,8 +1234,9 @@ pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
         if !dm && m.thread is .None && a.store.can(here, PUBLIC_THREADS) { all.push(Item { label: "Start a thread", icon: .Thread, deed: .Thread { id } }) }
         all.push(Item { label: "Mark unread from here", icon: .Bell, deed: .Unread { id } })
         if m.text != "" { all.push(Item { label: "Copy text", icon: .Copy, deed: .CopyText { id } }) }
+        for i in link_items(m, link) { all.push(i.clone()) }
         for i in pic.0 { all.push(i.clone()) }
-        all.push(Item { label: "Copy link", icon: .Link, deed: .CopyLink { id } })
+        all.push(Item { label: "Copy message link", icon: .Chat, deed: .CopyLink { id } })
         let more: Vec<Item> = [i.clone() for i in pic.1]
         if m.reacts.len() > 0 { more.push(Item { label: "Who reacted", icon: .People, deed: .More([Item { label: "${r.emoji.name}  ${r.count}", icon: .Smile, deed: .List(.Reacted { channel: here, message: id, emoji: r.emoji.clone() }) } for r in m.reacts]) }) }
         if m.poll is .Some(p) {

@@ -515,8 +515,10 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
 }
 
 priv fn knot_reply(a: App, id: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let link = ""
+    for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) { if a.hits[i].id == id { link = a.link_in(a.hit_sheets[i], id, ev.x, ev.y) } }
     match ev.kind {
-        .Down { button, .. } => if button is .Right { .Send(.More { id, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred }) } else { .Pass }
+        .Down { button, .. } => if button is .Right { .Send(.More { id, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred, link: link }) } else { .Pass }
         .Wheel { .. } => wheel(.Side2, move ev)
         _ => .Pass
     }

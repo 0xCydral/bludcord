@@ -224,7 +224,7 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
         if write { knob(mut v, s, "reply", .Reply, x, 2.0, 32.0, false, "", .Do(.Reply { id })); x += 32.0 }
         if chain { knob(mut v, s, "chain", .Chat, x, 2.0, 32.0, false, "", .Do(.Chain { id })); x += 32.0 }
         if mine { knob(mut v, s, "edit", .Edit, x, 2.0, 32.0, false, "", .Do(.Edit { id })); x += 32.0 }
-        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.main_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0 })
+        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.main_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0, link: "" })
     }
 }
 

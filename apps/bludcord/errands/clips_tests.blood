@@ -82,7 +82,7 @@ test "a window left alone lets go of what played" {
 test "a message with a picture offers to copy and save it" {
     let pic = File { id: 5, name: "a.png", mime: "image/png", w: 300, h: 200, url: "https://cdn.discordapp.com/attachments/1/5/a.png?ex=1", proxy: "https://media.discordapp.net/attachments/1/5/a.png?ex=1" }
     let a = looker([pic.clone()], [])
-    a.menu_message(6000, 10.0, 10.0, .None)
+    a.menu_message(6000, 10.0, 10.0, .None, "")
     assert labels(a).contains("Copy image") && labels(a).contains("Save image")
     a.wishes.clear()
     let shot = stills(a.find_message(6000))[0].clone()
@@ -92,19 +92,40 @@ test "a message with a picture offers to copy and save it" {
     assert from.len() == 3 && from[0] == pic.url && from[1].ends_with("format=png")
     // With several, the one under the mouse; with the mouse on none, the menu asks which.
     let two = looker([pic.clone(), File { id: 6, name: "b.png", ..pic.clone() }], [])
-    two.menu_message(6000, 10.0, 10.0, .Some(1))
+    two.menu_message(6000, 10.0, 10.0, .Some(1), "")
     let which = ""
     if two.over is .Menu { items, .. } { for i in items { if i.deed is .CopyPicture(k) { which = k.name.clone() } } }
     assert which == "b.png"
-    two.menu_message(6000, 10.0, 10.0, .None)
+    two.menu_message(6000, 10.0, 10.0, .None, "")
     let ask: u64 = 0
     if two.over is .Menu { items, .. } { for i in items { if i.label == "Copy image" { if i.deed is .More(l) { ask = l.len() } } } }
     assert ask == 2
     // One without pictures offers nothing of the kind.
     let none = looker([], [])
-    none.menu_message(6000, 10.0, 10.0, .None)
+    none.menu_message(6000, 10.0, 10.0, .None, "")
     assert !labels(none).contains("Copy image")
 }
+
+test "a message's menu copies the link in it, and says which link is the message's own" {
+    let one = looker([], [])
+    let _ = one.store.touch(201, 6000) { mut m => m.text = "see https://a.example/page" }
+    one.menu_message(6000, 10.0, 10.0, .None, "")
+    assert copied_by(one, "Copy link") == "https://a.example/page"
+    assert labels(one).contains("Copy message link")
+    // With two, the one under the mouse, or else it asks.
+    let two = looker([], [])
+    let _ = two.store.touch(201, 6000) { mut m => m.text = "https://a.example/page and [that](https://b.example/a/very/long/way/down/to/it)" }
+    two.menu_message(6000, 10.0, 10.0, .None, "https://b.example/a/very/long/way/down/to/it")
+    assert copied_by(two, "Copy link") == "https://b.example/a/very/long/way/down/to/it"
+    two.menu_message(6000, 10.0, 10.0, .None, "")
+    let names: Vec<str> = []
+    if two.over is .Menu { items, .. } { for i in items { if i.label == "Copy link" { if i.deed is .More(l) { names = [x.label.clone() for x in l] } } } }
+    assert names == ["a.example/page", "b.example/a/very/long/w…"]
+    let none = looker([], [])
+    none.menu_message(6000, 10.0, 10.0, .None, "")
+    assert !labels(none).contains("Copy link")
+}
+priv fn copied_by(a: App, name: str) -> str { let out = ""; if a.over is .Menu { items, .. } { for i in items { if i.label == name { if i.deed is .Copy(x) { out = x.clone() } } } }; out }
 
 test "the menu of an opened picture closes back to the picture" {
     let a = looker([], [cat_embed()])
@@ -120,7 +141,7 @@ test "the menu of an opened picture closes back to the picture" {
     act(mut a, .Close)
     assert a.over is .None
     // A menu opened later has nothing behind it.
-    a.menu_message(6000, 10.0, 10.0, .None)
+    a.menu_message(6000, 10.0, 10.0, .None, "")
     act(mut a, .Close)
     assert a.over is .None
 }
