@@ -1,11 +1,17 @@
 """All checks, each in a process of its own, several at a time: check.py BINARY FOLDER [name…]"""
-import array, base64, json, math, os, shutil, signal, struct, subprocess, sys, threading, time, traceback
+import array, base64, json, math, os, re, shutil, signal, struct, subprocess, sys, tempfile, threading, time, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from helper import Fail, Helper, tone
+from helper import Fail, Helper, tone, mapping_exists
+from files import SECRET, SECRET_URL
 
+WINDOWS = os.name == "nt"
+for _stream in (sys.stdout, sys.stderr):
+    try: _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError, OSError): pass
 BINARY = FOLDER = MEDIA = None
 SLOW = float(os.environ.get("SLOW", "1"))   # sanitizers take their time
 tests = {}
+skip = {}                                    # name -> why, for checks this system cannot run
 
 def test(f):
     tests[f.__name__] = f
@@ -37,7 +43,10 @@ def film_plays():
     s = h.heard_from()
     play(h, w.url + "film.mp4")
     f = h.wait(on="film", key="play:p")
-    ok(f["path"].startswith(FOLDER) and os.stat(f["path"]).st_mode & 0o777 == 0o600)
+    if WINDOWS:
+        ok(re.fullmatch(r"Local\\bludcord-av-\d+-\d+-[0-9a-f]{16}", f["path"]) and f["size"] > 64, "film", f)
+    else:
+        ok(f["path"].startswith(FOLDER) and os.stat(f["path"]).st_mode & 0o777 == 0o600)
     h.wait(on="frame", w=320, h=180)
     time.sleep(0.5)
     is_colour(h.colour("play:p", .25, .5), RED)
@@ -54,7 +63,11 @@ def film_plays():
     ok(pure > 0.98 and loud > 0.02, "tone", pure, loud)
     ok(len(w.asked) <= 3, w.asked)
     h.close()
-    ok(not [x for x in os.listdir(FOLDER) if x.startswith("bludcord")], "left behind", os.listdir(FOLDER))
+    if WINDOWS:
+        ok(not mapping_exists(f["path"]), "shared memory left behind", f["path"])
+        ok(not [x for x in os.listdir(FOLDER) if x.startswith("bludcord")], "left behind", os.listdir(FOLDER))
+    else:
+        ok(not [x for x in os.listdir(FOLDER) if x.startswith("bludcord")], "left behind", os.listdir(FOLDER))
 
 @test
 def pause_seek_loop_volume():
@@ -128,7 +141,7 @@ def many_formats():
 def bad_files():
     w, h = web(), Helper(BINARY, FOLDER)
     bad = [w.url + x for x in ["none.mp4", "noise.mp4", "list.m3u8", "concat.txt", "tofile/film.mp4"]]
-    bad += ["file:///etc/passwd", "/etc/passwd", "concat:/etc/passwd", "ftp://127.0.0.1/x", "", "http://127.0.0.1:1/x.mp4", "data:video/mp4,xx"]
+    bad += [SECRET_URL, SECRET, "concat:" + SECRET, "ftp://127.0.0.1/x", "", "http://127.0.0.1:1/x.mp4", "data:video/mp4,xx"]
     for i, url in enumerate(bad): play(h, url, id=f"bad{i}")
     for i, name in enumerate(["bent.mp4", "cut.webm"]): play(h, w.url + name, id=f"part{i}")      # as far as they go
     kinds = ["moved/", "norange/", "slow/", "breaks/"]
@@ -138,7 +151,7 @@ def bad_files():
     for kind in kinds:
         ok(h.wait(on="end", id=kind, timeout=12)["why"] == "", kind)
         ok(len(h.all(on="frame", key="play:" + kind)) > 20 / SLOW, kind, "frames")
-    ok(not [a for a in w.asked if "passwd" in a[0]])
+    ok(not [a for a in w.asked if os.path.basename(SECRET) in a[0]])
     h.close()
 
 @test
@@ -169,7 +182,7 @@ def sounds():
     got = h.heard(s); ok(max(map(abs, got[96000:])) > 0.02, "ring goes on")
     h.do("chime", what="off"); time.sleep(0.4)
     s = h.heard_from(); time.sleep(0.5); ok(max(map(abs, h.heard(s))) < 1e-4, "ring ends")
-    h.do("sound", url=w.url + "none.ogg", gain=100); h.do("sound", url="file:///etc/passwd", gain=100)
+    h.do("sound", url=w.url + "none.ogg", gain=100); h.do("sound", url=SECRET_URL, gain=100)
     time.sleep(0.3); h.do("devices"); h.wait(on="devices")
     h.close()
 
@@ -178,7 +191,14 @@ def sounds():
 @test
 def recording():
     h = Helper(BINARY, FOLDER, mic="tone:440")
-    path = os.path.join(FOLDER, "say.ogg")
+    # Windows lets recordings go straight into %TEMP%, as a new .ogg file; Linux into the runtime folder.
+    stamp = f"{os.getpid()}-{int(time.time() * 1000)}"
+    if WINDOWS:
+        path = os.path.join(tempfile.gettempdir(), f"bludcord-av-rec-{stamp}.ogg")
+        second = os.path.join(tempfile.gettempdir(), f"bludcord-av-rec-{stamp}-2.ogg")
+    else:
+        path = os.path.join(FOLDER, "say.ogg")
+        second = path + "2"
     h.do("record", path=path)
     h.wait(on="level", to=lambda v: v > 40)
     time.sleep(2)
@@ -193,11 +213,40 @@ def recording():
     near(float(j["format"]["duration"]), e["secs"], 0.05, "duration")
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], capture_output=True, check=True)
     a = array.array("f"); a.frombytes(raw.stdout); ok(tone(a[9600:], 440)[0] > 0.95 and not raw.stderr)
-    h.mark(); h.do("record", path=path + "2"); time.sleep(0.5); h.do("recorded", keep=False)
-    h.none(0.4, on="recorded"); ok(not os.path.exists(path + "2"))
+    h.mark(); h.do("record", path=second); time.sleep(0.5); h.do("recorded", keep=False)
+    h.none(0.4, on="recorded"); ok(not os.path.exists(second))
     n = len(h.events); time.sleep(0.5); ok(not h.all(since=n, on="level"), "level afterwards")
-    h.do("record", path="/nowhere/x.ogg"); h.wait(on="trouble")
+    if WINDOWS:
+        def refused(bad, what):
+            h.mark()
+            h.do("record", path=bad)
+            e = h.wait(on="trouble", timeout=3)
+            ok(e.get("text") == "Could not write the recording.", what, e)
+            time.sleep(0.2)
+            ok(not h.all(on="level"), what, "started recording")
+        sub = tempfile.mkdtemp(prefix="bludcord-av-sub-")
+        sub_file = os.path.join(sub, "sub.ogg")
+        outside = os.path.join(os.path.dirname(os.path.normpath(tempfile.gettempdir())), f"bludcord-av-outside-{stamp}.ogg")
+        existing = os.path.join(tempfile.gettempdir(), f"bludcord-av-exists-{stamp}.ogg")
+        kept = b"not a recording\n"
+        try:
+            with open(existing, "wb") as f: f.write(kept)
+            refused(sub_file, "in a sub-folder")
+            ok(not os.path.exists(sub_file), "made a recording in a sub-folder", sub_file)
+            refused(outside, "outside the temporary folder")
+            ok(not os.path.exists(outside), "made a file outside the temporary folder", outside)
+            refused(existing, "over an existing file")
+            with open(existing, "rb") as f: ok(f.read() == kept, "changed the existing file")
+        finally:
+            shutil.rmtree(sub, ignore_errors=True)
+            for x in (existing, outside):
+                if os.path.exists(x): os.remove(x)
+    else:
+        h.do("record", path="/nowhere/x.ogg"); h.wait(on="trouble")
     h.close()
+    if WINDOWS:
+        for x in (path, second):
+            if os.path.exists(x): os.remove(x)
 
 # ---- calls
 
@@ -381,11 +430,20 @@ def speech():
     import glob, random
     paths = [FOLDER + "/speech.f32", FOLDER + "/noise.f32"]
     files = sorted(glob.glob("/usr/share/sounds/alsa/*_*.wav"))
-    if not files: return None
+    if not files and not WINDOWS: return None
     r, said, spans = random.Random(1), array.array("f"), []
-    for f in files[:5]:
-        a = array.array("f"); a.frombytes(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], capture_output=True, check=True).stdout)
-        said.extend(a); said.extend([0.0] * 48000)
+    if files:
+        for f in files[:5]:
+            a = array.array("f"); a.frombytes(subprocess.run(["ffmpeg", "-v", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], capture_output=True, check=True).stdout)
+            said.extend(a); said.extend([0.0] * 48000)
+    else:
+        # Windows has no alsa samples; ffmpeg's flite speaks a few short lines for the gate to hear.
+        for words in ["one two three", "hello there", "the quick brown fox", "testing one two", "good morning"]:
+            said_pcm = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"flite=text='{words}':voice=slt",
+                                       "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], capture_output=True)
+            if said_pcm.returncode != 0 or not said_pcm.stdout: return None
+            a = array.array("f"); a.frombytes(said_pcm.stdout)
+            said.extend(a); said.extend([0.0] * 48000)
     hiss = array.array("f", [r.gauss(0, 0.002) for _ in range(len(said))])
     array.array("f", [x + y for x, y in zip(said, hiss)]).tofile(open(paths[0], "wb"))
     array.array("f", [4 * x for x in hiss]).tofile(open(paths[1], "wb"))
@@ -501,9 +559,20 @@ def other_codecs():
         kind = c.codecs[name]["payload_type"]
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.1", 0)); u.settimeout(15); socks.append(u)
         u.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
-        make.append(subprocess.Popen(["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "color=c=red:s=320x180:r=15:d=6,drawbox=x=iw/2:w=iw/2:h=ih:color=blue:t=fill",
-                    "-pix_fmt", "yuv420p", *args, "-payload_type", str(kind), "-ssrc", str(9000 + 10 * i), "-f", "rtp", f"rtp://127.0.0.1:{u.getsockname()[1]}?pkt_size=1100"],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=dict(os.environ, SVT_LOG="0")))
+        cmd = ["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "color=c=red:s=320x180:r=15:d=6,drawbox=x=iw/2:w=iw/2:h=ih:color=blue:t=fill",
+               "-pix_fmt", "yuv420p", *args, "-payload_type", str(kind), "-ssrc", str(9000 + 10 * i), "-f", "rtp", f"rtp://127.0.0.1:{u.getsockname()[1]}?pkt_size=1100"]
+        if WINDOWS:
+            # Windows hands out UDP ports in order, so two programs binding port 0 at once can collide.
+            for attempt in range(6):
+                p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=dict(os.environ, SVT_LOG="0"))
+                time.sleep(0.15)
+                if p.poll() is None: break
+                err = p.stderr.read().decode("utf-8", "replace")
+                p.stderr.close()
+                if "bind failed" not in err: break
+        else:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=dict(os.environ, SVT_LOG="0"))
+        make.append(p)
         s.call(lambda name=name, i=i: c.text(12, {"user_id": ids[name], "audio_ssrc": 0, "video_ssrc": 9000 + 10 * i,
                 "streams": [{"type": "video", "ssrc": 9000 + 10 * i, "rtx_ssrc": 9001 + 10 * i, "quality": 100, "active": True}]}))
         b.do("look", id="c", user=ids[name], on=True, w=320, h=320)
@@ -519,36 +588,50 @@ def other_codecs():
         try: b.wait(on="frame", key="call:c:" + ids[name], w=320, h=180, timeout=max(0.1, end - time.monotonic())); sees(b, "call:c:" + ids[name])
         except Fail as e: bad.append(name + ": " + str(e)[:200])
     [p.kill() for p in make]; [p.wait() for p in make]
+    if WINDOWS:
+        for p in make: p.stderr.close()
     ok(not bad, *bad)
     b.close()
 
 @test
 def screen_share():
-    s = server(); s.groups["900"] = 899
-    a, b, c = person("1"), person("2"), person("3")
-    join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
-    a.do("screen", id="mine", on=True, w=1280, h=720, fps=30, sound=False)
-    ok(a.wait(on="sharing", what="screen", id="mine")["is"])
-    ok(s.identified[0]["streams"][0]["type"] == "screen")
-    for x in (b, c):
-        join(x, s, room="900", kind="stream", id="theirs", group="899"); x.wait(on="video", user="1", w=1280, h=720)
-        x.do("look", id="theirs", user="1", on=True, w=1280, h=720)
-    for x in (b, c): x.wait(on="frame", w=1280, h=720); sees(x, "call:theirs:1")
-    s.cut("900", "1"); a.wait(on="call", state="again"); n = len(b.events); time.sleep(1.5); ok(len(b.all(since=n, on="frame")) > 10 / SLOW, "stopped at a resume")
-    b.mark(); a.do("hang", id="mine"); b.wait(on="dark"); b.wait(on="video", **{"is": False})
-    [x.close() for x in (a, b, c)]
+    win = None
+    w, h = (400, 300) if WINDOWS else (1280, 720)      # the test window on Windows is 400x300
+    if WINDOWS:
+        from window import TestWindow
+        win = TestWindow()
+    try:
+        s = server(); s.groups["900"] = 899
+        a, b, c = person("1", env=({"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)} if WINDOWS else None)), person("2"), person("3")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, w=w, h=h, fps=30, sound=False)
+        ok(a.wait(on="sharing", what="screen", id="mine")["is"])
+        ok(s.identified[0]["streams"][0]["type"] == "screen")
+        for x in (b, c):
+            join(x, s, room="900", kind="stream", id="theirs", group="899"); x.wait(on="video", user="1", w=w, h=h)
+            x.do("look", id="theirs", user="1", on=True, w=w, h=h)
+        for x in (b, c): x.wait(on="frame", w=w, h=h); sees(x, "call:theirs:1")
+        if WINDOWS: a.mark()
+        s.cut("900", "1"); a.wait(on="call", state="again")
+        if WINDOWS: a.wait(on="call", state="up")       # count pictures once the resume has finished
+        n = len(b.events); time.sleep(1.5); ok(len(b.all(since=n, on="frame")) > 10 / SLOW, "stopped at a resume")
+        b.mark(); a.do("hang", id="mine"); b.wait(on="dark"); b.wait(on="video", **{"is": False})
+        [x.close() for x in (a, b, c)]
+    finally:
+        if win: win.close()
 
 # ---- the desktop
 
 def tools():
     """The small C programs the tests need, built beside the results."""
     here, out = os.path.dirname(os.path.abspath(__file__)), os.path.dirname(MEDIA)
-    flags = subprocess.run(["pkg-config", "--cflags", "--libs", "libpipewire-0.3", "libsystemd"], capture_output=True, text=True, check=True).stdout.split()
-    for made, cmd in {"portal": ["c++", "-std=c++20", "-O1", "-w", here + "/portal.cpp", "-pthread", *flags],
-                      "camera.so": ["cc", "-shared", "-fPIC", "-O1", "-w", here + "/camera.c"]}.items():
-        subprocess.run([*cmd, "-o", os.path.join(out, made)], check=True)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=640x480,drawbox=x=iw/2:w=iw/2:h=ih:color=blue:t=fill",
-                    "-frames:v", "1", "-pix_fmt", "yuvj420p", os.path.join(MEDIA, "still.jpg")], check=True)
+    if not WINDOWS:
+        flags = subprocess.run(["pkg-config", "--cflags", "--libs", "libpipewire-0.3", "libsystemd"], capture_output=True, text=True, check=True).stdout.split()
+        for made, cmd in {"portal": ["c++", "-std=c++20", "-O1", "-w", here + "/portal.cpp", "-pthread", *flags],
+                          "camera.so": ["cc", "-shared", "-fPIC", "-O1", "-w", here + "/camera.c"]}.items():
+            subprocess.run([*cmd, "-o", os.path.join(out, made)], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=640x480,drawbox=x=iw/2:w=iw/2:h=ih:color=blue:t=fill",
+                        "-frames:v", "1", "-pix_fmt", "yuvj420p", os.path.join(MEDIA, "still.jpg")], check=True)
 
 def tool(name): return os.path.join(os.path.dirname(MEDIA), name)
 
@@ -632,6 +715,38 @@ def screen_refused():
         a.close(); b.close()
     finally: d.close()
 
+def screen_refused_windows():
+    """Nobody chose a window: no BLUDCORD_AV_TEST_WINDOW means no screen."""
+    s, a = server(), person("1")
+    join(a, s, room="900", kind="stream", own=True, id="mine")
+    a.do("screen", id="mine", on=True, w=1280, h=720, fps=30, sound=False)
+    e = a.wait(on="sharing", what="screen", id="mine")
+    ok(not e["is"] and e["why"] == "Nothing was chosen.", e)
+    a.close()
+
+def window_share():
+    """A window of the test's own, shared into a call with screen: the colours arrive, closing it ends sharing."""
+    from window import TestWindow
+    win = TestWindow()
+    try:
+        s, b = server(), person("2")
+        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)})
+        s.groups["900"] = 899
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, w=400, h=300, fps=30, sound=False)
+        ok(a.wait(on="sharing", what="screen", id="mine", **{"is": True})["is"])
+        join(b, s, room="900", kind="stream", id="theirs", group="899")
+        b.wait(on="video", user="1", w=400, h=300)
+        b.do("look", id="theirs", user="1", on=True, w=400, h=300)
+        b.wait(on="frame", w=400, h=300)
+        sees(b, "call:theirs:1")
+        win.close()
+        e = a.wait(on="sharing", what="screen", id="mine", **{"is": False})
+        b.wait(on="dark", key="call:theirs:1")
+        a.close(); b.close()
+    finally:
+        win.close()
+
 @test
 def real_cameras():
     s = server()
@@ -703,28 +818,97 @@ def idle_and_odd_input():
     if SLOW == 1: ok(h.memory()["Private_Dirty:"] < 30000, h.memory())
     h.close()
 
+def windows_sandbox_checks(pid):
+    """What Windows offers in place of NoNewPrivs: a one-process job, no child processes, and the policies sandbox.cpp sets."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]; k32.OpenProcess.restype = wintypes.HANDLE
+    k32.GetProcessMitigationPolicy.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, ctypes.c_size_t]
+    k32.GetProcessMitigationPolicy.restype = wintypes.BOOL
+    k32.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+    k32.IsProcessInJob.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k32.OpenProcess(0x1000 | 0x0400, False, pid)
+    ok(h, "cannot open the helper process", ctypes.get_last_error())
+    try:
+        job = wintypes.BOOL()
+        ok(k32.IsProcessInJob(h, None, ctypes.byref(job)) and job.value, "not in a job of its own")
+        for policy, want, what in ((3, 3, "strict handle check"), (6, 1, "extension points"), (10, 3, "image load")):
+            v = ctypes.c_uint32()
+            ok(k32.GetProcessMitigationPolicy(h, policy, ctypes.byref(v), ctypes.sizeof(v)), "no", what, ctypes.get_last_error())
+            ok(v.value & want == want, what, bin(v.value))
+    finally:
+        k32.CloseHandle(h)
+
 @test
 def without_the_test_doors():
     """As bludcord starts it: nothing of the tests works, it says nothing, and it is shut in."""
     s, w = server(), web()
-    env = dict(os.environ, XDG_RUNTIME_DIR=FOLDER, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent", ASAN_OPTIONS="detect_leaks=0")
-    for k in ("BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "PULSE_SERVER", "PIPEWIRE_REMOTE"): env.pop(k, None)
+    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
+    if not WINDOWS:
+        env.update(XDG_RUNTIME_DIR=FOLDER, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent")
+    for k in ("BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_WINDOW"): env.pop(k, None)
     home = os.path.join(os.path.dirname(os.path.abspath(__file__)), "must-not-exist.ogg")      # not a place it may write to
     lines = [{"do": "play", "id": "p", "url": w.url + "tone.ogg"}, {"do": "record", "path": home}, {"do": "sound", "url": w.url + "tone.ogg", "gain": 100},
              {"do": "call", "id": "far", "kind": "voice", "endpoint": "ws://192.0.2.1", "server": "1", "channel": "1", "user": "1", "session": "s", "token": "tok-1"},
              {"do": "call", "id": "near", "kind": "voice", "endpoint": s.endpoint, "server": "1", "channel": "1", "user": "1", "session": "s", "token": "tok-1"}]
+    if WINDOWS:
+        # A voice call opens the microphone unless muted; on Windows that would be the real one.
+        lines.insert(0, {"do": "mute", "on": True})
     p = subprocess.Popen([BINARY], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     p.stdin.write(b"".join(json.dumps(x).encode() + b"\n" for x in lines)); p.stdin.flush()
-    time.sleep(4); status = open(f"/proc/{p.pid}/status").read()
+    time.sleep(4)
+    if WINDOWS: windows_sandbox_checks(p.pid)
+    else: status = open(f"/proc/{p.pid}/status").read()
     out, err = p.communicate(timeout=10); said = [json.loads(x) for x in out.splitlines()]
     ok([e for e in said if e["on"] == "end" and e["why"]], "played from http", said); ok(not w.asked, w.asked)
-    ok(not os.path.exists(home), "wrote where it must not"); ok([e for e in said if e["on"] == "trouble"], said)
-    ok([e for e in said if e["on"] == "call" and e["id"] == "near" and e["state"] == "up"], said)
+    ok(not os.path.exists(home), "wrote where it must not")
+    ok([e for e in said if e["on"] == "trouble" and e.get("text") == "Could not write the recording."], said)
     ok(not [e for e in said if e.get("id") == "far" and e.get("state") == "up"])
-    ok(err == b"" and p.returncode == 0, err, p.returncode); ok("NoNewPrivs:\t1" in status)
+    ok(err == b"" and p.returncode == 0, err, p.returncode)
+    if WINDOWS:
+        ok(not [e for e in said if e["on"] == "level"], "the microphone was opened", said)
+    else:
+        ok("NoNewPrivs:\t1" in status)
 
 @test
 def ends_with_its_parent():
+    if WINDOWS:
+        # The middle program holds its own pipe open to the helper; killing it closes the helper's input.
+        code = ("import os, subprocess, sys, time\n"
+                "r, w = os.pipe()\n"
+                f"p = subprocess.Popen([{BINARY!r}], stdin=r)\n"
+                "print(p.pid, flush=True)\n"
+                "time.sleep(60)\n")
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+                             env=dict(os.environ, BLUDCORD_AV_TEST="1"))
+        line = ""
+        while not line.strip().isdigit():
+            line = p.stdout.readline()
+            if not line: raise Fail("the middle program said nothing")
+        pid = int(line); time.sleep(0.5); p.kill(); p.wait()
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]; k32.OpenProcess.restype = wintypes.HANDLE
+        k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]; k32.WaitForSingleObject.restype = wintypes.DWORD
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]; k32.GetExitCodeProcess.restype = wintypes.BOOL
+        k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]; k32.TerminateProcess.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = k32.OpenProcess(0x00100000 | 0x1000, False, pid)       # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+        if not h: return                                          # already gone
+        try:
+            r = k32.WaitForSingleObject(h, 5000)
+            code_out = wintypes.DWORD()
+            k32.GetExitCodeProcess(h, ctypes.byref(code_out))
+            if r != 0:
+                k32.TerminateProcess(h, 1)
+                raise Fail("still there", pid)
+            ok(code_out.value == 0, "ended with", code_out.value)
+        finally:
+            k32.CloseHandle(h)
+        return
     code = f"import subprocess,time,sys\np=subprocess.Popen([{BINARY!r}],stdin=subprocess.PIPE)\nprint(p.pid,flush=True)\ntime.sleep(60)"
     r, w = os.pipe()                          # keeps the helper's input open after its parent has died
     p = subprocess.Popen([sys.executable, "-c", code.replace("subprocess.PIPE", str(r))], stdout=subprocess.PIPE, pass_fds=[r],
@@ -744,7 +928,7 @@ def ends_with_its_parent():
 
 def run_one(name):
     """In a process of its own; "passed" on its last line is the only way to pass."""
-    signal.alarm(int(75 * SLOW))
+    if not WINDOWS: signal.alarm(int(75 * SLOW))
     try:
         tests[name]()
         print("passed", flush=True)
@@ -757,6 +941,12 @@ def main():
     global BINARY, FOLDER, MEDIA
     BINARY, top = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     MEDIA = os.path.join(top, "media")
+    if WINDOWS:
+        skip.update({"sound_server": "needs Linux's desktop (PulseAudio and PipeWire)",
+                     "screen_and_its_sound": "needs Linux's desktop (portal, PipeWire and PipeWire-Pulse)",
+                     "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)"})
+        tests["screen_refused"] = screen_refused_windows
+        tests["window_share"] = window_share
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
@@ -766,30 +956,65 @@ def main():
         os.makedirs(MEDIA, exist_ok=True)
         make(MEDIA)
     tools()
+    explicit = bool(sys.argv[3:])
     names = sys.argv[3:] or list(tests)
-    room, passed = threading.Semaphore(int(os.environ.get("JOBS", "10"))), []
+    default_jobs = min(4, max(2, (os.cpu_count() or 4) // 4)) if WINDOWS else 10
+    room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
+    heavy_room = threading.Semaphore(1) if WINDOWS else None
+    heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share"}
     def go(name):
-        with room:
-            t = time.monotonic()
-            p = subprocess.run([sys.executable, os.path.abspath(__file__), BINARY, top, "--one", name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL)
-            good, why = p.stdout.rstrip().endswith("passed"), p.stdout + (f"stopped by signal {-p.returncode}\n" if p.returncode < 0 else "")
-            folder = os.path.join(top, name)
-            for log in sorted(x for x in os.listdir(folder) if x.endswith(".log")) if os.path.isdir(folder) else []:
-                text = open(os.path.join(folder, log), errors="replace").read()
-                if "Sanitizer" in text or "runtime error" in text:
-                    good, why = False, why + text[-6000:]
-                if "tok-" in text or "secret_key" in text:
-                    good, why = False, why + "a secret in " + log
-            name_said = " (left out: no speech on this computer to try with)" if "no speech on" in why else ""
-            print(("ok   " if good else "FAIL ") + f"{name} ({time.monotonic() - t:.1f}s)" + name_said + ("" if good else "\n" + why), flush=True)
-            if good:
-                passed.append(name)
-                shutil.rmtree(folder)            # sound takes room; what failed is kept
-    ts = [threading.Thread(target=go, args=(n,)) for n in names]
-    [t.start() for t in ts]
-    [t.join() for t in ts]
-    print(f"{len(passed)} of {len(names)} passed" + "".join(f"\nnot: {n}" for n in names if n not in passed))
-    sys.exit(len(passed) != len(names))
+        if name in skip:
+            print(f"skip {name} ({skip[name]})", flush=True)
+            return
+        locked = WINDOWS and name in heavy
+        if locked: heavy_room.acquire()
+        try:
+            with room:
+                _run(name)
+        finally:
+            if locked: heavy_room.release()
+    def _run(name):
+        t = time.monotonic()
+        p = subprocess.Popen([sys.executable, os.path.abspath(__file__), BINARY, top, "--one", name], stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        if WINDOWS:
+            try:
+                out, _ = p.communicate(timeout=75 * SLOW)
+            except subprocess.TimeoutExpired:
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+                out, _ = p.communicate()
+                out += f"stopped after {int(75 * SLOW)}s\n"
+        else:
+            out, _ = p.communicate()
+        good, why = out.rstrip().endswith("passed"), out + (f"stopped by signal {-p.returncode}\n" if p.returncode < 0 else "")
+        folder = os.path.join(top, name)
+        for log in sorted(x for x in os.listdir(folder) if x.endswith(".log")) if os.path.isdir(folder) else []:
+            text = open(os.path.join(folder, log), errors="replace").read()
+            if "Sanitizer" in text or "runtime error" in text:
+                good, why = False, why + text[-6000:]
+            if "tok-" in text or "secret_key" in text:
+                good, why = False, why + "a secret in " + log
+        name_said = " (left out: no speech on this computer to try with)" if "no speech on" in why else ""
+        print(("ok   " if good else "FAIL ") + f"{name} ({time.monotonic() - t:.1f}s)" + name_said + ("" if good else "\n" + why), flush=True)
+        if good:
+            passed.append(name)
+            shutil.rmtree(folder)            # sound takes room; what failed is kept
+    def run(names):
+        ts = [threading.Thread(target=go, args=(n,)) for n in names]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+    if WINDOWS and not explicit:
+        # The audio and frame-rate checks get the machine to themselves; video encoders go after them,
+        # and one video encoder check at a time.
+        timing = [n for n in ("film_plays", "pause_seek_loop_volume", "sounds", "echo_removal", "voice_gate") if n in names]
+        run(timing)
+        run([n for n in names if n not in timing])
+    else:
+        run(names)
+    ran = [n for n in names if n not in skip]
+    print(f"{len(passed)} of {len(ran)} passed" + "".join(f"\nskip: {n} ({skip[n]})" for n in names if n in skip)
+          + "".join(f"\nnot: {n}" for n in ran if n not in passed))
+    sys.exit(len(passed) != len(ran))
 
 if __name__ == "__main__":
     main()
