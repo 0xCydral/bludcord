@@ -137,6 +137,7 @@ else speaks meanwhile. The bell says whether they are pinged. Escape closes the 
 | Up | edit your last message |
 | Shift+Enter | new line |
 | Ctrl+Shift+M, Ctrl+Shift+D | in a call: mute; hear nothing |
+| wheel, Ctrl++, Ctrl+-, Ctrl+0 | on a shared screen or a camera: nearer, farther, fitted; a click gives it the stage, two the window |
 | Space, Left, Right | in a film: pause, five seconds back or on |
 | Ctrl+B, Ctrl+I, Ctrl+U | bold, italic, underlined; Ctrl+U in an empty box picks files, as does a double click on the plus |
 

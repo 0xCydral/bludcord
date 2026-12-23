@@ -7,6 +7,9 @@ What people who use bludcord will notice, newest first.
 - Calls: everybody sits in the light of their own picture, large and sharp, and blood rises in the place of whoever speaks. A
   full call keeps everybody's name, and a camera or a shared screen is given the room. Settings, profiles, the switcher and forms are
   laid out anew.
+- Shared screens and cameras can be looked at closer: the wheel zooms to what is under the mouse, up to four times, pulling moves
+  the picture, Ctrl + and Ctrl - and Ctrl 0 do it by keys. A click gives it the stage, two clicks the whole window, Escape goes
+  back a step. A finer picture is fetched for it when there is one.
 - Signing in: the code for the phone stands on the first page from the start, beside the way through the browser.
 - Windows: calls with camera, screen sharing (with its sound) and end-to-end encryption, the soundboard, voice messages,
   and films and sounds in the window, through `bludcord-av.exe` beside `bludcord.exe`. It needs Windows 10 1903 or newer,

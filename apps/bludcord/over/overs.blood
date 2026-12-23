@@ -24,6 +24,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
             .Card { user, x, y } => draw_card(a, s, mut v, user, x, y)
             .View { shots, at } => draw_view(a, s, mut v, shots, at)
             .Film => draw_film(a, s, mut v)
+            .Wide => draw_wide(a, s, mut v)
             .Settings => draw_settings(a, s, mut v)
             .Ask { title, text, yes, then } => draw_ask(a, s, mut v, title, text, yes, then)
             .Form => draw_form(a, s, mut v)

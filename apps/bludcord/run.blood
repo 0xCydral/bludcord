@@ -147,6 +147,7 @@ priv fn App.beat(a: App) -> i64 {
     if lively && a.focused { return FRAME * 2 }
     if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
     if a.ooze.moving && a.focused { return FRAME * a.ooze.pace() }
+    if a.lens_beat() is .Some(ns) { return std.num.min(ns, 500_000_000) }
     if a.react_due != 0 { return 60_000_000 }
     if (a.box_on || a.chain.desk.on) && a.focused && a.caret_blinks() { return 265_000_000 }
     // Something is asked for as soon as the typing pauses.
@@ -389,6 +390,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                                 let now = was
                                 let _ = r.with_window(FAR) { mut win => now = win.replace_image(was, paper, w, h) }
                                 a.canvases[i].image = now
+                                // Whoever looked at every pixel of a large screen and is done with that gives the room back.
+                                if a.canvases[i].w.to_u64() * a.canvases[i].h.to_u64() > w * h * 3 { trim_at = a.tick + 1_000_000_000 }
                                 a.canvases[i].w = w.to_u32()
                                 a.canvases[i].h = h.to_u32()
                                 break
@@ -501,7 +504,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 .Shot(path) => { let _ = r.with_window(FAR) { mut win => let _ = win.screenshot(path) } }
                 .Post(list) => for (kind, mods, x, y) in list { let _ = r.with_window(FAR) { mut win => let _ = win.post_event(kind, mods, x, y) } }
                 .Shape(line) => {
-                    let got = match shape { .Pointer => "hand", .Text => "text", _ => "arrow" }
+                    let got = match shape { .Pointer => "hand", .Text => "text", .Move => "move", _ => "arrow" }
                     if line.split_whitespace()[1] != got { amiss = true; std.sys.Stdio.eprintln("the mouse is a $got: $line") }
                 }
                 .Say(text) => std.sys.Stdio.write_out("$text\n") catch { _ => {} }
@@ -581,7 +584,7 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
 enum Move { None, Shot(str), Shape(str), Post(Vec<(u32, u32, i32, i32)>), Say(str), End, Lost(str) }
 
 /// A script of what a user would do, one line each: `wait 300`, `move 10 20`, `click 10 20`,
-/// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `shape hand` (or `text`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
+/// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `shape hand` (or `text`, `move`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
 /// `shot /tmp/a.png`; and `pick Reply`, which clicks what is called that in an open menu, list or
 /// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it; `rest 5000` leaves the program alone as a window would, and says how often it was drawn. Used with a window that is never shown.
 const RIGHT_BUTTON: u32 = 1 << 16

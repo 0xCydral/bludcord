@@ -2041,6 +2041,7 @@ uint64_t ui_win_set_cursor(uint64_t host, uint32_t cursor) {
         case UI_WIN_CURSOR_HAND:        idc = IDC_HAND; break;
         case UI_WIN_CURSOR_SIZE_WE:     idc = IDC_SIZEWE; break;
         case UI_WIN_CURSOR_SIZE_NS:     idc = IDC_SIZENS; break;
+        case UI_WIN_CURSOR_SIZE_ALL:    idc = IDC_SIZEALL; break;
         case UI_WIN_CURSOR_WAIT:        idc = IDC_WAIT; break;
         case UI_WIN_CURSOR_CROSS:       idc = IDC_CROSS; break;
         case UI_WIN_CURSOR_NOT_ALLOWED: idc = IDC_NO; break;
@@ -2491,6 +2492,7 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
         case UI_CURSOR_TEXT:      win_kind = UI_WIN_CURSOR_IBEAM; break;
         case UI_CURSOR_RESIZE_EW: win_kind = UI_WIN_CURSOR_SIZE_WE; break;
         case UI_CURSOR_RESIZE_NS: win_kind = UI_WIN_CURSOR_SIZE_NS; break;
+        case UI_CURSOR_MOVE:      win_kind = UI_WIN_CURSOR_SIZE_ALL; break;
         default:                  return 0uLL;
     }
     return ui_win_set_cursor(host, win_kind);

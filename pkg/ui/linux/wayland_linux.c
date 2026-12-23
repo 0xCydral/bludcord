@@ -505,6 +505,7 @@ static bool apply_cursor(LinuxShell *s, uint32_t kind) {
         [UI_CURSOR_TEXT]      = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT,
         [UI_CURSOR_RESIZE_EW] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE,
         [UI_CURSOR_RESIZE_NS] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE,
+        [UI_CURSOR_MOVE]      = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ALL_SCROLL,
     };
     if (!s->cur_mgr || !s->wl_ptr || !s->ptr_inside) return true;
     if (!s->cur_dev) {

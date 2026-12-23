@@ -1473,7 +1473,7 @@ static xcb_cursor_t x11_load_cursor(LinuxShell *s, uint32_t kind) {
     static const struct { const char *name; uint16_t glyph; } shapes[] = {
         [UI_CURSOR_DEFAULT] = { "left_ptr", 68 },         [UI_CURSOR_POINTER] = { "hand2", 60 },
         [UI_CURSOR_TEXT] = { "xterm", 152 },              [UI_CURSOR_RESIZE_EW] = { "sb_h_double_arrow", 108 },
-        [UI_CURSOR_RESIZE_NS] = { "sb_v_double_arrow", 116 },
+        [UI_CURSOR_RESIZE_NS] = { "sb_v_double_arrow", 116 }, [UI_CURSOR_MOVE] = { "fleur", 52 },
     };
     xcb_cursor_t found = XCB_CURSOR_NONE;
     void        *lib = dlopen("libxcb-cursor.so.0", RTLD_LAZY | RTLD_LOCAL);
@@ -1501,7 +1501,7 @@ static xcb_cursor_t x11_load_cursor(LinuxShell *s, uint32_t kind) {
 }
 
 UI_LINUX_INTERNAL uint64_t x11_set_cursor(LinuxShell *s, uint32_t kind) {
-    if (!s->xcb || !s->xwin || kind > UI_CURSOR_RESIZE_NS) return 0uLL;
+    if (!s->xcb || !s->xwin || kind > UI_CURSOR_MOVE) return 0uLL;
     if (!s->x11_cursors[kind]) s->x11_cursors[kind] = x11_load_cursor(s, kind);
     xcb_change_window_attributes(s->xcb, s->xwin, XCB_CW_CURSOR, &s->x11_cursors[kind]);
     xcb_flush(s->xcb);

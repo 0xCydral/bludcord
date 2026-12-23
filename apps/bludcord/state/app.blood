@@ -152,6 +152,8 @@ pub enum Over {
     Shelf
     /// The film of `App.reel`.
     Film
+    /// The picture under `App.lens`, over the whole window.
+    Wide
 }
 
 pub enum Msg {
@@ -251,6 +253,7 @@ pub enum Msg {
     Narrow(str)
     InCall(CallDo)
     Film(FilmDo)
+    Lens(LensDo)
     /// Ends a voice message, to send it or not.
     Spoken { send: bool }
 }
@@ -504,6 +507,14 @@ pub struct App {
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
     pub stage_big: bool = false
+    /// Whether the people stand beside the full stage, which has the room for itself unless asked.
+    pub stage_people: bool = false
+    /// The moving picture that is looked at closer, and how large each was sent.
+    pub lens: Lens = Lens {}
+    pub sent: Vec<(str, u32, u32)> = []
+    /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
+    pub trues: Vec<(str, u32)> = []
+    pub looked: u64 = 0
     pub offer_key: str = ""
     pub offer_nonce: str = ""
     /// The commands of bots, by server or conversation.
@@ -603,10 +614,13 @@ pub fn App.forum_h(a: App) -> f32 { if a.store.can_send(a.open) { a.log_h } else
 pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Forum } else { false } }
 
 /// The panel on the right that is really there: private talks between two have no list of people.
+/// Whether the call has the page for itself.
+pub fn App.full_stage(a: App) -> bool { a.stage_big && a.in_call(a.open) }
+
 pub fn App.panel_now(a: App) -> Panel {
     if a.open == 0 || a.is_forum() { return .None }
     if a.panel is .People {
-        if !a.prefs.people || a.is_narrow() { return .None }
+        if !(if a.full_stage() { a.stage_people } else { a.prefs.people }) || a.is_narrow() { return .None }
         if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm { return .None } }
     }
     a.panel

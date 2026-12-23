@@ -23,6 +23,17 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
     if a.over is .None { draw_keys(a, mut v) }
 }
 
+/// Nearer, farther, fitted. The plus is a key of its own on some keyboards, and Shift with another on most.
+priv fn lens_keys(mut v: ui.View<Msg>) {
+    for shift in [false, true] {
+        let m = ui.Mods { cmd: true, shift }
+        v.key(.Char { ch: '+' }, m, .Lens(.Step(1)))
+        v.key(.Char { ch: '=' }, m, .Lens(.Step(1)))
+        v.key(.Char { ch: '-' }, m, .Lens(.Step(-1)))
+        v.key(.Char { ch: '0' }, m, .Lens(.Fit))
+    }
+}
+
 /// Keys that work while the box for writing does not have them.
 pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     v.key(.Escape, ui.Mods {}, .Close)
@@ -54,6 +65,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
             v.key(.Up, ui.Mods {}, .ShelfKey { by: -1 })
             v.key(.Enter, ui.Mods {}, if a.shelf.most > 0 && a.shelf.query == "" && a.shelf.picked.len() > 0 { .TakeShelf } else { .ShelfGo })
         }
+        .Wide => lens_keys(mut v)
         .Film => {
             v.key(.Space, ui.Mods {}, .Film(.Toggle))
             v.key(.Left, ui.Mods {}, .Film(.Step(-5.0)))
@@ -65,6 +77,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
             else if a.emoji_hits.len() > 0 { v.key(.Enter, ui.Mods {}, .TakeEmoji { n: 0, stay: false }); v.key(.Enter, ui.Mods { shift: true }, .TakeEmoji { n: 0, stay: true }) }
         }
         .None => {
+            if a.lens_ready() is .Some(_) { lens_keys(mut v) }
             if a.panel is .Find {
                 v.key(.Enter, ui.Mods {}, .FindGo)
                 if a.find_hints.len() > 0 {

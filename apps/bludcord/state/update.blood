@@ -416,6 +416,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
+            a.lens_turn()
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
         }
         .Pet(what) => a.pet.touch(what)
@@ -436,6 +437,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .More { id, x, y } => a.menu_message(id, x, y, .None)
         .InCall(what) => a.call_do(what)
         .Film(what) => a.film_do(what)
+        .Lens(what) => a.lens_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
         .Do(d) => {
             // The picture is looked at again after what was done with it.
@@ -562,10 +564,11 @@ pub fn App.hide_to_tray(mut a: App) {
 /// Only web addresses are handed to the desktop; anything else could start a program.
 pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.clone())) } }
 
-priv fn App.close_top(mut a: App) {
+pub fn App.close_top(mut a: App) {
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
+    if a.lens_back() { return }
     if a.hints.len() > 0 { if a.edit.hint() is .Some(h) { a.hint_off = "${h.1}" }; a.hints.clear(); return }
     if a.grab is .Some(_) { a.grab = .None; return }
     if a.editing != 0 { a.stop_edit(); return }
@@ -590,6 +593,7 @@ priv fn App.toggle_panel(mut a: App, p: Panel) {
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
     }
     if p is .People {
+        if a.panel is .People && a.full_stage() { a.stage_people = !a.stage_people; return }
         if a.panel is .People { a.prefs.people = !a.prefs.people } else { a.panel = .People; a.prefs.people = true }
         a.wish(.Save)
         return
@@ -939,6 +943,9 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
             'm' | 'M' if m.shift => { a.call_do(.Mic); true }
             'd' | 'D' if m.shift => { a.call_do(.Ears); true }
             ',' => { a.over = .Settings; true }
+            '+' | '=' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(1)); true }
+            '-' | '_' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(-1)); true }
+            '0' if a.lens_ready() is .Some(_) => { a.lens_do(.Fit); true }
             _ => false
         }
         _ => false

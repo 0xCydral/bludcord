@@ -185,7 +185,7 @@ typedef struct LinuxShell {
     xcb_window_t      xroot;
     uint16_t          xscr_w, xscr_h;
     xcb_atom_t        wm_protocols, wm_delete, net_state, net_full, net_above, net_workarea;
-    uint32_t          x11_cursors[5];
+    uint32_t          x11_cursors[6];
     uint32_t          x11_last_rel_time;
     uint8_t           x11_last_rel_detail;
     bool              x11_has_rel;

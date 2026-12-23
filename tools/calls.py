@@ -80,7 +80,7 @@ class Run:
         self.name, self.checks = name, []
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name == "screens" else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom") else None
         os.makedirs(os.path.join(self.home, "config", "bludcord"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
         self.heard = os.path.join(self.home, "heard.f32")
@@ -362,6 +362,107 @@ def screens():
     """, told).go(during)
 
 
+def zoom():
+    """Someone's screen is looked at closer: by the wheel, pulled along, fitted again, alone on the stage and over the window."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, w=1280, h=720, fps=30, sound=False)
+
+        def wish():
+            """How many pixels the program's helper wants of the shared screen."""
+            c = r.voice.rooms["900"].conns.get(ME) if "900" in r.voice.rooms else None
+            return max((c.wants.get("pixelCounts") or {"": 0}).values(), default=0) if c else 0
+        all_there, few = 1280 * 720, 480 * 270
+        r.check("asks for a small picture first", until(lambda: 0 < wish() <= few, 15), wish())
+        r.check("asks for all there is once it is near", until(lambda: wish() >= all_there * 0.95, 10), wish())
+        r.check("and for few again when it is fitted", until(lambda: 0 < wish() <= few, 10), wish())
+        r.check("for more when it has the window", until(lambda: wish() >= all_there * 0.8, 10), wish())
+        r.weigh("a screen over the whole window")
+
+    r = Run("zoom", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 180
+        wait 200
+        pick Join the call
+        wait 2500
+        click 884 181
+        wait 2500
+        shot 1.png
+        wheel 560 170 -150
+        wheel 560 170 -150
+        wheel 560 170 -150
+        wheel 560 170 -150
+        wheel 560 170 -150
+        shape move
+        wait 1000
+        shot 2.png
+        down 800 170
+        move 500 170
+        up 500 170
+        down 800 170
+        move 500 170
+        up 500 170
+        down 800 170
+        move 500 170
+        up 500 170
+        down 800 170
+        move 500 170
+        up 500 170
+        down 800 170
+        move 500 170
+        up 500 170
+        down 800 170
+        move 500 170
+        up 500 170
+        down 800 170
+        move 500 170
+        up 500 170
+        wait 300
+        shot 3.png
+        key ctrl+0
+        wait 1500
+        shot 4.png
+        click 660 170
+        wait 900
+        shot 5.png
+        click 660 300
+        click 660 300
+        wait 1500
+        shot 6.png
+        key esc
+        wait 500
+        shot 7.png
+        key esc
+        wait 700
+        shot 8.png
+    """, told).go(during)
+    see = lambda n, colour, box: share(os.path.join(shots, f"zoom-{n}.png"), colour, box)
+    tile = (490, 84, 830, 230)
+    r.check("the whole screen is there at first", see(1, RED, tile) > 0.3 and see(1, BLUE, tile) > 0.3, (see(1, RED, tile), see(1, BLUE, tile)))
+    r.check("the wheel goes to what is under the mouse", see(2, RED, tile) > 0.75 and see(2, BLUE, tile) < 0.05, (see(2, RED, tile), see(2, BLUE, tile)))
+    r.check("it can be pulled to the other side", see(3, BLUE, tile) > 0.75 and see(3, RED, tile) < 0.05, (see(3, RED, tile), see(3, BLUE, tile)))
+    r.check("and is whole again when it is fitted", see(4, RED, tile) > 0.3 and see(4, BLUE, tile) > 0.3, (see(4, RED, tile), see(4, BLUE, tile)))
+    r.check("a click gives it the stage", see(5, RED, (480, 250, 600, 500)) > 0.8, see(5, RED, (480, 250, 600, 500)))
+    r.check("two give it the window", see(6, RED, (120, 200, 500, 600)) > 0.8, see(6, RED, (120, 200, 500, 600)))
+    r.check("Escape goes back to the stage", see(7, RED, (10, 200, 60, 600)) < 0.2 and see(7, RED, (480, 250, 600, 500)) > 0.8, see(7, RED, (480, 250, 600, 500)))
+    r.check("and once more to the messages", see(8, RED, tile) > 0.3 and see(8, BLUE, (700, 400, 1000, 700)) < 0.05, (see(8, RED, tile), see(8, BLUE, (700, 400, 1000, 700))))
+    return r
+
+
 def ring():
     """Someone calls; the call is taken from its card."""
     def told(r, op, d):
@@ -435,7 +536,7 @@ def media():
     """, media=av.MEDIA).go(during)
 
 
-runs = {"voice": voice, "screens": screens, "ring": ring, "media": media}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "ring": ring, "media": media}
 
 if __name__ == "__main__":
     av.FOLDER = work.name
