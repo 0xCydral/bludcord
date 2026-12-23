@@ -727,6 +727,7 @@ void Call::video_state(const Json& d)
         emit(Obj().s("on", "video").s("id", id_).s("user", user).b("is", on).i("w", w).i("h", h).done());
     }
     u.video = on;
+    wants_dirty_ = true;
     choose(user);
 }
 
@@ -786,8 +787,15 @@ void Call::choose(const std::string& user)
 
 void Call::send_wants()
 {
+    // Sound counts as well: "any" at 0 would keep everybody's voice away. So all is wanted but the
+    // pictures that nobody here looks at.
     Obj o, pixels;
-    o.i("any", 0);
+    o.i("any", 100);
+    for (auto& [user, u] : users_) {
+        auto look = looks_.find(user);
+        for (auto& l : u.layers)
+            if (look == looks_.end() || look->second.ssrc != l.ssrc) o.i(std::to_string(l.ssrc), 0);
+    }
     for (auto& [user, k] : looks_) {
         if (!k.ssrc) continue;
         o.i(std::to_string(k.ssrc), 100);

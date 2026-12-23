@@ -417,7 +417,8 @@ class Server(asyncio.DatagramProtocol):
 
     def _relay(self, c, clear, body, video):
         for o in c.room.others(c):
-            if video and not o.wants.get(str(video), o.wants.get("any", 100)): continue
+            # What is wanted goes for sound as much as for pictures.
+            if not o.wants.get(str(video or c.ssrc), o.wants.get("any", 100)): continue
             if self.loss and self.random.random() < self.loss: continue
             if self.reorder and self.random.random() < self.reorder:
                 self.loop.call_later(self.random.uniform(0.005, 0.035), self._send, o, clear, body)
