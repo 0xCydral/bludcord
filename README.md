@@ -200,6 +200,9 @@ sight, and in `~/.cache/bludcord` 200 MB of pictures no older than 30 days.
 `assets/fonts/` has cuts of Open Mono Kinky (SIL Open Font License, `OFL.txt` in it) and belongs beside `bludcord` as `fonts/`. Without it, or with
 **Its own letters** switched off, the system's fonts are used from the next start on.
 
+`assets/fonts/text/` is what messages, names and lists are set in: IBM Plex Sans, cut down to Latin, Greek and Cyrillic and
+called Blud Text (SIL Open Font License, `OFL.txt` there).
+
 `assets/fonts/teams/` is for the Teams look only and is used there either way: Selawik, which Microsoft made to take the same
 room as Segoe UI (SIL Open Font License, `OFL.txt` there), a slanted cut of it under a name of its own, and
 signs from Fluent UI System Icons (MIT, `LICENSE-signs`). bludcord is not made or approved by Microsoft.
