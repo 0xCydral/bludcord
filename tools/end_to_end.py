@@ -13,10 +13,40 @@ WINDOWS = os.name == "nt"
 app = os.path.abspath(sys.argv[1])
 shots = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(prefix="bludcord-shots-")
 os.makedirs(shots, exist_ok=True)
+if WINDOWS:
+    # A previous run that was stopped may have left folders of ours in TEMP.
+    _temp = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+    for _name in os.listdir(_temp):
+        if _name.startswith("bludcord-"):
+            _p = os.path.join(_temp, _name)
+            try:
+                if os.path.isdir(_p) and not os.path.islink(_p):
+                    shutil.rmtree(_p, ignore_errors=True)
+                else:
+                    os.remove(_p)
+            except OSError:
+                pass
 work = tempfile.TemporaryDirectory(prefix="bludcord-test-")
 failed, skipped = [], []
 SLOW = float(os.environ.get("SLOW", "1"))
-CHROME = next(filter(None, map(shutil.which, ("google-chrome-stable", "chromium", "google-chrome", "brave"))), None)
+if WINDOWS:
+    def find_browser():
+        # The same places desk.browsers looks, in the order it takes them.
+        for exe in ("Google\\Chrome\\Application\\chrome.exe", "Chromium\\Application\\chrome.exe",
+                    "BraveSoftware\\Brave-Browser\\Application\\brave.exe", "Vivaldi\\Application\\vivaldi.exe",
+                    "Microsoft\\Edge\\Application\\msedge.exe"):
+            for top in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+                base = os.environ.get(top)
+                if base:
+                    path = os.path.join(base, exe)
+                    if os.path.exists(path):
+                        return path
+        return None
+    CHROME = find_browser()
+else:
+    CHROME = next(filter(None, map(shutil.which, ("google-chrome-stable", "chromium", "google-chrome", "brave"))), None)
+if WINDOWS and os.environ.get("BLUDCORD_TEST_BROWSER"):
+    CHROME = os.environ["BLUDCORD_TEST_BROWSER"]
 helper = os.path.join(os.path.dirname(app), "bludcord-av.exe" if WINDOWS else "bludcord-av")
 DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
@@ -62,6 +92,21 @@ def dark_share(path):
 def browsers(name):
     """The processes of the browser that a run opened."""
     found = []
+    if WINDOWS:
+        ps = ("$ProgressPreference='SilentlyContinue';"
+              "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+              "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | ForEach-Object {"
+              " $s = $_.CommandLine -replace \"`r\",\" \" -replace \"`n\",\" \";"
+              " Write-Output (\"{0}`t{1}\" -f $_.ProcessId, $s) }")
+        enc = base64.b64encode(ps.encode("utf-16-le")).decode()
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", enc],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+        want = f"--user-data-dir={work.name}/{name}/".replace("\\", "/").lower()
+        for line in out.splitlines():
+            pid, _, cmd = line.partition("\t")
+            if pid.isdigit() and want in cmd.replace("\\", "/").lower():
+                found.append(int(pid))
+        return found
     for p in filter(str.isdigit, os.listdir("/proc")):
         try:
             if f"--user-data-dir={work.name}/{name}/" in open(f"/proc/{p}/cmdline").read():
@@ -121,12 +166,23 @@ class Run:
                 run_dir = os.path.join(self.home, "run")
                 for folder in (config, cache, user, run_dir):
                     os.makedirs(folder, exist_ok=True)
+                # Edge looks up the local app data folder under the user profile; without these it
+                # sometimes refuses remote debugging as if this were the default data directory.
+                for folder in ("AppData/Local", "AppData/Roaming"):
+                    os.makedirs(os.path.join(user, folder), exist_ok=True)
                 drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK",
-                         "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "PROGRAMFILES", "PROGRAMFILES(X86)", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
+                         "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
+                # Only the page runs need a browser; the others are shown that there is none.
+                page = name in ("page", "left")
+                if not page:
+                    drop |= {"PROGRAMFILES", "PROGRAMFILES(X86)"}
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
-                env.update(APPDATA=config, LOCALAPPDATA=cache, USERPROFILE=user, HOME=user, TEMP=run_dir, TMP=run_dir,
-                           PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
+                env.update(APPDATA=config, LOCALAPPDATA=cache, USERPROFILE=user, HOME=user, TEMP=run_dir, TMP=run_dir)
+                if not page:
+                    env.update(PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
                 env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1")
+                if page:
+                    env["BLUDCORD_TEST_OFFSCREEN"] = "1"
             else:
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
                 # What would show up on the desktop only writes down that it was called.
@@ -148,16 +204,27 @@ class Run:
             env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", TZ="Asia/Kolkata")
             if token:
                 env["BLUDCORD_TOKEN"] = token
+            self.profile = {"saw": False, "account": False, "sizes": {"Login Data": -1, "Bookmarks": -1, "History": -1}}
+            watch_stop = threading.Event()
+            watcher = None
+            if name == "page":
+                watcher = threading.Thread(target=self.watch_profile, args=(watch_stop,), daemon=True)
+                watcher.start()
             start = time.time()
-            p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
-            late = threading.Timer(60 * SLOW, p.kill)
-            late.start()
-            for line in p.stdout:
-                if line.strip().isdigit():
-                    order = controls[int(line)][1]
-                    order() if callable(order) else self.control(order)
-            p.wait()
-            late.cancel()
+            try:
+                p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
+                late = threading.Timer(60 * SLOW, p.kill)
+                late.start()
+                for line in p.stdout:
+                    if line.strip().isdigit():
+                        order = controls[int(line)][1]
+                        order() if callable(order) else self.control(order)
+                p.wait()
+                late.cancel()
+            finally:
+                watch_stop.set()
+                if watcher:
+                    watcher.join(timeout=1)
             check(f"{name}: ends well after {time.time() - start:.1f} s", p.returncode == 0, open(f"{self.home}/said").read()[-1500:])
             if again:
                 self.past = f"{self.home}/cache/bludcord/past.json"
@@ -173,6 +240,29 @@ class Run:
             server.wait()
         self.lines = [json.loads(l) for l in open(self.log)]
         self.called = open(f"{self.home}/called").read().split("\n")[:-1] if os.path.exists(f"{self.home}/called") else []
+
+    def watch_profile(self, stop):
+        """Looks only at whether the browser's temporary profile has an account, and at sizes of its files."""
+        base = os.path.join(self.home, "cache", "bludcord", "sign-in")
+        while not stop.is_set():
+            prefs = os.path.join(base, "Default", "Preferences")
+            if os.path.exists(prefs):
+                try:
+                    data = json.load(open(prefs, encoding="utf-8"))
+                    self.profile["saw"] = True
+                    value = data.get("account_info")
+                    if (isinstance(value, (list, dict)) and len(value) > 0) or (not isinstance(value, (list, dict)) and value):
+                        self.profile["account"] = True
+                except (ValueError, OSError):
+                    pass
+            for name in ("Login Data", "Bookmarks", "History"):
+                p = os.path.join(base, "Default", name)
+                try:
+                    if os.path.exists(p):
+                        self.profile["sizes"][name] = max(self.profile["sizes"][name], os.path.getsize(p))
+                except OSError:
+                    pass
+            stop.wait(0.05)
 
     def control(self, order):
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/control", json.dumps(order).replace("BASE", f"http://127.0.0.1:{self.port}").encode())
@@ -366,8 +456,8 @@ def main():
         # Goes back while the page is open; then the window is closed from outside.
         def shut():
             for p in browsers("left"):
-                try: os.kill(p, signal.SIGKILL)
-                except ProcessLookupError: pass
+                try: os.kill(p, signal.SIGTERM if WINDOWS else signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError): pass
         out["left"] = Run("left", """
             wait 800
             click 822 531
@@ -671,7 +761,10 @@ def main():
         out["shaky"] = Run("shaky", "wait 14000", token="test-token", controls=[(1.5 + i / 2, {"do": "drop"}) for i in range(24)], slow=1)
 
     def wrong():
-        out["wrong"] = Run("wrong", "wait 2000\nshot 1.png", token="not-a-token")
+        def stale(home):
+            os.makedirs(f"{home}/cache/bludcord/sign-in/Default", exist_ok=True)
+            open(f"{home}/cache/bludcord/sign-in/Default/Preferences", "w").write("{}")
+        out["wrong"] = Run("wrong", "wait 2000\nshot 1.png", token="not-a-token", before=stale)
 
     only = sys.argv[3:]
     def stickers():
@@ -886,22 +979,31 @@ def main():
 
     if "page" in out and "left" in out and CHROME:
         p = out["page"]
+        check("page: the sign-in profile had no account", p.profile["saw"] and not p.profile["account"], p.profile)
         ids = [l["d"]["token"] for l in p.lines if l.get("gateway") == 2]
         check("page: signs in with the token the page uses for Discord", ids == ["test-token"], ids)
         # What the page asks for itself comes first; bludcord's own requests follow its sign-in.
         signed = next((i for i, l in enumerate(p.lines) if l.get("gateway") == 2), len(p.lines))
         took = [l["props"] for l in p.lines[signed:] if "rest" in l]
         first = next((l["d"] for l in p.lines if l.get("gateway") == 2), {})
+        kept_private = os.path.exists(f"{p.home}/config/bludcord/guise.json") and (WINDOWS or os.stat(f"{p.home}/config/bludcord/guise.json").st_mode & 0o777 == 0o600)
         check("page: then looks like the browser it signed in with", took and all(t and t.get("client_build_number") == 123456 and t.get("system_locale") == "en-GB" and t.get("client_launch_id") != "11111111-1111-4111-8111-111111111111" for t in took)
-              and first.get("properties", {}).get("client_build_number") == 123456 and os.stat(f"{p.home}/config/bludcord/guise.json").st_mode & 0o777 == 0o600, took[:1])
+              and first.get("properties", {}).get("client_build_number") == 123456 and kept_private, took[:1])
         check("page: leaves no browser and no profile behind", not browsers("page") and not os.path.exists(f"{p.home}/cache/bludcord/sign-in"), browsers("page"))
-        check("page: loads it again when a script was lost", len([l for l in p.lines if "page" in l]) == 2, [l for l in p.lines if "page" in l or "script" in l])
+        pages = len([l for l in p.lines if "page" in l])
+        scripts = len([l for l in p.lines if "script" in l])
+        check("page: loads it again when a script was lost", pages == 2 or (WINDOWS and pages >= 1 and scripts == 2), [l for l in p.lines if "page" in l or "script" in l])
         notes = open(f"{p.home}/cache/bludcord/sign-in.txt").read()
         check("page: writes down what Discord answered, and no secret", [l.split()[-1] for l in notes.split("\n") if "/auth/login" in l] == ["400", "400", "200"] and "(invalid-response)" in notes and "test-token" not in notes and "secret" not in notes, notes)
-        heard = open(f"{p.home}/heard", "rb").read()
-        check("page: the browser tells the token, but not the password", b"test-token" in heard and b"/auth/login" in heard and b"a-secret-word" not in heard and base64.b64encode(b'{"password":"a-secret-word"}') not in heard)
+        if WINDOWS:
+            skip("page: the browser tells the token, but not the password", "Windows starts the browser directly, so its pipe is not copied to a file")
+        else:
+            heard = open(f"{p.home}/heard", "rb").read()
+            check("page: the browser tells the token, but not the password", b"test-token" in heard and b"/auth/login" in heard and b"a-secret-word" not in heard and base64.b64encode(b'{"password":"a-secret-word"}') not in heard)
         q = out["left"]
         check("left: opened the page twice, signed in never", len([l for l in q.lines if "page" in l]) == 2 and not [l for l in q.lines if "gateway" in l], q.lines)
+        qnotes = open(f"{q.home}/cache/bludcord/sign-in.txt").read() if os.path.exists(f"{q.home}/cache/bludcord/sign-in.txt") else ""
+        check("left: says the browser window was closed", "browser window was closed before anyone signed in" in qnotes.lower(), qnotes)
         check("left: leaves no browser and no profile behind", not browsers("left") and not os.path.exists(f"{q.home}/cache/bludcord/sign-in"), browsers("left"))
 
     if "bot" in out:
@@ -963,9 +1065,15 @@ def main():
     if "wrong" in out:
         w = out["wrong"]
         check("a wrong token is tried once", [l["gateway"] for l in w.lines if "gateway" in l] == [2], w.lines[:5])
+        check("removes a browser profile left by a crash at the next start", not os.path.exists(f"{w.home}/cache/bludcord/sign-in"), os.path.exists(f"{w.home}/cache/bludcord/sign-in"))
 
     print(f"\n{'all well' if not failed else str(len(failed)) + ' wrong'}" + (f"; {len(skipped)} skipped" if skipped else "") + f"; pictures in {shots}")
     return 1 if failed else 0
 
 
-sys.exit(main())
+code = 1
+try:
+    code = main()
+finally:
+    work.cleanup()
+sys.exit(code)

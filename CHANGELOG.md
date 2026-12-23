@@ -11,6 +11,10 @@ What people who use bludcord will notice, newest first.
   the picture, Ctrl + and Ctrl - and Ctrl 0 do it by keys. A click gives it the stage, two clicks the whole window, Escape goes
   back a step. A finer picture is fetched for it when there is one.
 - Signing in: the code for the phone stands on the first page from the start, beside the way through the browser.
+- Signing in on Windows: the browser window is an ordinary window with its address bar, in the default browser when it
+  can be steered (Chrome, Chromium, Brave, Vivaldi, Edge or Opera), otherwise in another that is there, with a sentence
+  saying why. The private browser profile refuses account sign-in and sync from its first start; a profile left by a
+  crash is removed at the next start; errors say what happened and name the QR code and token as other ways.
 - Windows: calls with camera, screen sharing (with its sound) and end-to-end encryption, the soundboard, voice messages,
   and films and sounds in the window, through `bludcord-av.exe` beside `bludcord.exe`. It needs Windows 10 1903 or newer,
   x86-64 and AVX2. It is cross-built on Linux with llvm-mingw; its tests run by a machine, and it has not been used by a
