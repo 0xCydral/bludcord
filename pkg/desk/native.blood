@@ -25,7 +25,8 @@ pub shareable extern service Native {
     priv fn child_hear(id: u64, mut out: [u8], ms: u64) -> u64 = "desk_child_hear"
     priv fn child_end(id: u64, ms: u64) -> u64 = "desk_child_end"
 
-    /// Moving pictures that another program draws, in a file that both have mapped.
+    /// Moving pictures that another program draws, in memory that both have mapped: a file on Linux
+    /// and macOS, named memory on Windows.
     fn film_open(slot: u64, path: [u8]) -> u64 = "desk_film_open"
     fn film_close(slot: u64) -> u64 = "desk_film_close"
     /// The newest picture: its size as `w << 32 | h`, or 0. With room for it in `out`, also what is on it.
