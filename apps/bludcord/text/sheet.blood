@@ -11,6 +11,8 @@ pub struct Top {
     pub fresh: bool = false
     /// Shows the writer; the following messages of the same person go without.
     pub first: bool = true
+    /// Without the writer, but some time after the one before: then it says when.
+    pub later: bool = false
 }
 
 /// A face stands left of the words, and above them who speaks and when.
@@ -739,6 +741,8 @@ priv fn top_at(l: Log, i: u64, unread_from: u64, now: i64, zone: i64) -> Top {
     let fresh = unread_from != 0 && l.msgs[i].id > unread_from && (i == 0 || l.msgs[i - 1].id <= unread_from)
     let first = i == 0 || day != "" || fresh || l.msgs[i].reply is .Some(_) || l.msgs[i].command != "" || !l.msgs[i - 1].is_talk() || l.msgs[i - 1].author.id != l.msgs[i].author.id
         || l.msgs[i - 1].author.name != l.msgs[i].author.name || at - l.msgs[i - 1].at > 420_000
+    // In a long run by one person every few minutes are marked, where the first of them is said.
+    let later = !first && l.msgs[i].is_talk() && (at + zone * 1000) / 300_000 != (l.msgs[i - 1].at + zone * 1000) / 300_000
     // Before the first loaded message there may be more of the same day.
-    Top { day: if i == 0 && !l.top { "" } else { day }, fresh: fresh && (i > 0 || l.top), first }
+    Top { later, day: if i == 0 && !l.top { "" } else { day }, fresh: fresh && (i > 0 || l.top), first }
 }

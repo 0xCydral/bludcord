@@ -121,20 +121,32 @@ pub fn draw_pour(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 pub const HEAVE_H: f32 = 45.0
 /// So far beside each other are two of the measures of how loud it was.
-const HEAVE_STEP: f32 = 9.0
+const HEAVE_STEP: f32 = 13.0
+/// The button that sends it lies over the right end, and what is heard comes out from under it.
+const HEAVE_END: f32 = 48.0
 
 pub struct Heave { pub w: u64 = 0, pub h: u64 = 0, pub at_w: f32 = 0.0, pub rgba: Vec<u8> = [], pub image: ui.ImageId = ui.ImageId.none(), seen: u64 = 0 }
 
-/// How high the blood stands `x` points from the right end, where the newest is, between 0 and 1.
+/// How high the blood stands `x` points from where the newest comes in, between 0 and 1: a smooth curve that lies a
+/// little lower than the loudest and higher than the most quiet, as anything heavy does.
 pub fn heave_at(loud: Vec<f32>, x: f32) -> f32 {
     let n = loud.len()
     let i = std.num.max(x, 0.0) / HEAVE_STEP
     let k = i.to_u64()
-    if k >= n { return 0.0 }
-    let one = ui.clamp01(loud[n - 1 - k])
-    let two = if k + 1 < n { ui.clamp01(loud[n - 2 - k]) } else { 0.0 }
-    let t = softly(0.0, 1.0, i - k.to_f32())
-    one + (two - one) * t
+    let of = { let (weights, _) = cubic(i - k.to_f32()); weights }
+    let sum: f32 = 0.0
+    for j in 0..4 {
+        // The weights are for the one before, the two it is between, and the one after.
+        let at = if k + j == 0 { 0 } else { k + j - 1 }
+        if at < n { sum += ui.clamp01(loud[n - 1 - at]) * of[j] }
+    }
+    sum
+}
+
+/// How high the surface is above the foot of the box, in points.
+priv fn heave_high(loud: Vec<f32>, x: f32) -> f32 {
+    // It is never quite flat, and rises where it comes in.
+    6.0 + 0.8 * std.f32.sin(x * 0.021) + 0.5 * std.f32.sin(x * 0.047 + 1.0) + heave_at(loud, x) * (HEAVE_H - 14.0)
 }
 
 /// Paints the surface for what was heard last. Tells whether there is a new picture.
@@ -150,9 +162,9 @@ pub fn App.heave_turn(mut a: App, room: f32) -> bool {
     if a.heave.rgba.len() != w * h * 4 { a.heave.w = w; a.heave.h = h; a.heave.rgba = Vec.filled(w * h * 4, 0u8) }
     let ink = seen_as(skin_of(a.prefs.skin).wet)
     for x in 0..w {
-        let far = room - x.to_f32() / k
-        let top = { let up = heave_at(a.rec.loud, far); (HEAVE_H - 5.0 - up * (HEAVE_H - 12.0)) * k }
-        let next = { let up = heave_at(a.rec.loud, far - 1.0); (HEAVE_H - 5.0 - up * (HEAVE_H - 12.0)) * k }
+        let far = room - HEAVE_END - x.to_f32() / k
+        let top = (HEAVE_H - heave_high(a.rec.loud, far)) * k
+        let next = (HEAVE_H - heave_high(a.rec.loud, far - 1.0)) * k
         let slope = (next - top) / k
         let l = std.f32.sqrt(1.0 + slope * slope)
         for y in 0..h {

@@ -693,6 +693,11 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.run_clips()
 }
 
+/// So long after the last key the caret stops blinking, and stays.
+const BLINKS: u64 = 12 * 530_000_000
+pub fn App.caret_blinks(a: App) -> bool { a.tick < a.caret_at + BLINKS }
+pub fn App.caret_shows(a: App) -> bool { !a.caret_blinks() || ((a.tick - std.num.min(a.caret_at, a.tick)) / 530_000_000) % 2 == 0 }
+
 /// The box's text with what is being composed put in at the caret.
 pub fn shown_text(e: Edit) -> str {
     if e.draft == "" { return e.text.clone() }

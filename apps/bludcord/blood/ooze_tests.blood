@@ -79,7 +79,7 @@ test "with Calm it hangs there at once and never moves" {
     }
 }
 
-test "left alone it drips now and then, and is never the same for long" {
+test "it drips for a while after something happened, is never the same for long, and then stands still" {
     provide { Meter.Fixed } {
         let a = bleeding([(50u32, 80u32), (90u32, 110u32), (120u32, 140u32)], 88)
         a.focused = true
@@ -90,6 +90,8 @@ test "left alone it drips now and then, and is never the same for long" {
         let before: u64 = 0
         let end = a.tick + 180_000_000_000
         while a.tick < end {
+            // Every so often the mouse passes over it.
+            if (end - a.tick) / 1_000_000_000 % 15 == 0 { a.ooze.stirred = a.tick }
             // As the window would do it.
             a.tick += if a.ooze.moving { a.ooze.pace().to_u64() * 16_000_000 } else { std.num.max(a.ooze.due, a.tick) - a.tick + 1_000_000 }
             if a.ooze_turn(1.0) { drawn += 1 }
@@ -104,5 +106,8 @@ test "left alone it drips now and then, and is never the same for long" {
         let moved: u64 = 0
         for i in 0..was.len() { if a.ooze.runs[i].x != was[i] { moved += 1 } }
         assert moved >= 2 && a.ooze.runs.len() == was.len()
+        // Nothing more happens: what was under way ends, and then nothing is drawn at all.
+        let _ = go_by(mut a, 4_000)
+        assert go_by(mut a, 3_000) == 0 && a.ooze.due == 0
     }
 }

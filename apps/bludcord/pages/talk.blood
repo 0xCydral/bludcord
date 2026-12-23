@@ -115,7 +115,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     }
     if m.is_talk() && s.office {
         if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.zone), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
-    } else if m.is_talk() && lit && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 2.0, gutter(.Page) - 13.0, LINE, Pen { size: 12.0, face: FACE_NOTE, color: s.faint, end: true }) }
+    } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 2.0, gutter(.Page) - 13.0, LINE, Pen { size: 12.0, face: FACE_NOTE, color: s.faint, end: true }) }
     if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
     draw_sheet(a, s, mut v, k.sheet, m.id, m.delivery is .Sending)
     if a.tune.id != "" && a.tune.message == m.id { draw_tune(a, s, mut v, k.sheet) }
@@ -132,7 +132,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
 /// A laid message: plates, words, pictures and what can be clicked.
 pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale: bool) {
     for p in k.plates {
-        if p.fill is .Stamp { pool(mut v, a, s, p.x, p.y, p.w, p.h); continue }
+        if p.fill is .Stamp || p.fill is .Call && !s.office && a.revealed(id, p.veil) { pool(mut v, a, s, p.x, p.y, p.w, p.h); continue }
         if p.fill is .Bleed { bleed(mut v, a, s, p.x, p.y, p.w, id >> 22); continue }
         if p.fill is .ShareMine && !s.office { tube(mut v, a, s, p.x, p.y, p.w, p.h); continue }
         if p.fill is .Veil { if !a.revealed(id, p.veil) { plate(mut v, p.x, p.y, p.w, p.h, p.radius, s.fill(p.fill)) }; continue }
@@ -145,7 +145,7 @@ pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale:
     for w in k.words {
         if w.size == 0.0 || !a.revealed(id, w.veil) { continue }
         let c = s.ink(w.ink)
-        if pale { c = s.fade(c, 0.55) }
+        if pale { c = s.fade(c, 0.94) }
         // Without the space that may hang over the edge: its box ends there, and the last word would be cut.
         tell_line(mut v, a, std.text.trim_end_view(w.text), w.x, w.y, w.w + 6.0, w.h, Pen { size: w.size, face: w.face, color: c })
         if w.under { plate(mut v, w.x, w.y + w.h * 0.5 + w.size * 0.52, w.w, 1.0, 0.0, s.fade(c, 0.8)) }
@@ -311,7 +311,7 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
                 plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.0, s.iris)
             }
             draw_line(a, s, mut v, stands, part(text, from, to), ly, w)
-            if i == line_of && lit && a.focused && ((a.tick - std.num.min(a.caret_at, a.tick)) / 530_000_000) % 2 == 0 {
+            if i == line_of && lit && a.focused && a.caret_shows() {
                 let cx = width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), COMPOSE, 0)
                 plate(mut v, cx, ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose)
             }
@@ -430,14 +430,14 @@ pub fn draw_hints(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, bottom: f32, w: 
     put(mut v, "hints", 0, x, bottom - h - 8.0, w, h, ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.raise), shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: 0.5 }) { mut v =>
         for i in 0..a.hints.len() {
             let k = a.hints[i].clone()
-            tap(mut v, "hint", i, 6.0, 6.0 + i.to_f32() * 38.0, w - 12.0, 38.0, ui.Style { radius: 9.0, bg: .Some(if i == a.hint_at { s.fade(s.iris, 0.2) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.iris, 0.26)) }, .Suggest { n: i }) { mut v =>
+            tap(mut v, "hint", i, 6.0, 6.0 + i.to_f32() * 38.0, w - 12.0, 38.0, ui.Style { radius: 9.0, bg: .Some(if i == a.hint_at { s.fade(s.text, 0.14) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.text, if i == a.hint_at { 0.16 } else { 0.1 })) }, .Suggest { n: i }) { mut v =>
                 if k.user != 0 { face(mut v, a, s, "f", 0, a.store.user(k.user), 9.0, 6.0, 26.0, AVATAR) }
                 else if k.pic is .Some(p) { let _ = picture(mut v, a, "f", 0, p, 10.0, 7.0, 24.0, 24.0, 0.0) }
                 else { icon(mut v, "f", 0, if k.run != 0 { .Slash } else if k.put.starts_with("@") { .People } else { .Hash }, 11.0, 8.0, 21.0, s.faint) }
                 let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, w * 0.55)
                 tell_line(mut v, a, label, 46.0, 0.0, w, 38.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
                 let note = cut(mut v, k.note, 13.0, 0, w * 0.3)
-                tell_line(mut v, a, note, w * 0.62, 0.0, w * 0.38 - 26.0, 38.0, Pen { size: 13.0, color: s.faint, end: true })
+                tell_line(mut v, a, note, w * 0.62, 0.0, w * 0.38 - 26.0, 38.0, Pen { size: 13.0, color: s.dim, end: true })
             }
         }
     }

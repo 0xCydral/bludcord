@@ -184,7 +184,7 @@ pub fn seconds(t: ui.Time) -> f32 { ((t.ns / 1_000_000) % 3_600_000).to_f32() / 
 priv fn pip(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, here: bool, over: bool, news: bool) {
     let want: f32 = if here { 42.0 } else if over { 18.0 } else if news { 8.0 } else { 0.0 }
     let h = v.spring("pip$n", want, ui.motion.SWIFT)
-    if here { run_down(mut v, a, s, 4.0, y + 23.0 - h * 0.5, h) } else if h > 1.0 { plate(mut v, 0.0, y + 23.0 - h * 0.5, 3.0, h, 0.0, s.text) }
+    if here { edge_mark(mut v, a, s, n, y + 23.0) } else if h > 1.0 { plate(mut v, 0.0, y + 23.0 - h * 0.5, 3.0, h, 0.0, s.text) }
 }
 
 priv fn rail_badge(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, count: u64, fresh: bool) {
@@ -374,7 +374,13 @@ priv fn draw_talks(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
         tap(mut v, "friends", 0, 8.0, y, a.side_w() - 16.0, 42.0, ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if here { ui.Color.clear() } else { s.fade(s.text, 0.08) }) }, .Open { id: 0 }) { mut v =>
             icon(mut v, "i", 0, .Friends, 14.0, 10.0, 21.0, if here { s.on_wet } else { s.dim })
             say(mut v, "Friends", 48.0, 0.0, 120.0, 42.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: if here { s.on_wet } else { s.text } })
-            let _ = badge(mut v, a, s, waiting, true, a.side_w() - 26.0, 21.0)
+            if here && !s.office && waiting > 0 {
+                // Blood on blood is not seen.
+                let t = "$waiting"
+                let bw = std.num.max(width_of(mut v, t, 12.0, FACE_SIGN) + 11.0, 18.0)
+                plate(mut v, a.side_w() - 26.0 - bw, 12.0, bw, 18.0, 0.0, s.on_wet)
+                say(mut v, t, a.side_w() - 26.0 - bw, 12.0, bw, 18.0, Pen { size: 12.0, face: FACE_SIGN, color: s.wet, mid: true })
+            } else { let _ = badge(mut v, a, s, waiting, true, a.side_w() - 26.0, 21.0) }
         }
     }
     y += 52.0
