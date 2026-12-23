@@ -1,11 +1,11 @@
-/// The made-up account when it is not kind: names, numbers and texts at their worst, nothing at all, no line, someone
-/// who calls. `BLUDCORD_DEMO` in the environment says which; it is for tests and for looking at pages.
+/// The made-up account when it is not kind: names, numbers and texts at their worst, a great many servers that all
+/// want something, nothing at all, no line, someone who calls. `BLUDCORD_DEMO` in the environment says which; it is for tests and for looking at pages.
 namespace bludcord
 
 @derive(Copy, Eq, Show)
-pub enum Trial { None, Hard, Empty, Waiting, Offline, Ringing }
+pub enum Trial { None, Hard, Busy, Empty, Waiting, Offline, Ringing }
 
-pub fn Trial.of(name: str) -> Trial { match name { "hard" => .Hard, "empty" => .Empty, "waiting" => .Waiting, "offline" => .Offline, "ringing" => .Ringing, _ => .None } }
+pub fn Trial.of(name: str) -> Trial { match name { "hard" => .Hard, "busy" => .Busy, "empty" => .Empty, "waiting" => .Waiting, "offline" => .Offline, "ringing" => .Ringing, _ => .None } }
 
 const BARE: u64 = 7_100_001
 const WIDE: str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
@@ -34,6 +34,7 @@ pub fn Trial.start(t: Trial, now: i64) -> Event {
         let room = Channel { id: BARE + 1, guild: BARE, name: "quiet" }
         return .Start(Start { me: me.clone(), status: "online", session: "demo", guilds: [Arrival { guild: Guild { id: BARE, name: "Bare", owner: me.id, members: 1, roles: [Role { id: BARE, name: "@everyone", perms: VIEW | SEND | REACT }] }, channels: [room], members: [Member { user: me.id }] }] })
     }
+    if t is .Busy { return .Start(busy_start(s, now)) }
     if !(t is .Hard) { return .Start(s.clone()) }
     let u = hard_people()
     let first = s.guilds[0].clone()
@@ -52,6 +53,47 @@ pub fn Trial.start(t: Trial, now: i64) -> Event {
     let last = id_at(now - 60_000)
     out.reads = [(SHIP, Read { last: id_at(now - 9 * 60_000), pings: 1 }), (8_000_003, Read { last: 1, pings: 9999 }), (8_000_004, Read { last: 1, pings: 99 }), (8_000_006, Read { last: 1, pings: 1 }), (DIRECT, Read { last: 1, pings: 9999 }), (DIRECT + 1, Read { last: 1, pings: 1 }), (DIRECT + 2, Read { last }), (DIRECT + 3, Read { last }), (BOOKS + 2_000_000, Read { last: 1, pings: 99 }), (7_000_004 + 2_000_000, Read { last: 1, pings: 9999 })]
     .Start(out)
+}
+
+/// Someone who is in many servers, and has not looked into most of them for long.
+priv fn busy_start(s: Start, now: i64) -> Start {
+    let out = s.clone()
+    let names: [str; 22] = ["Night Bakery", "Loud Knitting", "Moss & Fern", "Tape Loops", "Second Breakfast", "The Long Table", "Pixel Allotment", "Harbour Radio", "Bent Forks", "Quiet Corner", "Rail Fans", "Dust Jackets", "Copper Kettle", "Late Trains", "Paper Boats", "Tin Roof", "Salt Marsh", "Low Tide", "Wrong Turns", "Spare Keys", "Warm Valves", "Lost Gloves"]
+    let first = out.guilds[0].clone()
+    let signs: [(u64, str); 7] = [(8_000_001, "📢¦announcements¦"), (SHIP, "💬¦show-and-tell¦"), (8_000_003, "📐¦schematics¦"), (8_000_004, "🔩¦parts-swap¦"), (8_000_006, "☕¦off-topic¦"), (8_000_007, "🎧¦music¦🎧"), (8_000_008, "🎮¦Soldering¦🎮")]
+    for c in mut first.channels { for (id, name) in signs { if c.id == id { c.name = name.clone() } } }
+    out.guilds[0] = move first
+    let last = id_at(now - 60_000)
+    let folders: Vec<Folder> = []
+    for i in 0..names.len() {
+        let id = 7_200_000 + i
+        out.guilds.push(small_guild(id, names[i], "n$i", ["general", "help"], if i % 5 == 3 { 0 } else { last }))
+        folders.push(Folder { guilds: [id] })
+        if i % 5 != 3 { out.reads.push((id + 2_000_000, Read { last: 1, pings: [10u64, 11, 1, 7, 3, 50, 0, 38, 4, 126][i % 10] })) }
+    }
+    for f in s.folders { folders.push(f.clone()) }
+    // The one that is open stands among the others.
+    let open = folders.len() - s.folders.len()
+    folders.swap(3, open)
+    out.folders = folders
+    out
+}
+
+/// One person who says much, a little at a time.
+priv fn busy_page(now: i64) -> Vec<Message> {
+    let u = demo_people()
+    let at = now / 60_000 * 60_000
+    let words: [str; 24] = ["save the preset", "keep it", "yes", "2", "it is not about the knob, I turn it with the small one and not with the stick", "then let us try the other", "go to the menu", "take that one out", "and add", "the other", "wait", "move it a bit", "move it in the picture", "back to the menu", "where it says trouble", "install", "repair", "one by one is better", "repair, and if it asks start again", "start again then", "here we go", "now, host it once more", "2", "😂"]
+    let out: Vec<Message> = []
+    for i in 0..words.len() { out.push(Message { id: id_at(at - DAY) + i, ..hard_said(u[4], at, 1_500 - i.to_i64() * 2, words[i]) }) }
+    out.push(hard_said(u[5], at, 700, "and my stream"))
+    out.push(Message { id: id_at(at - 699 * 60_000), ..hard_said(u[5], at, 699, "why are you two playing without me") })
+    out.push(hard_said(u[7], at, 30, "now I can"))
+    for (ago, text) in [(29i64, "hellooooo"), (27, "yes"), (26, "the one with the story, only that where you see it and touch it is now like a novel with pictures"), (24, "yes"), (22, "come on then"), (20, "nonono"), (12, "look, they finished it without you, come")] { out.push(hard_said(u[7], at, ago, text)) }
+    let call = hard_said(u[2], at, 4, "<@${u[0].id}> are you there? We start in ten minutes.")
+    call.mentions = [u[0].clone()]
+    out.push(call)
+    out
 }
 
 /// What the first channel holds then.
@@ -100,13 +142,14 @@ pub fn Trial.seats(t: Trial) -> Event {
 pub fn Trial.answer(t: Trial, j: Job, now: i64) -> Option<Vec<News>> {
     let .Page { channel, page, asked } = j.tag else { return .None }
     if t is .Empty { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
+    if t is .Busy && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: busy_page(now) })]) }
     if t is .Hard && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: hard_page(now) })]) }
     if t is .Hard && channel == SHIP { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
     .None
 }
 
 test "each trial is an account that starts" {
-    for name in ["hard", "empty", "waiting", "offline", "ringing", ""] {
+    for name in ["hard", "busy", "empty", "waiting", "offline", "ringing", ""] {
         let t = Trial.of(name)
         let s = Store.new()
         let _ = s.apply(t.start(1_767_323_045_678), 1_767_323_045_678)

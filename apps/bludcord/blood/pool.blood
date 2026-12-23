@@ -6,8 +6,9 @@
 /// edge over `RIM` and is flat within. Lengths of shapes are pixels; everything else is points.
 namespace bludcord
 
+/// `give` is how far its long edges wander from straight, `seed` where.
 @derive(Copy)
-pub struct Lump { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub r: f32 }
+pub struct Lump { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub r: f32, pub give: f32 = 0.0, pub seed: f32 = 0.0 }
 
 /// How far in from its edge a pool is still round.
 const RIM: f32 = 7.0
@@ -16,11 +17,16 @@ const JOIN: f32 = 5.0
 
 /// Which picture: the two ends and the middle of a pool so high, and the parts of runs and lines.
 @derive(Copy, Eq, Show)
-pub enum Piece { Left(u64), Mid(u64), Right(u64), Head, Shaft, Bead, Line, Hang(u64), Drop, Level }
+pub enum Piece { Left(u64), Mid(u64), Right(u64), Head, Shaft, Bead, Line, Hang(u64), Thin, Drop, Level, Mark }
 
 /// The heights pools come in: counts, words, lines of a list, buttons, conversations.
 pub const POOLS: [u64; 9] = [8, 18, 20, 26, 30, 34, 38, 42, 44]
-pub const RUN_W: f32 = 10.0
+/// The middle of a pool is a long strip, so that its edge can give without a seam.
+const MID_W: f32 = 180.0
+pub const RUN_W: f32 = 12.0
+const SHAFT_H: f32 = 90.0
+pub const MARK_W: f32 = 9.0
+pub const MARK_H: f32 = 52.0
 const HANGS: [(f32, f32); 3] = [(13.0, 2.7), (7.0, 2.1), (19.0, 3.1)]
 const HANG_W: f32 = 16.0
 const HANG_H: f32 = 28.0
@@ -35,7 +41,7 @@ pub struct Wettings { pub all: Vec<Wetting> = [], pub skin: u8 = 255, pub scale:
 
 priv fn cap_of(h: u64) -> f32 { std.num.min(h.to_f32() * 0.5, 18.0) }
 
-/// A pool is no box: its corners differ, and its edge gives a little.
+/// How round the corners of a pool are. The lower a pool, the rounder it is.
 priv fn corner(h: f32) -> f32 { std.num.min(h * 0.5, 7.0 + h * 0.09) }
 
 /// Paints them anew when the look or the scale is another. Tells whether it did.
@@ -48,12 +54,14 @@ pub fn App.settle_blood(mut a: App) -> bool {
     for h in POOLS {
         let c = cap_of(h)
         all.push(Wetting { what: .Left(h), w: c, h: h.to_f32() })
-        all.push(Wetting { what: .Mid(h), w: 4.0, h: h.to_f32() })
+        all.push(Wetting { what: .Mid(h), w: if h > 20 { MID_W } else { 4.0 }, h: h.to_f32() })
         all.push(Wetting { what: .Right(h), w: c, h: h.to_f32() })
     }
-    all.push(Wetting { what: .Head, w: RUN_W, h: 12.0 })
-    all.push(Wetting { what: .Shaft, w: RUN_W, h: 4.0 })
+    all.push(Wetting { what: .Head, w: RUN_W, h: 16.0 })
+    all.push(Wetting { what: .Shaft, w: RUN_W, h: SHAFT_H })
+    all.push(Wetting { what: .Thin, w: RUN_W, h: 4.0 })
     all.push(Wetting { what: .Bead, w: RUN_W, h: 20.0 })
+    all.push(Wetting { what: .Mark, w: MARK_W, h: MARK_H })
     all.push(Wetting { what: .Line, w: 4.0, h: 6.0 })
     for i in 0..HANGS.len() { all.push(Wetting { what: .Hang(i), w: HANG_W, h: HANG_H }) }
     all.push(Wetting { what: .Drop, w: DROP_SIZE, h: DROP_SIZE })
@@ -79,21 +87,45 @@ priv fn shape_of(p: Piece, w: f32, h: f32, k: f32) -> (Vec<Lump>, Vec<Thread>) {
     let r = corner(h)
     match p {
         .Left(_) => ([Lump { x0: 0.5 * k, y0: 0.5 * k, x1: (w + far) * k, y1: (h - 0.5) * k, r: r * k }], none)
-        .Mid(_) => ([Lump { x0: 0.0 - far * k, y0: 0.5 * k, x1: (w + far) * k, y1: (h - 0.5) * k, r: r * k }], none)
+        .Mid(n) => {
+            let flat = Lump { x0: 0.0 - far * k, y0: 0.5 * k, x1: (w + far) * k, y1: (h - 0.5) * k, r: r * k }
+            if n <= 20 { return ([flat], none) }
+            ([Lump { x0: 0.0, x1: w * k, r: 0.0, give: std.num.min(h * 0.055, 2.0) * k, seed: h * 0.37, ..flat }], none)
+        }
         .Right(_) => ([Lump { x0: 0.0 - far * k, y0: 0.5 * k, x1: (w - 0.5) * k, y1: (h - 0.5) * k, r: r * k }], none)
-        .Head => ([], [Thread { ax: w * 0.5 * k, ay: 4.0 * k, ar: 2.6 * k, bx: w * 0.5 * k, by: 30.0 * k, br: 1.7 * k, ..t }])
-        .Shaft => ([], [Thread { ax: w * 0.5 * k, ay: 0.0 - far * k, ar: 1.7 * k, bx: w * 0.5 * k, by: far * k, br: 1.7 * k, ..t }])
-        .Bead => ([], [Thread { ax: w * 0.5 * k, ay: 0.0 - far * k, ar: 1.7 * k, bx: w * 0.5 * k, by: 12.0 * k, br: 1.7 * k, ..t }, Thread { ax: w * 0.5 * k, ay: 7.0 * k, ar: 1.7 * k, bx: w * 0.5 * k, by: 14.0 * k, br: 3.7 * k, ..t }])
+        // It comes out of a spot, wanders a little on its way, and what is left of it hangs at its end.
+        .Head => ([], [Thread { ax: 5.4 * k, ay: 4.6 * k, ar: 3.6 * k, bx: 6.4 * k, by: 5.6 * k, br: 4.0 * k, ..t }, Thread { ax: 6.0 * k, ay: 6.0 * k, ar: 3.4 * k, bx: 6.0 * k, by: 15.0 * k, br: 1.7 * k, ..t }, Thread { ax: 6.0 * k, ay: 15.0 * k, ar: 1.7 * k, bx: 6.0 * k, by: 40.0 * k, br: 1.7 * k, ..t }])
+        .Shaft => {
+            let all: Vec<Thread> = []
+            let step = h / 12.0
+            for i in 0..12 {
+                let a = shaft_at(i.to_f32() / 12.0)
+                let b = shaft_at((i + 1).to_f32() / 12.0)
+                all.push(Thread { ax: (6.0 + a.0) * k, ay: i.to_f32() * step * k, ar: a.1 * k, bx: (6.0 + b.0) * k, by: (i + 1).to_f32() * step * k, br: b.1 * k, ..t })
+            }
+            all.push(Thread { ax: 6.0 * k, ay: 0.0 - far * k, ar: 1.7 * k, bx: 6.0 * k, by: 0.0, br: 1.7 * k, ..t })
+            all.push(Thread { ax: 6.0 * k, ay: h * k, ar: 1.7 * k, bx: 6.0 * k, by: (h + far) * k, br: 1.7 * k, ..t })
+            ([], all)
+        }
+        .Thin => ([], [Thread { ax: 6.0 * k, ay: 0.0 - far * k, ar: 1.7 * k, bx: 6.0 * k, by: far * k, br: 1.7 * k, ..t }])
+        .Bead => ([], [Thread { ax: 6.0 * k, ay: 0.0 - far * k, ar: 1.7 * k, bx: 6.0 * k, by: 8.0 * k, br: 1.5 * k, ..t }, Thread { ax: 6.0 * k, ay: 6.0 * k, ar: 1.5 * k, bx: 6.0 * k, by: 15.4 * k, br: 3.0 * k, ..t }])
+        .Mark => ([Lump { x0: 0.0 - far * k, y0: 3.0 * k, x1: 5.6 * k, y1: 38.0 * k, r: 5.6 * k }], [Thread { ax: 1.6 * k, ay: 30.0 * k, ar: 3.4 * k, bx: 2.6 * k, by: 41.0 * k, br: 1.5 * k, ..t }, Thread { ax: 2.6 * k, ay: 40.0 * k, ar: 1.5 * k, bx: 2.6 * k, by: 47.0 * k, br: 2.6 * k, ..t }, Thread { ax: 1.0 * k, ay: 17.0 * k, ar: 6.0 * k, bx: 1.0 * k, by: 20.0 * k, br: 6.2 * k, ..t }])
         .Line => ([], [Thread { ax: 0.0 - far * k, ay: 2.5 * k, ar: 1.3 * k, bx: far * k, by: 2.5 * k, br: 1.3 * k, ..t }])
         .Hang(i) => {
             let (deep, big) = HANGS[i]
             let x = w * 0.5 * k
             // It widens where it leaves the line, thins on the way, and is round at its end.
-            ([], [Thread { ax: 0.0 - far * k, ay: 2.5 * k, ar: 1.3 * k, bx: far * k, by: 2.5 * k, br: 1.3 * k, ..t }, Thread { ax: x, ay: 2.6 * k, ar: 2.4 * k, bx: x, by: (3.0 + deep * 0.55) * k, br: 0.9 * k, ..t }, Thread { ax: x, ay: (3.0 + deep * 0.5) * k, ar: 0.9 * k, bx: x, by: (3.0 + deep) * k, br: big * k, ..t }])
+            ([], [Thread { ax: 0.0 - far * k, ay: 2.5 * k, ar: 1.3 * k, bx: far * k, by: 2.5 * k, br: 1.3 * k, ..t }, Thread { ax: x, ay: 2.8 * k, ar: 3.0 * k, bx: x, by: (4.0 + deep * 0.45) * k, br: 0.9 * k, ..t }, Thread { ax: x, ay: (3.0 + deep * 0.5) * k, ar: 0.9 * k, bx: x, by: (3.0 + deep) * k, br: big * k, ..t }])
         }
         .Drop => ([], [Thread { ax: w * 0.5 * k, ay: 4.0 * k, ar: 0.8 * k, bx: w * 0.5 * k, by: 14.0 * k, br: 7.0 * k, ..t }, Thread { ax: w * 0.5 * k, ay: 15.0 * k, ar: 8.5 * k, bx: w * 0.5 * k, by: 21.5 * k, br: 12.0 * k, ..t }])
         .Level => ([Lump { x0: 0.0 - far * k, y0: 5.0 * k, x1: (w + far) * k, y1: (h + far) * k, r: 2.0 * k }], [Thread { ax: 26.0 * k, ay: 6.4 * k, ar: 3.2 * k, bx: 58.0 * k, by: 6.6 * k, br: 2.4 * k, ..t }, Thread { ax: 128.0 * k, ay: 6.8 * k, ar: 2.2 * k, bx: 158.0 * k, by: 6.2 * k, br: 3.4 * k, ..t }])
     }
+}
+
+/// How far to the side the middle of a run is on its way, and how thick it is there; at both ends as what it joins.
+priv fn shaft_at(f: f32) -> (f32, f32) {
+    let held = std.f32.sin(f * PI)
+    (held * (0.7 * std.f32.sin(f * 7.0 + 0.6) + 0.35 * std.f32.sin(f * 17.0)), 1.7 + held * (0.45 * std.f32.sin(f * 11.0 + 2.0) + 0.25 * std.f32.sin(f * 23.0)))
 }
 
 /// How far a place is from the edge of a box with round corners, and which way out is.
@@ -101,6 +133,16 @@ priv fn shape_of(p: Piece, w: f32, h: f32, k: f32) -> (Vec<Lump>, Vec<Thread>) {
 fn Lump.away(b: Lump, x: f32, y: f32) -> (f32, f32, f32) {
     let r = std.num.min(b.r, std.num.min(b.x1 - b.x0, b.y1 - b.y0) * 0.5)
     let qx = std.num.max(b.x0 + r - x, x - b.x1 + r)
+    if b.give > 0.0 {
+        // The ends of its long edges are where a straight one would be.
+        let f = ui.clamp01((x - b.x0) / std.num.max(b.x1 - b.x0, 1.0))
+        let held = b.give * std.f32.sin(f * PI)
+        let up = held * (0.55 + 0.45 * std.f32.sin(f * 9.0 + b.seed) + 0.25 * std.f32.sin(f * 23.0 + b.seed * 2.0))
+        let low = held * (0.55 + 0.45 * std.f32.sin(f * 7.0 + b.seed * 3.0) + 0.3 * std.f32.sin(f * 19.0 + b.seed))
+        let a = b.y0 + up - y
+        let d = y - b.y1 + low
+        return if a > d { (a, 0.0, -1.0) } else { (d, 0.0, 1.0) }
+    }
     let qy = std.num.max(b.y0 + r - y, y - b.y1 + r)
     let sx: f32 = if x < (b.x0 + b.x1) * 0.5 { -1.0 } else { 1.0 }
     let sy: f32 = if y < (b.y0 + b.y1) * 0.5 { -1.0 } else { 1.0 }
@@ -167,9 +209,10 @@ pub fn wet_light(nx: f32, ny: f32, deep: f32, thick: f32, scale: f32, ink: [f32;
     // Light gathers on the far side, as in anything clear.
     let far = std.num.max((nx * 0.42 + ny * 0.78) * lean + flat * 0.30, 0.0)
     let glow = far * far * far * ui.clamp01(lean * 2.0)
-    let shade = 0.66 + 0.52 * day + 0.95 * glow
+    // Where it is deep it is dark, and light comes through where it is thin.
+    let shade = (0.62 + 0.52 * day) * (0.86 + 0.30 * lean) + 0.85 * glow
     // Too thin a film has no room for a light on it.
-    let shine = std.num.min(spark * 1.5, 1.0) * 0.72 * ui.clamp01((thick / scale - 1.0) * 0.8)
+    let shine = std.num.min(spark * std.f32.sqrt(spark) * 1.6, 1.0) * 0.62 * ui.clamp01((thick / scale - 1.0) * 0.8)
     let out: [u8; 3] = [0, 0, 0]
     for i in 0..3 { let v = std.num.min(ink[i] * shade, 255.0); out[i] = std.num.clamp(v + (255.0 - v) * shine, 0.0, 255.0).to_u8() }
     out
@@ -203,13 +246,18 @@ pub fn pool(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, w: f32, h: f32
 
 /// A run down an edge, `h` long, with a bead at its end; `x` is its middle.
 pub fn run_down(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, h: f32) {
-    if s.office || h < 34.0 { plate(mut v, x - 2.0, y, 4.0, h, 2.0, s.wet); return }
+    if s.office || h < 20.0 { plate(mut v, x - 2.0, y, 4.0, h, 2.0, s.wet); return }
     let n = spot_key(x, y)
     let l = x - RUN_W * 0.5
-    if !lay_piece(mut v, a, "runa", n, .Head, l, y, RUN_W, 12.0) { plate(mut v, x - 2.0, y, 4.0, h, 0.0, s.wet); return }
-    let _ = lay_piece(mut v, a, "runb", n, .Shaft, l, y + 12.0, RUN_W, h - 32.0)
-    let _ = lay_piece(mut v, a, "runc", n, .Bead, l, y + h - 20.0, RUN_W, 20.0)
+    if !lay_piece(mut v, a, "runa", n, .Head, l, y, RUN_W, std.num.min(16.0, h - 12.0)) { plate(mut v, x - 2.0, y, 4.0, h, 0.0, s.wet); return }
+    // A short one is hardly more than the spot.
+    let end = std.num.min(20.0, std.num.max(h - 16.0, 12.0))
+    let _ = lay_piece(mut v, a, "runb", n, if h < 80.0 { .Thin } else { .Shaft }, l, y + 16.0, RUN_W, h - 16.0 - end)
+    let _ = lay_piece(mut v, a, "runc", n, .Bead, l, y + h - end, RUN_W, end)
 }
+
+/// Blood at the window's edge, beside the server that is open; its middle is at `y`.
+pub fn edge_mark(mut v: ui.View<Msg>, a: App, s: Skin, ix: u64, y: f32) { if !lay_piece(mut v, a, "mark", ix, .Mark, 0.0, y - 21.0, MARK_W, MARK_H) { plate(mut v, 0.0, y - 20.0, 5.0, 40.0, 0.0, s.wet) } }
 
 /// A line of blood with drops that hang from it, always at the same places for the same `seed`.
 pub fn bleed(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, w: f32, seed: u64) {

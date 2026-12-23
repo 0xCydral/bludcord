@@ -53,7 +53,7 @@ pub fn skin_of(n: u8) -> Skin {
             love: hue(0xb4637a), gold: hue(0xc97f16), rose: hue(0xc9655d), pine: hue(0x286983), foam: hue(0x3f7f8a), iris: hue(0x7f679c), link: hue(0x3f7f8a), wet: hue(0xb4637a), on_wet: hue(0xfffaf3) }
     } else {
         Skin { dark: true, blood: true, rail: hue(0x050404), back: hue(0x0c0a0a), ground: hue(0x151211), card: hue(0x1f1b1a), raise: hue(0x2e2927), line: hue(0x2b2624), faint: hue(0x978c87), dim: hue(0xb9afaa), text: hue(0xf1ece8),
-            love: hue(0xe0213d), gold: hue(0xe9c98a), rose: hue(0xff5267), pine: hue(0x7d98a3), foam: hue(0xa9c08f), iris: hue(0xf1ece8), link: hue(0xe9c98a), wet: hue(0xa3112a), on_wet: hue(0xfbf4f0) }
+            love: hue(0xe0213d), gold: hue(0xe9c98a), rose: hue(0xff5267), pine: hue(0x7d98a3), foam: hue(0xa9c08f), iris: hue(0xf1ece8), link: hue(0xe9c98a), wet: hue(0xb4142e), on_wet: hue(0xfbf4f0) }
     }
 }
 
@@ -95,7 +95,7 @@ pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
 }
 
 /// Blood that is no longer fresh: what called before the program was opened.
-pub fn Skin.dried(s: Skin) -> ui.Color { mix(s.raise, s.wet, 0.32) }
+pub fn Skin.dried(s: Skin) -> ui.Color { mix(s.raise, s.wet, 0.24) }
 
 pub fn Skin.ink(s: Skin, i: Ink) -> ui.Color {
     match i {

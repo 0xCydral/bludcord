@@ -2,7 +2,8 @@
 /// looked for in the picture itself, so a new banner bleeds where that one is red. One without red letters
 /// lets it seep over its lower edge instead.
 ///
-/// It creeps down and rests, which costs nothing. Every few seconds one run swells at its end, sags, draws a
+/// It creeps down and rests, which costs nothing. For a while after the user came there, moved the mouse over it or
+/// something new was said, one run after the other swells at its end, sags, draws a
 /// thread that snaps, and what is left springs back; the drop falls behind the channels. With each drop a run
 /// gets further, until it is spent: then it dries away, and another begins elsewhere, so it never looks the same
 /// for long. While the mouse is there it is fed, and all of them drip. Lengths are points, times seconds, y goes down from the banner's top.
@@ -15,6 +16,8 @@ const BEAD_W: f32 = 12.0
 const BEAD_H: f32 = 28.0
 /// The room under a banner over whose edge it seeps.
 const SEEP: f32 = 24.0
+/// How long it goes on by itself after something happened, in nanoseconds. Then all of it is still.
+const AWAKE: u64 = 20_000_000_000
 
 @derive(Copy, Eq)
 pub enum Flow { Creep, Swell, Stretch, Recoil, Dry }
@@ -52,6 +55,7 @@ pub struct Ooze {
     pub moving: bool = false
     /// When the next one lets go by itself, 0 for not yet known.
     pub due: u64 = 0
+    stirred: u64 = 0
     here: bool = false
     /// How far a drop falls until nobody can see it.
     floor: f32 = 1_600.0
@@ -307,19 +311,22 @@ pub fn App.ooze_turn(mut a: App, scale: f32) -> bool {
     let calm = a.prefs.calm
     a.ooze.floor = a.slides[Pane.Side.ix()] + a.side_room() + BEAD_H
     let s = std.num.clamp(scale, 1.0, 3.0)
-    if !a.ooze.here { a.ooze.news = news; a.ooze.set_up(calm); a.ooze.last = 0 }
+    if !a.ooze.here { a.ooze.news = news; a.ooze.set_up(calm); a.ooze.last = 0; a.ooze.stirred = a.tick }
     if news != a.ooze.news {
         let more = news > a.ooze.news
         a.ooze.news = news
+        a.ooze.stirred = a.tick
         a.ooze.aim()
         a.ooze.moving = true
         if calm { for r in mut a.ooze.runs { r.len = r.goal } }
         // Something new: one lets go.
         else if more && a.ooze.runs.len() > 0 { let i = news * 5 % a.ooze.runs.len(); if a.ooze.runs[i].how is .Creep { a.ooze.runs[i].how = .Swell; a.ooze.runs[i].fill = 0.0 } }
     }
-    if a.ooze.fed && !calm { a.ooze.moving = true }
-    // Left alone it drips too, one at a time.
-    if !calm && a.focused && !a.ooze.fed && !a.ooze.quick() {
+    if a.ooze.fed && !calm { a.ooze.moving = true; a.ooze.stirred = a.tick }
+    // Left alone it drips for a while too, one at a time.
+    let awake = a.tick < a.ooze.stirred + AWAKE
+    if !awake { a.ooze.due = 0 }
+    if !calm && awake && a.focused && !a.ooze.fed && !a.ooze.quick() {
         if a.ooze.due == 0 { let more = std.num.min(news, 9).to_f32() / 9.0; a.ooze.due = a.tick + (a.ooze.luck(1.8, 6.4) * (1.0 - 0.5 * more) * 1_000.0).to_u64() * 1_000_000 }
         else if a.tick >= a.ooze.due { a.ooze.due = 0; a.ooze.let_go() }
     }

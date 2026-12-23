@@ -184,7 +184,7 @@ pub fn seconds(t: ui.Time) -> f32 { ((t.ns / 1_000_000) % 3_600_000).to_f32() / 
 priv fn pip(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, here: bool, over: bool, news: bool) {
     let want: f32 = if here { 42.0 } else if over { 18.0 } else if news { 8.0 } else { 0.0 }
     let h = v.spring("pip$n", want, ui.motion.SWIFT)
-    if here { run_down(mut v, a, s, 4.0, y + 23.0 - h * 0.5, h) } else if h > 1.0 { plate(mut v, 0.0, y + 23.0 - h * 0.5, 3.0, h, 0.0, s.text) }
+    if here { edge_mark(mut v, a, s, n, y + 23.0) } else if h > 1.0 { plate(mut v, 0.0, y + 23.0 - h * 0.5, 3.0, h, 0.0, s.text) }
 }
 
 priv fn rail_badge(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, count: u64, fresh: bool) {

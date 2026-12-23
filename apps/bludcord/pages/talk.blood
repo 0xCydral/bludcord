@@ -115,7 +115,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     }
     if m.is_talk() && s.office {
         if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.zone), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
-    } else if m.is_talk() && lit && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 2.0, gutter(.Page) - 13.0, LINE, Pen { size: 12.0, face: FACE_NOTE, color: s.faint, end: true }) }
+    } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 2.0, gutter(.Page) - 13.0, LINE, Pen { size: 12.0, face: FACE_NOTE, color: s.faint, end: true }) }
     if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
     draw_sheet(a, s, mut v, k.sheet, m.id, m.delivery is .Sending)
     if a.tune.id != "" && a.tune.message == m.id { draw_tune(a, s, mut v, k.sheet) }
@@ -132,7 +132,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
 /// A laid message: plates, words, pictures and what can be clicked.
 pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale: bool) {
     for p in k.plates {
-        if p.fill is .Stamp { pool(mut v, a, s, p.x, p.y, p.w, p.h); continue }
+        if p.fill is .Stamp || p.fill is .Call && !s.office && a.revealed(id, p.veil) { pool(mut v, a, s, p.x, p.y, p.w, p.h); continue }
         if p.fill is .Bleed { bleed(mut v, a, s, p.x, p.y, p.w, id >> 22); continue }
         if p.fill is .ShareMine && !s.office { tube(mut v, a, s, p.x, p.y, p.w, p.h); continue }
         if p.fill is .Veil { if !a.revealed(id, p.veil) { plate(mut v, p.x, p.y, p.w, p.h, p.radius, s.fill(p.fill)) }; continue }
@@ -311,7 +311,7 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
                 plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.0, s.iris)
             }
             draw_line(a, s, mut v, stands, part(text, from, to), ly, w)
-            if i == line_of && lit && a.focused && ((a.tick - std.num.min(a.caret_at, a.tick)) / 530_000_000) % 2 == 0 {
+            if i == line_of && lit && a.focused && a.caret_shows() {
                 let cx = width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), COMPOSE, 0)
                 plate(mut v, cx, ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose)
             }

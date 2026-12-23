@@ -339,7 +339,7 @@ priv fn draw_tall(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32
                 plate(mut v, 12.0 + sx, ly, width_of(mut v, part(text, from, q), 14.0, 0) - sx + if x1 > to { 5.0 } else { 0.0 }, LINE, 3.0, s.fade(s.iris, 0.35))
             }
             tell_line(mut v, a, part(text, from, to), 12.0, ly, FIELD_W, LINE, Pen { size: 14.0, color: s.text })
-            if lit && k == on_row && ((a.tick - std.num.min(a.caret_at, a.tick)) / 530_000_000) % 2 == 0 { plate(mut v, 12.0 + width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), 14.0, 0), ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose) }
+            if lit && k == on_row && a.caret_shows() { plate(mut v, 12.0 + width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), 14.0, 0), ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose) }
         }
     }
 }

@@ -139,10 +139,10 @@ priv fn App.beat(a: App) -> i64 {
     if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
     if a.ooze.moving && a.focused { return FRAME * a.ooze.pace() }
     if a.react_due != 0 { return 60_000_000 }
-    if (a.box_on || a.chain.desk.on) && a.focused { return 265_000_000 }
+    if (a.box_on || a.chain.desk.on) && a.focused && a.caret_blinks() { return 265_000_000 }
     // Something is asked for as soon as the typing pauses.
     if a.form_due != 0 || (a.over is .Shelf && a.shelf.due != 0) { return 90_000_000 }
-    if a.form.hold is .Some(_) && a.over is .Form { return 265_000_000 }
+    if a.form.hold is .Some(_) && a.over is .Form && a.caret_blinks() { return 265_000_000 }
     if a.toasts.len() > 0 { return 500_000_000 }
     // The next drop.
     if a.focused && a.ooze.due > a.tick { return std.num.min(a.ooze.due - a.tick, 10_000_000_000).to_i64() + 1_000_000 }
@@ -204,14 +204,15 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
     // Which channel and which newest message what is on disk ends with.
     let past_of: (u64, u64) = (0, 0)
     let past_at = a.tick + PAST_EVERY
+    let drawn: u64 = 0
     while r.next(mut a,
         { a, mut sh =>
             sh.window_with(FAR, "bludcord", spec)
             sh.on_change({ info => Msg.Info(info) })
             sh.on_close(.Stop)
-            sh.every("beat", std.time.Duration { ns: if hid { FRAME } else { a.beat() } }, .Tick)
+            sh.every("beat", std.time.Duration { ns: if hid { play.beat(a) } else { a.beat() } }, .Tick)
         },
-        { _, a, mut v => draw(a, mut v) },
+        { _, a, mut v => drawn += 1; draw(a, mut v) },
         { mut a, move m, mut cmds =>
             a.tell_time()
             let handle = known
@@ -445,7 +446,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             r.invalidate(FAR)
         }
         if hid {
-            match play.next(a) {
+            match play.next(a, drawn) {
                 .None => {}
                 .Shot(path) => { let _ = r.with_window(FAR) { mut win => let _ = win.screenshot(path) } }
                 .Post(list) => for (kind, mods, x, y) in list { let _ = r.with_window(FAR) { mut win => let _ = win.post_event(kind, mods, x, y) } }
@@ -474,6 +475,8 @@ priv fn App.play_along(mut a: App, trial: Trial) {
     a.hear(.Event(trial.seats()))
     a.go(GARAGE)
     a.enter(SHIP)
+    // One of them calls just now.
+    if trial is .Busy { a.hear(.Event(.Said { message: Message { id: id_at(a.now), channel: DIRECT, author: demo_people()[1].clone(), text: "are you coming?", at: a.now }, member: .None })) }
     if trial is .Offline { a.hear(.Link(.Down("The network is out of reach"))) }
     if trial is .Ringing { a.hear(.Event(.Ring { channel: DIRECT, who: [a.store.me.id], over: false, voices: [] })) }
 }
@@ -530,10 +533,13 @@ enum Move { None, Shot(str), Shape(str), Post(Vec<(u32, u32, i32, i32)>), Say(st
 /// A script of what a user would do, one line each: `wait 300`, `move 10 20`, `click 10 20`,
 /// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `shape hand` (or `text`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
 /// `shot /tmp/a.png`; and `pick Reply`, which clicks what is called that in an open menu, list or
-/// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it. Used with a window that is never shown.
+/// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it; `rest 5000` leaves the program alone as a window would, and says how often it was drawn. Used with a window that is never shown.
 const RIGHT_BUTTON: u32 = 1 << 16
 
-struct Play { lines: Vec<str>, at: u64 = 0, until: u64 = 0, begun: bool = false }
+struct Play { lines: Vec<str>, at: u64 = 0, until: u64 = 0, begun: bool = false, rests: bool = false, drawn: u64 = 0 }
+
+/// It looks at every frame what to do next, except while it rests.
+priv fn Play.beat(p: Play, a: App) -> i64 { if p.rests && p.until > a.tick { std.num.min(a.beat(), (p.until - a.tick).to_i64() + 1_000_000) } else { FRAME } }
 
 priv fn Play.new(script: str) -> Play { Play { lines: [std.text.trim(l) for l in script.split("\n") if std.text.trim(l) != "" && !l.starts_with("#")] } }
 
@@ -545,8 +551,9 @@ priv fn Play.window(p: Play) -> (f32, f32) {
 
 priv fn spot(kind: u32, mods: u32, x: str, y: str) -> (u32, u32, i32, i32) { (kind, mods, ((std.num.parse_i64(x) ?? 0) * 16).to_i32(), ((std.num.parse_i64(y) ?? 0) * 16).to_i32()) }
 
-priv fn Play.next(mut p: Play, a: App) -> Move {
+priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
     if a.tick < p.until { return .None }
+    if p.rests { p.rests = false; return .Say("rest: drawn ${drawn - p.drawn} times") }
     if !p.begun { p.begun = true; return .Post([(13, 0, 0, 0)]) }
     if p.at >= p.lines.len() { return .End }
     let line = p.lines[p.at].clone()
@@ -557,6 +564,7 @@ priv fn Play.next(mut p: Play, a: App) -> Move {
     match w[0] {
         "wait" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; .None }
         "window" => .None
+        "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.drawn = drawn; .None }
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
         "shot" => .Shot(w[1].clone())
         "shape" => .Shape(line.clone())
