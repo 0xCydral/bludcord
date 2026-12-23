@@ -60,6 +60,13 @@ pub fn best_grid(n: u64, w: f32, h: f32) -> (u64, f32, f32) {
     best
 }
 
+/// Where the title of the open channel begins: over the words, and on the full stage over the first picture.
+pub fn App.title_x(a: App) -> f32 {
+    if !(a.stage_big && a.stage_h > 0.0 && a.in_call(a.open)) { return a.page_x() }
+    let dm = if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Dm } else { false }
+    if dm { -8.0 } else { -14.0 }
+}
+
 /// How large the picture of someone is asked for: in steps, so that a window being drawn larger does not ask anew each time.
 pub fn face_step(w: f32, h: f32) -> f32 { let k = face_size(w, h); if k <= AVATAR { AVATAR } else if k <= 96.0 { 96.0 } else if k <= 160.0 { 160.0 } else { 256.0 } }
 /// And how large it stands in their place.
@@ -155,7 +162,7 @@ pub fn App.arrange_stage(mut a: App, room: f32, whole: f32) {
             return
         }
         // Faces need no film's shape, so they may fill what is there.
-        tw = std.num.min(std.num.min(share_w, share_h * 2.1), 940.0)
+        tw = std.num.min(std.num.min(share_w, share_h * 2.1), if n == 1 { 940.0 } else { share_w })
         th = std.num.min(share_h, tw / if a.stage_big { 1.0 } else { 1.25 })
         if !a.stage_big { high = rows.to_f32() * (th + GAP) - GAP; a.stage_h = high + STRIP + 16.0 }
     }
@@ -242,6 +249,10 @@ pub fn draw_stage(a: App, s: Skin, mut v: ui.View<Msg>) {
     }
 }
 
+/// Blood comes when someone begins, and takes its time to go: a pause between two words is not an end.
+const RISING: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.45, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.45, bounce: 0.0 } }
+const SINKING: ui.motion.Token = ui.motion.Token { enter: ui.motion.Spring { duration: 0.9, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.9, bounce: 0.0 } }
+
 const BONE: u32 = 0xf1ece8
 
 /// The ground of someone's place: the light of their own picture on a dark wall.
@@ -278,7 +289,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
     let ground = if s.office { s.ground } else { s.card }
     let deed: Msg = if screen && here && !me { .InCall(.Watch(t.user)) } else { .Card { user: t.user, x: a.main_x() + t.x + 12.0, y: HEAD + t.y + 20.0 } }
     tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { radius: 6.0, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.08)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if talks { s.foam } else { ui.Color.clear() }), clip_children: true }, deed, { move ev => menu_reply(a, .Log, .User(t.user), move ev) }) { mut v =>
-        let deep = if s.office { 0.0 } else { v.spring("speaks", if talks { if bare { 14.0 } else { SEAT_H - 4.0 } } else { 0.0 }, ui.motion.GLIDE) }
+        let deep = if s.office { 0.0 } else { v.spring("speaks", if talks { if bare { 14.0 } else { SEAT_H - 4.0 } } else { 0.0 }, if talks { RISING } else { SINKING }) }
         if !bare { rise(mut v, a, s, t.w, t.h, deep, t.user) }
         let wet = deep > SEAT_H * 0.5 && !bare
         if screen { icon(mut v, "scr", 0, .Screen, 10.0, 10.0, 20.0, s.dim) } else { face(mut v, a, s, "f", 0, a.store.user(t.user), 0.0, 0.0, SEAT_H, AVATAR) }
@@ -309,7 +320,7 @@ priv fn draw_person(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
     let screen = t.what is .Screen
     let up = a.call.state is .Up
     tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { radius: 12.0, bg: .Some(wall_of(s, t.user)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if talks { s.foam } else { ui.Color.clear() }), clip_children: true }, .Card { user: t.user, x: a.main_x() + t.x + 12.0, y: HEAD + t.y + 20.0 }, { move ev => menu_reply(a, .Log, .User(t.user), move ev) }) { mut v =>
-        if haze_pic(u, a.scene()) is .Some(p) { let _ = picture(mut v, a, "haze", 0, p, 0.0, 0.0, t.w, t.h, if s.office { 12.0 } else { 0.0 }) }
+        if haze_pic(u, t.w, a.scene()) is .Some(p) { let _ = picture(mut v, a, "haze", 0, p, 0.0, 0.0, t.w, t.h, if s.office { 12.0 } else { 0.0 }) }
         let shown = match t.what {
             .Face => false
             .Camera => here && moving_picture(mut v, a, "call:voice:${t.user}", 0.0, 0.0, t.w, t.h, 0.0)
@@ -330,7 +341,7 @@ priv fn draw_person(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
             large_face(mut v, a, s, u, std.f32.floor((t.w - k) * 0.5), std.f32.floor((t.h - k) * 0.5 - foot * 0.25), k, face_step(t.w, t.h))
         }
         // Who speaks: blood rises in their place until their name stands in it, and sinks when they stop.
-        let deep = if s.office { 0.0 } else { v.spring("speaks", if talks { if shown { foot + 4.0 } else { std.num.clamp(t.h * 0.2, foot + 6.0, 92.0) } } else { 0.0 }, ui.motion.GLIDE) }
+        let deep = if s.office { 0.0 } else { v.spring("speaks", if talks { if shown { foot + 4.0 } else { std.num.clamp(t.h * 0.2, foot + 6.0, 92.0) } } else { 0.0 }, if talks { RISING } else { SINKING }) }
         rise(mut v, a, s, t.w, t.h, deep, t.user)
         let size: f32 = if large { 16.0 } else { 14.0 }
         let ink = if deep > foot * 0.7 { s.on_wet } else { bone }

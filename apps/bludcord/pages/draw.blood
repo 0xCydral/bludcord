@@ -36,7 +36,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'm' }, ui.Mods { cmd: true, shift: true }, .InCall(.Mic))
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .InCall(.Ears))
     v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
-    v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Stop)
+    v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
     match a.over {
         .Quick => {
             v.key(.Down, ui.Mods {}, .QuickKey { by: 1 })
@@ -489,14 +489,14 @@ priv fn draw_wait(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// The sign of where one is, which also folds the list of channels away.
 pub fn fold_knob(a: App, s: Skin, mut v: ui.View<Msg>, sign: Icon) {
-    knob(mut v, s, "fold", sign, if a.open == 0 || s.office { 10.0 } else { a.page_x() + 22.0 }, 8.0, 36.0, false, if a.prefs.folded { "Show the channels  $CTRL L" } else { "Hide the channels  $CTRL L" }, .Fold)
+    knob(mut v, s, "fold", sign, if a.open == 0 || s.office { 10.0 } else { a.title_x() + 22.0 }, 8.0, 36.0, false, if a.prefs.folded { "Show the channels  $CTRL L" } else { "Hide the channels  $CTRL L" }, .Fold)
 }
 
 priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     if s.office { office_head(a, s, mut v, w); return }
     let .Some(c) = a.store.channels.get_cloned(a.open) else { return }
     // The title stands over the words, and its sign over the faces.
-    let left = a.page_x()
+    let left = a.title_x()
     let x = left + gutter(.Page)
     if c.kind is .Dm && c.people.len() > 0 {
         let u = a.store.user(c.people[0])

@@ -162,7 +162,7 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), CARD_W, h, 17.0, { move ev => still(move ev) }) { mut v =>
         // The light of their own picture, unless they chose a colour.
         plate(mut v, 0.0, 0.0, CARD_W, 92.0, 0.0, mix(s.card, tint, if s.blood { 0.42 } else { 0.55 }))
-        if info.accent == 0 && !s.office { if haze_pic(u, a.scene()) is .Some(p) { let _ = picture(mut v, a, "haze", 0, p, 0.0, 0.0, CARD_W, 92.0, 0.0) } }
+        if info.accent == 0 && !s.office { if haze_pic(u, CARD_W, a.scene()) is .Some(p) { let _ = picture(mut v, a, "haze", 0, p, 0.0, 0.0, CARD_W, 92.0, 0.0) } }
         plate(mut v, 14.0, 32.0, 104.0, 104.0, 52.0, s.card)
         large_face(mut v, a, s, u, 18.0, 36.0, 96.0, 96.0)
         if !(st is .Offline | .Hidden) || mine { status_dot(mut v, s, "dot", 0, st, 126.0, 106.0, 18.0, s.card) }
@@ -285,7 +285,12 @@ pub fn round_knob(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, x: f32, y: f3
 
 priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = std.num.min(880.0, a.w - 40.0)
-    let h = std.num.min(520.0, a.h - if s.office { 2.0 } else { 40.0 })
+    let windows = std.os.target() is .Windows
+    let h = std.num.min(if windows { 560.0 } else { 520.0 }, a.h - if s.office { 2.0 } else { 40.0 })
+    // The looks are cut lower where the window leaves no room, and the rows below begin sooner.
+    let low = h < 480.0
+    let pic: f32 = if low { 72.0 } else { 92.0 }
+    let from: f32 = if low { 164.0 } else { 194.0 }
     floating(mut v, s, "settings", std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.5), w, h, 0.0, { move ev => still(move ev) }) { mut v =>
         // Beside it: whose they are.
         let lw: f32 = if w < 760.0 { 208.0 } else { 252.0 }
@@ -312,36 +317,38 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             let n = i.to_u8()
             let t = skin_of(n)
             let lit = a.prefs.skin == n
-            tap(mut v, "skin", i, x + i.to_f32() * (k + 8.0), 52.0, k, 92.0, ui.Style { bg: .Some(t.ground), border_w: if lit { 2.0 } else { 1.0 }, border: .Some(if lit { s.iris } else { mix(s.raise, s.faint, 0.25) }), clip_children: true }, .Skin(n)) { mut v =>
-                if t.office { plate(mut v, 24.0, 0.0, 1.0, 92.0, 0.0, t.line) }
-                if !t.office { plate(mut v, 0.0, 0.0, 24.0, 92.0, 0.0, t.back) }
+            tap(mut v, "skin", i, x + i.to_f32() * (k + 8.0), if low { 48.0 } else { 52.0 }, k, pic, ui.Style { bg: .Some(t.ground), border_w: if lit { 2.0 } else { 1.0 }, border: .Some(if lit { s.iris } else { mix(s.raise, s.faint, 0.25) }), clip_children: true }, .Skin(n)) { mut v =>
+                if t.office { plate(mut v, 24.0, 0.0, 1.0, pic, 0.0, t.line) }
+                if !t.office { plate(mut v, 0.0, 0.0, 24.0, pic, 0.0, t.back) }
                 plate(mut v, 7.0, 9.0, 12.0, 12.0, 6.0, t.wet)
-                plate(mut v, 7.0, 27.0, 12.0, 12.0, 0.0, t.raise)
-                plate(mut v, 7.0, 45.0, 12.0, 12.0, 0.0, t.raise)
+                plate(mut v, 7.0, if low { 25.0 } else { 27.0 }, 12.0, 12.0, 0.0, t.raise)
+                plate(mut v, 7.0, if low { 41.0 } else { 45.0 }, 12.0, 12.0, 0.0, t.raise)
                 let inks: [ui.Color; 3] = [t.iris, t.link, t.foam]
                 for j in 0..3 {
-                    let ly = 10.0 + j.to_f32() * 18.0
+                    let ly = 10.0 + j.to_f32() * if low { 13.0 } else { 18.0 }
                     plate(mut v, 30.0, ly, 5.0, 5.0, 0.0, inks[j])
                     plate(mut v, 40.0, ly, (k - 48.0) * (0.9 - 0.17 * j.to_f32()), 3.0, 0.0, t.text)
                     plate(mut v, 40.0, ly + 6.0, (k - 48.0) * (0.55 + 0.15 * j.to_f32()), 3.0, 0.0, t.faint)
                 }
-                say(mut v, SKINS[i], 30.0, 64.0, k - 32.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text })
+                say(mut v, SKINS[i], 30.0, pic - 26.0, k - 32.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text })
             }
         }
-        let rows: [(Icon, str, str, bool, u8); 5] = [
+        let rows: [(Icon, str, str, bool, u8); 6] = [
             (.Bell, "Notifications", "For messages meant for you", a.prefs.notify, 0)
             (.People, "List of people", "Beside a server's messages", a.prefs.people, 1)
             (.Moon, "Calm", "No moving pictures, no gliding", a.prefs.calm, 2)
             (.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3)
             (.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4)
+            (.Clock, "Keep running when closed", "Quit it from the icon beside the clock", a.prefs.keep, 5)
         ]
-        say(mut v, s.head("Habits"), x, 162.0, 200.0, 24.0, Pen { size: s.head_size(16.0), face: FACE_TALL, color: s.dim })
+        say(mut v, s.head("Habits"), x, from - 32.0, 200.0, 24.0, Pen { size: s.head_size(16.0), face: FACE_TALL, color: s.dim })
         // Closer together where the window leaves no room.
-        let step = std.num.min((h - 194.0 - 12.0) / 5.0, 58.0)
-        for i in 0..5 {
+        let count: u64 = if windows { 6 } else { 5 }
+        let step = std.num.min((h - from - 8.0) / count.to_f32(), 58.0)
+        for i in 0..count {
             let (ic, label, note, lit, n) = rows[i]
             let t = ui.clamp01(v.spring("flag$i", if lit { 1.0 } else { 0.0 }, ui.motion.SETTLE))
-            tap(mut v, "flag", i, x - 10.0, 194.0 + i.to_f32() * step, rw + 20.0, step, soft(s, 0.0), .Flag { n }) { mut v =>
+            tap(mut v, "flag", i, x - 10.0, from + i.to_f32() * step, rw + 20.0, step, soft(s, 0.0), .Flag { n }) { mut v =>
                 if i > 0 { plate(mut v, 10.0, 0.0, rw, 1.0, 0.0, mix(s.raise, s.card, 0.3)) }
                 icon(mut v, "i", 0, ic, 12.0, step * 0.5 - 10.0, 20.0, mix(s.faint, s.iris, t))
                 let mid = std.f32.floor(step * 0.5)

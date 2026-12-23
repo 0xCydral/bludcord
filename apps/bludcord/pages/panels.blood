@@ -121,7 +121,7 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
         let up = a.slides[Pane.Side2.ix()]
         roll(a, mut v, .Side2, w, room) { mut v =>
         let y: f32 = 12.0
-        if finding && a.hits_all > 0 { say(mut v, "${a.hits_all} found", 0.0, y - 12.0, w - 14.0, 12.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint, end: true }) }
+        if finding && a.hits_all > 0 { say(mut v, "${a.hits_all} found", 14.0, 6.0, w - 28.0, 22.0, Pen { size: 13.0, face: FACE_NOTE, color: s.dim }); y += FOUND_H }
         for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
             let tall = a.hit_sheets[i].h
             if y + tall > up && y < up + room {

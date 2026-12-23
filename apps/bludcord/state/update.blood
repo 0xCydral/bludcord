@@ -402,7 +402,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
     match move m {
         .Info(i) => {
             let was = a.focused
-            a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused
+            a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused && !a.hidden
             if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
             if a.focused && !was { a.read_here() }
             if was && !a.focused { a.left_at = a.now }
@@ -505,7 +505,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         }
         .Skin(n) => { a.prefs.skin = n; a.measure_anew(); a.wish(.Save) }
         .Flag { n } => {
-            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, _ => a.prefs.calm = !a.prefs.calm }
+            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 2 => a.prefs.calm = !a.prefs.calm, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, 5 => a.prefs.keep = !a.prefs.keep, _ => {} }
             a.wish(.Save)
         }
         .Token(t) => a.token_text = t.clone()
@@ -537,9 +537,26 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Accept { user } => a.wish(.Ask(Job { tag: .Do("The request could not be accepted"), verb: .Put, path: "/users/@me/relationships/$user" }))
         .Browse(url) => a.browse(url)
         .Toastless { n } => { let _ = (try a.toasts.remove(n)).ok() }
-        .Stop => quit = true
+        .Stop => {
+            if desk.closes_to_tray(a.prefs.keep, std.os.target(), a.tray) { a.hide_to_tray() } else { quit = true }
+        }
+        .Quit => quit = true
     }
     quit
+}
+
+/// Closing the window hides it beside the clock, the first time saying where it went.
+pub fn App.hide_to_tray(mut a: App) {
+    if a.hidden { return }
+    a.hidden = true
+    a.focused = false
+    a.left_at = a.now
+    a.ooze.last = 0
+    if !a.prefs.keep_told {
+        a.prefs.keep_told = true
+        a.wish(.Save)
+        a.wish(.Notify { title: "bludcord", body: "bludcord is still running. Quit it from its icon beside the clock." })
+    }
 }
 
 /// Only web addresses are handed to the desktop; anything else could start a program.
