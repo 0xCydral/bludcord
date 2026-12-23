@@ -78,9 +78,14 @@ priv fn skeleton(a: App, s: Skin, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_row(a: App, s: Skin, mut v: ui.View<Msg>, r: Seen, top: bool, busy: bool) {
-    let g = v.open_stack_ix(r.ix, ui.Box { w: .Fixed { pt: a.log_w }, h: .Fixed { pt: r.h }, pad: ui.Insets { left: a.page_x() } })
+    let g = v.open_stack_ix(r.ix, ui.Box { w: .Fixed { pt: a.log_w }, h: .Fixed { pt: r.h } })
+    // The page of messages stands in the middle of its row.
+    let hold = v.open_stack("page", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: a.page_x() } })
+    let page = v.open_stack("in", ui.Box { w: .Fixed { pt: a.page_w() }, h: .Fixed { pt: r.h } })
     if r.ix == 0 { if top { beginning(a, s, mut v) } else if busy { say(mut v, "Fetching older messages…", 0.0, 0.0, a.page_w(), r.h, Pen { size: 13.0, color: s.dim, mid: true }) } }
     if a.row_message(r) is .Some(m) { if a.laid.get_view(m.id) is .Some(k) { draw_message(a, s, mut v, m, k, r) } }
+    v.end(move page)
+    v.end(move hold)
     v.end(move g)
 }
 
