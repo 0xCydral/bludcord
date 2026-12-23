@@ -333,8 +333,10 @@ pub fn demo_paint(url: str, w: u32, h: u32) -> Option<Film> {
     .Some(Film { frames: [Pixels { w, h, rgba: out }], waits: [0] })
 }
 
-/// Blood's banner, about as it is: a red drop on black, and the word, out of the title's first five letters; for its icon
-/// only the drop.
+/// The word, out of the letters of the title: from where to where each is there, and how far it moves.
+const BLOOD_WORD: [(i16, i16, f32); 5] = [(64, 402, 0.0), (546, 842, 0.0), (2306, 2644, -1342.0), (2306, 2644, -882.0), (1414, 1744, 470.0)]
+
+/// Blood's banner, about as it is: a red drop on black, and the word; for its icon only the drop.
 priv fn demo_blood(w: u32, h: u32) -> Film {
     let out: Vec<u8> = Vec.with_capacity(w.to_u64() * h.to_u64() * 4)
     let icon = w == h
@@ -348,10 +350,14 @@ priv fn demo_blood(w: u32, h: u32) -> Film {
             cuts.clear()
             let i: u64 = 0
             while !icon && i < TITLE_LINES.len() {
-                let ax = TITLE_LINES[i].to_f32()
+                let from = TITLE_LINES[i]
+                let ax = from.to_f32()
                 let ay = TITLE_LINES[i + 1].to_f32()
                 let by = TITLE_LINES[i + 3].to_f32()
-                if ax < 2_250.0 && (ay <= at) != (by <= at) { cuts.push((180.0 + (ax - 64.0 + (TITLE_LINES[i + 2].to_f32() - ax) * (at - ay) / (by - ay)) * size) / k) }
+                if (ay <= at) != (by <= at) {
+                    let x = ax - 64.0 + (TITLE_LINES[i + 2].to_f32() - ax) * (at - ay) / (by - ay)
+                    for l in BLOOD_WORD { if from >= l.0 && from <= l.1 { cuts.push((180.0 + (x + l.2) * size) / k) } }
+                }
                 i += 4
             }
             cuts.sort()
