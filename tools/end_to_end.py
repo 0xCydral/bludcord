@@ -648,10 +648,10 @@ def main():
             wait 1500
             click 40 105
             wait 1800
-            move 456 688
+            move 414 683
             wait 900
             shot 1.png
-            right 456 688
+            right 414 683
             wait 600
             shot 2.png
             key esc
@@ -661,7 +661,7 @@ def main():
             shot 3.png
             key ctrl+,
             wait 400
-            click 858 547
+            click 280 566
             wait 700
             shot 4.png
         """)
