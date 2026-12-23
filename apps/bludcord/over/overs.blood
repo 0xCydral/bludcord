@@ -283,17 +283,20 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
                 say(mut v, SKINS[i], 7.0, 66.0, k - 10.0, 22.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: t.text })
             }
         }
-        let rows: [(Icon, str, str, bool, u8); 5] = [
+        let rows: [(Icon, str, str, bool, u8); 6] = [
             (.Bell, "Notifications", "For messages meant for you", a.prefs.notify, 0)
             (.People, "List of people", "Beside a server's messages", a.prefs.people, 1)
             (.Moon, "Calm", "No moving pictures, no gliding", a.prefs.calm, 2)
             (.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3)
             (.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4)
+            (.Clock, "Keep running when closed", "Quit it from the icon beside the clock", a.prefs.keep, 5)
         ]
         let half = (w - 48.0 - 10.0) * 0.5
         // Closer together where the window leaves no room.
         let step = if h < 440.0 { 49.0 } else { 56.0 }
-        for i in 0..5 {
+        let windows = std.os.target() is .Windows
+        for i in 0..rows.len() {
+            if i == 5 && !windows { continue }
             let (ic, label, note, lit, n) = rows[i]
             let t = ui.clamp01(v.spring("flag$i", if lit { 1.0 } else { 0.0 }, ui.motion.SETTLE))
             tap(mut v, "flag", i, 24.0 + (i % 2).to_f32() * (half + 10.0), 168.0 - (56.0 - step) + (i / 2).to_f32() * step, half, step - 4.0, soft(s, 0.0), .Flag { n }) { mut v =>

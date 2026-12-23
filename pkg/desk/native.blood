@@ -32,6 +32,14 @@ pub shareable extern service Native {
     /// The newest picture: its size as `w << 32 | h`, or 0. With room for it in `out`, also what is on it.
     fn film_frame(slot: u64, mut out: [u8]) -> u64 = "desk_film_frame"
 
+    /// The icon beside the clock: its tip and its menu (one line each), the click since the last
+    /// time, and the one copy of the program for this user.
+    fn tray_start(tip: [u8], menu: [u8]) -> u64 = "desk_tray_start"
+    fn tray_set(tip: [u8], menu: [u8]) -> u64 = "desk_tray_set"
+    fn tray_take() -> u64 = "desk_tray_take"
+    fn tray_stop() -> u64 = "desk_tray_stop"
+    fn one_start() -> u64 = "desk_one_start"
+
     @target(os = "windows")
     priv fn secret_keep(name: [u8], secret: [u8]) -> u64 = "desk_secret_keep"
     @target(os = "windows")

@@ -24,6 +24,8 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
   `ui_drops.c`); the original takes no drops
 - `ui.desktop` is copied with it, since its names clash with these when it comes from Blood; its services for the
   host, the vault and the notifications are `shareable`, so that they can be used from a task
+- `ui`'s Windows shell gives a window the program's own icon (resource 1) as its big and small icon for the window's
+  DPI, again when the DPI changes, and brings a window that is asked to show again to the front
 
 `http` is copied for one change: Blood's client always sent `User-Agent: blood` in front of the caller's own, so a
 request could not name itself. This copy sends the caller's instead when there is one (`client/client.blood`).

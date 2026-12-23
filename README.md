@@ -26,6 +26,10 @@ Linux is where it is written and used. The other two are built and drawn once by
 been used for a day by anyone. The Linux and Windows builds need an x86-64 processor with AVX2; Windows needs version 1903
 or newer.
 
+On Windows, closing the window leaves bludcord running beside the clock with the red drop. Its icon brings the window back
+with a click, and a right click opens the window, mutes or unmutes, leaves a call or quits. **Keep running when closed** in
+the settings turns that off, and starting `bludcord.exe` again shows the running window instead of a second one.
+
 The [releases](https://github.com/binoverfl0w/bludcord/releases) have a build for each, and say how to start it.
 
 ## Before you sign in

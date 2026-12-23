@@ -216,6 +216,8 @@ pub enum Msg {
     Browse(str)
     Toastless { n: u64 }
     Stop
+    /// Ends the program now, whatever closing the window would do.
+    Quit
     All(Vec<Deed>)
     /// The menu of what else can be sent.
     Plus
@@ -325,6 +327,10 @@ pub struct Prefs {
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
+    /// On Windows, closing the window leaves the program running beside the clock.
+    pub keep: bool = true
+    /// The word about that was said once already.
+    pub keep_told: bool = false
     /// The list of channels folded away.
     pub folded: bool = false
     pub shut: Vec<u64> = []
@@ -364,6 +370,10 @@ pub struct App {
     pub cold: bool = false
     /// The account shown is made up and nothing leaves the program.
     pub demo: bool = false
+    /// There is an icon beside the clock for this run.
+    pub tray: bool = false
+    /// Closing the window left it hidden beside the clock.
+    pub hidden: bool = false
     pub link: Link = .Joining
     pub trouble: str = ""
     pub now: i64 = 0
