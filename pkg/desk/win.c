@@ -1,4 +1,22 @@
 // Windows: programs that are spoken to, its emoji, its vault for secrets, and its notifications.
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
 #include "desk.h"
 #include <windows.h>
 #include <d2d1.h>
@@ -35,10 +53,51 @@ uint64_t desk_program(uint8_t *out, uint64_t cap) {
     return got > 0 ? (uint64_t)got : 0;
 }
 
-// Calls, films and voice messages are Linux's for now: no program shares pictures here.
-uint64_t desk_film_open(uint64_t slot, const uint8_t *name, uint64_t len) { (void)slot; (void)name; (void)len; return 0; }
-uint64_t desk_film_close(uint64_t slot) { (void)slot; return 0; }
-uint64_t desk_film_frame(uint64_t slot, uint8_t *out, uint64_t cap) { (void)slot; (void)out; (void)cap; return 0; }
+// ---- moving pictures ----
+
+// Named memory of each that both programs have mapped. `helpers/av/PROTOCOL.md` has the layout.
+#define FILMS 32
+static struct { const uint8_t *at; uint64_t size; } film[FILMS];
+
+uint64_t desk_film_close(uint64_t slot) {
+    if (slot < FILMS && film[slot].at) {
+        UnmapViewOfFile(film[slot].at);
+        film[slot].at = NULL;
+        film[slot].size = 0;
+    }
+    return 0;
+}
+
+uint64_t desk_film_open(uint64_t slot, const uint8_t *name, uint64_t len) {
+    static const char ours[] = "Local\\bludcord-av-";
+    const uint64_t head = sizeof ours - 1;
+    if (slot >= FILMS || !name || len <= head || len >= 4096 || memcmp(name, ours, (size_t)head) != 0) return 0;
+    // Only one name of this program's own, and nothing that could lead out of its folder.
+    if (memchr(name, 0, (size_t)len) || memchr(name + head, '\\', (size_t)(len - head))) return 0;
+    wchar_t *w = wide(name, len);
+    if (!w) return 0;
+    desk_film_close(slot);
+    HANDLE map = OpenFileMappingW(FILE_MAP_READ, FALSE, w);
+    free(w);
+    if (!map) return 0;
+    void *at = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
+    CloseHandle(map);
+    if (!at) return 0;
+    MEMORY_BASIC_INFORMATION where;
+    const SIZE_T got = VirtualQuery(at, &where, sizeof where);
+    if (got != sizeof where || where.State != MEM_COMMIT || where.RegionSize < 64) {
+        UnmapViewOfFile(at);
+        return 0;
+    }
+    film[slot].at = at;
+    film[slot].size = (uint64_t)where.RegionSize;
+    return 1;
+}
+
+uint64_t desk_film_frame(uint64_t slot, uint8_t *out, uint64_t cap) {
+    if (slot >= FILMS || !film[slot].at) return 0;
+    return desk_film_picture(film[slot].at, film[slot].size, out, cap);
+}
 
 // ---- programs ----
 

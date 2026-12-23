@@ -6,16 +6,18 @@
 Its settings, cache and saved files go to a temporary folder. SLOW=2 gives it twice the time for everything, for
 machines without a graphics card.
 """
-import base64, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 here = os.path.dirname(os.path.abspath(__file__))
+WINDOWS = os.name == "nt"
 app = os.path.abspath(sys.argv[1])
 shots = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(prefix="bludcord-shots-")
 os.makedirs(shots, exist_ok=True)
 work = tempfile.TemporaryDirectory(prefix="bludcord-test-")
-failed = []
+failed, skipped = [], []
 SLOW = float(os.environ.get("SLOW", "1"))
 CHROME = next(filter(None, map(shutil.which, ("google-chrome-stable", "chromium", "google-chrome", "brave"))), None)
+helper = os.path.join(os.path.dirname(app), "bludcord-av.exe" if WINDOWS else "bludcord-av")
 DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 
@@ -23,6 +25,26 @@ def check(what, good, more=""):
     print(("ok    " if good else "WRONG ") + what + ("" if good else f"   {more}"))
     if not good:
         failed.append(what)
+
+
+def skip(what, why):
+    print(f"skip  {what}   {why}")
+    skipped.append(what)
+
+
+def moved(a, b, where):
+    """ImageMagick's normalized RMSE between two crops, or Pillow on Windows."""
+    one, two = os.path.join(shots, f"pictures-{a}.png"), os.path.join(shots, f"pictures-{b}.png")
+    if WINDOWS:
+        from PIL import Image, ImageChops, ImageStat    # pip install pillow
+        m = re.fullmatch(r"(\d+)x(\d+)\+(\d+)\+(\d+)", where)
+        width, height, x, y = map(int, m.groups())
+        box = (x, y, x + width, y + height)
+        first, second = Image.open(one).convert("RGB").crop(box), Image.open(two).convert("RGB").crop(box)
+        parts = ImageStat.Stat(ImageChops.difference(first, second)).rms
+        return (sum(v * v for v in parts) / len(parts)) ** 0.5 / 255.0
+    out = subprocess.run(["magick", "compare", "-metric", "RMSE", "-extract", where, one, two, "null:"], capture_output=True, text=True).stderr
+    return float(out.split("(")[-1].rstrip(") \n") or 0)
 
 
 def free_port():
@@ -78,12 +100,13 @@ class Run:
     def __init__(self, name, play, token=None, controls=(), before=None, again=None, slow=SLOW):
         """`controls` has what the server does (or a function) and when, in seconds from the start of `play`; `again` is played in
         a second start, when Discord is out of reach."""
-        self.port, self.log = free_port(), f"{work.name}/{name}.log"
-        self.home = f"{work.name}/{name}"
+        self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
+        self.home = os.path.join(work.name, name)
         os.makedirs(self.home)
         if before:
             before(self.home)
-        server = subprocess.Popen([sys.executable, f"{here}/fake_discord.py", str(self.port), self.log] + {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "fresh": ["newer"]}.get(name, []))
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "fresh": ["newer"]}.get(name, [])
+        server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
                 try:
@@ -91,27 +114,42 @@ class Run:
                     break
                 except OSError:
                     time.sleep(0.05)
-            open(f"{self.home}/play", "w").write(script(play, name, slow, controls))
-            env = {k: v for k, v in os.environ.items() if k not in ("BLUDCORD_TOKEN", "DBUS_SESSION_BUS_ADDRESS")}
-            # What would show up on the desktop only writes down that it was called.
-            tools = f"{self.home}/tools"
-            os.makedirs(tools)
-            self.photo = f"{self.home}/a photo.png"
-            open(self.photo, "wb").write(base64.b64decode(DOT))
-            for name_, more in (("notify-send", ""), ("xdg-open", ""), ("zenity", f"echo '{self.photo}'"), ("wl-paste", "exit 1"), ("wl-copy", f"cat > '{self.home}/clipboard'; sleep 20 &"), ("secret-tool", "exit 1"),
-                                ("google-chrome-stable", f"'{CHROME}' --headless=new \"$@\" 4>&1 | tee -a '{self.home}/heard' >&4" if CHROME else "exit 1")):
-                open(f"{tools}/{name_}", "w").write(f"#!/bin/sh\nfor x in {name_} \"$@\"; do printf '%s|' \"$x\"; done >> '{self.home}/called'\necho >> '{self.home}/called'\n{more}\n")
-                os.chmod(f"{tools}/{name_}", 0o755)
-            env.pop("XDG_RUNTIME_DIR", None)
-            if name == "pictures":
-                # The helper plays from this machine only when told that it is a test.
-                os.makedirs(f"{self.home}/run", 0o700)
-                env.update(XDG_RUNTIME_DIR=f"{self.home}/run", BLUDCORD_AV_TEST="1")
-            env.update(PATH=f"{tools}:{env['PATH']}", BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", XDG_CONFIG_HOME=f"{self.home}/config", XDG_CACHE_HOME=f"{self.home}/cache", XDG_DOWNLOAD_DIR=f"{self.home}/saved", TZ="Asia/Kolkata")
+            open(os.path.join(self.home, "play"), "w").write(script(play, name, slow, controls))
+            drop = {"BLUDCORD_TOKEN", "BLUDCORD_AV", "BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "BLUDCORD_AV_TEST_WINDOW", "BLUDCORD_TEST_SERVER", "DBUS_SESSION_BUS_ADDRESS"}
+            if WINDOWS:
+                config, cache, user = os.path.join(self.home, "config"), os.path.join(self.home, "cache"), os.path.join(self.home, "home")
+                run_dir = os.path.join(self.home, "run")
+                for folder in (config, cache, user, run_dir):
+                    os.makedirs(folder, exist_ok=True)
+                drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK",
+                         "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "PROGRAMFILES", "PROGRAMFILES(X86)", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
+                env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
+                env.update(APPDATA=config, LOCALAPPDATA=cache, USERPROFILE=user, HOME=user, TEMP=run_dir, TMP=run_dir,
+                           PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
+                env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1")
+            else:
+                env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
+                # What would show up on the desktop only writes down that it was called.
+                tools = os.path.join(self.home, "tools")
+                os.makedirs(tools)
+                self.photo = os.path.join(self.home, "a photo.png")
+                open(self.photo, "wb").write(base64.b64decode(DOT))
+                for name_, more in (("notify-send", ""), ("xdg-open", ""), ("zenity", f"echo '{self.photo}'"), ("wl-paste", "exit 1"), ("wl-copy", f"cat > '{self.home}/clipboard'; sleep 20 &"), ("secret-tool", "exit 1"),
+                                    ("google-chrome-stable", f"'{CHROME}' --headless=new \"$@\" 4>&1 | tee -a '{self.home}/heard' >&4" if CHROME else "exit 1")):
+                    open(f"{tools}/{name_}", "w").write(f"#!/bin/sh\nfor x in {name_} \"$@\"; do printf '%s|' \"$x\"; done >> '{self.home}/called'\necho >> '{self.home}/called'\n{more}\n")
+                    os.chmod(f"{tools}/{name_}", 0o755)
+                env.pop("XDG_RUNTIME_DIR", None)
+                run_dir = os.path.join(self.home, "run")
+                if name in ("pictures", "voice"):
+                    # The helper takes made-up devices and plays from this machine only when told that it is a test.
+                    os.makedirs(run_dir, mode=0o700, exist_ok=True)
+                    env.update(XDG_RUNTIME_DIR=run_dir, BLUDCORD_AV_TEST="1")
+                env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
+            env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", TZ="Asia/Kolkata")
             if token:
                 env["BLUDCORD_TOKEN"] = token
             start = time.time()
-            p = subprocess.Popen([app, "--play", f"{self.home}/play"], env=env, stdout=subprocess.PIPE, stderr=open(f"{self.home}/said", "wb"), text=True)
+            p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
             late = threading.Timer(60 * SLOW, p.kill)
             late.start()
             for line in p.stdout:
@@ -201,7 +239,7 @@ def main():
 
     def acts():
         # Everything that is done to a message, a file, and the places besides servers.
-        out["acts"] = Run("acts", """
+        play = """
             wait 1500
             click 40 105
             wait 1000
@@ -277,7 +315,11 @@ def main():
             key enter
             wait 900
             shot 11.png
-        """, token="test-token", controls=[(7.6, {"say": "a word in private", "in": "3001"})])
+        """
+        # There it would be the system's own dialog and notification, on the desktop of whoever runs this.
+        if WINDOWS:
+            play = play.replace("            pick File\n", "")
+        out["acts"] = Run("acts", play, token="test-token", controls=[] if WINDOWS else [(7.6, {"say": "a word in private", "in": "3001"})])
 
     def files():
         # Saves a file that is no picture, twice; what was kept on disk long ago is cleared out meanwhile.
@@ -437,12 +479,33 @@ def main():
             shot 6.png
         """, token="test-token")
 
+    def voice():
+        # A voice message is recorded from the made-up microphone, sent, and its temporary file removed.
+        def before(home):
+            os.makedirs(os.path.join(home, "config", "bludcord"), exist_ok=True)
+            heard = os.path.join(home, "heard.f32")
+            open(heard, "wb").close()
+            json.dump({"notify": False, "ears": {"input": "tone:440", "output": "raw:" + heard, "gate": 1, "clean": False, "echo": False}},
+                      open(os.path.join(home, "config", "bludcord", "prefs.json"), "w"))
+        out["voice"] = Run("voice", """
+            wait 1500
+            click 40 105
+            wait 2000
+            shot 1.png
+            click 814 748
+            wait 1900
+            shot 2.png
+            click 976 748
+            wait 1900
+            shot 3.png
+        """, token="test-token", before=before)
+
     def pictures():
         # A GIF of the search, one sent as a file, and a picture: they play, open, and can be copied and saved.
         cat = {"type": "gifv", "url": "https://tenor.com/view/a-cat-1", "provider": {"name": "Tenor"}, "thumbnail": {"url": "BASE/cdn/attachments/cat.png", "proxy_url": "BASE/cdn/attachments/cat.png", "width": 320, "height": 200},
                "video": {"url": "BASE/cdn/clips/cat.mp4", "proxy_url": "BASE/cdn/clips/cat.mp4", "width": 320, "height": 200}}
         gif = {"id": "78", "filename": "long.gif", "size": 1234, "width": 320, "height": 200, "content_type": "image/gif", "url": "BASE/cdn/attachments/1/78/long.gif?ex=1", "proxy_url": "BASE/cdn/attachments/1/78/long.gif?ex=1"}
-        out["pictures"] = Run("pictures", """
+        play = """
             wait 1500
             click 40 105
             wait 1000
@@ -477,7 +540,11 @@ def main():
             key esc
             wait 300
             shot 8.png
-        """, token="test-token", controls=[(1.8, {"say": "https://tenor.com/view/a-cat-1", "in": "2002", "with": {"embeds": [cat]}}), (2.1, {"say": "", "in": "2002", "with": {"attachments": [gif]}})])
+        """
+        if WINDOWS:
+            # Leave the owner's clipboard alone: close the menus instead of copying.
+            play = play.replace("pick Copy image", "key esc")
+        out["pictures"] = Run("pictures", play, token="test-token", controls=[(1.8, {"say": "https://tenor.com/view/a-cat-1", "in": "2002", "with": {"embeds": [cat]}}), (2.1, {"say": "", "in": "2002", "with": {"attachments": [gif]}})])
 
     def bots():
         # A bot's command, told what with a suggestion of its own; its button, form and list.
@@ -734,6 +801,8 @@ def main():
 
     def fresh():
         # A newer bludcord is out: the word of it stands over the messages until its page is opened, and the settings keep it.
+        if WINDOWS:
+            return skip("fresh", "the page would open in the browser of whoever runs this")
         out["fresh"] = Run("fresh", """
             wait 2000
             shot 1.png
@@ -810,9 +879,13 @@ def main():
         check("edits from the menu", [l["body"] for l in c.lines if l.get("rest") == "PATCH"] == [{"content": "an answer of mine"}])
         check("deletes, once asked", len([l for l in c.lines if l.get("rest") == "DELETE"]) == 1)
         whole = [x for x in sent if isinstance(x, str)]
-        check("sends a file", len(whole) == 1 and 'filename="a photo.png"' in whole[0] and '"attachments":[{"id":0,"filename":"a photo.png"}]' in whole[0] and "PNG" in whole[0], whole)
+        if WINDOWS:
+            skip("sends a file; tells of a private message elsewhere", "the dialog and the notification are the system's own here")
+        else:
+            check("sends a file", len(whole) == 1 and 'filename="a photo.png"' in whole[0] and '"attachments":[{"id":0,"filename":"a photo.png"}]' in whole[0] and "PNG" in whole[0], whole)
         check("writes in private", [l["body"]["content"] for l in c.rest("POST", "/channels/3001/messages")] == ["psst"])
-        check("tells of a private message elsewhere", any(x.startswith("notify-send|") and "a word in private" in x for x in c.called), c.called)
+        if not WINDOWS:
+            check("tells of a private message elsewhere", any(x.startswith("notify-send|") and "a word in private" in x for x in c.called), c.called)
         posts = [l["body"] for l in c.rest("POST", "/channels/2003/threads")]
         check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it", posts)
 
@@ -832,16 +905,35 @@ def main():
 
     if "pictures" in out:
         c = out["pictures"]
-        moved = lambda a, b, where: float(subprocess.run(["magick", "compare", "-metric", "RMSE", "-extract", where, f"{shots}/pictures-{a}.png", f"{shots}/pictures-{b}.png", "null:"], capture_output=True, text=True).stderr.split("(")[-1].rstrip(") \n") or 0)
         check("pictures: a GIF of the search plays by itself", moved(1, 2, "320x200+505+290") > 0.03, moved(1, 2, "320x200+505+290"))
         check("pictures: so does a long one sent as a file", moved(1, 2, "320x200+505+502") > 0.03, moved(1, 2, "320x200+505+502"))
         # Once each for where it stands, and once more for the viewer; none is asked for over and over.
         asked = [l["cdn"] for l in c.lines if l.get("cdn", "").endswith(".mp4")]
         check("pictures: the film is fetched as often as it is shown anew", 2 <= len(asked) <= 3, asked)
-        check("pictures: goes to the clipboard as a PNG, both times", len([x for x in c.called if x == "wl-copy|--type|image/png|"]) == 2 and open(f"{c.home}/clipboard", "rb").read(8) == b"\x89PNG\r\n\x1a\n", c.called)
-        saved = f"{c.home}/saved/cat.mp4"
+        if WINDOWS:
+            skip("pictures: goes to the clipboard as a PNG, both times", "Windows uses the system clipboard, not wl-copy or xclip; not checked here")
+        else:
+            check("pictures: goes to the clipboard as a PNG, both times", len([x for x in c.called if x == "wl-copy|--type|image/png|"]) == 2 and open(f"{c.home}/clipboard", "rb").read(8) == b"\x89PNG\r\n\x1a\n", c.called)
+        saved = os.path.join(c.home, "home", "Downloads", "cat.mp4") if WINDOWS else os.path.join(c.home, "saved", "cat.mp4")
         check("pictures: is saved", os.path.exists(saved) and b"ftyp" in open(saved, "rb").read(12), os.listdir(c.home))
         check("pictures: escape goes from the menu to the picture, and then to the messages", moved(7, 8, "200x60+330+710") > 0.02, moved(7, 8, "200x60+330+710"))
+
+    if "voice" in out:
+        c = out["voice"]
+        sent = [l["body"] for l in c.rest("POST", "/channels/2001/messages") if isinstance(l["body"], str)]
+        body = sent[0] if len(sent) == 1 else ""
+        wave = re.search(r'"waveform":"([^"]*)"', body)
+        length = re.search(r'"duration_secs":([0-9.]+)', body)
+        try:
+            wave_bytes = len(base64.b64decode(wave.group(1))) if wave else 0
+        except Exception:
+            wave_bytes = 0
+        check("voice: records one voice message", len(sent) == 1, [b[:300] for b in sent])
+        check("voice: as an Ogg Opus file with its waveform and length",
+              '"flags":8192' in body and ".ogg" in body and "OggS" in body and "OpusHead" in body and 8 <= wave_bytes <= 256 and length is not None and float(length.group(1)) >= 0.3,
+              body[:1500])
+        left = [x for x in os.listdir(os.path.join(c.home, "run")) if x.lower().startswith("voice-message")]
+        check("voice: leaves no temporary file behind", not left, left)
 
     if "bots" in out:
         c = out["bots"]
@@ -992,7 +1084,7 @@ def main():
         w = out["wrong"]
         check("a wrong token is tried once", [l["gateway"] for l in w.lines if "gateway" in l] == [2], w.lines[:5])
 
-    print(f"\n{'all well' if not failed else str(len(failed)) + ' wrong'}; pictures in {shots}")
+    print(f"\n{'all well' if not failed else str(len(failed)) + ' wrong'}" + (f"; {len(skipped)} skipped" if skipped else "") + f"; pictures in {shots}")
     return 1 if failed else 0
 
 

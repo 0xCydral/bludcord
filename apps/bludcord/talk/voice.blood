@@ -2,9 +2,16 @@
 /// and the moving pictures; `av/PROTOCOL.md` says how the two talk.
 namespace bludcord
 
-/// Why something can not be had without the helper.
-priv fn no_av(what: str) -> str {
-    if std.os.target() is .Linux { "$what need bludcord-av, which is missing beside bludcord or does not start" } else { "$what work only on Linux so far" }
+/// Whether this system has a helper to start.
+pub fn has_helper(os: std.os.Os) -> bool { !(os is .MacOs) }
+
+/// Why something can not be had without the helper, on `os`.
+pub fn no_av(os: std.os.Os, what: str) -> str {
+    match os {
+        .Linux => "$what need bludcord-av, which is missing beside bludcord or does not start"
+        .Windows => "$what need bludcord-av.exe, which is missing beside bludcord or does not start"
+        _ => "$what work only on Linux and Windows so far"
+    }
 }
 
 @derive(Copy, Eq, Show)
@@ -155,6 +162,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
 
 /// An order: `what` and more fields, as JSON writes them.
 pub fn App.av(mut a: App, what: str, more: str) {
+    if a.helper is .Missing { return }
     if !a.helper.runs() {
         a.helper = .Starting
         a.av_gear()
@@ -205,7 +213,7 @@ pub fn App.join(mut a: App, channel: u64) {
     if a.store.bot { a.fail("bludcord joins calls only for people"); return }
     if a.in_call(channel) { return }
     if !a.can_join(channel) { a.fail("You may not join that call"); return }
-    if a.helper is .Missing { a.fail(no_av("Calls")); return }
+    if a.helper is .Missing { a.fail(no_av(std.os.target(), "Calls")); return }
     let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
     let there = a.callers(channel).len()
     a.end_shares()
@@ -477,7 +485,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
         .Hello => { a.helper = .Up; false }
         .Gone => {
             // Never there at all, or gone in the middle of something.
-            if a.helper is .Starting { a.helper = .Missing; a.fail(no_av("Sound and films")) }
+            if a.helper is .Starting { a.helper = .Missing; a.fail(no_av(std.os.target(), "Sound and films")) }
             else if !(a.call.state is .Off) { a.fail("The sound program ended, and the call with it") }
             if !(a.helper is .Missing) { a.helper = .Off }
             a.shares.clear()
@@ -647,9 +655,9 @@ pub fn App.film_do(mut a: App, what: FilmDo) {
 
 pub fn App.start_record(mut a: App, channel: u64) {
     if a.rec.on || a.rec.path != "" { return }
-    if a.helper is .Missing { a.fail(no_av("Voice messages")); return }
+    if a.helper is .Missing { a.fail(no_av(std.os.target(), "Voice messages")); return }
     a.hush_tune()
-    let path = "${a.scratch}/voice-message-${a.nonce()}.ogg"
+    let path = std.path.join_in(std.path.host_flavor(), a.scratch, "voice-message-${a.nonce()}.ogg")
     a.rec = Recorder { on: true, channel, since: a.now, path: path.clone() }
     a.av("record", "\"path\":${quoted(path)}")
 }

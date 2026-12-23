@@ -9,6 +9,13 @@ test "file names that every folder can have" {
     assert safe_name_in(.Windows, "NUL.txt") == "_NUL.txt" && safe_name_in(.Windows, "com1") == "_com1" && safe_name_in(.Windows, "comet") == "comet"
 }
 
+test "scratch files go to the temporary folder on Windows" {
+    assert scratch_of(.Windows, "/run/user/1", "C:\\Users\\Jöhn\\AppData\\Local\\Temp") == "C:\\Users\\Jöhn\\AppData\\Local\\Temp"
+    assert scratch_of(.Linux, "/run/user/1", "/tmp") == "/run/user/1"
+    assert scratch_of(.Linux, "", "/tmp") == "/tmp"
+    assert scratch_of(.MacOs, "", "/var/folders/t") == "/var/folders/t"
+}
+
 test "folders that the user has named" {
     let text = "# made by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$$HOME/Desk\"\nXDG_DOWNLOAD_DIR=\"$$HOME/In\"\nXDG_MUSIC_DIR=\"/data/music\"\nXDG_VIDEOS_DIR=\"$$HOME/\"\n"
     assert named_dir(text, "XDG_DOWNLOAD_DIR", "/home/a") == .Some("/home/a/In")

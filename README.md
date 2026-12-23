@@ -4,7 +4,7 @@
 
 A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and
 window, one 14 MB program without a browser in it. Calls, films and voice messages are handled by a small C++ program beside it,
-`bludcord-av`, which runs only while it is needed (on Linux; see [Systems](#systems)), and vector stickers are drawn by an even smaller one, `bludcord-sticker`.
+`bludcord-av`, which runs only while it is needed (on Linux and Windows; see [Systems](#systems)), and vector stickers are drawn by an even smaller one, `bludcord-sticker`.
 
 ![Messages](docs/messages.png)
 ![Going anywhere](docs/quick.png)
@@ -16,15 +16,16 @@ The pictures show `bludcord --demo`, a made-up account that works without a netw
 
 ## Systems
 
-| | Linux | macOS 15+, Apple's processors | Windows 10+ |
+| | Linux | macOS 15+, Apple's processors | Windows 10 1903+ |
 |---|---|---|---|
 | messages, servers, pictures, stickers | yes | yes | yes |
-| calls, screen sharing, voice messages | yes | not yet | not yet |
-| films and sounds | in the window | in the browser | in the browser |
+| calls, screen sharing, voice messages | yes | not yet | yes |
+| films and sounds | in the window | in the browser | in the window |
 | the token is kept in | the keyring, through `secret-tool` | the Keychain | the Credential Manager |
 
 Linux is where it is written and used. The other two are built and drawn once by a machine for each release, and have not
-been used for a day by anyone. The Linux and Windows builds need a processor with AVX2.
+been used for a day by anyone. The Linux and Windows builds need an x86-64 processor with AVX2; Windows needs version 1903
+or newer.
 
 The [releases](https://github.com/binoverfl0w/bludcord/releases) have a build for each, and say how to start it.
 
@@ -108,12 +109,13 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
 - it starts with the page you left, before Discord has answered
 
 What it does not do: Nitro, the shop, quests and boosts, activities (games inside calls), webhooks and AutoMod,
-sharing a screen that the desktop hands out only as GPU memory, more than one camera or
+on Linux sharing a screen that the compositor offers only as GPU memory (dmabuf), more than one camera or
 screen at a time from you, changing password, e-mail or
 two-factor sign-in, and anything Discord wants a captcha for.
 
 Calls were tried against voice servers made for the tests, which speak Discord's protocol as it is documented, **not yet
-against Discord's own**. If one does not come about, `BLUDCORD_AV_LOG=1 bludcord` says why in the terminal.
+against Discord's own**. Windows has not been tried against Discord either. If one does not come about,
+`BLUDCORD_AV_LOG=1 bludcord` says why in the terminal.
 
 Good to know: looking for GIFs loads their previews from the services Discord uses (Tenor, Klipy), which see your
 address. A click on a voice channel only opens it; you are in the call after **Join**. There is no push-to-talk.
@@ -156,18 +158,25 @@ It takes Blood 0.0.19 and `clang` 19 or newer (`BLOOD_CC=clang-20` where it has 
 Wayland, xkbcommon, xcb, FreeType, HarfBuzz and fontconfig. At run time a browser signs you in. On Linux `zenity` chooses
 files, `wl-paste` pastes pictures and `wl-copy` (`xclip` under X11) copies them, `notify-send` notifies.
 
-`bludcord-av` needs a C++20 compiler and the headers of opus, libpulse, PipeWire, FFmpeg, libsodium, OpenSSL, libcurl (with
-WebSockets), libsystemd, webrtc-audio-processing and rnnoise. `build.sh` fetches Discord's own
+On Linux, `bludcord-av` needs a C++20 compiler and the headers of opus, libpulse, PipeWire, FFmpeg, libsodium, OpenSSL,
+libcurl (with WebSockets), libsystemd, webrtc-audio-processing and rnnoise. `build.sh` fetches Discord's own
 [libdave](https://github.com/discord/libdave) for the encryption and checks its sum. Without these bludcord still builds
 and does everything but calls, films and voice messages. Sharing a screen goes through the desktop's portal
 (`xdg-desktop-portal` and the one of your desktop).
+
+On Windows, `bludcord-av.exe` is cross-built on Linux with llvm-mingw 20261215 and has everything linked in except
+Discord's `libdave.dll` 1.3.0, which belongs beside it. `tools/release/windows-libs.sh` builds the libraries it links in
+and `helpers/av/build-windows.sh OUTDIR` makes `bludcord-av.exe` and copies `libdave.dll`; see
+[helpers/av/README.md](helpers/av/README.md). Sound uses WASAPI, cameras Media Foundation and screens
+Windows.Graphics.Capture, so no PulseAudio, PipeWire, portal or systemd is needed.
 
 `bludcord-sticker` draws Discord's own animated stickers with [ThorVG](https://github.com/thorvg/thorvg), which `build.sh`
 fetches (checking its sum) and builds with `meson` and `ninja`. It is started for one sticker and gone 0.02 seconds later,
 so what comes from the network is not read inside bludcord. Without it those stickers stay blank.
 
 There is no Blood for Windows yet. Linux writes LLVM's code for it, and `tools/release/windows.py` compiles and links that on
-Windows.
+Windows. The Windows download has `bludcord-av.exe` and `libdave.dll` beside `bludcord.exe`. Without `bludcord-av.exe`,
+bludcord still runs and does everything but calls, films and voice messages: films and sounds open in the browser.
 
 ### Releases
 
@@ -185,7 +194,7 @@ The Linux build is made on Ubuntu 24.04 with everything linked in that a desktop
 | | |
 |---|---|
 | `apps/bludcord/` | the program: Discord's data (`discord`), signing in (`door`), what is fetched and sent (`errands`), what it knows (`state`), the window (`pages`, `over`, `talk`, `text`, `look`), the drop and the blood (`blood`), the made-up account (`demo`) |
-| `pkg/desk/` | what the desktop does for it, on each system: other programs, notifications, files, secrets, emoji |
+| `pkg/desk/` | what the desktop does for it, on each system: other programs, moving pictures shared with the helper, notifications, files, secrets, emoji |
 | `pkg/ui`, `pkg/http` | changed copies of Blood's packages; [pkg/README.md](pkg/README.md) says why |
 | `helpers/` | `bludcord-av` and `bludcord-sticker` |
 | `assets/` | letters and the icon |
@@ -193,8 +202,8 @@ The Linux build is made on Ubuntu 24.04 with everything linked in that a desktop
 
 ## Memory
 
-80 to 100 MB with a channel open, most of it (30 to 40 MB) the graphics driver. `bludcord-av` adds about 13 MB in a voice
-call and 50 MB with cameras on, and is let go of 20 seconds after it was last needed. What bludcord keeps itself has an end:
+On Linux, 80 to 100 MB with a channel open, most of it (30 to 40 MB) the graphics driver. There `bludcord-av` adds about
+13 MB in a voice call and 50 MB with cameras on, and is let go of 20 seconds after it was last needed. What bludcord keeps itself has an end:
 600 messages in the open channel and 100 in the others, two minutes and 16 MB of pictures that are out of
 sight, and in `~/.cache/bludcord` 200 MB of pictures no older than 30 days.
 
@@ -224,6 +233,10 @@ asked for: signing in, sending, waiting when told to, files, picking up after a 
 needs `openssl` and Chrome or Chromium, and does not touch your settings or keyring. The third puts bludcord into calls with
 someone else through a voice server of its own (`helpers/av/test/server.py`): both hear and see each other. The last one
 tries `bludcord-av` alone. Microphone, speakers, camera and screen are made up in all of them.
+
+On Windows, the helper's checks run with `python helpers/av/test/check.py bludcord-av.exe build/av-test`. They need
+Python 3.13 and `ffmpeg`, with `libdave.dll` beside the helper; the checks that need Linux's own desktop (PulseAudio,
+PipeWire and V4L2) are left out, and screen sharing uses a window the test makes itself.
 
 ## More
 

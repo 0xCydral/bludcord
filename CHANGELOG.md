@@ -20,6 +20,10 @@ What people who use bludcord will notice, newest first.
   only so for those who had written or were in the list at the right.
 - bludcord says when a newer version is out, and opens the page that tells what is new. For that it asks GitHub once a day;
   **New versions** in the settings switches it off. It does not install anything by itself.
+- Windows: calls with camera, screen sharing (with its sound) and end-to-end encryption, the soundboard, voice messages,
+  and films and sounds in the window, through `bludcord-av.exe` beside `bludcord.exe`. It needs Windows 10 1903 or newer,
+  x86-64 and AVX2. It is cross-built on Linux with llvm-mingw; its tests run by a machine, and it has not been used by a
+  person or tried against Discord's own servers yet.
 
 ## 0.1.0
 

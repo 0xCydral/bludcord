@@ -156,8 +156,18 @@ pub fn named_dir(text: str, name: str, home: str) -> Option<str> {
     .None
 }
 
-/// Where files go that nobody needs after this run.
-pub fn scratch_dir() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? std.sys.temp_dir() }
+/// Where files go that nobody needs after this run. On Windows that is the temporary folder.
+pub fn scratch_dir() -> str needs { std.sys.Env } {
+    let xdg = if std.os.target() is .Windows { "" } else { std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "" }
+    scratch_of(std.os.target(), xdg, std.sys.temp_dir())
+}
+
+/// The folder for scratch files of `os`, from `xdg` and the system's temporary folder.
+pub fn scratch_of(os: std.os.Os, xdg: str, temp: str) -> str {
+    if os is .Windows { return temp.clone() }
+    if xdg != "" { return xdg.clone() }
+    temp.clone()
+}
 
 /// A file name that every folder here can have, without a way out of it.
 pub fn safe_name(name: str) -> str { safe_name_in(std.path.host_flavor(), name) }

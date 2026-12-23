@@ -168,8 +168,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
     slant(mut r, lettered)
     a.scratch = desk.scratch_dir()
     let helper = std.sys.Env.var_non_empty("BLUDCORD_AV") ?? desk.beside("bludcord-av")
-    // Said at once then, and films are opened in the browser.
-    if !demo && !(std.os.target() is .Linux) { a.helper = .Missing }
+    // macOS has no helper yet: said at once then, and films are opened in the browser.
+    if !demo && !has_helper(std.os.target()) { a.helper = .Missing }
     a.tell_time()
     if demo {
         a.play_along()
