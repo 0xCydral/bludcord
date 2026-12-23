@@ -24,6 +24,10 @@ What people who use bludcord will notice, newest first.
   and films and sounds in the window, through `bludcord-av.exe` beside `bludcord.exe`. It needs Windows 10 1903 or newer,
   x86-64 and AVX2. It is cross-built on Linux with llvm-mingw; its tests run by a machine, and it has not been used by a
   person or tried against Discord's own servers yet.
+- Windows: the window's title bar, taskbar and notifications show bludcord's own red drop. Closing the window keeps
+  bludcord running beside the clock: click the icon to bring the window back, right-click it to open the window, mute or
+  unmute, leave a call or quit. **Keep running when closed** in the settings turns that off, and starting `bludcord.exe`
+  again brings the running window to the front instead of opening a second one.
 
 ## 0.1.0
 
