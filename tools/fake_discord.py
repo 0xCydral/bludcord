@@ -195,6 +195,7 @@ def seal(der, data):
 phone_key = [b""]
 scanned = threading.Event()
 lose_script = threading.Event()
+page_shown = threading.Event()
 # Tokens taken; one Discord gave in place of another; whether the account's sign-in was ended.
 taken = {TOKEN}
 revoked = threading.Event()
@@ -412,12 +413,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/login":
             # Discord's page as far as it matters: once someone is in, it asks for things with their token.
             log(page=self.headers.get("User-Agent"))
+            if page_shown.is_set():
+                lose_script.clear()
+            page_shown.set()
             return self.answer(200, b'<title>Sign in</title><script src="/page.js"></script>', "text/html")
         if path == "/page.js":
             log(script=True)
             if lose_script.is_set():
-                # As when the browser drops what it is loading: the page stays white.
-                lose_script.clear()
+                # As when the browser drops what it is loading: the page stays white until it is loaded again. A browser that
+                # asks once more for the script by itself, on a new connection, does not get it either.
                 self.close_connection = True
                 return self.connection.shutdown(socket.SHUT_RDWR)
             return self.answer(200, b"""

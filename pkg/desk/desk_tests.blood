@@ -49,6 +49,20 @@ test "the tip beside the clock counts the mentions" {
     assert tray_tip(1) == "bludcord (1)" && tray_tip(23) == "bludcord (23)"
 }
 
+test "browsers are named, and only the steerable ones are chosen" {
+    assert browser_title("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe") == "Microsoft Edge"
+    assert browser_title("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe") == "Google Chrome"
+    assert browser_title("C:\\Program Files\\Mozilla Firefox\\firefox.exe") == "Firefox"
+    assert browser_title("/usr/bin/microsoft-edge-stable") == "/usr/bin/microsoft-edge-stable"
+    for p in ["chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "chromium.exe", "opera.exe"] {
+        assert browser_steerable("C:\\at\\$p") && browser_title("C:\\at\\$p") != "C:\\at\\$p"
+    }
+    assert !browser_steerable("C:\\Program Files\\Mozilla Firefox\\firefox.exe")
+    assert browser_note("C:\\at\\firefox.exe", "C:\\at\\msedge.exe") == "Your default browser is Firefox, which cannot be steered, so bludcord opened Microsoft Edge instead."
+    assert browser_note("C:\\at\\msedge.exe", "C:\\at\\msedge.exe") == "" && browser_note("", "C:\\at\\msedge.exe") == ""
+    assert browser_note("C:\\at\\firefox.exe", "C:\\at\\firefox.exe") == ""
+}
+
 test "a program is spoken to" {
     if std.os.target() is .Windows { return }
     provide { Native } {
