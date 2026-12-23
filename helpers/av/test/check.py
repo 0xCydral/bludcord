@@ -312,6 +312,18 @@ def call_plain():
     ok(not s.rooms["500"].conns, "left without a word")
 
 @test
+def call_only_listening():
+    """Who has not made a sound since they came hears the others all the same."""
+    for dave in (0, 1):
+        s = server(dave=dave)
+        a, b = person("1"), person("2", "tone:1000")
+        join(a, s); join(b, s)
+        a.wait(on="talk", user="2", **{"is": True})
+        hears(a, 1000)
+        ok(not s.conn("500", "1").audio, "sent something itself")
+        a.close(); b.close()
+
+@test
 def call_xchacha():
     s, a, b, _ = plain_call(["aead_xchacha20_poly1305_rtpsize"])
     a.close(); b.close()
@@ -528,7 +540,7 @@ def camera_checks(dave):
     sees(b, "call:c:1")
     b.mark(); n = len(b.events); time.sleep(1); n = len(b.all(since=n, on="frame"))
     ok(n >= 20 / SLOW, "pictures a second", n)
-    ok(s.conn("500", "2").wants.get(str(s.conn("500", "1").ssrc + 1), 0) > 0 and s.conn("500", "2").wants["any"] == 0)
+    ok(s.conn("500", "2").wants.get(str(s.conn("500", "1").ssrc + 1), 0) > 0 and s.conn("500", "2").wants["any"] > 0)
     b.do("look", id="c", user="1", on=True, w=160, h=160); b.wait(on="frame", w=160, h=90); sees(b, "call:c:1")
     # Nobody looks: nothing is sent
     b.do("look", id="c", user="1", on=False); b.wait(on="dark", key="call:c:1"); time.sleep(0.5)
