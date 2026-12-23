@@ -92,6 +92,7 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
   mouse is there; `#123` leads to that issue, and code is coloured as Blood when it does not say what it is
 - Markdown, code with colours, embeds, Discord's own and the usual emoji
 - what is meant for you, a mention or an answer to you, stands on red
+- who wrote to you in private, or in a group, stands with their face above the servers until you have read it
 - spoilers, opened with a click; the preview of a hidden link is hidden with it
 - notifications, four looks after [blood-lang.org](https://blood-lang.org) and one after Microsoft Teams, with its own
   letters or the system's

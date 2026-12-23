@@ -669,7 +669,20 @@ def main():
                                                   "channels": [{"id": "5001", "type": 0, "name": "compiler", "position": 0, "permission_overwrites": [], "last_message_id": None}],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain)]
+    def rail():
+        # Ana writes in private, her face comes up over the servers and is clicked.
+        out["rail"] = Run("rail", """
+            wait 1500
+            click 40 105
+            wait 2600
+            shot 1.png
+            click 36 90
+            wait 1500
+            shot 2.png
+        """, token="test-token", controls=[
+            (2.8, {"say": "are you there", "in": "3001"})])
+
+    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -879,6 +892,10 @@ def main():
                 w, h, at = pixels(f"{shots}/stickers-{n}.png")
                 seen = {at(x, y)[:3] for x in range(320, 1000, 5) for y in range(100, 720, 5)}
                 check(f"stickers: draws the vector one and the moving PNG in picture {n}", {(255, 0, 0), (0, 200, 0)} <= seen, sorted(seen)[:9])
+
+    if "rail" in out:
+        c = out["rail"]
+        check("rail: a click on the face opens the conversation, which is read then", any("/channels/3001/messages/" in l["path"] and l["path"].endswith("/ack") for l in c.lines if l.get("rest") == "POST"), [l for l in c.lines if l.get("rest") == "POST"])
 
     if "wrong" in out:
         w = out["wrong"]

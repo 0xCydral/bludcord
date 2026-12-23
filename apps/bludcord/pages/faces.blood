@@ -1,0 +1,32 @@
+/// The faces of those who wrote to the user. They stand above the servers until what they wrote is read.
+namespace bludcord
+
+/// How much of the rail one place takes.
+pub const RUNG: f32 = 54.0
+/// Beyond these the rest are only counted on the program's own face.
+const MOST_FACES: u64 = 8
+
+
+/// The conversations that wait for the user, the newest first.
+pub fn App.faces_now(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if !a.signed || a.store.bot { return out }
+    for id in a.store.talks() { if out.len() < MOST_FACES && a.store.pings(id) > 0 { out.push(id) } }
+    out
+}
+
+/// What is counted at the way to the conversations: what is not already told by a face.
+pub fn App.home_calls(a: App) -> u64 {
+    let n = a.store.direct_pings()
+    for id in a.faces { n -= std.num.min(a.store.pings(id), n) }
+    a.store.bonds.for_each { _, b => if b is .Asking { n += 1 } }
+    n
+}
+
+/// Someone's face, or a group's sign, `size` across.
+pub fn talk_face(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, x: f32, y: f32, size: f32) {
+    let .Some(c) = a.store.channels.get_cloned(id) else { return }
+    if c.kind is .Dm && c.people.len() > 0 { face(mut v, a, s, "f", 0, a.store.user(c.people[0]), x, y, size, AVATAR); return }
+    let k = size * 0.56
+    put(mut v, "f", 0, x, y, size, size, ui.Style { radius: size * 0.5, bg: .Some(if s.office { hue(0xdcdff7) } else { mix(s.back, s.pine, 0.5) }) }) { mut v => icon(mut v, "i", 0, .People, (size - k) * 0.5, (size - k) * 0.5, k, if s.office { s.iris } else { s.text }) }
+}

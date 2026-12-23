@@ -4,6 +4,7 @@ What people who use bludcord will notice, newest first.
 
 ## Not released yet
 
+- Unread private and group conversations show up with their faces above the servers.
 - Hidden words (spoilers) are drawn as bars that open with a click; before, there was only a gap. The preview of a hidden link is hidden too.
 - **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to
   the message itself is now **Copy message link**.

@@ -184,11 +184,15 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
     let named: u64 = 0
     let shut = ""
     let beside: f32 = 0.0
-    let asks: u64 = 0
-    a.store.bonds.for_each { _, b => if b is .Asking { asks += 1 } }
     let home = a.place == 0
-    let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.store.direct_pings() + asks, .Add, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
-    let y = a.rail_first()
+    let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.home_calls(), .Add, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
+    let y = a.face_first()
+    for id in a.faces {
+        let over = rail_place(mut v, a, s, "face", id, y, a.store.title(id), a.open == id, a.store.pings(id), .Channel(id), .Open { id }) { mut v, _ => talk_face(a, s, mut v, id, 17.0, 5.0, 26.0) }
+        if over { shut = a.store.title(id); beside = y - up }
+        y += RUNG
+    }
+    y = a.rail_first()
     let n: u64 = 1
     for k in a.rail {
         if y > up - 60.0 && y < up + h {

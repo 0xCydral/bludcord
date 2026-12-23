@@ -138,21 +138,28 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
     let named: u64 = 0
     let beside: f32 = 0.0
     let shut = ""
-    let y = a.rail_first() - 66.0
+    let y: f32 = 12.0
     // Home, the program's own face.
     let at_home = a.place == 0
     let over = on(mut v, "home", 0)
-    let asks: u64 = 0
-    a.store.bonds.for_each { _, b => if b is .Asking { asks += 1 } }
-    let calls = a.store.direct_pings() + asks
+    let calls = a.home_calls()
     pip(s, mut v, 0, y, at_home, over, calls > 0)
     tap(mut v, "home", 0, 13.0, y, 46.0, 46.0, ui.Style { animate: true, bg: .Some(if at_home { ui.Color.clear() } else if over { mix(s.card, s.love, 0.5) } else { s.card }) }, .Home) { mut v =>
         if at_home { stamped(mut v, 0.0, 0.0, 46.0, 46.0, s.love, 5) }
         v.canvas("drop", ui.Size { w: 46.0, h: 46.0 }) { mut c, t => paint_drop(mut c, 23.0, 26.5, 10.0, if at_home { s.back } else { s.love }, if at_home { s.love } else { s.back }, if over { 2 } else { 1 }, seconds(t)) }
     }
     if calls > 0 { rail_badge(s, mut v, 0, y, calls) }
-    plate(mut v, 25.0, y + 55.0, 22.0, 2.0, 1.0, s.raise)
-    y += 66.0
+    y = a.face_first()
+    for id in a.faces {
+        let over = on(mut v, "face", id)
+        pip(s, mut v, id, y, a.open == id, over, true)
+        tap_in(mut v, "face", id, 13.0, y, 46.0, 46.0, ui.Style { radius: 23.0, hover_opacity: .Some(0.85) }, .Open { id }, { move ev => menu_reply(a, .Rail, .Channel(id), move ev) }) { mut v => talk_face(a, s, mut v, id, 0.0, 0.0, 46.0) }
+        rail_badge(s, mut v, id, y, a.store.pings(id))
+        if over { shut = a.store.title(id); beside = y - up }
+        y += RUNG
+    }
+    y = a.rail_first()
+    plate(mut v, 25.0, y - 11.0, 22.0, 2.0, 1.0, s.raise)
     let n: u64 = 1
     for k in a.rail {
         if y > up - 60.0 && y < up + h {
