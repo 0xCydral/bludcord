@@ -7,12 +7,14 @@ const VAULT: str = "bludcord"
 /// The folders the program uses, and the browsers there may be. Looked up once: the environment is not
 /// for tasks to read.
 @derive(Eq)
-pub struct Home { pub config: str = "", pub cache: str = "", pub saves: str = "", pub browsers: Vec<str> = [], pub near: bool = false }
+pub struct Home { pub config: str = "", pub cache: str = "", pub saves: str = "", pub browsers: Vec<str> = [], pub default_browser: str = "", pub near: bool = false, pub offscreen: bool = false }
 
-pub fn Home.find() -> Home needs { std.sys.Env, std.sys.Fs } {
+pub fn Home.find() -> Home needs { std.sys.Env, std.sys.Fs, desk.Native } {
     // A test must not get at the token of the one who runs it.
     let near = std.sys.Env.var_non_empty("BLUDCORD_TEST_SERVER") is .Some(_)
-    Home { near, config: "${std.sys.config_dir() ?? "."}/bludcord", cache: "${std.sys.cache_dir() ?? "."}/bludcord", saves: desk.downloads_dir(), browsers: desk.browsers() }
+    let only = std.sys.Env.var_non_empty("BLUDCORD_TEST_BROWSER") ?? ""
+    let browsers: Vec<str> = if near && only != "" { [only] } else { desk.browsers() }
+    Home { near, config: "${std.sys.config_dir() ?? "."}/bludcord", cache: "${std.sys.cache_dir() ?? "."}/bludcord", saves: desk.downloads_dir(), browsers, default_browser: desk.browser_default(), offscreen: std.sys.Env.var_non_empty("BLUDCORD_TEST_OFFSCREEN") is .Some(_) }
 }
 
 pub fn prefs_json(p: Prefs) -> str {

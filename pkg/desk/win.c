@@ -28,6 +28,7 @@
 #include <wchar.h>
 #include <wincodec.h>
 #include <wincred.h>
+#include <winreg.h>
 
 /// UTF-16 with a 0 at its end, to be freed.
 static wchar_t *wide(const uint8_t *text, uint64_t len) {
@@ -50,6 +51,56 @@ uint64_t desk_program(uint8_t *out, uint64_t cap) {
     const DWORD n = GetModuleFileNameW(NULL, w, 2048);
     if (n == 0 || n >= 2048) return 0;
     const int got = WideCharToMultiByte(CP_UTF8, 0, w, (int)n, (char *)out, (int)cap, NULL, NULL);
+    return got > 0 ? (uint64_t)got : 0;
+}
+
+// The user's chosen browser for https addresses: the ProgId under UserChoice and the program that
+// its open command names. Only read, never written.
+uint64_t desk_browser_default(uint8_t *out, uint64_t cap) {
+    HKEY  key = NULL;
+    wchar_t prog[256];
+    DWORD   kind = 0, size = (DWORD)sizeof prog;
+    LONG    r = RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", 0, KEY_READ, &key);
+    if (r != ERROR_SUCCESS) return 0;
+    r = RegQueryValueExW(key, L"ProgId", NULL, &kind, (BYTE *)prog, &size);
+    RegCloseKey(key);
+    if (r != ERROR_SUCCESS || kind != REG_SZ || size < 2 || size > (DWORD)sizeof prog) return 0;
+    prog[size / sizeof(wchar_t) - 1] = 0;
+
+    wchar_t command[512] = L"";
+    swprintf(command, 512, L"%ls\\shell\\open\\command", prog);
+    command[511] = 0;
+    key = NULL;
+    r = RegOpenKeyExW(HKEY_CLASSES_ROOT, command, 0, KEY_READ, &key);
+    if (r != ERROR_SUCCESS) return 0;
+    wchar_t cmd[2048];
+    kind = 0;
+    size = (DWORD)sizeof cmd;
+    r = RegQueryValueExW(key, NULL, NULL, &kind, (BYTE *)cmd, &size);
+    RegCloseKey(key);
+    if (r != ERROR_SUCCESS || kind != REG_SZ || size < 2 || size > (DWORD)sizeof cmd) return 0;
+    cmd[size / sizeof(wchar_t) - 1] = 0;
+
+    wchar_t expanded[2048];
+    if (wcsstr(cmd, L"%")) {
+        const DWORD n = ExpandEnvironmentStringsW(cmd, expanded, 2048);
+        if (n == 0 || n > (DWORD)2048) return 0;
+    } else {
+        wcscpy(expanded, cmd);
+    }
+    const wchar_t *p = expanded;
+    while (*p == L' ' || *p == L'\t') p++;
+    wchar_t exe[2048];
+    size_t  n = 0;
+    if (*p == L'"') {
+        p++;
+        while (*p && *p != L'"' && n < 2047) exe[n++] = *p++;
+    } else {
+        while (*p && *p != L' ' && *p != L'\t' && n < 2047) exe[n++] = *p++;
+    }
+    exe[n] = 0;
+    if (n == 0) return 0;
+    const int got = WideCharToMultiByte(CP_UTF8, 0, exe, (int)n, (char *)out, (int)cap, NULL, NULL);
     return got > 0 ? (uint64_t)got : 0;
 }
 
@@ -124,16 +175,30 @@ static void shut(HANDLE *h) {
     *h = NULL;
 }
 
+/// Ends every process of a job and waits for them to be gone, so that their files can be removed.
+static void end_job(HANDLE *job) {
+    if (!*job) return;
+    TerminateJobObject(*job, 1);
+    for (int i = 0; i < 200; i++) {
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info;
+        if (!QueryInformationJobObject(*job, JobObjectBasicAccountingInformation, &info, sizeof info, NULL) || info.ActiveProcesses == 0) break;
+        Sleep(10);
+    }
+    CloseHandle(*job);
+    *job = NULL;
+}
+
 uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
     wchar_t *all = wide(words, len);
     // Every letter could need a slash before it.
     wchar_t *line = all ? calloc(2 * (size_t)len + 512, sizeof *line) : NULL;
     if (!line) { free(all); return 0; }
     const int count = MultiByteToWideChar(CP_UTF8, 0, (const char *)words, (int)len, NULL, 0);
-    size_t    n = 0;
+    size_t    n = 0, after_program = 0;
     for (int i = 0; i < count; i += (int)wcslen(all + i) + 1) {
         if (n) line[n++] = L' ';
         n += quote(line + n, all + i);
+        if (i == 0) after_program = n;
     }
 
     uint64_t slot = 0;
@@ -150,8 +215,17 @@ uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
         SetHandleInformation(in[0], HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(out[0], HANDLE_FLAG_INHERIT, 0);
         none = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &pass, OPEN_EXISTING, 0, NULL);
-        // There are no numbers for files here, so a browser is told where its pipes are.
-        if (at == DESK_AT_PIPES) swprintf(line + n, 128, L" --remote-debugging-io-pipes=%llu,%llu", (unsigned long long)(uintptr_t)in[1], (unsigned long long)(uintptr_t)out[1]);
+        // There are no numbers for files here, so a browser is told where its pipes are. Right after
+        // the program, before every other word, so that a URL never hides this switch.
+        if (at == DESK_AT_PIPES) {
+            wchar_t    pipes[128];
+            const int  added = swprintf(pipes, 128, L" --remote-debugging-io-pipes=%llu,%llu", (unsigned long long)(uintptr_t)in[1], (unsigned long long)(uintptr_t)out[1]);
+            if (added > 0 && after_program > 0 && n + (size_t)added < 2 * (size_t)len + 512) {
+                memmove(line + after_program + added, line + after_program, (n - after_program + 1) * sizeof(wchar_t));
+                memcpy(line + after_program, pipes, (size_t)added * sizeof(wchar_t));
+                n += (size_t)added;
+            }
+        }
         // Only these are handed on, whatever else the program has open.
         HANDLE         mine[3] = { in[1], out[1], none };
         STARTUPINFOEXW how = {0};
@@ -249,7 +323,7 @@ uint64_t desk_child_end(uint64_t id, uint64_t ms) {
     const bool gone = WaitForSingleObject(kids[id - 1].process, ms > 60000 ? 60000 : (DWORD)ms) == WAIT_OBJECT_0;
     if (gone) GetExitCodeProcess(kids[id - 1].process, &code);
     else TerminateProcess(kids[id - 1].process, 1);
-    shut(&kids[id - 1].job);
+    end_job(&kids[id - 1].job);
     WaitForSingleObject(kids[id - 1].process, 5000);
     shut(&kids[id - 1].process);
     shut(&kids[id - 1].out);

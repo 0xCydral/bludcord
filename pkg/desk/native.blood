@@ -40,6 +40,9 @@ pub shareable extern service Native {
     priv fn secret_forget(name: [u8]) -> u64 = "desk_secret_forget"
     @target(os = "windows")
     priv fn note(title: [u8], body: [u8]) -> u64 = "desk_notify"
+    /// The program that Windows opens web addresses with, from the user's own choice. Read only.
+    @target(os = "windows")
+    priv fn browser_default(mut out: [u8]) -> u64 = "desk_browser_default"
 }
 
 /// Says when something happened, where BLUDCORD_TIMES is set.
