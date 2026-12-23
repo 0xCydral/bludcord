@@ -112,7 +112,6 @@ priv fn App.measure_anew(mut a: App) {
     a.widths = Widths {}
     a.laid.clear()
     a.hit_sheets.clear()
-    a.cast = 0.0
 }
 
 /// Lets go of everything that belongs to the account; with `forget` also of the token on disk.
@@ -145,6 +144,7 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.commands.clear()
     a.pressed.clear()
     a.notes.clear()
+    a.called = Set.new()
     a.reactors.clear()
     a.on_react = ReactAt {}
     a.react_due = 0
@@ -214,7 +214,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
                 return
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
-            let _ = ping
+            if ping { let _ = a.called.insert(message.channel) }
             // Sent quietly, it is not told of.
             if !loud || (message.flags & FLAG_SILENT) != 0 || !a.prefs.notify || a.store.status == "dnd" { return }
             let from = a.store.name_in(message.guild, message.author.id)
@@ -823,6 +823,7 @@ priv fn App.row_under(a: App, y: f32) -> Option<(u64, f32)> {
 /// The place in a message's words nearest to a point.
 priv fn App.caret_under(a: App, id: u64, x: f32, y: f32) -> Option<Caret> needs { Meter } {
     let .Some(k) = a.laid.get_view(id) else { return .None }
+    let x = x - a.page_x()
     let best: Option<u64> = .None
     let far: f32 = 1.0e9
     for i in 0..k.sheet.words.len() {
@@ -1284,7 +1285,7 @@ priv fn App.menu_plus(mut a: App) {
     if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
     if all.len() == 1 { a.deed(all[0].deed); return }
     let tall = all.len().to_f32() * 34.0 + 12.0
-    a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { 16.0 }, 8.0 + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
+    a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, 8.0 + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
     a.plus = files
 }
 

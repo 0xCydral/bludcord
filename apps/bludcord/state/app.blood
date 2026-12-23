@@ -263,7 +263,7 @@ pub struct Hold { pub stick: bool = true, pub id: u64 = 0, pub y: f32 = 0.0 }
 
 /// `day` and `minute` are when it was laid out, as far as it matters: a message says "Yesterday"
 /// from midnight on, and may say how long ago something was.
-pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, cast: f32 = 0.0, top: Top, day: i64 = 0, minute: i64 = 0 }
+pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, top: Top, day: i64 = 0, minute: i64 = 0 }
 
 @derive(Copy, Eq, Show)
 pub struct Seen {
@@ -383,8 +383,6 @@ pub struct App {
     pub open: u64 = 0
     /// Where reading stood when the channel was opened, for the line above the new messages.
     pub mark: u64 = 0
-    /// How wide the column of names is in the open channel: as its names need, and it only grows.
-    pub cast: f32 = 0.0
     pub holds: Map<u64, Hold> = Map.new()
     pub laid: Map<u64, Laid> = Map.new()
     pub widths: Widths = Widths {}
@@ -424,10 +422,16 @@ pub struct App {
     /// Its picture, and that of the one that sleeps where there is nothing else.
     pub drop: Wet = Wet {}
     pub nap: Wet = Wet {}
+    /// Blood that lies still, the pool on its way to another channel, and the surface while someone speaks into it.
+    pub stills: Wettings = Wettings {}
+    pub pour: Pour = Pour {}
+    pub heave: Heave = Heave {}
     /// The title over the door, and the blood on it.
     pub gore: Gore = Gore {}
     pub react_due: i64 = 0
     pub reactors: Map<str, Reactors> = Map.new()
+    /// The channels in which someone has called since the program was opened.
+    pub called: Set<u64> = Set.new()
     /// The bar that is held, and how far the messages are to be moved for it.
     pub grip: Option<Grip> = .None
     pull: f32 = 0.0
@@ -598,12 +602,25 @@ pub fn App.panel_now(a: App) -> Panel {
 
 pub const RAIL: f32 = 72.0
 pub const SIDE: f32 = 244.0
+/// Messages are no wider than this, and stand in the middle of what is free.
+pub const PAGE: f32 = 920.0
 pub const HEAD: f32 = 52.0
 pub const FOOT: f32 = 26.0
 
 pub fn App.panel_w(a: App) -> f32 {
-    match a.panel_now() { .None => 0.0, .People => 232.0, .Chain => if a.is_narrow() { a.main_w() } else { CHAIN_W }, _ => if a.is_narrow() { a.main_w() } else { 350.0 } }
+    match a.panel_now() { .None => 0.0, .People => if a.w >= 1_800.0 && !a.office() { 272.0 } else { 232.0 }, .Chain => if a.is_narrow() { a.main_w() } else { CHAIN_W }, _ => if a.is_narrow() { a.main_w() } else { 350.0 } }
 }
+
+/// Whether someone called the user somewhere in a server, 0 for in private, since the program was opened.
+pub fn App.called_in(a: App, guild: u64) -> bool {
+    for id in a.called.items_view() { if a.store.home_of(id) == guild && a.store.pings(id) > 0 { return true } }
+    false
+}
+
+/// Where in the part for messages their page is, and how wide it is. The box for writing and the title keep to it.
+pub fn App.page_w(a: App) -> f32 { if a.office() { a.log_w } else { std.num.min(a.log_w, PAGE) } }
+pub fn App.page_x(a: App) -> f32 { std.f32.floor((a.log_w - a.page_w()) * 0.5) }
+pub fn App.cast(a: App) -> Cast { if a.office() { .Bubbles } else { .Page } }
 
 /// How wide what was found is shown.
 pub fn App.hit_w(a: App) -> f32 { if a.panel is .Chain { a.panel_w() - 4.0 } else { std.num.min(a.panel_w() - 24.0, 620.0) } }
@@ -613,7 +630,7 @@ pub fn App.hit_w(a: App) -> f32 { if a.panel is .Chain { a.panel_w() - 4.0 } els
 priv fn App.is_narrow(a: App) -> bool { a.main_w() < 660.0 }
 
 /// Whether there is room for the channel list beside the messages.
-pub fn App.main_w(a: App) -> f32 { std.num.max(a.w - a.main_x() - if a.office() { 0.0 } else { 8.0 }, 260.0) }
+pub fn App.main_w(a: App) -> f32 { std.num.max(a.w - a.main_x(), 260.0) }
 
 /// Where the part for messages starts.
 pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.side_w() } }
@@ -626,7 +643,7 @@ pub fn App.side_w(a: App) -> f32 { if a.office() { std.num.min(std.num.max(std.f
 pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 78.0 } }
 pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
 
-pub const COMPOSE: f32 = 14.5
+pub const COMPOSE: f32 = BODY
 
 pub fn App.box_w(a: App) -> f32 { a.log_w - a.box_x() * 2.0 - a.box_in() - a.tools_w() }
 
@@ -680,28 +697,17 @@ pub fn shown_text(e: Edit) -> str {
 }
 
 /// What placing the open channel's messages takes, worked out without copying any of them.
-struct Strip { newest: u64 = 0, ids: Vec<u64> = [], hs: Vec<f32> = [], over: Vec<f32> = [0.0], foot: Vec<f32> = [0.0], deep: Vec<f32> = [0.0], on: Vec<bool> = [], top: bool = false, tail: bool = false, still: bool = false, cast: f32 = 0.0 }
+struct Strip { newest: u64 = 0, ids: Vec<u64> = [], hs: Vec<f32> = [], over: Vec<f32> = [0.0], foot: Vec<f32> = [0.0], deep: Vec<f32> = [0.0], on: Vec<bool> = [], top: bool = false, tail: bool = false, still: bool = false }
 
 /// Lays out the messages that changed, and tells how tall each is. Row 0 is the channel's
 /// beginning, or the wait for what comes before.
-priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel: u64, g0: Scene, wide: f32, mark: u64) -> Strip needs { Meter } {
+priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel: u64, g: Scene, wide: f32, mark: u64) -> Strip needs { Meter } {
     let .Some(l) = s.logs.get_view(channel) else { return Strip {} }
     let n = l.msgs.len()
     if n == 0 { return Strip {} }
     let out = Strip { newest: l.newest(), hs: [if l.top { 150.0 } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
-    let tops = tops_of(l, mark, g0.now, g0.zone)
-    let day = day_of(g0.now, g0.zone).number
-    // One width for all of them, so it has to be known before any is laid.
-    let most = CAST_MOST
-    let need = if g0.cast < 0.0 { g0.cast } else { std.num.min(std.num.max(g0.cast, CAST_LEAST), most) }
-    for i in 0..n {
-        if need >= most || need < 0.0 { break }
-        if !tops[i].first { continue }
-        if laid.get_view(l.msgs[i].id) is .Some(k) { if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.top == tops[i] { continue } }
-        need = std.num.min(std.num.max(need, cast_need(s, g0, mut widths, l.msgs[i])), most)
-    }
-    let g = Scene { cast: need, cdn: g0.cdn.clone(), ..g0 }
-    out.cast = need
+    let tops = tops_of(l, mark, g.now, g.zone)
+    let day = day_of(g.now, g.zone).number
     let own: Vec<f32> = []
     let deep: Vec<f32> = []
     let after: Vec<bool> = []
@@ -711,18 +717,18 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
         let minute = if counts_time(l.msgs[i]) { g.now / 60_000 } else { 0 }
         let h: f32 = -1.0
         if laid.get_view(id) is .Some(k) {
-            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.cast == need && k.top == tops[i] && k.day == day && k.minute == minute { h = k.sheet.own; deep.push(k.sheet.deep) }
+            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.top == tops[i] && k.day == day && k.minute == minute { h = k.sheet.own; deep.push(k.sheet.deep) }
         }
         if h < 0.0 {
             let sheet = lay_message(s, g, mut widths, l.msgs[i], wide, tops[i])
             h = sheet.own
             deep.push(sheet.deep)
-            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, cast: need, top: tops[i].clone(), day, minute })
+            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, top: tops[i].clone(), day, minute })
         }
         out.ids.push(id)
         own.push(h)
         after.push(i > 0 && !tops[i].first && l.msgs[i].is_talk() && l.msgs[i - 1].is_talk())
-        face.push(if tops[i].first && l.msgs[i].is_talk() { avatar_top(l.msgs[i], tops[i]) + SEAT_W + 5.0 } else { 0.0 })
+        face.push(if tops[i].first && l.msgs[i].is_talk() { avatar_top(l.msgs[i], tops[i], g.cast) + seat_w(g.cast) + 5.0 } else { 0.0 })
     }
     let left: f32 = 0.0
     let all = stack_up(own, deep, after)
@@ -755,12 +761,11 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.rows.clear()
     a.moving = false
     a.store.relabel()
-    let g = Scene { guild: a.guild(), cast: if a.office() { BUBBLES } else { std.num.max(a.cast, 0.0) }, ..a.scene() }
-    let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
+    let g = Scene { guild: a.guild(), cast: a.cast(), ..a.scene() }
+    let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.page_w(), a.mark)
     let n = l.ids.len()
     a.slide_most[Pane.Log.ix()] = 0.0
     if n == 0 { return }
-    a.cast = l.cast
     let hs = l.hs.clone()
     let all: f32 = 14.0
     for h in hs { all += h }
@@ -938,7 +943,7 @@ priv fn App.arrange_hits(mut a: App) needs { Meter } {
 /// Lets each scrolling list know how long it is.
 priv fn App.arrange_slides(mut a: App) {
     let side: f32 = 16.0
-    if a.place == 0 { side += a.store.direct.len().to_f32() * a.talk_h() + 92.0 } else { side += a.side_lead(); for l in a.list { side += line_h(l) } }
+    if a.place == 0 { side += a.store.direct.len().to_f32() * a.talk_h() + a.talks_from() + 4.0 } else { side += a.side_lead(); for l in a.list { side += line_h(l) } }
     a.limit(.Rail, 80.0 + a.rail.len().to_f32() * 54.0 + 54.0 + 20.0, a.h - 8.0)
     if a.over is .Shelf { a.limit(.Shelf, a.shelf.tall, a.shelf_room()) }
     a.limit(.Side, side, a.side_room())
@@ -985,6 +990,8 @@ priv fn App.rail_marks(a: App) -> Vec<Rung> {
 
 const TALK_H: f32 = 46.0
 pub fn App.talk_h(a: App) -> f32 { if a.office() { 32.0 } else { TALK_H } }
+/// How far down in the list the first conversation is.
+pub fn App.talks_from(a: App) -> f32 { 88.0 }
 /// The room above what a search found: its field, and the words that narrow it.
 pub const FIND_TOP: f32 = 86.0
 pub fn line_h(l: Line) -> f32 { match l { .Group { .. } => 34.0, .Item { deep, .. } => if deep { 30.0 } else { 34.0 }, .Voice { .. } => 28.0 } }
@@ -1068,7 +1075,6 @@ pub fn App.enter(mut a: App, channel: u64) {
     a.glide = 0.0
     a.seek = 0
     a.laid.clear()
-    a.cast = 0.0
     a.mark = 0
     if a.panel is .Pins | .Find { a.panel = .People; a.hits.clear(); a.hit_sheets.clear() }
     a.store.tidy(channel)

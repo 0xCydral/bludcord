@@ -769,7 +769,7 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
             for m in members { s.join(guild, m) }
             for (user, p) in seen { s.seen.insert(user, p.clone()) }
         }
-        .Seats { guild, list, online, total, moves, members, people, seen } => {
+        .Seats { guild, list, online, total, moves, members, people, seen, groups } => {
             for u in people { s.meet(u) }
             for m in members { s.join(guild, m) }
             for (user, p) in seen { s.seen.insert(user, p.clone()) }
@@ -785,6 +785,7 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
             s.roll.online = online
             s.roll.total = total
             for m in moves { s.roll.shuffle(m) }
+            for i in 0..s.roll.seats.len() { if s.roll.seats[i] is .Head { role, .. } { for g in groups { if g.0 == role { s.roll.seats[i] = .Head { role, count: g.1 } } } } }
         }
         .ReadTo { channel, message, pings } => { s.reads.insert(channel, Read { last: message, pings }) }
         .Muted { guild, all } => {

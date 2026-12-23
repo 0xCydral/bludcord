@@ -58,7 +58,9 @@ pub fn draw_scrim(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.banner() is .None { return }
     let gone = a.banner_gone()
     if a.place == HOME_OF_BLOOD { shade(mut v, "scrim", 0.0, 0.0, SIDE, HEAD, fade(s.back, gone), fade(s.back, gone)); return }
-    shade(mut v, "scrim", 0.0, 0.0, SIDE, HEAD, fade(s.back, std.f32.lerp(0.86, 1.0, gone)), fade(s.back, gone))
+    // The name has to be read on whatever the picture is.
+    shade(mut v, "scrim", 0.0, 0.0, SIDE, HEAD, fade(s.back, std.f32.lerp(0.94, 1.0, gone)), fade(s.back, std.f32.lerp(0.84, 1.0, gone)))
+    if gone < 0.99 { shade(mut v, "scrim2", 0.0, HEAD, SIDE, 40.0, fade(s.back, 0.84 * (1.0 - gone)), fade(s.back, 0.0)) }
 }
 
 /// The numbers of issues in a text: where each begins, where it ends, and which.

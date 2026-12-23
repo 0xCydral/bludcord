@@ -8,7 +8,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
     let seen = a.looking()
     let heavy = a.under || seen is .Some(_) || a.over is .Quick | .Film | .View { .. } | .Settings | .Ask { .. } | .Form || (a.over is .Shelf && a.tray_now() is .None)
     let deep: f32 = if seen is .Some(_) || a.over is .Film { 0.88 } else { 0.55 }
-    let veil = v.style(ui.Style { overlay: true, bg: .Some(if heavy { if s.office && deep < 0.8 { fade(hue(0x000000), if a.over is .Quick { 0.0 } else { 0.4 }) } else { s.fade(hue(0x08070d), deep) } } else { ui.Color.clear() }), fade_enter: heavy })
+    let veil = v.style(ui.Style { overlay: true, bg: .Some(if heavy { if s.office && deep < 0.8 { fade(hue(0x000000), if a.over is .Quick { 0.0 } else { 0.4 }) } else { s.fade(hue(if s.blood { 0x050303 } else { 0x08070d }), if s.blood { std.num.max(deep, 0.66) } else { deep }) } } else { ui.Color.clear() }), fade_enter: heavy })
     v.stack("over", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: veil }) { mut v =>
         tap(mut v, "beside", 0, 0.0, 0.0, a.w, a.h, ui.Style { cursor: .Some(.Default) }, .Close) { mut _ => }
         if a.tray_now() is .Some(_) { draw_reach(a, s, mut v) }
@@ -39,7 +39,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
 /// The look of everything that floats.
 pub fn sheet_style(s: Skin, radius: f32) -> ui.Style {
     if s.office { return ui.Style { bg: .Some(s.card), radius: std.num.min(radius, 8.0), border_w: 1.0, border: .Some(hue(0xe0e0e0)), shadow_blur: 28.0, shadow_dy: 14.0, shadow_alpha: 0.24, fade_enter: true, clip_children: true, cursor: .Some(.Default) } }
-    ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(s.faint), fade_enter: true, clip_children: true, cursor: .Some(.Default) }
+    ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(mix(s.raise, s.faint, 0.22)), shadow_blur: 48.0, shadow_dy: 16.0, shadow_alpha: 0.66, fade_enter: true, clip_children: true, cursor: .Some(.Default) }
 }
 
 priv fn still(move ev: ui.InputEvent) -> ui.Reply<Msg> { let _ = ev; .Pass }
@@ -63,7 +63,7 @@ priv fn draw_quick(a: App, s: Skin, mut v: ui.View<Msg>) {
     let h = 68.0 + std.num.max(rows, 44.0) + 8.0
     floating(mut v, s, "quick", (a.w - w) * 0.5, if s.office { 2.0 } else { a.h * 0.16 }, w, h, 16.0, { move ev => wheel(.Quick, move ev) }) { mut v =>
         line_field(mut v, s, "query", .Search, "Where to?", a.query, 12.0, 12.0, w - 24.0, 44.0, { move t => Msg.Quick(move t) })
-        if a.leads.len() == 0 { say(mut v, "Nothing by that name", 0.0, 64.0, w, 44.0, Pen { size: 13.5, color: s.faint, mid: true }) }
+        if a.leads.len() == 0 { say(mut v, "Nothing by that name", 0.0, 64.0, w, 44.0, Pen { size: 14.5, color: s.dim, mid: true }) }
         let hold = v.open_stack_at("leads", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: 64.0 } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: rows }, style: clip }) { mut v => roll(a, mut v, .Quick, w, rows) { mut v =>
@@ -71,23 +71,25 @@ priv fn draw_quick(a: App, s: Skin, mut v: ui.View<Msg>) {
                 let y = i.to_f32() * 44.0
                 if y < a.slides[Pane.Quick.ix()] - 44.0 || y > a.slides[Pane.Quick.ix()] + 396.0 { continue }
                 let k = a.leads[i].clone()
-                tap(mut v, "lead", i, 8.0, y, w - 16.0, 42.0, ui.Style { radius: if s.office { 4.0 } else { 10.0 }, bg: .Some(if i == a.lead_at { if s.office { hue(0xf0f0f0) } else { s.fade(s.iris, 0.22) } } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.iris, 0.14)) }, .QuickTake { n: i }) { mut v =>
+                tap(mut v, "lead", i, 8.0, y, w - 16.0, 42.0, ui.Style { radius: if s.office { 4.0 } else { 10.0 }, bg: .Some(if i == a.lead_at && s.office { hue(0xf0f0f0) } else { ui.Color.clear() }), hover_bg: .Some(if i == a.lead_at { ui.Color.clear() } else { s.fade(s.iris, 0.10) }) }, .QuickTake { n: i }) { mut v =>
+                    let here = i == a.lead_at && !s.office
+                    if here { pool(mut v, a, s, 0.0, 0.0, w - 16.0, 42.0) }
                     match k.what {
                         .Channel(id) => {
                             let dm = if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Dm && c.people.len() > 0 { c.people[0] } else { 0 } } else { 0 }
-                            if dm != 0 { face(mut v, a, s, "f", 0, a.store.user(dm), 10.0, 7.0, 28.0, AVATAR) } else { icon(mut v, "f", 0, channel_icon(a, id), 14.0, 11.0, 20.0, s.faint) }
+                            if dm != 0 { face(mut v, a, s, "f", 0, a.store.user(dm), 10.0, 7.0, 28.0, AVATAR) } else { icon(mut v, "f", 0, channel_icon(a, id), 14.0, 11.0, 20.0, if here { s.on_wet } else { s.dim }) }
                         }
                         .Guild(id) => {
                             let art = if a.store.guilds.get_view(id) is .Some(g) { g.icon.clone() } else { "" }
                             let shown = if art != "" { picture(mut v, a, "f", 0, server_pic(a, id, art), 10.0, 7.0, 28.0, 28.0, 9.0) } else { false }
-                            if !shown { plate(mut v, 10.0, 7.0, 28.0, 28.0, 9.0, s.raise); say(mut v, initials(k.label), 10.0, 7.0, 28.0, 28.0, Pen { size: 10.5, face: ui.FACE_BOLD, color: s.text, mid: true }) }
+                            if !shown { plate(mut v, 10.0, 7.0, 28.0, 28.0, 9.0, s.raise); say(mut v, initials(k.label), 10.0, 7.0, 28.0, 28.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: s.text, mid: true }) }
                         }
                         .User(id) => face(mut v, a, s, "f", 0, a.store.user(id), 10.0, 7.0, 28.0, AVATAR)
                     }
-                    let label = cut(mut v, k.label, 14.5, if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, w * 0.58)
-                    tell_line(mut v, a, label, 50.0, 0.0, w * 0.6, 42.0, Pen { size: 14.5, face: if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, color: s.text })
-                    let note = cut(mut v, k.note, 12.5, 0, w * 0.28)
-                    tell_line(mut v, a, note, w * 0.66, 0.0, w * 0.34 - 32.0, 42.0, Pen { size: 12.5, color: s.faint, end: true })
+                    let label = cut(mut v, k.label, 15.5, if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, w * 0.58)
+                    tell_line(mut v, a, label, 50.0, 0.0, w * 0.6, 42.0, Pen { size: 15.5, face: if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, color: if here { s.on_wet } else { s.text } })
+                    let note = cut(mut v, k.note, 13.5, 0, w * 0.28)
+                    tell_line(mut v, a, note, w * 0.66, 0.0, w * 0.34 - 32.0, 42.0, Pen { size: 13.5, color: if here { s.fade(s.on_wet, 0.86) } else { s.faint }, end: true })
                 }
             }
         } }
@@ -107,11 +109,11 @@ priv fn draw_menu(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, items: V
     floating(mut v, s, "menu", x, y, 240.0, items.len().to_f32() * 34.0 + 12.0, 13.0, { move ev => still(move ev) }) { mut v =>
         for i in 0..items.len() {
             let k = items[i].clone()
-            let c = if k.hot { s.love } else { s.text }
-            tap(mut v, "item", i, 6.0, 6.0 + i.to_f32() * 34.0, 228.0, 34.0, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(if k.hot { s.love } else { s.iris }, 0.2)) }, .Do(k.deed.clone())) { mut v =>
-                icon(mut v, "i", 0, k.icon, 9.0, 8.5, 17.0, if k.hot { s.love } else { s.dim })
-                let label = cut(mut v, k.label, 13.5, ui.FACE_MEDIUM, 162.0)
-                tell_line(mut v, a, label, 38.0, 0.0, 185.0, 34.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: c })
+            let c = if k.hot { if s.blood { s.rose } else { s.love } } else { s.text }
+            tap(mut v, "item", i, 6.0, 6.0 + i.to_f32() * 34.0, 228.0, 34.0, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(if k.hot { s.love } else { s.iris }, if k.hot { 0.3 } else { 0.13 })) }, .Do(k.deed.clone())) { mut v =>
+                icon(mut v, "i", 0, k.icon, 9.0, 8.5, 17.0, if k.hot { c } else { s.dim })
+                let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, 162.0)
+                tell_line(mut v, a, label, 38.0, 0.0, 185.0, 34.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: c })
                 if k.deed is .More(_) { icon(mut v, "more", 0, .Right, 206.0, 10.0, 14.0, s.faint) }
             }
         }
@@ -128,15 +130,15 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     let roles: Vec<Role> = []
     if a.store.member(g, user) is .Some(m) { if a.store.guilds.get_view(g) is .Some(gd) { for r in m.roles { if gd.role(r) is .Some(k) { roles.push(k) } } } }
     let tint = if info.accent != 0 { hue(info.accent) } else { s.person(user) }
-    let bio: Vec<str> = wrap_plain(mut v, flat_text(a.store, g, info.bio), 13.0, 270.0, 4)
+    let bio: Vec<str> = wrap_plain(mut v, flat_text(a.store, g, info.bio), 14.5, 270.0, 5)
     let shown_roles = std.num.min(roles.len(), 8)
     let role_rows = place_roles(mut v, a, s, roles, shown_roles, -1.0)
     let common = info.guilds.len() + info.friends.len()
     let note = if mine { a.own_status.clone() } else { a.notes.get_cloned(user) ?? "" }
     let extra = (if common > 0 && !mine { 26.0 } else { 0.0 }) + if note != "" { 26.0 } else { 0.0 } + if mine { 44.0 } else { 0.0 }
-    let h = 188.0 + extra + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 19.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
+    let h = 188.0 + extra + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
     floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), 306.0, h, 17.0, { move ev => still(move ev) }) { mut v =>
-        plate(mut v, 0.0, 0.0, 306.0, 66.0, 0.0, mix(s.card, tint, 0.55))
+        plate(mut v, 0.0, 0.0, 306.0, 66.0, 0.0, mix(s.card, tint, if s.blood { 0.42 } else { 0.55 }))
         plate(mut v, 14.0, 26.0, 80.0, 80.0, 40.0, s.card)
         face(mut v, a, s, "f", 0, u, 18.0, 30.0, 72.0, 72.0)
         if !(st is .Offline | .Hidden) || mine { status_dot(mut v, s, "dot", 0, st, 68.0, 80.0, 23.0, s.card) }
@@ -147,11 +149,11 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
         let c = a.store.color_in(g, user)
         tell_line(mut v, a, name, 18.0, cy, 270.0, 27.0, Pen { size: 19.0, face: ui.FACE_BOLD, color: if c != 0 { s.named(c) } else { s.text } })
         let called = cut(mut v, "${u.name}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 12.5, 0, 270.0)
-        tell_line(mut v, a, called, 18.0, cy + 26.0, 270.0, 18.0, Pen { size: 12.5, color: s.dim })
-        say(mut v, "since ${date_of(made_at(user), a.zone)}", 18.0, cy + 44.0, 270.0, 17.0, Pen { size: 11.0, color: s.faint })
+        tell_line(mut v, a, called, 18.0, cy + 26.0, 270.0, 18.0, Pen { size: 13.5, color: s.dim })
+        say(mut v, "since ${date_of(made_at(user), a.zone)}", 18.0, cy + 45.0, 270.0, 17.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint })
         cy += 72.0
-        if p.doing != "" { let t = cut(mut v, p.doing, 13.0, ui.FACE_MEDIUM, 270.0); tell_line(mut v, a, t, 18.0, cy, 270.0, 20.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.foam }); cy += 24.0 }
-        if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 274.0, 19.0, Pen { size: 13.0, color: s.text }); cy += 19.0 }; cy += 12.0 }
+        if p.doing != "" { let t = cut(mut v, p.doing, 14.0, ui.FACE_MEDIUM, 270.0); tell_line(mut v, a, t, 18.0, cy, 270.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.foam }); cy += 24.0 }
+        if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 274.0, 21.0, Pen { size: 14.5, color: s.text }); cy += 21.0 }; cy += 12.0 }
         if role_rows > 0.0 { let _ = place_roles(mut v, a, s, roles, shown_roles, cy); cy += role_rows + 12.0 }
         if common > 0 && !mine {
             let gs = info.guilds.len()
@@ -159,21 +161,21 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
             let text = "${if gs > 0 { "$gs server${if gs == 1 { "" } else { "s" }}" } else { "" }}${if gs > 0 && fs > 0 { " and " } else { "" }}${if fs > 0 { "$fs friend${if fs == 1 { "" } else { "s" }}" } else { "" }} in common"
             tap(mut v, "common", 0, 10.0, cy - 4.0, 286.0, 26.0, soft(s, 8.0), .Do(.List(.Shared { user }))) { mut v =>
                 icon(mut v, "i", 0, .Friends, 8.0, 5.0, 16.0, s.dim)
-                say(mut v, text, 31.0, 0.0, 240.0, 26.0, Pen { size: 12.5, color: s.dim })
+                say(mut v, text, 31.0, 0.0, 250.0, 26.0, Pen { size: 13.5, color: s.dim })
             }
             cy += 26.0
         }
         if note != "" {
             tap(mut v, "note", 0, 10.0, cy - 4.0, 286.0, 26.0, soft(s, 8.0), .Do(.Fill(if mine { .Status } else { .Note { user } }))) { mut v =>
                 icon(mut v, "i", 0, if mine { .Chat } else { .Edit }, 8.0, 5.0, 16.0, s.gold)
-                let t = cut(mut v, note, 12.5, 0, 236.0)
-                tell_line(mut v, a, t, 31.0, 0.0, 240.0, 26.0, Pen { size: 12.5, color: s.dim })
+                let t = cut(mut v, note, 13.5, 0, 246.0)
+                tell_line(mut v, a, t, 31.0, 0.0, 256.0, 26.0, Pen { size: 13.5, color: s.dim })
             }
             cy += 26.0
         }
         if mine {
-            word_button(mut v, s, "edit", 0, "Edit profile", 14.0, h - 94.0, 136.0, 36.0, s.raise, s.text, .Do(.Fill(.Myself)))
-            word_button(mut v, s, "say", 0, if note == "" { "Set a status" } else { "Change status" }, 156.0, h - 94.0, 136.0, 36.0, s.raise, s.text, .Do(.Fill(.Status)))
+            word_button(mut v, a, s, "edit", 0, "Edit profile", 14.0, h - 94.0, 136.0, 36.0, s.raise, s.text, .Do(.Fill(.Myself)))
+            word_button(mut v, a, s, "say", 0, if note == "" { "Set a status" } else { "Change status" }, 156.0, h - 94.0, 136.0, 36.0, s.raise, s.text, .Do(.Fill(.Status)))
             let all: [(str, str); 4] = [("online", "Online"), ("idle", "Idle"), ("dnd", "Do not disturb"), ("invisible", "Invisible")]
             for i in 0..4 {
                 let (wire, label) = all[i]
@@ -183,7 +185,7 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
                 if on(mut v, "status", i) { tip(mut v, s, label, bx + 33.0, h - 82.0) }
             }
         } else {
-            word_button(mut v, s, "talk", 0, "Message", 14.0, h - 50.0, 230.0, 36.0, s.iris, s.back, .Do(.Talk { user }))
+            word_button(mut v, a, s, "talk", 0, "Message", 14.0, h - 50.0, 230.0, 36.0, s.iris, s.back, .Do(.Talk { user }))
             tap(mut v, "more", 0, 252.0, h - 50.0, 40.0, 36.0, ui.Style { radius: 11.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.12)) }, .MenuAt { what: .User(user), x: x + 252.0, y: y + h - 10.0 }) { mut v => icon(mut v, "i", 0, .Dots, 10.0, 8.0, 20.0, s.text) }
         }
     }
@@ -196,13 +198,13 @@ priv fn place_roles(mut v: ui.View<Msg>, a: App, s: Skin, roles: Vec<Role>, most
     let row: f32 = 0.0
     for i in 0..most {
         let r = roles[i].clone()
-        let name = cut(mut v, r.name, 12.0, ui.FACE_MEDIUM, 150.0)
-        let w = width_of(mut v, name, 12.0, ui.FACE_MEDIUM) + 29.0
+        let name = cut(mut v, r.name, 13.0, ui.FACE_MEDIUM, 170.0)
+        let w = width_of(mut v, name, 13.0, ui.FACE_MEDIUM) + 29.0
         if x + w > 292.0 { x = 18.0; row += 28.0 }
         if y >= 0.0 {
             plate(mut v, x, y + row, w, 24.0, 8.0, s.raise)
-            plate(mut v, x + 8.0, y + row + 7.5, 9.0, 9.0, 4.5, if r.color != 0 { hue(r.color) } else { s.faint })
-            tell_line(mut v, a, name, x + 22.0, y + row, w, 24.0, Pen { size: 12.0, face: ui.FACE_MEDIUM, color: s.text })
+            plate(mut v, x + 8.0, y + row + 7.5, 9.0, 9.0, 4.5, if r.color != 0 { s.named(r.color) } else { s.faint })
+            tell_line(mut v, a, name, x + 22.0, y + row, w, 24.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text })
         }
         x += w + 5.0
     }
@@ -232,13 +234,13 @@ priv fn draw_view(a: App, s: Skin, mut v: ui.View<Msg>, shots: Vec<Still>, at: u
     tap(mut v, "shot", 0, x, y, w, h, ui.Style { radius: 12.0, bg: .Some(s.ground), clip_children: true }, .Browse(k.web.clone())) { mut v =>
         if !picture(mut v, a, "large", 0, view_pic(a, k), 0.0, 0.0, w, h, 12.0) {
             // The small one stands in until the large one is here.
-            say(mut v, "Fetching…", 0.0, 0.0, w, h, Pen { size: 13.0, color: s.faint, mid: true })
+            say(mut v, "Fetching…", 0.0, 0.0, w, h, Pen { size: 14.5, color: s.dim, mid: true })
         }
         let film = a.film_in_view(k)
         if film != "" { draw_clip(a, mut v, 1, film, true, k.film != "", 0.0, 0.0, w, h, 12.0) }
     }
     let white = hue(0xf2f0fa)
-    say(mut v, "${k.name}${if shots.len() > 1 { "   ${at + 1} of ${shots.len()}" } else { "" }}", 0.0, y + h + 10.0, a.w, 24.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.fade(white, 0.8), mid: true })
+    say(mut v, "${k.name}${if shots.len() > 1 { "   ${at + 1} of ${shots.len()}" } else { "" }}", 0.0, y + h + 10.0, a.w, 24.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.fade(white, 0.9), mid: true })
     if shots.len() > 1 {
         round_knob(mut v, s, "prev", .Left, 26.0, a.h * 0.5 - 24.0, .Turn { by: -1 })
         round_knob(mut v, s, "next", .Right, a.w - 74.0, a.h * 0.5 - 24.0, .Turn { by: 1 })
@@ -269,8 +271,9 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             let t = skin_of(n)
             let lit = a.prefs.skin == n
             tap(mut v, "skin", i, 24.0 + i.to_f32() * (k + 10.0), 62.0, k, 92.0, ui.Style { bg: .Some(t.ground), border_w: if lit { 2.0 } else { 1.0 }, border: .Some(if lit { s.iris } else { s.raise }), clip_children: true }, .Skin(n)) { mut v =>
-                plate(mut v, 24.0, 0.0, 1.0, 92.0, 0.0, t.line)
-                stamped(mut v, 7.0, 9.0, 12.0, 12.0, t.love, i)
+                if t.office { plate(mut v, 24.0, 0.0, 1.0, 92.0, 0.0, t.line) }
+                if !t.office { plate(mut v, 0.0, 0.0, 24.0, 92.0, 0.0, t.back) }
+                plate(mut v, 7.0, 9.0, 12.0, 12.0, 6.0, t.wet)
                 plate(mut v, 7.0, 27.0, 12.0, 12.0, 0.0, t.raise)
                 plate(mut v, 7.0, 45.0, 12.0, 12.0, 0.0, t.raise)
                 let inks: [ui.Color; 3] = [t.iris, t.link, t.foam]
@@ -280,7 +283,7 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
                     plate(mut v, 33.0, ly, (k - 40.0) * (0.9 - 0.17 * j.to_f32()), 3.0, 0.0, t.text)
                     plate(mut v, 33.0, ly + 6.0, (k - 40.0) * (0.55 + 0.15 * j.to_f32()), 3.0, 0.0, t.faint)
                 }
-                say(mut v, SKINS[i], 7.0, 66.0, k - 10.0, 22.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: t.text })
+                say(mut v, SKINS[i], 7.0, 66.0, k - 10.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text })
             }
         }
         let rows: [(Icon, str, str, bool, u8); 5] = [
@@ -299,33 +302,35 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             tap(mut v, "flag", i, 24.0 + (i % 2).to_f32() * (half + 10.0), 168.0 - (56.0 - step) + (i / 2).to_f32() * step, half, step - 4.0, soft(s, 0.0), .Flag { n }) { mut v =>
                 plate(mut v, 0.0, step - 5.0, half, 1.0, 0.0, s.line)
                 icon(mut v, "i", 0, ic, 6.0, 16.0, 19.0, mix(s.faint, s.iris, t))
-                say(mut v, label, 34.0, 6.0, half - 80.0, 21.0, Pen { size: 13.5, face: ui.FACE_BOLD, color: s.text })
-                let small = cut(mut v, note, 11.0, 0, half - 82.0)
-                say(mut v, small, 34.0, 26.0, half - 78.0, 18.0, Pen { size: 11.0, color: s.faint })
+                say(mut v, label, 34.0, 6.0, half - 80.0, 21.0, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: s.text })
+                let small = cut(mut v, note, 13.0, 0, half - 82.0)
+                say(mut v, small, 34.0, 26.0, half - 78.0, 18.0, Pen { size: 13.0, color: s.faint })
                 flick(mut v, s, half - 42.0, 17.0, 36.0, 18.0, t)
             }
         }
         let me = a.store.me.clone()
         put(mut v, "who", 0, 24.0, h - 118.0, w - 48.0, 60.0, ui.Style { radius: 14.0, bg: .Some(s.raise) }) { mut v =>
             face(mut v, a, s, "f", 0, me, 12.0, 11.0, 38.0, AVATAR)
-            tell_line(mut v, a, me.shown(), 62.0, 9.0, w - 220.0, 22.0, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: s.text })
-            say(mut v, if a.demo { "made-up account" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 62.0, 30.0, w - 220.0, 19.0, Pen { size: 12.5, color: s.dim })
-            word_button(mut v, s, "out", 0, "Sign out", w - 48.0 - 104.0, 13.0, 92.0, 34.0, s.fade(s.love, 0.18), s.love, .Do(.SignOut))
+            tell_line(mut v, a, me.shown(), 62.0, 9.0, w - 220.0, 22.0, Pen { size: 15.5, face: ui.FACE_SEMIBOLD, color: s.text })
+            say(mut v, if a.demo { "made-up account" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 62.0, 30.0, w - 220.0, 19.0, Pen { size: 13.5, color: s.dim })
+            word_button(mut v, a, s, "out", 0, "Sign out", w - 48.0 - 104.0, 13.0, 92.0, 34.0, if s.blood { mix(s.raise, s.text, 0.08) } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(.SignOut))
         }
-        say(mut v, "bludcord ${VERSION}, written in Blood. Not made by Discord.", 24.0, h - 46.0, w - 52.0, 26.0, Pen { size: 12.0, color: s.faint })
-        if !a.store.bot { word_button(mut v, s, "sound", 0, "Sound and camera", w - 26.0 - 146.0, h - 50.0, 146.0, 34.0, s.raise, s.text, .Do(.Fill(.Sound))) }
+        say(mut v, "bludcord ${VERSION}, written in Blood. Not made by Discord.", 24.0, h - 46.0, w - 220.0, 26.0, Pen { size: 13.0, color: s.faint })
+        if !a.store.bot { word_button(mut v, a, s, "sound", 0, "Sound and camera", w - 26.0 - 146.0, h - 50.0, 146.0, 34.0, s.raise, s.text, .Do(.Fill(.Sound))) }
     }
 }
 
 priv fn draw_ask(a: App, s: Skin, mut v: ui.View<Msg>, title: str, text: str, yes: str, then: Vec<Deed>) {
-    let lines = wrap_plain(mut v, text, 13.5, 352.0, 5)
-    let h = 122.0 + lines.len().to_f32() * 21.0
+    let lines = wrap_plain(mut v, text, 15.0, 352.0, 6)
+    let h = 128.0 + lines.len().to_f32() * 23.0
     floating(mut v, s, "ask", (a.w - 400.0) * 0.5, (a.h - h) * 0.5 - 30.0, 400.0, h, 18.0, { move ev => still(move ev) }) { mut v =>
-        let head = cut(mut v, s.head(title), s.head_size(25.0), FACE_TALL, 352.0)
-        tell_line(mut v, a, head, 24.0, 18.0, 352.0, 28.0, Pen { size: s.head_size(25.0), face: FACE_TALL, color: s.text })
-        for i in 0..lines.len() { tell_line(mut v, a, lines[i], 24.0, 52.0 + i.to_f32() * 21.0, 356.0, 21.0, Pen { size: 13.5, color: s.dim }) }
-        word_button(mut v, s, "no", 0, "Keep", 168.0, h - 54.0, 96.0, 38.0, s.raise, s.text, .Close)
-        word_button(mut v, s, "yes", 0, yes, 272.0, h - 54.0, 104.0, 38.0, s.love, s.back, .All([d.clone() for d in then]))
+        // It waits for an answer.
+        if !s.office { bleed(mut v, a, s, 0.0, 0.0, 400.0, 23) }
+        let head = cut(mut v, s.head(title), s.head_size(27.0), FACE_TALL, 352.0)
+        tell_line(mut v, a, head, 24.0, 22.0, 352.0, 28.0, Pen { size: s.head_size(27.0), face: FACE_TALL, color: s.text })
+        for i in 0..lines.len() { tell_line(mut v, a, lines[i], 24.0, 58.0 + i.to_f32() * 23.0, 356.0, 23.0, Pen { size: 15.0, color: s.dim }) }
+        word_button(mut v, a, s, "no", 0, "Keep", 168.0, h - 54.0, 96.0, 38.0, s.raise, s.text, .Close)
+        word_button(mut v, a, s, "yes", 0, yes, 272.0, h - 54.0, 104.0, 38.0, s.love, s.back, .All([d.clone() for d in then]))
     }
 }
 
@@ -338,26 +343,26 @@ pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
     let glad = a.token_text != ""
     draw_title(a, mut v)
     draw_pet(a, mut v, 0.0, 0.0)
-    put(mut v, "sheet", 0, x, y + 246.0, w, 350.0, ui.Style { radius: 20.0, bg: .Some(s.ground) }) { mut v =>
+    put(mut v, "sheet", 0, x, y + 246.0, w, 350.0, ui.Style {}) { mut v =>
         match a.door {
             .Closed | .Failed(_) => {
-                word_button(mut v, s, "page", 0, "Sign in", 24.0, 24.0, w - 48.0, 50.0, s.mark(), s.back, .Knock(.Page))
-                say(mut v, "Opens Discord's own page in a window of its own", 24.0, 80.0, w - 48.0, 20.0, Pen { size: 12.5, color: s.faint, mid: true })
+                word_button(mut v, a, s, "page", 0, "Sign in", 24.0, 24.0, w - 48.0, 50.0, if s.office { s.iris } else { s.love }, s.back, .Knock(.Page))
+                say(mut v, "Opens Discord's own page in a window of its own", 24.0, 80.0, w - 48.0, 20.0, Pen { size: 13.5, color: s.faint, mid: true })
                 line_field(mut v, s, "token", .Lock, "Or paste a token", a.token_text, 24.0, 116.0, w - 48.0 - 104.0, 42.0, { move t => Msg.Token(move t) })
                 let gx = w - 24.0 - 94.0
-                tap(mut v, "go", 0, gx, 116.0, 42.0, 42.0, ui.Style { radius: 13.0, bg: .Some(if glad { s.mark() } else { s.raise }), hover_bg: .Some(if glad { mix(s.mark(), s.text, 0.2) } else { s.raise }) }, .TokenGo) { mut v => icon(mut v, "i", 0, .Right, 10.0, 10.0, 22.0, if glad { s.back } else { s.faint }) }
+                tap(mut v, "go", 0, gx, 116.0, 42.0, 42.0, ui.Style { radius: 13.0, bg: .Some(if glad { s.iris } else { s.raise }), hover_bg: .Some(if glad { mix(s.iris, s.back, 0.14) } else { s.raise }) }, .TokenGo) { mut v => icon(mut v, "i", 0, .Right, 10.0, 10.0, 22.0, if glad { s.back } else { s.faint }) }
                 tap(mut v, "phone", 0, gx + 52.0, 116.0, 42.0, 42.0, ui.Style { radius: 13.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.1)) }, .Knock(.Phone)) { mut v => icon(mut v, "i", 0, .Phone, 10.0, 10.0, 22.0, s.text) }
-                if on(mut v, "phone", 0) { tip_at(a, s, mut v, "Scan a code with the phone app", gx - 88.0, 164.0, 224.0) }
+                if on(mut v, "phone", 0) { tip_at(a, s, mut v, "Scan a code with the phone app", gx - 88.0, 164.0, 236.0) }
                 let why = if a.door is .Failed(t) { t.clone() } else { "" }
-                let lines = if why != "" { wrap_plain(mut v, why, 13.0, w - 56.0, 2) } else { [] }
-                for i in 0..lines.len() { say(mut v, lines[i], 24.0, 168.0 + i.to_f32() * 19.0, w - 48.0, 19.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.love, mid: true }) }
+                let lines = if why != "" { wrap_plain(mut v, why, 14.0, w - 56.0, 2) } else { [] }
+                for i in 0..lines.len() { say(mut v, lines[i], 24.0, 168.0 + i.to_f32() * 19.0, w - 48.0, 19.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: if s.blood { s.rose } else { s.love }, mid: true }) }
                 let ly = 218.0
-                put(mut v, "care", 0, 24.0, ly, w - 48.0, 92.0, ui.Style { bg: .Some(s.fade(s.gold, 0.1)) }) { mut v =>
+                put(mut v, "care", 0, 24.0, ly, w - 48.0, 100.0, ui.Style { bg: .Some(if s.blood { s.ground } else { s.fade(s.gold, 0.1) }) }) { mut v =>
                     icon(mut v, "i", 0, .Warn, 16.0, 16.0, 22.0, s.gold)
-                    let warned = wrap_plain(mut v, "Discord does not allow other programs to use a person's account, and may close it for that.", 12.5, w - 112.0, 3)
-                    let told = wrap_plain(mut v, "Bot accounts are allowed: put “Bot ” before the token.", 12.5, w - 112.0, 2)
+                    let warned = wrap_plain(mut v, "Discord does not allow other programs to use a person's account, and may close it for that.", 14.0, w - 116.0, 3)
+                    let told = wrap_plain(mut v, "Bot accounts are allowed: put “Bot ” before the token.", 14.0, w - 116.0, 2)
                     let n = warned.len()
-                    for i in 0..n + told.len() { say(mut v, if i < n { warned[i].clone() } else { told[i - n].clone() }, 52.0, 9.0 + i.to_f32() * 18.0, w - 108.0, 18.0, Pen { size: 12.5, color: if i < n { s.text } else { s.dim } }) }
+                    for i in 0..n + told.len() { say(mut v, if i < n { warned[i].clone() } else { told[i - n].clone() }, 52.0, 10.0 + i.to_f32() * 20.0, w - 108.0, 20.0, Pen { size: 14.0, color: if i < n { s.text } else { s.dim } }) }
                 }
             }
             .Page(said) => {
@@ -366,19 +371,19 @@ pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
                 say(mut v, "It closes by itself once you are in", 0.0, 176.0, w, 24.0, Pen { size: 13.5, color: s.dim, mid: true })
                 let lines = if said != "" { wrap_plain(mut v, said, 13.0, w - 56.0, 2) } else { [] }
                 for i in 0..lines.len() { say(mut v, lines[i], 24.0, 208.0 + i.to_f32() * 19.0, w - 48.0, 19.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.gold, mid: true }) }
-                word_button(mut v, s, "back", 0, "Back", (w - 110.0) * 0.5, 262.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
+                word_button(mut v, a, s, "back", 0, "Back", (w - 110.0) * 0.5, 262.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
             }
             .Opening => say(mut v, "Asking Discord for a code…", 0.0, 120.0, w, 40.0, Pen { size: 14.0, color: s.dim, mid: true })
             .Code(url) => {
                 put(mut v, "code", 0, (w - 214.0) * 0.5, 18.0, 214.0, 214.0, ui.Style { radius: 16.0, bg: .Some(hue(0xfffaf3)) }) { mut v => draw_code(mut v, url, 14.5, 5.0) }
-                say(mut v, "Scan this in the Discord app: You, Settings, Scan QR code", 0.0, 238.0, w, 24.0, Pen { size: 12.5, color: s.dim, mid: true })
-                word_button(mut v, s, "back", 0, "Back", (w - 110.0) * 0.5, 270.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
+                say(mut v, "Scan this in the Discord app: You, Settings, Scan QR code", 0.0, 238.0, w, 24.0, Pen { size: 14.0, color: s.dim, mid: true })
+                word_button(mut v, a, s, "back", 0, "Back", (w - 110.0) * 0.5, 270.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
             }
             .Seen(name) => {
                 put(mut v, "phone", 0, w * 0.5 - 34.0, 62.0, 68.0, 68.0, ui.Style { radius: 34.0, bg: .Some(s.fade(s.foam, 0.16)) }) { mut v => icon(mut v, "i", 0, .Phone, 16.0, 16.0, 36.0, s.foam) }
                 say(mut v, "Hello, $name", 0.0, 146.0, w, 30.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text, mid: true })
                 say(mut v, "Say yes on the phone", 0.0, 176.0, w, 24.0, Pen { size: 13.5, color: s.dim, mid: true })
-                word_button(mut v, s, "back", 0, "Back", (w - 110.0) * 0.5, 252.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
+                word_button(mut v, a, s, "back", 0, "Back", (w - 110.0) * 0.5, 252.0, 110.0, 34.0, s.raise, s.text, .Knock(.Leave))
             }
         }
     }

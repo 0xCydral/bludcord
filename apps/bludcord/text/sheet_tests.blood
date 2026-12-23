@@ -22,7 +22,7 @@ test "words fill lines and turn at the edge" {
     assert words(s) == ["aaaa bbbb ", "cccc"]
     assert s.words[1].y > s.words[0].y
     assert s.words[1].x == 0.0
-    assert (s.h - 2.0 * 10.0 * LINE / BODY).abs() < 0.1
+    assert (s.h - 2.0 * 10.0 * 21.0 / 14.5).abs() < 0.1
 }
 
 test "nothing passes the right edge" {
@@ -36,7 +36,7 @@ test "nothing passes the right edge" {
 }
 
 test "empty lines keep their height" {
-    assert (laid("a\n\nb", 100.0).h - 3.0 * 10.0 * LINE / BODY).abs() < 0.1
+    assert (laid("a\n\nb", 100.0).h - 3.0 * 10.0 * 21.0 / 14.5).abs() < 0.1
 }
 
 test "links are clickable on every line they reach" {
@@ -127,51 +127,53 @@ test "in what was found, name, tag and time stand in one row beside the face" {
             let m = Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: 1767323045678, pinned: true }
             let k = lay_message(s, Scene { guild: 100, now: 1767323045678 }, mut c, m, width, Top {})
             assert words(k)[0] == "Annie" && words(k)[1] == "DRIP" && words(k)[3] == "hello"
-            let end = gutter(0.0)
+            let end = gutter(.Beside)
             for i in 0..3 { assert k.words[i].x >= end && (k.words[i].y - k.words[0].y).abs() < 3.0; end = k.words[i].x + k.words[i].w }
-            assert end < width && k.words[3].x == gutter(0.0) && k.words[3].y >= k.words[0].y + 20.0
+            assert end < width && k.words[3].x == gutter(.Beside) && k.words[3].y >= k.words[0].y + 20.0
             // Discord's picture of it, and the name of the server on it.
             let art: u64 = 0
             for p in k.pics { if p.what is .Pic(x) { if x.key().contains("/guild-tag-badges/100/b1.png") { art += 1 } } }
             assert art == 1
             assert [p.hint.clone() for p in k.spots if p.hint == "Blood"].len() == 1
-            assert k.h >= avatar_top(m, Top {}) + SEAT_W
+            assert k.h >= avatar_top(m, Top {}, .Beside) + seat_w(.Beside)
         }
     }
 }
 
-test "in the channel name, tag and time stand close against the face" {
+test "on the page the writer stands over the words, and a long name is told whole under the mouse" {
     provide { Meter.Fixed } {
         let s = ready()
         s.meet(User { id: 2, name: "ana", tag: ServerTag { guild: 100, text: "DRIP", art: "b1", told: true } })
         let c = Widths {}
-        let m = Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: 1767323045678, pinned: true }
-        let g = Scene { guild: 100, now: 1767323045678 }
-        let need = cast_need(s, g, mut c, m)
-        assert need > 0.0 && need <= CAST_MOST
-        for cast in [need, CAST_MOST] {
-            let k = lay_message(s, Scene { cast, cdn: "", ..g }, mut c, m, 700.0, Top {})
-            assert k.words[0].text == "Annie" && words(k).contains("DRIP") && k.words[k.words.len() - 1].text == "hello"
-            // Name and time end at the face, the words begin right after it, in the row of the name.
-            for i in [0u64, 2] { assert (k.words[i].x + k.words[i].w - cast_end(cast)).abs() < 0.1 }
-            // One under the other: name, tag, time.
-            assert k.words[1].text == "DRIP" && k.words[1].x + k.words[1].w <= cast_end(cast)
-            for i in 0..3 { assert k.words[i].x >= 3.0 && (i == 0 || k.words[i].y >= k.words[i - 1].y + 15.0) && k.words[i].y + 15.0 <= k.h }
-            let said = k.words[k.words.len() - 1].clone()
-            assert said.x == gutter(cast) && said.y == k.words[0].y && seat(cast) - cast_end(cast) < 12.0
-            assert k.h >= avatar_top(m, Top {}) + SEAT_W
+        let g = Scene { guild: 100, now: 1767323045678, cast: .Page }
+        let k = lay_message(s, g, mut c, Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: 1767323045678 }, PAGE, Top {})
+        assert words(k)[0] == "Annie" && words(k)[1] == "DRIP" && k.words[k.words.len() - 1].text == "hello"
+        for w in k.words { assert w.x >= gutter(.Page) }
+        assert k.words[k.words.len() - 1].y >= k.words[0].y + 20.0
+        // One line of words is no less high than the face beside it.
+        assert k.own + 2.0 >= avatar_top(Message { id: 9 }, Top {}, .Page) + seat_w(.Page)
+        s.meet(User { id: 7, name: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" })
+        for wide in [320.0f32, 420.0, PAGE] {
+            let long = lay_message(s, g, mut c, Message { id: 10, channel: 201, guild: 100, author: User { id: 7, name: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" }, text: "hello", at: 1767323045678 }, wide, Top {})
+            for w in long.words { assert w.x + w.w <= wide }
+            assert wide > 400.0 || long.spots[0].hint == "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
         }
-        // The column is as wide as the widest of them, not as all together, and nothing leaves the window.
-        s.meet(User { id: 2, name: "ana", tag: ServerTag { told: true } })
-        let bare = lay_message(s, Scene { cast: CAST_LEAST, cdn: "", ..g }, mut c, m, 420.0, Top {})
-        assert !words(bare).contains("DRIP") && bare.words[1].y == bare.words[0].y + 20.0
-        for w in bare.words { assert w.x >= 3.0 }
-        // A long name is set smaller and cut, never past the edge, and told whole under the mouse.
-        s.meet(User { id: 7, name: "a_very_long_name_indeed" })
-        let long = lay_message(s, Scene { cast: CAST_MOST, cdn: "", ..g }, mut c, Message { id: 10, channel: 201, guild: 100, author: User { id: 7, name: "a_very_long_name_indeed" }, text: "hello", at: 1767323045678 }, 700.0, Top {})
-        assert long.words[0].x >= 7.9 && long.words[0].size < 13.0 && long.words[0].text != "a_very_long_name_indeed"
-        assert long.spots[0].hint == "a_very_long_name_indeed"
     }
+}
+
+test "a share is never said to be nothing or everything when it is not" {
+    assert share_said(0, 0) == "0 %" && share_said(0, 7) == "0 %" && share_said(7, 7) == "100 %"
+    assert share_said(1, 9_999) == "<1 %" && share_said(9_998, 9_999) == ">99 %"
+    assert share_said(7, 13) == "54 %" && share_said(1, 2) == "50 %"
+}
+
+test "the tube of an answer is as long as its share" {
+    let m = message(Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, poll: .Some(Poll { ask: "Which?", answers: [Answer { id: 1, text: "a", votes: 3, mine: true }, Answer { id: 2, text: "b", votes: 1 }, Answer { id: 3, text: "c" }] }) })
+    let whole = [p.w for p in m.plates if p.fill is .Rest]
+    let own = [p.w for p in m.plates if p.fill is .ShareMine]
+    let other = [p.w for p in m.plates if p.fill is .Share]
+    assert whole.len() == 3 && own.len() == 1 && other.len() == 1
+    assert (own[0] - whole[0] * 0.75).abs() < 0.01 && (other[0] - whole[0] * 0.25).abs() < 0.01
 }
 
 test "what the same person says next goes beside their name, and nobody else's does" {

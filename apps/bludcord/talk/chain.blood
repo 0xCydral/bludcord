@@ -475,13 +475,13 @@ pub fn draw_chain(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Whose conversation it is. A face that is pale takes part too, but is left out; a click changes that.
 priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
-    say(mut v, s.head("Chain"), 16.0, 3.0, 80.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(21.0), face: FACE_TALL, color: s.text })
+    say(mut v, s.head("Chain"), 16.0, 3.0, 80.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(22.0), face: FACE_TALL, color: s.text })
     let x: f32 = 76.0
     let root = a.find_message(a.chain.from).author.id
     let left: u64 = 0
     for p in a.chain.who { if !a.chain.with.contains(p.0) { left += 1 } }
     let word = if a.chain.all { "Just us" } else { "Everyone" }
-    let ww = if left > 0 { width_of(mut v, word, 12.0, ui.FACE_SEMIBOLD) + 16.0 } else { 0.0 }
+    let ww = if left > 0 { width_of(mut v, word, 13.0, ui.FACE_SEMIBOLD) + 16.0 } else { 0.0 }
     let fit = std.num.max(((w - 52.0 - ww - x) / 33.0).to_u64(), 1)
     let shown: u64 = 0
     // Those who count first, then the others.
@@ -494,20 +494,20 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
             if shown > fit { continue }
             let fixed = id == root || id == a.store.me.id
             let over = on(mut v, "one", id)
-            tap(mut v, "one", id, x, 11.0, 29.0, 29.0, ui.Style { opacity: if lit || over { 1.0 } else { 0.34 } }, .Side(.Face(id))) { mut v =>
+            tap(mut v, "one", id, x, 11.0, 29.0, 29.0, ui.Style { opacity: if lit || over { 1.0 } else { 0.4 } }, .Side(.Face(id))) { mut v =>
                 face(mut v, a, s, "f", 0, a.store.user(id), 0.0, 0.0, 29.0, AVATAR)
             }
-            if lit { plate(mut v, x, 42.0, 29.0, 2.0, 0.0, s.mark()) }
+            if lit { plate(mut v, x, 42.0, 29.0, 2.0, 0.0, s.iris) }
             if over {
                 let name = a.store.name_in(a.guild(), id)
-                tip(mut v, s, cut(mut v, if fixed || p.0 == a.store.me.id { "$name · ${p.1}" } else if lit { "Leave $name out · ${p.1}" } else { "Take $name in · ${p.1}" }, 11.5, ui.FACE_MEDIUM, 220.0), std.num.max(x + 14.5, 110.0), 46.0)
+                tip(mut v, s, cut(mut v, if fixed || p.0 == a.store.me.id { "$name · ${p.1}" } else if lit { "Leave $name out · ${p.1}" } else { "Take $name in · ${p.1}" }, 13.0, ui.FACE_MEDIUM, 260.0), std.num.max(x + 14.5, 110.0), 46.0)
             }
             x += 33.0
         }
     }
     if ww > 0.0 {
-        tap(mut v, "all", 0, w - 46.0 - ww, 13.0, ww, 25.0, ui.Style { bg: .Some(s.fade(if a.chain.all { s.iris } else { s.text }, if a.chain.all { 0.2 } else { 0.06 })), hover_bg: .Some(s.fade(s.iris, 0.3)) }, .Side(.All)) { mut v =>
-            say(mut v, word, 0.0, 0.0, ww, 25.0, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.dim, mid: true })
+        tap(mut v, "all", 0, w - 46.0 - ww, 11.0, ww, 28.0, ui.Style { bg: .Some(s.fade(if a.chain.all { s.iris } else { s.text }, if a.chain.all { 0.2 } else { 0.06 })), hover_bg: .Some(s.fade(s.iris, 0.3)) }, .Side(.All)) { mut v =>
+            say(mut v, word, 0.0, 0.0, ww, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
         }
     }
     knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "", .Panel(.Chain))
@@ -525,8 +525,8 @@ priv fn knot_reply(a: App, id: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
 priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
     let up = a.slides[Pane.Side2.ix()]
     let y = 4.0 + a.chain_more()
-    if a.chain.busy { say(mut v, "Fetching what came before…", 0.0, 4.0, w, 26.0, Pen { size: 12.0, color: s.faint, mid: true }) }
-    else if a.chain.missing != 0 { tap(mut v, "older", 0, w * 0.5 - 70.0, 5.0, 140.0, 24.0, soft(s, 7.0), .Side(.More)) { mut v => say(mut v, "What came before", 0.0, 0.0, 140.0, 24.0, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.link, mid: true }) } }
+    if a.chain.busy { say(mut v, "Fetching what came before…", 0.0, 4.0, w, 26.0, Pen { size: 13.0, color: s.dim, mid: true }) }
+    else if a.chain.missing != 0 { tap(mut v, "older", 0, w * 0.5 - 70.0, 3.0, 140.0, 28.0, soft(s, 7.0), .Side(.More)) { mut v => say(mut v, "What came before", 0.0, 0.0, 140.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.link, mid: true }) } }
     let to = if a.store.can_send(a.open) { a.chain_target() } else { 0 }
     for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
         let id = a.hits[i].id
@@ -535,9 +535,9 @@ priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
             let (first, _) = chain_top(a.hits, i)
             let near = on(mut v, "knot", id) || on(mut v, "go", id)
             tap_in(mut v, "knot", id, 0.0, y, w, tall, ui.Style { bg: .Some(if id == to { s.fade(s.iris, 0.09) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(if id == to { s.iris } else { s.text }, if id == to { 0.13 } else { 0.04 })) }, .Side(.Pick(id)), { move ev => knot_reply(a, id, move ev) }) { mut v =>
-                if id == to { plate(mut v, 0.0, 0.0, 3.0, tall, 0.0, s.mark()) }
+                if id == to { plate(mut v, 0.0, 0.0, 3.0, tall, 0.0, s.iris) }
                 draw_sheet(a, s, mut v, a.hit_sheets[i], id, a.hits[i].delivery is .Sending)
-                if first && a.hits[i].is_talk() { face(mut v, a, s, "f", 0, a.hits[i].author, seat(0.0), avatar_top_of(a.hits[i], chain_top(a.hits, i).1), SEAT_W, AVATAR) }
+                if first && a.hits[i].is_talk() { face(mut v, a, s, "f", 0, a.hits[i].author, seat(.Beside), avatar_top_of(a.hits[i], chain_top(a.hits, i).1), seat_w(.Beside), AVATAR) }
             }
             if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, "", .Act { id, act: .Jump { channel: a.open, message: id } }) }
         }
@@ -548,23 +548,23 @@ priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
 priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
     let fw = w - SIDE_PAD * 2.0
     if !a.store.can_send(a.open) {
-        put(mut v, "sideshut", 0, SIDE_PAD, y, fw, 46.0, ui.Style { bg: .Some(s.card) }) { mut v => icon(mut v, "i", 0, .Lock, 14.0, 14.0, 18.0, s.faint); say(mut v, "You may read here, but not write", 40.0, 0.0, fw, 46.0, Pen { size: 13.0, color: s.faint }) }
+        put(mut v, "sideshut", 0, SIDE_PAD, y, fw, 46.0, ui.Style { bg: .Some(s.card) }) { mut v => icon(mut v, "i", 0, .Lock, 14.0, 14.0, 18.0, s.faint); say(mut v, "You may read here, but not write", 40.0, 0.0, fw, 46.0, Pen { size: 14.0, color: s.dim }) }
         return
     }
     let d = a.chain.desk.on
-    put(mut v, "sidefield", 0, SIDE_PAD, y, fw, a.field_h(), ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(if d { s.fade(s.iris, 0.45) } else { s.card }) }) { mut v =>
+    put(mut v, "sidefield", 0, SIDE_PAD, y, fw, a.field_h(), ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(if d { mix(s.card, s.iris, 0.34) } else { s.raise }) }) { mut v =>
         let to = a.chain_target()
         let m = a.find_message(to)
         let own = m.author.id == a.store.me.id
         icon(mut v, "to", 0, .Reply, 12.0, 8.0, 14.0, s.iris)
         let known = a.store.name_in(a.guild(), m.author.id)
-        let name = cut(mut v, if own { "yourself" } else if known == "unknown" { m.author.shown() } else { known }, 12.0, ui.FACE_SEMIBOLD, 130.0)
-        tell_line(mut v, a, name, 32.0, 0.0, 150.0, ANSWER_H, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.text })
-        let x = 40.0 + width_of(mut v, name, 12.0, ui.FACE_SEMIBOLD)
+        let name = cut(mut v, if own { "yourself" } else if known == "unknown" { m.author.shown() } else { known }, 13.5, ui.FACE_SEMIBOLD, 130.0)
+        tell_line(mut v, a, name, 32.0, 0.0, 150.0, ANSWER_H, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.text })
+        let x = 40.0 + width_of(mut v, name, 13.5, ui.FACE_SEMIBOLD)
         let said = flat_text(a.store, a.guild(), m.text)
         let picked = a.chain.answer != 0 && !a.chain.kept
-        let short = cut(mut v, said, 12.0, 0, fw - x - if picked { 72.0 } else { 42.0 })
-        tell_line(mut v, a, short, x, 0.0, fw - x, ANSWER_H, Pen { size: 12.0, color: s.faint })
+        let short = cut(mut v, said, 13.5, 0, fw - x - if picked { 72.0 } else { 42.0 })
+        tell_line(mut v, a, short, x, 0.0, fw - x, ANSWER_H, Pen { size: 13.5, color: s.faint })
         if picked { knob(mut v, s, "unpick", .Cross, fw - 62.0, 2.0, 26.0, false, "Answer the last again", .Side(.Unpick)) }
         if !own { knob(mut v, s, "ring", if a.chain.ping { .Bell } else { .BellOff }, fw - 33.0, 2.0, 26.0, a.chain.ping, if a.chain.ping { "Pings" } else { "No ping" }, .Side(.Ping)) }
         plate(mut v, 0.0, ANSWER_H - 1.0, fw, 1.0, 0.0, s.line)
@@ -574,6 +574,6 @@ priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
         let low = top + a.chain.box_h - 41.0
         knob(mut v, s, "smile", .Smile, fw - 77.0, low, 36.0, a.over is .Emoji { .. } && a.beside(), "", .Side(.Tray))
         let ready = std.text.trim(a.chain.desk.edit.text) != "" || a.chain.desk.files.len() > 0
-        tap(mut v, "send", 0, fw - 41.0, low, 36.0, 36.0, ui.Style { bg: .Some(if ready { s.iris } else { ui.Color.clear() }), hover_bg: .Some(if ready { mix(s.iris, s.text, 0.2) } else { ui.Color.clear() }) }, .Side(.Send)) { mut v => icon(mut v, "i", 0, .Send, 8.0, 8.0, 20.0, if ready { s.back } else { s.faint }) }
+        tap(mut v, "send", 0, fw - 41.0, low, 36.0, 36.0, ui.Style { bg: .Some(if ready && s.office { s.iris } else { ui.Color.clear() }), hover_bg: .Some(if ready { s.fade(s.text, 0.1) } else { ui.Color.clear() }) }, .Side(.Send)) { mut v => if ready && !s.office { send_drop(mut v, a, s, 0.0, 0.0); icon(mut v, "i", 0, .Send, 11.0, 14.0, 15.0, s.on_wet); return }; icon(mut v, "i", 0, .Send, 8.0, 8.0, 20.0, if ready { s.back } else { s.faint }) }
     }
 }

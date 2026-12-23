@@ -9,7 +9,7 @@ pub fn lay_parts(mut out: Sheet, mut c: Widths, s: Store, g: Scene, m: Message, 
     for p in parts {
         match p {
             .Say(text) => {
-                let t = set_mark(s, g, mut c, read_mark(text), left, right, y + 2.0, BODY, "")
+                let t = set_mark(s, g, mut c, read_mark(text), left, right, y + 2.0, g.body(), "")
                 let h = t.h
                 out.lay(move t, 0.0, 0.0)
                 y += h + 4.0
@@ -33,7 +33,7 @@ pub fn lay_parts(mut out: Sheet, mut c: Widths, s: Store, g: Scene, m: Message, 
                     end = right - w - 14.0
                     low = y + 41.0
                 }
-                let t = set_mark(s, g, mut c, read_mark(text), left, end, y + 2.0, BODY, "")
+                let t = set_mark(s, g, mut c, read_mark(text), left, end, y + 2.0, g.body(), "")
                 let h = t.h
                 out.lay(move t, 0.0, 0.0)
                 y = std.num.max(low, y + h + 4.0)
@@ -77,7 +77,7 @@ pub fn lay_parts(mut out: Sheet, mut c: Widths, s: Store, g: Scene, m: Message, 
 
 priv fn knob_w(mut c: Widths, k: Knob, room: f32) -> f32 needs { Meter } {
     if k.kind != 2 { return std.num.min(room, 380.0) }
-    let w = 28.0 + c.of(k.label, 13.5, ui.FACE_SEMIBOLD)
+    let w = 28.0 + c.of(k.label, 14.0, ui.FACE_SEMIBOLD)
     if k.emoji.name != "" { w += if k.label == "" { 18.0 } else { 24.0 } }
     if k.url != "" { w += 20.0 }
     std.num.min(std.num.max(w, 44.0), room)
@@ -116,21 +116,21 @@ priv fn lay_knob(mut out: Sheet, mut c: Widths, g: Scene, k: Knob, x: f32, y: f3
             room -= 24.0
         }
         if k.url != "" { room -= 20.0; out.pics.push(Shown { x: x + w - 29.0, y: y + 10.0, w: 14.0, h: 14.0, what: .Icon(.Link), ink: .Dim }) }
-        if k.label != "" { out.words.push(Word { x: tx, y, w: room + 2.0, h, text: c.fit(k.label, 13.5, ui.FACE_SEMIBOLD, room + 1.0), size: 13.5, face: ui.FACE_SEMIBOLD, ink }) }
+        if k.label != "" { out.words.push(Word { x: tx, y, w: room + 2.0, h, text: c.fit(k.label, 14.0, ui.FACE_SEMIBOLD, room + 1.0), size: 14.0, face: ui.FACE_SEMIBOLD, ink }) }
     }
     if !k.off { out.spots.push(Spot { x, y, w, h, act: .Press { n: at }, touch: .Glow, radius: 9.0, hint: if k.url != "" { k.url.clone() } else { "" } }) }
 }
 
 /// A voice message: a button, how loud it is over time, and how long.
 pub fn lay_voice(mut out: Sheet, mut c: Widths, f: File, at: u64, left: f32, right: f32, from: f32) -> f32 needs { Meter } {
-    let w = std.num.min(right - left, 340.0)
+    let w = std.num.min(right - left, 400.0)
     let y = from + 5.0
     out.plates.push(Plate { x: left, y, w, h: 52.0, radius: 26.0, fill: .Card })
     out.plates.push(Plate { x: left + 8.0, y: y + 8.0, w: 36.0, h: 36.0, radius: 18.0, fill: .Tag })
     out.pics.push(Shown { x: left + 17.0, y: y + 17.0, w: 18.0, h: 18.0, what: .Icon(.Play), ink: .OnFill })
     let time = length_of(f.ms)
-    let tw = c.of(time, 12.0, ui.FACE_MEDIUM)
-    out.words.push(Word { x: left + w - tw - 18.0, y, w: tw, h: 52.0, text: time, size: 12.0, face: ui.FACE_MEDIUM, ink: .Dim })
+    let tw = c.of(time, 13.0, FACE_NOTE)
+    out.words.push(Word { x: left + w - tw - 18.0, y, w: tw, h: 52.0, text: time, size: 13.0, face: FACE_NOTE, ink: .Dim })
     let room = w - tw - 18.0 - 14.0 - 56.0
     let n = (room / 5.0).to_u64()
     let loud = loudness(f.wave, n)

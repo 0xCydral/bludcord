@@ -153,3 +153,12 @@ test "frames for the gateway are JSON" {
     assert subscribe_json(1, 2, 150).contains("[[0,99],[100,199]]")
     assert !identify("Bot abc", "online", 0, Face {}).contains("Bot ")
 }
+
+test "the headings among the people say how many are under them, wherever Discord tells it" {
+    let s = ready()
+    let _ = s.apply(ev("GUILD_MEMBER_LIST_UPDATE", "{\"guild_id\":\"100\",\"id\":\"everyone\",\"online_count\":7,\"member_count\":9,\"groups\":[{\"id\":\"online\",\"count\":7},{\"id\":\"offline\",\"count\":2}],\"ops\":[{\"op\":\"SYNC\",\"range\":[0,99],\"items\":[{\"group\":{\"id\":\"online\"}},{\"group\":{\"id\":\"offline\"}}]}]}", 1), 0)
+    assert s.roll.seats == [.Head { role: 0, count: 7 }, .Head { role: 1, count: 2 }]
+    // Someone left: only the counts come, and the list stays.
+    let _ = s.apply(ev("GUILD_MEMBER_LIST_UPDATE", "{\"guild_id\":\"100\",\"id\":\"everyone\",\"online_count\":6,\"member_count\":9,\"groups\":[{\"id\":\"online\",\"count\":6}],\"ops\":[]}", 1), 0)
+    assert s.roll.seats[0] == .Head { role: 0, count: 6 }
+}

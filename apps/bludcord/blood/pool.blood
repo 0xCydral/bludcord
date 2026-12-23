@@ -1,0 +1,249 @@
+/// Blood that lies still: the pool under what is chosen, a bead with a number, a run down the edge of a message, the
+/// line over what is new. Each is a few small pictures, painted once for a look and a scale and stretched between
+/// their ends, so that a window at rest costs nothing. What moves (`flow.blood`) is painted by the same light.
+///
+/// A shape is boxes with round corners and threads, joined where they come near each other. Its skin rises from the
+/// edge over `RIM` and is flat within. Lengths of shapes are pixels; everything else is points.
+namespace bludcord
+
+@derive(Copy)
+pub struct Lump { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32, pub r: f32 }
+
+/// How far in from its edge a pool is still round.
+const RIM: f32 = 7.0
+/// How far apart two shapes still join.
+const JOIN: f32 = 5.0
+
+/// Which picture: the two ends and the middle of a pool so high, and the parts of runs and lines.
+@derive(Copy, Eq, Show)
+pub enum Piece { Left(u64), Mid(u64), Right(u64), Head, Shaft, Bead, Line, Hang(u64), Drop, Level }
+
+/// The heights pools come in: counts, words, lines of a list, buttons, conversations.
+pub const POOLS: [u64; 9] = [8, 18, 20, 26, 30, 34, 38, 42, 44]
+pub const RUN_W: f32 = 10.0
+const HANGS: [(f32, f32); 3] = [(13.0, 2.7), (7.0, 2.1), (19.0, 3.1)]
+const HANG_W: f32 = 16.0
+const HANG_H: f32 = 28.0
+pub const DROP_SIZE: f32 = 36.0
+pub const LEVEL_W: f32 = 200.0
+pub const LEVEL_H: f32 = 14.0
+
+pub struct Wetting { pub what: Piece, pub w: f32, pub h: f32, pub rgba: Vec<u8> = [], pub pw: u64 = 0, pub ph: u64 = 0, pub image: ui.ImageId = ui.ImageId.none() }
+
+/// All of them, with whose colours they have and how fine they are.
+pub struct Wettings { pub all: Vec<Wetting> = [], pub skin: u8 = 255, pub scale: f32 = 0.0, pub fresh: bool = false }
+
+priv fn cap_of(h: u64) -> f32 { std.num.min(h.to_f32() * 0.5, 18.0) }
+
+/// A pool is no box: its corners differ, and its edge gives a little.
+priv fn corner(h: f32) -> f32 { std.num.min(h * 0.5, 7.0 + h * 0.09) }
+
+/// Paints them anew when the look or the scale is another. Tells whether it did.
+pub fn App.settle_blood(mut a: App) -> bool {
+    let scale = std.num.clamp(a.scale, 1.0, 3.0)
+    if a.office() || (a.stills.skin == a.prefs.skin && a.stills.scale == scale) { return false }
+    let ink = seen_as(skin_of(a.prefs.skin).wet)
+    let old: Vec<ui.ImageId> = [s.image for s in a.stills.all]
+    let all: Vec<Wetting> = []
+    for h in POOLS {
+        let c = cap_of(h)
+        all.push(Wetting { what: .Left(h), w: c, h: h.to_f32() })
+        all.push(Wetting { what: .Mid(h), w: 4.0, h: h.to_f32() })
+        all.push(Wetting { what: .Right(h), w: c, h: h.to_f32() })
+    }
+    all.push(Wetting { what: .Head, w: RUN_W, h: 12.0 })
+    all.push(Wetting { what: .Shaft, w: RUN_W, h: 4.0 })
+    all.push(Wetting { what: .Bead, w: RUN_W, h: 20.0 })
+    all.push(Wetting { what: .Line, w: 4.0, h: 6.0 })
+    for i in 0..HANGS.len() { all.push(Wetting { what: .Hang(i), w: HANG_W, h: HANG_H }) }
+    all.push(Wetting { what: .Drop, w: DROP_SIZE, h: DROP_SIZE })
+    all.push(Wetting { what: .Level, w: LEVEL_W, h: LEVEL_H })
+    for i in 0..all.len() {
+        all[i].pw = std.f32.ceil(all[i].w * scale).to_u64()
+        all[i].ph = std.f32.ceil(all[i].h * scale).to_u64()
+        // What is there already is replaced, not forgotten.
+        if i < old.len() { all[i].image = old[i] }
+        all[i].rgba = Vec.filled(all[i].pw * all[i].ph * 4, 0u8)
+        let (lumps, threads) = shape_of(all[i].what, all[i].w, all[i].h, scale)
+        wet_paint(lumps, threads, all[i].pw, all[i].ph, scale, ink, mut all[i].rgba)
+    }
+    a.stills = Wettings { all: move all, skin: a.prefs.skin, scale, fresh: true }
+    true
+}
+
+/// The shapes of a piece, in pixels.
+priv fn shape_of(p: Piece, w: f32, h: f32, k: f32) -> (Vec<Lump>, Vec<Thread>) {
+    let far: f32 = 60.0
+    let none: Vec<Thread> = []
+    let t = { Thread { ax: 0.0, ay: 0.0, ar: 1.0, bx: 0.0, by: 0.0, br: 1.0 } }
+    let r = corner(h)
+    match p {
+        .Left(_) => ([Lump { x0: 0.5 * k, y0: 0.5 * k, x1: (w + far) * k, y1: (h - 0.5) * k, r: r * k }], none)
+        .Mid(_) => ([Lump { x0: 0.0 - far * k, y0: 0.5 * k, x1: (w + far) * k, y1: (h - 0.5) * k, r: r * k }], none)
+        .Right(_) => ([Lump { x0: 0.0 - far * k, y0: 0.5 * k, x1: (w - 0.5) * k, y1: (h - 0.5) * k, r: r * k }], none)
+        .Head => ([], [Thread { ax: w * 0.5 * k, ay: 4.0 * k, ar: 2.6 * k, bx: w * 0.5 * k, by: 30.0 * k, br: 1.7 * k, ..t }])
+        .Shaft => ([], [Thread { ax: w * 0.5 * k, ay: 0.0 - far * k, ar: 1.7 * k, bx: w * 0.5 * k, by: far * k, br: 1.7 * k, ..t }])
+        .Bead => ([], [Thread { ax: w * 0.5 * k, ay: 0.0 - far * k, ar: 1.7 * k, bx: w * 0.5 * k, by: 12.0 * k, br: 1.7 * k, ..t }, Thread { ax: w * 0.5 * k, ay: 7.0 * k, ar: 1.7 * k, bx: w * 0.5 * k, by: 14.0 * k, br: 3.7 * k, ..t }])
+        .Line => ([], [Thread { ax: 0.0 - far * k, ay: 2.5 * k, ar: 1.3 * k, bx: far * k, by: 2.5 * k, br: 1.3 * k, ..t }])
+        .Hang(i) => {
+            let (deep, big) = HANGS[i]
+            let x = w * 0.5 * k
+            // It widens where it leaves the line, thins on the way, and is round at its end.
+            ([], [Thread { ax: 0.0 - far * k, ay: 2.5 * k, ar: 1.3 * k, bx: far * k, by: 2.5 * k, br: 1.3 * k, ..t }, Thread { ax: x, ay: 2.6 * k, ar: 2.4 * k, bx: x, by: (3.0 + deep * 0.55) * k, br: 0.9 * k, ..t }, Thread { ax: x, ay: (3.0 + deep * 0.5) * k, ar: 0.9 * k, bx: x, by: (3.0 + deep) * k, br: big * k, ..t }])
+        }
+        .Drop => ([], [Thread { ax: w * 0.5 * k, ay: 4.0 * k, ar: 0.8 * k, bx: w * 0.5 * k, by: 14.0 * k, br: 7.0 * k, ..t }, Thread { ax: w * 0.5 * k, ay: 15.0 * k, ar: 8.5 * k, bx: w * 0.5 * k, by: 21.5 * k, br: 12.0 * k, ..t }])
+        .Level => ([Lump { x0: 0.0 - far * k, y0: 5.0 * k, x1: (w + far) * k, y1: (h + far) * k, r: 2.0 * k }], [Thread { ax: 26.0 * k, ay: 6.4 * k, ar: 3.2 * k, bx: 58.0 * k, by: 6.6 * k, br: 2.4 * k, ..t }, Thread { ax: 128.0 * k, ay: 6.8 * k, ar: 2.2 * k, bx: 158.0 * k, by: 6.2 * k, br: 3.4 * k, ..t }])
+    }
+}
+
+/// How far a place is from the edge of a box with round corners, and which way out is.
+@inline
+fn Lump.away(b: Lump, x: f32, y: f32) -> (f32, f32, f32) {
+    let r = std.num.min(b.r, std.num.min(b.x1 - b.x0, b.y1 - b.y0) * 0.5)
+    let qx = std.num.max(b.x0 + r - x, x - b.x1 + r)
+    let qy = std.num.max(b.y0 + r - y, y - b.y1 + r)
+    let sx: f32 = if x < (b.x0 + b.x1) * 0.5 { -1.0 } else { 1.0 }
+    let sy: f32 = if y < (b.y0 + b.y1) * 0.5 { -1.0 } else { 1.0 }
+    if qx > 0.0 && qy > 0.0 { let l = std.f32.sqrt(qx * qx + qy * qy); return (l - r, sx * qx / l, sy * qy / l) }
+    if qx > qy { (qx - r, sx, 0.0) } else { (qy - r, 0.0, sy) }
+}
+
+/// Paints shapes of liquid into a picture, over nothing.
+pub fn wet_paint(lumps: Vec<Lump>, threads: Vec<Thread>, w: u64, h: u64, scale: f32, ink: [f32; 3], mut rgba: Vec<u8>) {
+    let join = JOIN * scale
+    let rim = RIM * scale
+    for y in 0..h {
+        let py = y.to_f32() + 0.5
+        for x in 0..w {
+            let px = x.to_f32() + 0.5
+            let d: f32 = 999.0
+            let nx: f32 = 0.0
+            let ny: f32 = 1.0
+            let thick: f32 = rim
+            for b in lumps {
+                let (e, ex, ey) = b.away(px, py)
+                let tr = std.num.min(rim, (b.y1 - b.y0) * 0.5)
+                if e > d + join { continue }
+                if d > e + join { d = e; nx = ex; ny = ey; thick = tr; continue }
+                let k = 0.5 + 0.5 * (d - e) / join
+                d = d + (e - d) * k - join * k * (1.0 - k)
+                nx += (ex - nx) * k; ny += (ey - ny) * k; thick += (tr - thick) * k
+            }
+            for t in threads {
+                let ex = t.bx - t.ax
+                let ey = t.by - t.ay
+                let long = ex * ex + ey * ey
+                let at = if long > 0.0001 { ui.clamp01(((px - t.ax) * ex + (py - t.ay) * ey) / long) } else { 1.0 }
+                let vx = px - t.ax - ex * at
+                let vy = py - t.ay - ey * at
+                let len = std.f32.sqrt(vx * vx + vy * vy) + 0.0001
+                let tr = t.ar + (t.br - t.ar) * at
+                let e = len - tr
+                let near = std.num.min(join, tr * 1.6 + 1.0)
+                if e > d + near { continue }
+                if d > e + near { d = e; nx = vx / len; ny = vy / len; thick = std.num.min(tr, rim); continue }
+                let k = 0.5 + 0.5 * (d - e) / near
+                d = d + (e - d) * k - near * k * (1.0 - k)
+                nx += (vx / len - nx) * k; ny += (vy / len - ny) * k; thick += (std.num.min(tr, rim) - thick) * k
+            }
+            let o = (y * w + x) * 4
+            let cover = ui.clamp01(0.5 - d)
+            if cover <= 0.0 { rgba[o + 3] = 0; continue }
+            let c = wet_light(nx, ny, 0.0 - d, thick, scale, ink)
+            rgba[o] = c[0]
+            rgba[o + 1] = c[1]
+            rgba[o + 2] = c[2]
+            rgba[o + 3] = (cover * 255.0 + 0.5).to_u8()
+        }
+    }
+}
+
+/// The colour of the skin `deep` pixels within an edge that lies towards (nx, ny), where it is round for `thick`.
+@inline
+pub fn wet_light(nx: f32, ny: f32, deep: f32, thick: f32, scale: f32, ink: [f32; 3]) -> [u8; 3] {
+    let lean = 1.0 - ui.clamp01(deep / std.num.max(thick, 0.6))
+    let flat = std.f32.sqrt(std.num.max(1.0 - lean * lean, 0.0))
+    let (day, spark) = lit(nx * lean, ny * lean, flat)
+    // Light gathers on the far side, as in anything clear.
+    let far = std.num.max((nx * 0.42 + ny * 0.78) * lean + flat * 0.30, 0.0)
+    let glow = far * far * far * ui.clamp01(lean * 2.0)
+    let shade = 0.66 + 0.52 * day + 0.95 * glow
+    // Too thin a film has no room for a light on it.
+    let shine = std.num.min(spark * 1.5, 1.0) * 0.72 * ui.clamp01((thick / scale - 1.0) * 0.8)
+    let out: [u8; 3] = [0, 0, 0]
+    for i in 0..3 { let v = std.num.min(ink[i] * shade, 255.0); out[i] = std.num.clamp(v + (255.0 - v) * shine, 0.0, 255.0).to_u8() }
+    out
+}
+
+// ---- laying it down ----
+
+/// Lays a piece into a box, stretched to it. False where there is none, as before the first is painted.
+priv fn lay_piece(mut v: ui.View<Msg>, a: App, key: str, ix: u64, p: Piece, x: f32, y: f32, w: f32, h: f32) -> bool {
+    if w <= 0.0 || h <= 0.0 { return true }
+    for s in a.stills.all {
+        if s.what != p { continue }
+        if s.image.is_none() { return false }
+        put(mut v, key, ix, x, y, w, h, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w, h }, s.image) }
+        return true
+    }
+    false
+}
+
+/// A pool of blood. What is written on it is in `Skin.on_wet`.
+pub fn pool(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, w: f32, h: f32) {
+    if s.office { plate(mut v, x, y, w, h, if h < 20.0 { h * 0.5 } else { 4.0 }, s.love); return }
+    let best: u64 = POOLS[0]
+    for n in POOLS { if (n.to_f32() - h).abs() < (best.to_f32() - h).abs() { best = n } }
+    let c = std.num.min(cap_of(best), w * 0.5)
+    let n = spot_key(x, y)
+    if !lay_piece(mut v, a, "wetl", n, .Left(best), x, y, c, h) { plate(mut v, x, y, w, h, 0.0, s.wet); return }
+    let _ = lay_piece(mut v, a, "wetm", n, .Mid(best), x + c, y, w - c * 2.0, h)
+    let _ = lay_piece(mut v, a, "wetr", n, .Right(best), x + w - c, y, c, h)
+}
+
+/// A run down an edge, `h` long, with a bead at its end; `x` is its middle.
+pub fn run_down(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, h: f32) {
+    if s.office || h < 34.0 { plate(mut v, x - 2.0, y, 4.0, h, 2.0, s.wet); return }
+    let n = spot_key(x, y)
+    let l = x - RUN_W * 0.5
+    if !lay_piece(mut v, a, "runa", n, .Head, l, y, RUN_W, 12.0) { plate(mut v, x - 2.0, y, 4.0, h, 0.0, s.wet); return }
+    let _ = lay_piece(mut v, a, "runb", n, .Shaft, l, y + 12.0, RUN_W, h - 32.0)
+    let _ = lay_piece(mut v, a, "runc", n, .Bead, l, y + h - 20.0, RUN_W, 20.0)
+}
+
+/// A line of blood with drops that hang from it, always at the same places for the same `seed`.
+pub fn bleed(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, w: f32, seed: u64) {
+    if s.office { plate(mut v, x, y, w, 1.0, 0.0, s.iris); return }
+    let n = spot_key(x, y)
+    if w < HANG_W { return }
+    // Between the drops the line is stretched; each drop brings its own bit of it.
+    let at = x
+    let i: u64 = 0
+    while at < x + w {
+        let gap = std.num.min(30.0 + rough(seed, i) * 170.0, x + w - at)
+        if !lay_piece(mut v, a, "line", n + i, .Line, at, y, gap, 6.0) { plate(mut v, x, y + 1.0, w, 2.0, 0.0, s.wet); return }
+        at += gap
+        if at + HANG_W > x + w { break }
+        let _ = lay_piece(mut v, a, "hang", n + i, .Hang((rough(seed + 5, i) * 3.0).to_u64() % 3), at, y, HANG_W, HANG_H)
+        at += HANG_W
+        i += 1
+    }
+    if at < x + w { let _ = lay_piece(mut v, a, "line", n + 99, .Line, at, y, x + w - at, 6.0) }
+}
+
+/// The drop that a message ready to go is.
+pub fn send_drop(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32) { if !lay_piece(mut v, a, "drop", 0, .Drop, x, y, DROP_SIZE, DROP_SIZE) { plate(mut v, x + 4.0, y + 4.0, DROP_SIZE - 8.0, DROP_SIZE - 8.0, 0.0, s.wet) } }
+
+/// How far a share goes, as a tube that fills: exactly `share` of its width.
+pub fn tube(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, w: f32, h: f32) {
+    if w < 2.0 { plate(mut v, x, y, std.num.max(w, 1.0), h, 0.0, s.wet); return }
+    pool(mut v, a, s, x, y, w, h)
+}
+
+/// Blood that stands `deep` high at the foot of a box.
+pub fn level(mut v: ui.View<Msg>, a: App, s: Skin, w: f32, h: f32, deep: f32) {
+    if deep < 1.0 { return }
+    let top = h - deep
+    if !lay_piece(mut v, a, "level", 0, .Level, 0.0, top - 5.0, w, LEVEL_H) { plate(mut v, 0.0, top, w, deep, 0.0, s.wet); return }
+    if deep > LEVEL_H - 6.0 { plate(mut v, 0.0, top + LEVEL_H - 6.0, w, deep - LEVEL_H + 6.0, 0.0, mix(s.wet, s.back, 0.06)) }
+}

@@ -18,7 +18,7 @@ pub const OFFICE_FACES: [(u8, str); 6] = [(24, "teams/regular"), (25, "teams/sem
 pub fn App.office(a: App) -> bool { a.prefs.skin == OFFICE }
 
 pub fn office_skin() -> Skin {
-    Skin { dark: false, office: true, back: hue(0xf1f5f9), ground: hue(0xffffff), card: hue(0xffffff), raise: hue(0xebebeb), line: hue(0xe5e9ed), faint: hue(0x707070), dim: hue(0x424242), text: hue(0x242424),
+    Skin { dark: false, office: true, wet: hue(0xd13438), on_wet: hue(0xffffff), rail: hue(OFFICE_RAIL), back: hue(0xf1f5f9), ground: hue(0xffffff), card: hue(0xffffff), raise: hue(0xebebeb), line: hue(0xe5e9ed), faint: hue(0x707070), dim: hue(0x424242), text: hue(0x242424),
         love: hue(0xd13438), gold: hue(0xbc4b09), rose: hue(0x5b5fc7), pine: hue(0x038387), foam: hue(0x13a10e), iris: hue(0x5b5fc7), link: hue(0x5b5fc7) }
 }
 
@@ -26,7 +26,7 @@ pub fn office_fill(s: Skin, f: Fill) -> ui.Color {
     match f {
         .Code => s.ground, .Bit => hue(0xe6e6e6), .Chip => s.ground, .ChipMine => hue(0xe8ebfa), .Card => s.ground, .Quote => hue(0xb8bbe8)
         .Bar(c) => if c == 0 { s.iris } else { s.named(c) }
-        .Mention => ui.Color.clear(), .Veil => hue(0xc7c7c7), .Tag => s.iris, .Stamp => s.love, .Rest => s.raise, .Share => hue(0xc7c7c7), .ShareMine => s.iris, .Line => s.line, .New => s.iris
+        .Mention | .Call => ui.Color.clear(), .Veil => hue(0xc7c7c7), .Tag => s.iris, .Stamp => s.love, .Rest => s.raise, .Share => hue(0xc7c7c7), .ShareMine => s.iris, .Line => s.line, .New | .Bleed => s.iris
         .Push(k) => match k { 1 => s.iris, 3 => hue(0x107c10), 4 => s.love, _ => hue(0x616161) }, .Wave => s.faint, .Said => hue(0xf5f5f5), .Mine => hue(0xe8ebfa)
     }
 }

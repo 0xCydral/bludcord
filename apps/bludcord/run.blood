@@ -122,7 +122,7 @@ priv fn letter_file(name: str) -> str needs { desk.Native, std.sys.Fs } {
 
 /// The faces that the toolkit has none of: slanted ones and the tall one, of the program's own or of the system's.
 priv fn slant(mut r: ui.app.Runner<ui.app.Main, Msg>, own: bool) needs { ui.WindowHost, desk.Native, std.sys.Fs } {
-    for (face, file, pattern) in [(FACE_ITALIC, "italic", "sans-serif:italic"), (FACE_BOLD_ITALIC, "bolditalic", "sans-serif:bold:italic"), (FACE_TALL, "black", "sans-serif:condensed:black")] {
+    for (face, file, pattern) in [(FACE_ITALIC, "text/italic", "sans-serif:italic"), (FACE_BOLD_ITALIC, "text/bolditalic", "sans-serif:bold:italic"), (FACE_TALL, "black", "sans-serif:condensed:black")] {
         let path = if own { "" } else { desk.font_file(pattern) }
         if path == "" { path = letter_file(file) }
         if path != "" { r.font(face, path, 0) }
@@ -133,7 +133,7 @@ priv fn slant(mut r: ui.app.Runner<ui.app.Main, Msg>, own: bool) needs { ui.Wind
 priv fn App.beat(a: App) -> i64 {
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if !a.signed && a.focused && a.gore.lively() { return FRAME }
-    if a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
+    if a.pour.on || a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     let lively = !a.signed && !a.prefs.calm || a.store.typists(a.open, a.now).len() > 0
     if lively && a.focused { return FRAME * 2 }
     if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
@@ -170,8 +170,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
     // macOS has no helper yet: said at once then, and films are opened in the browser.
     if !demo && !has_helper(std.os.target()) { a.helper = .Missing }
     a.tell_time()
+    let trial: Trial = if demo { Trial.of(std.sys.Env.var_non_empty("BLUDCORD_DEMO") ?? "") } else { .None }
     if demo {
-        a.play_along()
+        a.play_along(trial)
     } else {
         desk.stamp("fonts found")
         let t = load_token(home)
@@ -185,7 +186,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
         }
     }
     let play = Play.new(script)
-    let spec = ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: 1240.0, h: 800.0 }, min: .Some(ui.app.Size { w: 760.0, h: 480.0 }) } }
+    let (wide, high) = play.window()
+    let spec = ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: wide, h: high }, min: .Some(ui.app.Size { w: 760.0, h: 480.0 }) } }
     let known: u64 = 0
     // Whose colours the sleeping drop has and how fine it is; how fine the other is, and whether it moved.
     let napped: (u64, f32) = (99, 0.0)
@@ -257,6 +259,18 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 let _ = r.with_window(FAR) { mut win => for t in a.gore.tiles { if !t.image.is_none() { win.release_image(t.image) } } }
                 a.gore = Gore {}
                 trim_at = a.tick + 1_000_000_000
+            }
+            if a.signed && !a.office() {
+                if a.settle_blood() { fresh = true }
+                if a.stills.fresh {
+                    a.stills.fresh = false
+                    let _ = r.with_window(FAR) { mut win => for s in mut a.stills.all { s.image = win.replace_image(s.image, s.rgba, s.pw, s.ph); s.rgba = [] } }
+                }
+                if a.pour_turn() {
+                    fresh = true
+                    if a.pour.on { let _ = r.with_window(FAR) { mut win => a.pour.image = win.replace_image(a.pour.image, a.pour.rgba, a.pour.w, a.pour.h) } }
+                }
+                if a.heave_turn(a.page_w() - 40.0) { fresh = true; let _ = r.with_window(FAR) { mut win => a.heave.image = win.replace_image(a.heave.image, a.heave.rgba, a.heave.w, a.heave.h) } }
             }
             if a.signed && a.ooze_turn(a.scale) {
                 fresh = true
@@ -360,8 +374,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             fresh = true
             match w {
                 .Say(text) => if demo { for e in move demo_said(text, a.store.me.id) { let _ = k.news.try_send(.Event(move e)) }; let _ = desk.Native.wake() } else { let _ = k.orders.try_send(.Say(text.clone())) }
-                .Ask(j) => if demo { answer_self(k.news, j, a.store.me, a.now) } else { let _ = k.jobs.try_send(j.clone()) }
-                .Mail(j) => if demo { answer_self(k.news, j, a.store.me, a.now) } else { let _ = k.mail.try_send(j.clone()) }
+                .Ask(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now) } else { let _ = k.jobs.try_send(j.clone()) }
+                .Mail(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now) } else { let _ = k.mail.try_send(j.clone()) }
                 .Want(p) => { let _ = k.asks.try_send(p.clone()) }
                 .Release(ids) => { drops += ids.len(); for id in ids { let _ = r.with_window(FAR) { mut win => win.release_image(id) } } }
                 .Drop { key } => if a.pics.remove(key) is .Some(s) { drops += s.images.len(); for id in s.images { let _ = r.with_window(FAR) { mut win => win.release_image(id) } } }
@@ -377,7 +391,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
                 .Notify { title, body } => { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }
-                .Enter { token, keep } => if demo { a.play_along() } else {
+                .Enter { token, keep } => if demo { a.play_along(trial) } else {
                     k.enter(home, token, a.store.status)
                     if keep { let _ = k.secrets.try_send(.Keep(token.clone())) }
                 }
@@ -451,18 +465,22 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
 }
 
 /// The made-up account, signed in.
-priv fn App.play_along(mut a: App) {
+priv fn App.play_along(mut a: App, trial: Trial) {
     a.signed = true
+    if trial is .Waiting { return }
     a.hear(.Link(.Up))
-    a.hear(.Event(demo_start(a.now)))
-    a.hear(.Event(demo_seats()))
+    a.hear(.Event(trial.start(a.now)))
+    if trial is .Empty { return }
+    a.hear(.Event(trial.seats()))
     a.go(GARAGE)
     a.enter(SHIP)
+    if trial is .Offline { a.hear(.Link(.Down("The network is out of reach"))) }
+    if trial is .Ringing { a.hear(.Event(.Ring { channel: DIRECT, who: [a.store.me.id], over: false, voices: [] })) }
 }
 
 /// In the demo the program is its own Discord.
-priv fn answer_self(news: std.sync.Channel<News>, j: Job, me: User, now: i64) needs { desk.Native } {
-    let all = demo_answer(j, me, now)
+priv fn answer_self(news: std.sync.Channel<News>, trial: Trial, j: Job, me: User, now: i64) needs { desk.Native } {
+    let all = trial.answer(j, now) ?? demo_answer(j, me, now)
     for n in move all { let _ = news.try_send(move n) }
     let _ = desk.Native.wake()
 }
@@ -519,6 +537,12 @@ struct Play { lines: Vec<str>, at: u64 = 0, until: u64 = 0, begun: bool = false 
 
 priv fn Play.new(script: str) -> Play { Play { lines: [std.text.trim(l) for l in script.split("\n") if std.text.trim(l) != "" && !l.starts_with("#")] } }
 
+/// How large the window opens: a script may begin with `window 2560 1440`, since pictures are as large as it was then.
+priv fn Play.window(p: Play) -> (f32, f32) {
+    if p.lines.len() > 0 { let w = p.lines[0].split_whitespace(); if w.len() == 3 && w[0] == "window" { return ((std.num.parse_f64(w[1]) ?? 1240.0).to_f32(), (std.num.parse_f64(w[2]) ?? 800.0).to_f32()) } }
+    (1240.0, 800.0)
+}
+
 priv fn spot(kind: u32, mods: u32, x: str, y: str) -> (u32, u32, i32, i32) { (kind, mods, ((std.num.parse_i64(x) ?? 0) * 16).to_i32(), ((std.num.parse_i64(y) ?? 0) * 16).to_i32()) }
 
 priv fn Play.next(mut p: Play, a: App) -> Move {
@@ -532,6 +556,7 @@ priv fn Play.next(mut p: Play, a: App) -> Move {
     let w = line.split_whitespace()
     match w[0] {
         "wait" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; .None }
+        "window" => .None
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
         "shot" => .Shot(w[1].clone())
         "shape" => .Shape(line.clone())
@@ -613,7 +638,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
         .None => for r in a.rows {
             let .Some(m) = a.row_message(r) else { continue }
             let .Some(k) = a.laid.get_view(m.id) else { continue }
-            for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.main_x() + w.x + 5.0, 8.0 + a.log_top() + r.y + w.y + w.h * 0.5)) } }
+            for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.main_x() + a.page_x() + w.x + 5.0, 8.0 + a.log_top() + r.y + w.y + w.h * 0.5)) } }
         }
         _ => {}
     }
