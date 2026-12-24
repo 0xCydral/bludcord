@@ -107,7 +107,8 @@ static inline size_t x11_format_wm_class(const char *inst, char buf[512]) {
 
 static void x11_apply_min_size(LinuxShell *s) {
     uint32_t hints[18];
-    x11_pack_size_hints(s->min_w_pt, s->min_h_pt, effective_scale(s), hints);
+    // The least size is one of the window, however large what is in it is shown.
+    x11_pack_size_hints(s->min_w_pt, s->min_h_pt, s->scale > 0.0f ? s->scale : 1.0f, hints);
     xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin,
                         XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, 32u, 18u, hints);
     xcb_flush(s->xcb);

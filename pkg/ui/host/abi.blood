@@ -153,7 +153,7 @@ pub const SHADER_RELOAD_ERROR: u32 = 3u32
 
 /// Valid UI scale bounds accepted by `WindowHost.set_ui_scale` (milli-units; `1000` = `1.0x`).
 pub const UI_SCALE_MIN_MILLI: u64 = 750u64
-pub const UI_SCALE_MAX_MILLI: u64 = 1600u64
+pub const UI_SCALE_MAX_MILLI: u64 = 2000u64
 
 /// `Capabilities.bits` flags matching `UI_CAP_*` in `ui_host_abi.h`.
 pub const CAP_TRIS: u64 = 1u64

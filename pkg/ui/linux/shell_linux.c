@@ -1467,13 +1467,14 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
     BORROW_SHELL(s, host);
     if (!s || s->dead || scale_milli == 0uLL) return 0u;
     if (scale_milli < 750uLL) scale_milli = 750uLL;
-    if (scale_milli > 1600uLL) scale_milli = 1600uLL;
+    if (scale_milli > 2000uLL) scale_milli = 2000uLL;
     float next_ui = (float)scale_milli / 1000.0f;
     if (fabsf(next_ui - ui_scale_of(s)) < 0.0005f) return 1u;
+    // The window stays as large as it is: more or less fits into it, as in a browser.
+    float by = ui_scale_of(s) / next_ui;
+    long nw = lroundf((float)s->w_pt * by), nh = lroundf((float)s->h_pt * by);
     s->ui_scale = next_ui;
-    sync_wayland_min_size(s);
-    sync_x11_min_size(s);
-    configure_x11_window_size(s);
+    set_size(s, nw < 1L ? 1u : (nw > 16384L ? 16384u : (uint32_t)nw), nh < 1L ? 1u : (nh > 16384L ? 16384u : (uint32_t)nh));
     resize_gpu_for_shell(s);
     return 1u;
 }

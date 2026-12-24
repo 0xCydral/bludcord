@@ -997,6 +997,23 @@ static void resize_hwnd_for_shell(WinShell *s) {
     if (s->resizing_programmatic_depth > 0u) s->resizing_programmatic_depth--;
 }
 
+// Another scale leaves the window as large as it is: more or less fits into it, as in a browser.
+static void refit_for_scale(WinShell *s, float old_es) {
+    float es = effective_scale(s);
+    double px_w = (double)s->w_pt * (double)old_es, px_h = (double)s->h_pt * (double)old_es;
+    RECT rc;
+    if (!s->headless && !IsIconic(s->hwnd) && GetClientRect(s->hwnd, &rc) && rc.right > 0 && rc.bottom > 0) {
+        px_w = (double)rc.right;
+        px_h = (double)rc.bottom;
+    }
+    long nw = lround(px_w / (double)es), nh = lround(px_h / (double)es);
+    s->w_pt = nw < 1L ? 1u : (nw > 16384L ? 16384u : (uint32_t)nw);
+    s->h_pt = nh < 1L ? 1u : (nh > 16384L ? 16384u : (uint32_t)nh);
+    resize_gpu_for_shell(s);
+    HostEvent ev = { .kind = EV_RESIZE, .a = (int32_t)(s->w_pt * 16u), .b = (int32_t)(s->h_pt * 16u), .t_ns = mono_ns() };
+    (void)push_event_shell(s, ev);
+}
+
 // -----------------------------------------------------------------------------
 // Win32 Window Procedure
 // -----------------------------------------------------------------------------
@@ -1079,7 +1096,8 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         case WM_GETMINMAXINFO: {
             if (s->min_w_pt > 0.0f || s->min_h_pt > 0.0f) {
                 MINMAXINFO *mmi = (MINMAXINFO *)lp;
-                float es = effective_scale(s);
+                // The least size is one of the window, however large what is in it is shown.
+                float es = s->scale > 0.0f ? s->scale : 1.0f;
                 RECT rc = {
                     0, 0,
                     (LONG)llround((double)s->min_w_pt * (double)es),
@@ -3435,16 +3453,15 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
     BORROW_SHELL(s, host);
     if (!s || scale_milli == 0uLL) return 0uLL;
     if (scale_milli < 750uLL) scale_milli = 750uLL;
-    if (scale_milli > 1600uLL) scale_milli = 1600uLL;
+    if (scale_milli > 2000uLL) scale_milli = 2000uLL;
     float next_ui = (float)scale_milli / 1000.0f;
     if (fabsf(next_ui - ui_scale_of(s)) < 0.0005f) return 1uLL;
+    float old_es = effective_scale(s);
     s->ui_scale = next_ui;
     AcquireSRWLockShared(&s->a11y_mu);
     if (s->a11y) ui_win_a11y_set_scale(s->a11y, s->scale, next_ui);
     ReleaseSRWLockShared(&s->a11y_mu);
-    resize_hwnd_for_shell(s);
-    if (!win_shell_alive(s)) return 0uLL;
-    resize_gpu_for_shell(s);
+    refit_for_scale(s, old_es);
     return 1uLL;
 }
 

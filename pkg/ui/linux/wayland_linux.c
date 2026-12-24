@@ -398,9 +398,9 @@ static void wl_clip_ensure_device(LinuxShell *s) {
 
 UI_LINUX_INTERNAL void sync_wayland_min_size(LinuxShell *s) {
     if (!s || s->kind != UI_SURFACE_WAYLAND || !s->xdg_top) return;
-    float ui_sc = ui_scale_of(s);
-    int32_t mw = s->min_w_pt > 0.0f ? (int32_t)lroundf(s->min_w_pt * ui_sc) : 0;
-    int32_t mh = s->min_h_pt > 0.0f ? (int32_t)lroundf(s->min_h_pt * ui_sc) : 0;
+    // The least size is one of the window, however large what is in it is shown.
+    int32_t mw = s->min_w_pt > 0.0f ? (int32_t)lroundf(s->min_w_pt) : 0;
+    int32_t mh = s->min_h_pt > 0.0f ? (int32_t)lroundf(s->min_h_pt) : 0;
     xdg_toplevel_set_min_size(s->xdg_top, mw, mh);
     if (s->wl_surf) wl_surface_commit(s->wl_surf);
     if (s->wl_dpy) (void)wl_display_flush(s->wl_dpy);

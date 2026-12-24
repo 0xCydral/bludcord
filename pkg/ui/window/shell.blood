@@ -986,8 +986,9 @@ pub fn Window.window_display(sh: ui.Window) -> Option<ui.DisplayMetrics> needs {
     }
 }
 
-/// Sets logical-to-window UI scale in milli-units (`1000` = `1.0x`; clamped to `750..1600` on
-/// Linux, Windows, and macOS panels, and `750..2000` on macOS document windows).
+/// Sets logical-to-window UI scale in milli-units (`1000` = `1.0x`; clamped to `750..2000` on
+/// Linux, Windows and in macOS document windows, and to `750..1600` in macOS panels). The window stays as
+/// large as it is, except for macOS panels.
 @budget(max_heap_allocs: 0)
 pub fn Window.set_ui_scale(mut sh: ui.Window, scale_milli: u64) -> bool needs { ui.WindowHost } {
     let ok = sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_UI_SCALE) && scale_milli != 0u64

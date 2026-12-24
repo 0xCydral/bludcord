@@ -31,6 +31,8 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
   DPI, again when the DPI changes, and brings a window that is asked to show again to the front
 - `ui` can put the edges of boxes with sharp corners on whole pixels (`Window.set_pixels`); the original blurs them where a
   point is one and a half pixels
+- `Window.set_ui_scale` goes to 2.0 on every system and leaves the window, and the least size it may have, as large as they
+  are; the original goes to 1.6 on Linux and Windows and makes the window larger with it
 - `ui` can tell whether anybody can see a window (`Window.in_sight`): put away, on another desktop or wholly behind another one,
   on Windows and macOS; on Linux it always says yes
 
