@@ -36,7 +36,8 @@ pub fn gem_of(skin: u8, scale: f32) -> Gem {
     for i in 0..7 {
         let c = [((INK_OWN[i] >> 16) & 255).to_f32(), ((INK_OWN[i] >> 8) & 255).to_f32(), (INK_OWN[i] & 255).to_f32()]
         if !s.blood {
-            let dark: [f32; 7] = [0.16, 0.42, 0.72, 0.94, 1.0, 1.0, 1.0]
+            // What is written on it is dark in the dark looks: there it is a brighter red.
+            let dark: [f32; 7] = if s.dark { [0.30, 0.62, 0.86, 0.98, 1.0, 1.0, 1.0] } else { [0.16, 0.42, 0.72, 0.94, 1.0, 1.0, 1.0] }
             let pale: [f32; 7] = [0.0, 0.0, 0.0, 0.0, 0.16, 0.5, 0.95]
             for n in 0..3 { let v = own[n] * dark[i]; c[n] = v + (255.0 - v) * pale[i] }
         }

@@ -210,7 +210,7 @@ sight, and in `~/.cache/bludcord` 200 MB of pictures no older than 30 days.
 
 ## Letters
 
-`assets/fonts/` has four cuts of Open Mono Kinky, made by `tools/fonts.py` (SIL Open Font License, `OFL.txt` in it), and belongs beside `bludcord` as `fonts/`. Without it, or with
+`assets/fonts/` has two cuts of Open Mono Kinky, made by `tools/fonts.py` (SIL Open Font License, `OFL.txt` in it), and belongs beside `bludcord` as `fonts/`. Without it, or with
 **Its own letters** switched off, the system's fonts are used from the next start on.
 
 `assets/fonts/text/` is what messages, names and lists are set in: IBM Plex Sans, cut down to Latin, Greek and Cyrillic and

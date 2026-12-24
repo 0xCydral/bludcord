@@ -220,3 +220,20 @@ test "it runs down, never up, and a second click does not wait" {
     a.open = 13
     assert a.vein_turn() && !a.vein.moves() && !a.vein_turn()
 }
+
+test "what is written on the pool can be read in every look" {
+    for n in [0u8, 2, 3, 4] {
+        let s = skin_of(n)
+        let p = Sheen {}
+        paint_vein(gem_of(n, 1.0), Reach2 { new: Lies { y: 20.0 } }, 264.0, mut p)
+        // Where the letters stand, and how bright it is there on the whole.
+        let sum: [f32; 3] = [0.0, 0.0, 0.0]
+        let many: f32 = 0.0
+        for y in 30u64..46 { for x in 44u64..200 {
+            let at = ((y.to_f32() - p.y).to_u64() * p.w + x) * 4
+            for c in 0..3 { let v = (p.rgba[at + c].to_f32() / 255.0 + 0.055) / 1.055; sum[c] += std.f32.pow(v, 2.4) }
+            many += 1.0
+        } }
+        assert contrast(s.on_wet, ui.Color { r: sum[0] / many, g: sum[1] / many, b: sum[2] / many, a: 1.0 }) >= 4.5
+    }
+}

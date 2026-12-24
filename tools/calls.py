@@ -288,7 +288,7 @@ def voice():
         click 40 105
         wait 1200
         shot 1.png
-        right 160 180
+        right 160 190
         wait 200
         pick Join the call
         wait 5500
@@ -296,10 +296,10 @@ def voice():
         key ctrl+shift+m
         wait 3500
         shot 3.png
-        click 121 720
+        click 128 704
         wait 3500
         shot 4.png
-        click 327 678
+        click 320 662
         wait 700
         shot 5.png
     """, told).go(during)
@@ -352,7 +352,7 @@ def screens():
         wait 1200
         click 40 105
         wait 1200
-        right 160 180
+        right 160 190
         wait 200
         pick Join the call
         wait 2500
@@ -364,14 +364,14 @@ def screens():
         wait 200
         click UNWATCH
         wait 1200
-        click 211 720
+        click 212 704
         wait 2500
         key right
         wait 300
         key enter
         wait 5000
         shot 3.png
-        click 211 720
+        click 212 704
         wait 1500
         click STOP
         wait 2500
@@ -418,7 +418,7 @@ def share_screen():
 
     # On Windows the first of two windows is chosen, and the other while it is live; on Linux the desktop asks for itself.
     change = """
-        click 211 720
+        click 212 704
         wait 1800
         shot 2.png
         key right
@@ -432,11 +432,11 @@ def share_screen():
         wait 1200
         click 40 105
         wait 1200
-        right 160 180
+        right 160 190
         wait 200
         pick Join the call
         wait 2500
-        click 211 720
+        click 212 704
         wait 2500
         shot 1.png
         wait 800
@@ -445,7 +445,7 @@ def share_screen():
         key enter
         wait 6000
     """ + change + """
-        click 211 720
+        click 212 704
         wait 1500
         shot 4.png
         click STOP
@@ -493,7 +493,7 @@ def zoom():
         wait 1200
         click 40 105
         wait 1200
-        right 160 180
+        right 160 190
         wait 200
         pick Join the call
         wait 2500
@@ -585,7 +585,7 @@ def loudness():
         wait 1200
         click 40 105
         wait 1200
-        right 160 180
+        right 160 190
         wait 200
         pick Join the call
         wait 2500
@@ -695,10 +695,10 @@ def media():
         shot 4.png
         key esc
         wait 300
-        click 820 751
+        click 812 743
         wait 1800
         shot 5.png
-        click 935 751
+        click 927 743
         wait 1200
         shot 6.png
     """, media=av.MEDIA).go(during)
@@ -779,7 +779,7 @@ def push():
         wait 1200
         click 40 105
         wait 1200
-        right 160 180
+        right 160 190
         wait 200
         pick Join the call
         wait 4500

@@ -391,7 +391,7 @@ def main():
             key enter
             wait 700
             shot 9.png
-            click 393 751
+            click 392 743
             wait 200
             pick File
             wait 900
@@ -517,7 +517,7 @@ def main():
         # Comes in with a bot's token typed at the door, and is first refused what its owner has not allowed.
         out["bot"] = Run("bot", """
             wait 800
-            click 380 565
+            click 380 581
             type Bot test-token
             wait 200
             shot 1.png
@@ -555,7 +555,7 @@ def main():
             wait 1500
             click 40 105
             wait 1000
-            click 393 751
+            click 392 743
             wait 200
             pick Poll
             wait 300
@@ -569,14 +569,14 @@ def main():
             pick Send
             wait 700
             shot 2.png
-            click 858 751
+            click 850 743
             wait 500
             type cat
             wait 900
             shot 3.png
             pick a cat
             wait 700
-            click 896 751
+            click 888 743
             wait 600
             pick Wave
             wait 700
@@ -592,7 +592,7 @@ def main():
             shot 5.png
             pick Send
             wait 700
-            right 150 80
+            right 150 92
             wait 300
             pick Mute
             wait 300
@@ -619,10 +619,10 @@ def main():
             click 40 105
             wait 2000
             shot 1.png
-            click 820 751
+            click 812 743
             wait 1900
             shot 2.png
-            click 935 751
+            click 927 743
             wait 1900
             shot 3.png
         """, token="test-token", before=before)
@@ -636,7 +636,7 @@ def main():
             wait 1500
             click 40 105
             wait 1000
-            click 160 111
+            click 160 123
             wait 3500
             shot 1.png
             wait 1000
@@ -746,7 +746,7 @@ def main():
             wait 700
             key esc
             wait 200
-            right 1100 256
+            right 1100 272
             wait 300
             shot 3.png
             pick Ban
@@ -794,7 +794,7 @@ def main():
             shot 3.png
             key ctrl+,
             wait 400
-            click 280 566
+            click 300 702
             wait 700
             shot 4.png
         """)
@@ -824,7 +824,7 @@ def main():
             move 700 690
             move 890 688
             move 900 300
-            click 896 751
+            click 888 743
             wait 900
             shot 3.png
         """, token="test-token", controls=[(4.0, {"event": "MESSAGE_CREATE", "d": {
@@ -847,7 +847,7 @@ def main():
             type it is
             key enter
             wait 700
-            click 1200 705
+            click 1184 687
             wait 200
             type quietly now
             key enter
@@ -874,9 +874,9 @@ def main():
             wait 1000
             key alt+up
             wait 500
-            click 130 178
+            click 130 190
             wait 1200
-            click 130 178
+            click 130 190
             wait 600
             key alt+left
             wait 600
@@ -936,7 +936,7 @@ def main():
             wait 1800
             click 40 105
             wait 1000
-            click 393 751
+            click 392 743
             wait 250
             pick File
             wait 900
@@ -962,7 +962,7 @@ def main():
             wait 1800
             click 40 105
             wait 1000
-            click 393 751
+            click 392 743
             wait 250
             pick File
             wait 900

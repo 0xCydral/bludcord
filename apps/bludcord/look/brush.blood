@@ -103,7 +103,7 @@ pub fn Skin.ink(s: Skin, i: Ink) -> ui.Color {
     match i {
         .Text => s.text, .Dim => s.dim, .Faint => s.faint, .Link => s.link, .Mention => s.iris, .Hue(c) => s.named(c)
         .Good => s.foam, .Bad => if s.blood { s.rose } else { s.love }, .Word => if s.blood { s.hi } else { s.iris }, .Quoted => if s.blood { s.link } else { s.gold }, .Number => if s.blood { s.link } else { s.rose }, .Name => s.hi
-        .Note => s.faint, .OnFill => s.on_fill(), .Bright => hue(0xf2f0fa), .Called => if s.office { hue(CALLED) } else if s.blood { hue(0xffa3b0) } else { s.on_wet }
+        .Note => s.faint, .OnFill => s.on_fill(), .Bright => hue(0xf2f0fa), .Called => if s.office { hue(CALLED) } else if s.blood { hue(0xffa3b0) } else { s.hi }
     }
 }
 

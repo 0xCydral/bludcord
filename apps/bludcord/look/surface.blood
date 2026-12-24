@@ -83,7 +83,7 @@ priv fn Skin.tone(s: Skin, m: Make) -> Tone {
         .Dock => Tone { bg: s.own(0x1a1617, s.card), radius: 17.0, light: 0.18, ring: 0.07, blur: 15.0, dy: 10.0, dark: 0.66 }
         .Sheet => Tone { bg: s.own(0x241e1f, s.card), radius: 14.0, shade: 0.045, light: 0.19, ring: 0.075, blur: 30.0, dy: 22.0, dark: 0.72 }
         .Stamp => Tone { bg: s.own(0xbd1a36, s.love), radius: 8.0, top: .Some(s.own(0xea3a55, mix(s.love, hue(0xffffff), 0.14))), light: 0.35 }
-        .Lead => Tone { bg: s.own(0xddd6d3, s.iris), radius: 10.0, shade: 0.5, light: 0.6, blur: 2.5, dy: 2.0, dark: 0.53 }
+        .Lead => Tone { bg: s.own(0xddd6d3, s.iris), radius: 10.0, shade: if s.blood { 0.5 } else if s.dark { 0.12 } else { 0.02 }, light: if s.dark { 0.6 } else { 0.1 }, blur: 2.5, dy: 2.0, dark: 0.53 }
     }
 }
 
@@ -168,6 +168,9 @@ pub fn press(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h: 
     tap(mut v, key, ix, x, y, w, h, s.make(m), move msg) { mut v => coat(mut v, s, m, w, h); body(mut v) }
 }
 
+/// What the ground of a message is tinted with in which the user is called, and how much at its left end.
+pub fn called_ink(s: Skin) -> (ui.Color, f32) { if s.blood { (hue(0x4a121f), 0.38) } else { (mix(s.ground, s.love, if s.dark { 0.17 } else { 0.22 }), if s.dark { 0.40 } else { 0.6 }) } }
+
 /// A line of a list or a menu; `here` is the chosen one.
 pub fn Skin.row(s: Skin, here: bool) -> ui.Style {
     let lit = s.fade(s.text, 0.17)
@@ -241,5 +244,12 @@ test "words can be read on every plane of every look" {
             assert contrast(s.text, ground) >= 4.5 && contrast(s.dim, ground) >= 4.5
         }
         assert contrast(s.on_wet, s.love) >= 4.5 || n > 0
+        if s.office { continue }
+        // The button that leads on, and the ground of a message in which one is called, where it is strongest.
+        assert contrast(if s.dark { s.back } else { s.ground }, s.make(.Lead).bg ?? s.iris) >= 4.5
+        let page = s.make(.Page).bg ?? s.ground
+        let (ink, full) = called_ink(s)
+        let under = ui.Color { r: page.r + (ink.r - page.r) * full, g: page.g + (ink.g - page.g) * full, b: page.b + (ink.b - page.b) * full, a: 1.0 }
+        assert contrast(s.text, under) >= 4.5 && contrast(s.faint, under) >= 4.5
     }
 }
