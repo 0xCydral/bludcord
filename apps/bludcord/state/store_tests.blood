@@ -171,3 +171,27 @@ test "one's roles in a server outlast connecting again, and with them the channe
     let _ = s.apply(ev("GUILD_MEMBER_UPDATE", "{\"guild_id\":\"100\",\"user\":{\"id\":\"1\",\"username\":\"me\"},\"roles\":[]}", 1), 0)
     assert s.lines(100, [], 0) == []
 }
+
+priv fn old_by(id: u64, who: u64) -> Message { Message { id, channel: 201, guild: 100, author: User { id: who, name: "u$who", global: "User $who" }, text: "hey" } }
+priv fn people_asked(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Say(t) { if t.contains("user_ids") { out.push(t.clone()) } } }
+    out
+}
+
+test "whoever wrote what is loaded is asked for once, and is then called as in the server" {
+    provide { Meter.Fixed } {
+        let a = App { now: 1_800_000_000_000, signed: true, w: 1240.0, h: 800.0, store: ready(), place: 100, open: 201, link: .Up }
+        a.store.me = User { id: 1, name: "me" }
+        a.store.fill(201, .Latest, [old_by(5001, 2), old_by(5002, 7), old_by(5003, 7), Message { webhook: true, ..old_by(5004, 8) }], 50)
+        a.arrange()
+        // 2 is known, and 8 is no one.
+        assert people_asked(a) == ["{\"op\":8,\"d\":{\"guild_id\":\"100\",\"user_ids\":[\"7\"],\"presences\":false}}"]
+        assert a.store.name_in(100, 7) == "User 7"
+        a.store.fill(201, .Latest, [old_by(5005, 7)], 50)
+        a.arrange()
+        assert people_asked(a).len() == 1
+        let _ = a.store.apply(ev("GUILD_MEMBERS_CHUNK", "{\"guild_id\":\"100\",\"members\":[{\"user\":{\"id\":\"7\",\"username\":\"u7\",\"global_name\":\"User 7\"},\"nick\":\"Sev\",\"roles\":[\"101\"]}]}", 1), 0)
+        assert a.store.name_in(100, 7) == "Sev" && a.store.color_in(100, 7) == 0xFF0000
+    }
+}

@@ -354,6 +354,9 @@ class Handler(BaseHTTPRequestHandler):
                 s.event("RESUMED", {})
                 with lock:
                     sockets.append(s)
+            elif m["op"] == 8 and "user_ids" in m["d"]:
+                s.event("GUILD_MEMBERS_CHUNK", {"guild_id": m["d"]["guild_id"], "chunk_index": 0, "chunk_count": 1, "not_found": [],
+                                                "members": [{"user": u, "roles": ["2100"] if u is ANA else []} for u in (ME, ANA, BEN) if u["id"] in m["d"]["user_ids"]]})
             elif m["op"] == 14:
                 g = m["d"]["guild_id"]
                 s.event("GUILD_MEMBER_LIST_UPDATE", {"guild_id": g, "id": "everyone", "member_count": 3, "online_count": 2,

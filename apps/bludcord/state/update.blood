@@ -1594,7 +1594,7 @@ priv fn last_word(url: str) -> str { let at = url.split("/"); at[at.len() - 1].s
 /// What an event means for the window, beyond what is kept of it.
 priv fn App.notice(mut a: App, e: Event) {
     match e {
-        .Start(s) => { a.reactors.clear(); a.session = s.session.clone(); a.own_status = s.text.clone(); a.commands.clear(); a.call_again() }
+        .Start(s) => { a.reactors.clear(); a.sought.clear(); a.sought_for.clear(); a.session = s.session.clone(); a.own_status = s.text.clone(); a.commands.clear(); a.call_again() }
         .Answered { nonce, good } => a.answered(nonce, good)
         .Modal(m) => { let ours = m.nonce == ""; for p in a.pressed { if p.0 == m.nonce { ours = true } }; if ours { a.open_modal(m) } }
         .Offers { nonce, choices } => a.offered(nonce, choices)

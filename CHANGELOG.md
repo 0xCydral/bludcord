@@ -12,6 +12,8 @@ What people who use bludcord will notice, newest first.
   the message itself is now **Copy message link**.
 - Notifications from a group say which group it is.
 - Channels that take a role no longer go missing after bludcord has connected again.
+- People are called what they are called in the server, in older messages too, and have their colour there; before, that was
+  only so for those who had written or were in the list at the right.
 - bludcord says when a newer version is out, and opens the page that tells what is new. For that it asks GitHub once a day;
   **New versions** in the settings switches it off. It does not install anything by itself.
 
