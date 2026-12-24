@@ -925,7 +925,7 @@ def main():
             wait 1800
             click 40 105
             wait 1000
-            click 362 748
+            click 393 751
             wait 250
             pick File
             wait 900
@@ -941,7 +941,7 @@ def main():
             wait 1800
             click 40 105
             wait 1000
-            click 362 748
+            click 393 751
             wait 250
             pick File
             wait 900
