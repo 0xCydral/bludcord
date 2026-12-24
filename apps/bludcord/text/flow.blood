@@ -331,7 +331,7 @@ pub struct Scene {
 
 /// Where messages stand: on the page, in the narrower lists beside it, or in Teams' bubbles.
 @derive(Copy, Eq, Show)
-pub enum Cast { Beside, Page, Bubbles }
+pub enum Cast { Beside, Page, Bubbles, Notice }
 
 /// How large what people say is set, and how high its lines are.
 pub const BODY: f32 = 15.5
@@ -340,7 +340,7 @@ pub const LINE: f32 = 23.0
 pub const PAGE_BODY: f32 = 16.0
 pub const PAGE_LINE: f32 = 22.0
 pub fn Scene.body(g: Scene) -> f32 { match g.cast { .Page => PAGE_BODY, _ => 14.5 } }
-pub fn Scene.line(g: Scene) -> f32 { match g.cast { .Page => PAGE_LINE, _ => 21.0 } }
+pub fn Scene.line(g: Scene) -> f32 { match g.cast { .Page => PAGE_LINE, .Notice => 20.0, _ => 21.0 } }
 
 priv fn face_of(l: Look, base: u8) -> u8 {
     if l.code { return ui.FACE_MONO }
@@ -360,7 +360,7 @@ pub fn emoji_pic(e: Emoji, size: f32, g: Scene) -> Pic {
 
 /// Sets Markdown between `left` and `right` from `y` down. Returns the sheet, as high as it came.
 pub fn set_mark(s: Store, g: Scene, mut c: Widths, blocks: Vec<Block>, left: f32, right: f32, y: f32, size: f32, tail: str) -> Sheet needs { Meter } {
-    let jumbo = { let n = only_emoji(blocks); n > 0 && n <= 27 && size == g.body() }
+    let jumbo = { let n = only_emoji(blocks); n > 0 && n <= 27 && size == g.body() && !(g.cast is .Notice) }
     let high = g.line() / g.body()
     let t = Setter.new(left, right, y, size * high)
     t.flat = g.cast is .Bubbles

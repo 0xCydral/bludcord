@@ -74,7 +74,7 @@ pub fn told_words(s: Store, m: Message) -> str {
 }
 
 /// The message is nothing but the address of a moving picture.
-priv fn lone_gif(m: Message) -> bool {
+pub fn lone_gif(m: Message) -> bool {
     let t = std.text.trim(m.text)
     if !is_web(t) || t.contains(" ") || t.contains("\n") { return false }
     m.embeds.any { e => e.kind == "gifv" && e.url == t } || t.starts_with("https://tenor.com/view/") || t.starts_with("https://klipy.com/gifs/")

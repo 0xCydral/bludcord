@@ -125,6 +125,43 @@ pub fn idle_ms() -> u64 needs { Native } {
     match std.os.target() { .Windows => Native.idle_ms(), _ => 0 }
 }
 
+/// What stands over the screen now: 0 nothing, 1 a game or a film over all of it, 2 someone presents or wants quiet, 3 it is locked.
+pub fn screen_busy() -> u64 needs { Native } {
+    match std.os.target() { .Windows => Native.screen_busy(), _ => 0 }
+}
+
+/// The room on the screen with the clock that no taskbar takes, in pixels, and how many of them a point has there.
+@derive(Copy, Eq, Show)
+pub struct Room { pub x: i64 = 0, pub y: i64 = 0, pub w: i64 = 0, pub h: i64 = 0, pub scale: f32 = 1.0 }
+
+pub fn clock_room() -> Option<Room> needs { Native } {
+    let out: Vec<u8> = Vec.filled(20, 0)
+    let got = match std.os.target() { .Windows => Native.clock_room(mut out), _ => 0 }
+    if got == 0 { return .None }
+    let n: [i64; 5] = [0, 0, 0, 0, 0]
+    for i in 0u64..5 {
+        let v = out[i * 4].to_u32() | (out[i * 4 + 1].to_u32() << 8) | (out[i * 4 + 2].to_u32() << 16) | (out[i * 4 + 3].to_u32() << 24)
+        // A screen may stand left of or above the first one.
+        n[i] = if v >= 0x80000000 { v.to_i64() - 0x100000000 } else { v.to_i64() }
+    }
+    .Some(Room { x: n[0], y: n[1], w: n[2] - n[0], h: n[3] - n[1], scale: n[4].to_f32() / 96.0 })
+}
+
+/// Puts a small window of this program at a place on the screen, in pixels, over all others and without the keyboard.
+pub fn slip_place(title: str, x: i64, y: i64, w: u64, h: u64) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.slip_place(std.bytes.of_str(title), x, y, w, h) != 0, _ => false }
+}
+
+/// Only this part of it is there: a click beside it goes to what lies below.
+pub fn slip_cut(title: str, x: i64, y: i64, w: u64, h: u64) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.slip_cut(std.bytes.of_str(title), x, y, w, h) != 0, _ => false }
+}
+
+/// Gives it the keyboard, or gives that back to the window that had it before.
+pub fn slip_keys(title: str, on: bool) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.slip_keys(std.bytes.of_str(title), if on { 1 } else { 0 }) != 0, _ => false }
+}
+
 /// Lets the system part of `desk` find the program's window. Windows alone.
 pub fn attach_window() -> bool needs { Native } {
     match std.os.target() { .Windows => Native.window_attach() != 0, _ => false }

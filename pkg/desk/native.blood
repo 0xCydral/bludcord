@@ -85,6 +85,20 @@ pub shareable extern service Native {
     /// Milliseconds since the last mouse or keyboard input.
     @target(os = "windows")
     priv fn idle_ms() -> u64 = "desk_idle_ms"
+    /// What stands over the screen now: 0 nothing, 1 a game or a film over all of it, 2 someone presents or wants quiet, 3 it is locked.
+    @target(os = "windows")
+    priv fn screen_busy() -> u64 = "desk_screen_busy"
+    /// The room beside the taskbar with the clock, in pixels, and its DPI: left, top, right, bottom, dpi, each 4 bytes.
+    @target(os = "windows")
+    priv fn clock_room(mut out: [u8]) -> u64 = "desk_clock_room"
+    /// Puts the small window named `title` there, over the others; and which part of it is there for the mouse and the eye.
+    @target(os = "windows")
+    priv fn slip_place(title: [u8], x: i64, y: i64, w: u64, h: u64) -> u64 = "desk_slip_place"
+    @target(os = "windows")
+    priv fn slip_cut(title: [u8], x: i64, y: i64, w: u64, h: u64) -> u64 = "desk_slip_cut"
+    /// Gives it the keyboard, or gives that back to whoever had it.
+    @target(os = "windows")
+    priv fn slip_keys(title: [u8], on: u64) -> u64 = "desk_slip_keys"
     /// Lets the system part find the program's window.
     @target(os = "windows")
     priv fn window_attach() -> u64 = "desk_window_attach"

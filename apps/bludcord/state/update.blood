@@ -284,7 +284,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
                         a.chimed = a.now
                         a.sound("message")
                     }
-                    if !a.focused && a.store.status != "dnd" { a.flashing = true }
+                    if a.prefs.flash && !a.focused && a.store.status != "dnd" { a.flashing = true }
                 }
             }
             // Over a window in front nothing is put: the count and the inbox say it there.
@@ -1686,6 +1686,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         .Copy(text) => { a.wish(.Clip(text.clone())); a.say("Copied", false); if a.under { a.over = .Shelf } }
         .CopyPicture(k) => a.copy_picture(k)
         .SavePicture(k) => a.save_picture(k)
+        .TryCard => { a.card_do(.Try); if was is .Settings { a.over = .Settings } }
         .Web(url) => { a.browse(url); if was is .Settings { a.over = .Settings } }
         .Card { user } => a.show_card(user, a.w * 0.5 - 150.0, a.h * 0.2)
         .Go { guild: g } => a.go(g)

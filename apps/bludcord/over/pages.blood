@@ -56,10 +56,19 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             }
         }
         .Told => {
-            f.entries.push(flag("notify", "Notifications", "For messages meant for you", !(p.telling is .Nothing)))
+            // Elsewhere there are only the system's own.
+            if a.cards.here { f.entries.push(pick("telling", "How you are told", [("By bludcord's own cards", "0"), ("By ${if windows { "Windows" } else { "the system" }}", "1"), ("Not at all", "2")], "${p.telling.code()}")) }
+            else { f.entries.push(flag("notify", "Notifications", "For messages meant for you", !(p.telling is .Nothing))) }
+            if !(p.telling is .Nothing) {
+                f.entries.push(flag("told_words", "Show what was written", "Otherwise only who wrote, and where", p.told_words))
+                if a.telling() is .Cards { f.entries.push(pick("nook", "Where they stand", [("At the bottom right", "0"), ("At the top right", "1"), ("At the bottom left", "2"), ("At the top left", "3")], "${p.nook.code()}")) }
+                f.entries.push(way("See how it looks", "", "Show one", .TryCard))
+            }
             if windows {
+                f.entries.push(heading("Besides"))
                 f.entries.push(flag("chime", "Message sounds", "A soft sound when a message is meant for you", p.chime))
                 f.entries.push(flag("badge", "Badge for what is unread", "On the taskbar button and beside the clock", p.badge))
+                f.entries.push(flag("flash", "Flashing taskbar button", "Until you look", p.flash))
             }
         }
         .Voice => {
@@ -175,7 +184,11 @@ pub fn App.settle(mut a: App, n: u64) {
         "past" => { a.prefs.past = e.on; if !e.on { a.wish(.NoPast) } }
         "keep" => a.prefs.keep = e.on
         "starts" => a.wish(.StartWith(e.on))
-        "notify" => a.prefs.telling = if e.on { .Cards } else { .Nothing }
+        "notify" => { a.prefs.telling = if e.on { .Cards } else { .Nothing }; a.show_page_anew(.Told) }
+        "telling" => { a.prefs.telling = telling_of(num_in(first)); if !(a.prefs.telling is .Cards) { a.card_do(.Clear) }; a.show_page_anew(.Told) }
+        "told_words" => a.prefs.told_words = e.on
+        "nook" => { a.prefs.nook = nook_of(num_in(first)); a.card_do(.Clear); a.card_do(.Try) }
+        "flash" => { a.prefs.flash = e.on; if !e.on { a.flashing = false } }
         "chime" => a.prefs.chime = e.on
         "badge" => a.prefs.badge = e.on
         "input" => { a.prefs.ears.input = first; gear = true }

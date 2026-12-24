@@ -22,6 +22,9 @@ priv fn App.try_out(mut a: App, what: str) {
         "filming" => a.filmed_by(!a.filmed)
         "newer" => a.newer_came("v0.2.0")
         "over" => a.made_up_drag = !a.made_up_drag
+        "cards" => { a.cards.here = true; a.focused = false }
+        "clear" => a.card_do(.Clear)
+        "looking" => { a.focused = true; a.cards_turn() }
         "star" => for i in 0..a.shelf.rows.len() { if gif_of(a.shelf.rows[i]) is .Some(g) { a.star_gif(g); if i > 2 { return } } }
         _ => {}
     }
@@ -35,6 +38,13 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
         // Into the call of the open channel, and what is shown there.
         "call" => { let id = a.open; a.join(id); true }
         "watch" => { for u in a.callers(a.call.channel) { let live = if a.store.voices.get_view(u) is .Some(v) { v.live } else { false }; if live { a.watch_screen(u) } }; true }
+        // Words that come from the made-up people while one looks elsewhere, by their names in `tide_told`.
+        "tell" => { for e in tide_told(if w.len() > 1 { w[1] } else { "" }, a.store.me.id, a.now) { a.hear(.Event(e.clone())) }; true }
+        // Another look, another size, as from the settings.
+        "look" => if w.len() > 1 { a.prefs.skin = num_in(w[1]).to_u8(); a.measure_anew(); true } else { false }
+        "size" => if w.len() > 1 { a.prefs.size = num_in(w[1]); true } else { false }
+        "calm" => { a.prefs.calm = !a.prefs.calm; true }
+        "around" => { a.screen_is(if w.len() > 1 { .Covered } else { .Free }); true }
         "stars" => { a.show_stars(w.len() > 1 && w[1] == "on"); true }
         "try" => if a.demo && w.len() > 1 { a.try_out(w[1]); true } else { false }
         "forward" => { let _ = a.forward(); true }

@@ -1,0 +1,524 @@
+/// The cards that tell of messages, as they stand on the desktop: how they are laid, what is painted for them, and how they look.
+/// What they do is in `state/cards.blood`.
+namespace bludcord
+
+pub const SLIP_W: f32 = 384.0
+/// From the corner of the screen, between two of them, and the room their shadow needs on the other sides.
+const SLIP_EDGE: f32 = 20.0
+const SLIP_GAP: f32 = 16.0
+const SLIP_SHADE: f32 = 28.0
+const SLIP_PAD: f32 = 14.0
+const SLIP_FACE: f32 = 44.0
+const SLIP_LINE: f32 = 20.0
+const SLIP_THUMB: f32 = 58.0
+const SLIP_FIELD: f32 = 36.0
+const RINGS_TALL: f32 = 96.0
+const RINGS_FACE: f32 = 60.0
+const RINGS_GLOW: f32 = 22.0
+/// The blood of a call stays below the words, however high it rises.
+const WAVE_MOST: f32 = 28.0
+/// No more of a message can be seen on one.
+const SLIP_READS: u64 = 700
+
+/// The window they stand in, in points: wide enough for one, as high as three of the largest.
+pub fn cards_room(high: f32) -> (f32, f32) { (SLIP_W + SLIP_EDGE + SLIP_SHADE, std.num.min(3.0 * 190.0 + 2.0 * SLIP_GAP + SLIP_EDGE + SLIP_SHADE, high)) }
+
+/// The field of one, for the keyboard.
+pub fn card_field(id: u64) -> ui.Id { ui.key("slip").index(id).child("in").child("answer").index(0).child("in").child("room").child("text") }
+
+/// Where a field and a button are to be seen on it.
+pub fn App.card_open(a: App, c: Card) -> bool { c.stays() && (c.id == a.cards.on || c.writing || c.text != "" || c.wrong != "") && c.kind is .Words && !c.trial }
+
+/// Whether its words and its writer are to be seen.
+priv fn App.card_shows(a: App, c: Card) -> bool { c.trial || !a.prefs.shows_plain() }
+
+priv fn App.card_scene(a: App, guild: u64) -> Scene { Scene { guild, cast: .Notice, scale: a.cards.scale, ..a.scene() } }
+
+// ---- laying ----
+
+/// Sets the words of all of them, and says how high each is to be and where.
+pub fn App.lay_cards(mut a: App) needs { Meter } {
+    for i in 0..a.cards.all.len() {
+        if a.cards.all[i].kind is .Call { a.cards.all[i].tall = RINGS_TALL; continue }
+        let thumb = a.card_thumb(a.cards.all[i]) is .Some(_)
+        let room = SLIP_W - SLIP_PAD * 2.0 - SLIP_FACE - 12.0 - if thumb { SLIP_THUMB + 12.0 } else { 0.0 }
+        let sheet = a.card_words(i, room)
+        let tall = std.num.max(SLIP_LINE + 2.0 + sheet.h + if a.cards.all[i].count > 1 && a.cards.all[i].kind is .Words { 26.0 } else { 0.0 }, if thumb { SLIP_THUMB } else { SLIP_FACE }) + SLIP_PAD * 2.0
+        if a.card_open(a.cards.all[i]) { tall += SLIP_FIELD + SLIP_PAD + if a.cards.all[i].wrong != "" { 22.0 } else { 0.0 } }
+        a.cards.all[i].sheet = move sheet
+        a.cards.all[i].tall = tall
+    }
+    // The newest is the nearest to the corner. What goes leaves its place to the others at once.
+    let at: f32 = 0.0
+    for k in 0..a.cards.all.len() {
+        let i = a.cards.all.len() - 1 - k
+        if !a.cards.all[i].stays() { continue }
+        a.cards.all[i].at = at
+        if a.cards.all[i].tall_now < 0.0 { a.cards.all[i].at_now = at; a.cards.all[i].tall_now = a.cards.all[i].tall }
+        at += a.cards.all[i].tall + SLIP_GAP
+    }
+}
+
+/// What was said, as the program sets it, in three lines at most.
+priv fn App.card_words(mut a: App, i: u64, room: f32) -> Sheet needs { Meter } {
+    let c = a.cards.all[i]
+    let hand = Hand { size: 14.5 }
+    let rich = ""
+    let plain = ""
+    let guild: u64 = 0
+    if c.kind is .More { plain = a.more_from(c) }
+    else if c.said.len() > 0 {
+        let m = c.said[c.said.len() - 1]
+        guild = m.guild
+        if !a.card_shows(c) { plain = "Streamer mode keeps it to itself" }
+        else if !a.prefs.told_words && !c.trial { plain = "wrote a message" }
+        else if m.kind == 0 || m.kind == 19 { if !m.forwarded && std.text.trim(m.text) != "" && !lone_gif(m) { rich = m.text.clone() } else { plain = told_words(a.store, m) } }
+        else { plain = told_words(a.store, m) }
+    }
+    let g = a.card_scene(guild)
+    let more = false
+    let s = Sheet {}
+    if rich != "" {
+        let b = std.bytes.of_str(rich)
+        if b.len() > SLIP_READS { rich = part(rich, 0, back(b, SLIP_READS)); more = true }
+        while rich.contains("\n\n") { rich = rich.replace("\n\n", "\n") }
+        let blocks = read_mark(rich)
+        // Code has no room for its own look here, and a heading none for its size.
+        if blocks.any({ b => b.shape is .Code { .. } }) { plain = std.text.trim(flat_text(a.store, guild, rich)); rich = "" }
+        else { for b in mut blocks { if b.shape is .Head(_) | .Small { b.shape = .Body } }; s = set_mark(a.store, g, mut a.widths, blocks, 0.0, room, 0.0, 14.5, "") }
+    }
+    if rich == "" {
+        let b = std.bytes.of_str(plain)
+        if b.len() > SLIP_READS { plain = part(plain, 0, back(b, SLIP_READS)); more = true }
+        let t = Setter.new(0.0, room, 0.0, SLIP_LINE)
+        t.text(mut a.widths, plain, hand)
+        t.close(0.0)
+        s = t.sheet.clone()
+        s.h = t.y
+    }
+    let tall = SLIP_LINE * if thumb_room(room) { 2.0 } else { 3.0 }
+    if s.h > tall + 1.0 { more = true }
+    if !more { return s }
+    // Whatever stands below the last line goes, and that ends with a sign that there is more.
+    s.words.retain { w => w.y + 1.0 < tall }
+    s.plates.retain { p => p.y + 1.0 < tall }
+    s.pics.retain { p => p.y + 1.0 < tall }
+    for p in mut s.plates { p.h = std.num.min(p.h, tall - p.y) }
+    s.h = std.num.min(s.h, tall)
+    if s.words.len() > 0 {
+        let last = s.words.len() - 1
+        let w = s.words[last].clone()
+        if w.size > 0.0 {
+            let left = room - w.x
+            let text = std.text.trim_end(w.text)
+            let long = a.widths.of("$text…", w.size, w.face)
+            s.words[last].text = if long <= left { "$text…" } else { a.widths.fit("$text……", w.size, w.face, left) }
+            s.words[last].w = std.num.min(long, left)
+        }
+    }
+    s
+}
+
+/// Beside a picture two lines are as high as it is.
+fn thumb_room(room: f32) -> bool { room < 260.0 }
+
+/// Where the messages of a card that only counts are from.
+priv fn App.more_from(a: App, c: Card) -> str {
+    let names: Vec<str> = []
+    for p in c.places {
+        if a.prefs.shows_plain() { continue }
+        let place = a.store.told_place(p)
+        names.push(if place != "" { place } else { a.store.title(p) })
+    }
+    let head = if c.meanwhile { "while you were away" } else { "" }
+    if names.len() == 0 { return if head != "" { head } else { "in several places" } }
+    let shown = std.text.join([names[i].clone() for i in 0..std.num.min(names.len(), 3)], ", ")
+    if names.len() > 3 { shown.push(" and ${names.len() - 3} more") }
+    if head != "" { "$head: $shown" } else { "in $shown" }
+}
+
+/// The small picture of what was sent, unless it is covered or its words are not to be seen.
+priv fn App.card_thumb(a: App, c: Card) -> Option<Pic> {
+    if !(c.kind is .Words) || c.said.len() == 0 || !a.prefs.told_words || a.prefs.shows_plain() { return .None }
+    let m = c.said[c.said.len() - 1]
+    let g = a.card_scene(m.guild)
+    for f in m.files {
+        if std.text.ascii_lower_str(f.name).starts_with("spoiler_") || !f.is_picture() { continue }
+        return .Some(net(if f.proxy != "" { f.proxy } else { f.url }, SLIP_THUMB, SLIP_THUMB, true, "webp", g))
+    }
+    for e in m.embeds {
+        if e.image is .Some(q) { if q.proxy != "" { return .Some(net(q.proxy, SLIP_THUMB, SLIP_THUMB, true, "webp", g)) } }
+        if e.thumb is .Some(q) { if q.proxy != "" { return .Some(net(q.proxy, SLIP_THUMB, SLIP_THUMB, true, "webp", g)) } }
+    }
+    .None
+}
+
+/// Where the card stands in its window: left and top.
+priv fn App.card_spot(a: App, c: Card) -> (f32, f32) {
+    let x = if a.prefs.nook.right() { SLIP_SHADE } else { SLIP_EDGE }
+    let y = if a.prefs.nook.low() { a.cards.h - SLIP_EDGE - c.at_now - c.tall_now } else { SLIP_EDGE + c.at_now }
+    (x, y)
+}
+
+/// The part of the window that is there: the cards with their shadows. Everything beside it belongs to what lies below.
+pub fn App.cards_part(a: App) -> (f32, f32) {
+    let far: f32 = 0.0
+    for c in a.cards.all { far = std.num.max(far, std.num.max(c.at_now + c.tall_now, if c.stays() { c.at + c.tall } else { 0.0 })) }
+    let tall = std.num.min(far + SLIP_EDGE + SLIP_SHADE, a.cards.h)
+    if a.prefs.nook.low() { (a.cards.h - tall, tall) } else { (0.0, tall) }
+}
+
+/// The mouse is at a point of the window, or nowhere in it. Tells whether something else is under it than before.
+pub fn App.cards_point(mut a: App, x: f32, y: f32) -> bool {
+    let on: u64 = 0
+    let over = false
+    if x >= 0.0 && y >= 0.0 {
+        for c in a.cards.all {
+            if !c.stays() || c.tall_now < 0.0 { continue }
+            let (cx, cy) = a.card_spot(c)
+            // The gap below belongs to the card, so that all of them wait while the mouse goes from one to the next.
+            if x >= cx && x < cx + SLIP_W && y >= cy && y < cy + c.tall_now + SLIP_GAP { over = true; if y < cy + c.tall_now { on = c.id } }
+        }
+    }
+    if on == a.cards.on && over == a.cards.over { return false }
+    a.cards.on = on
+    a.cards.over = over
+    true
+}
+
+// ---- pictures ----
+
+pub fn App.card_frame(a: App, p: Pic) -> Option<ui.ImageId> {
+    if a.cards.pics.get_view(p.key()) is .Some(s) { if s.images.len() > 0 { return .Some(s.images[0]) } }
+    .None
+}
+
+/// Which pictures they need that are neither there nor on their way. Each is asked for once.
+pub fn App.cards_need(mut a: App) -> Vec<Pic> {
+    let all: Vec<Pic> = []
+    for c in a.cards.all {
+        if !a.card_shows(c) { continue }
+        let g = a.card_scene(0)
+        if c.kind is .Call { if a.card_caller(c) is .Some(u) { if avatar_pic(u, RINGS_FACE, g) is .Some(p) { all.push(p.clone()) }; glyphs(a, mut all, u.shown()) }; continue }
+        if c.kind is .More { for w in c.sheet.words { glyphs(a, mut all, w.text) }; continue }
+        if c.said.len() == 0 { continue }
+        let m = c.said[c.said.len() - 1]
+        if avatar_pic(m.author, SLIP_FACE, g) is .Some(p) { all.push(p.clone()) }
+        if a.store.guilds.get_view(a.card_guild(c)) is .Some(k) { if k.icon != "" { all.push(card_sign(a, k.id, k.icon)) } }
+        if a.card_thumb(c) is .Some(p) { all.push(p.clone()) }
+        for w in c.sheet.words { if w.size > 0.0 { glyphs(a, mut all, w.text) } }
+        for p in c.sheet.pics { if p.what is .Pic(x) { all.push(x.clone()) } }
+        glyphs(a, mut all, a.card_name(c))
+        glyphs(a, mut all, a.store.told_place(c.channel))
+    }
+    let out: Vec<Pic> = []
+    for p in all {
+        let key = p.key()
+        if a.cards.pics.contains(key) || a.cards.waits.contains(key) { continue }
+        a.cards.waits.push(key)
+        out.push(p.clone())
+    }
+    out
+}
+
+priv fn glyphs(a: App, mut all: Vec<Pic>, text: str) {
+    if !may_glyph(text) { return }
+    for (glyph, bit) in pieces(text) { if glyph { all.push(glyph_of(bit, a.scene())) } }
+}
+
+priv fn card_sign(a: App, id: u64, art: str) -> Pic {
+    let n = px(SLIP_LINE, a.cards.scale)
+    .Net { url: "${a.site.cdn}/icons/$id/$art.png?size=${up_to(n)}", w: n, h: n, cover: true }
+}
+
+/// The window is gone, and with it everything that was in the memory of the graphics card for it.
+pub fn App.cards_gone(mut a: App) {
+    a.cards.up = false
+    a.cards.keyed = false
+    a.cards.pics = Map.new()
+    a.cards.waits = []
+    a.cards.wave = Sheen {}
+    a.cards.glow = Sheen {}
+    a.cards.bye = Sheen {}
+    a.cards.gem = Gem {}
+}
+
+/// Paints the blood of a call. Tells whether there is something new to upload.
+pub fn App.cards_paint(mut a: App) -> bool {
+    if a.office() || !a.cards.all.any({ c => c.kind is .Call }) { return false }
+    let k = std.num.clamp(a.cards.scale, 1.0, 3.0)
+    if a.cards.gem.skin != a.prefs.skin || a.cards.gem.k != k { a.cards.gem = gem_of(a.prefs.skin, a.cards.scale) }
+    let g = a.cards.gem.clone()
+    let news = false
+    if g.other(a.cards.bye) { g.paint_bye(mut a.cards.bye); a.paint_glow(); news = true }
+    let still = a.prefs.calm
+    if !g.other(a.cards.wave) && (still || a.tick < a.cards.waved + 28_000_000) { return news }
+    a.cards.waved = a.tick
+    g.paint_tide(call_tide(if still { 0 } else { a.tick }), std.f32.ceil(SLIP_W * k).to_u64(), std.f32.ceil(WAVE_MOST * k).to_u64(), mut a.cards.wave)
+    true
+}
+
+/// It rises and falls slowly, as breath does, with waves on it.
+priv fn call_tide(tick: u64) -> Tide {
+    let t = (tick % 3_600_000_000_000).to_f32() / 1.0e9
+    Tide { wide: SLIP_W, level: 18.0 + 2.6 * std.f32.sin(t * 1.7), amp: 3.0, phase: t * 1.5, long: 1.9 }
+}
+
+/// The light around the face of who calls.
+priv fn App.paint_glow(mut a: App) {
+    let k = a.cards.gem.k
+    let n = std.f32.ceil((RINGS_FACE + RINGS_GLOW * 2.0) * k).to_u64()
+    let i = a.cards.gem.ink(0.7)
+    let p = Sheen { w: n, h: n, skin: a.cards.gem.skin, k, fresh: true, rgba: Vec.with_capacity(n * n * 4) }
+    let mid = n.to_f32() * 0.5
+    for y in 0..n { for x in 0..n {
+        let dx = x.to_f32() + 0.5 - mid
+        let dy = y.to_f32() + 0.5 - mid
+        let far = std.f32.sqrt(dx * dx + dy * dy) / k - RINGS_FACE * 0.5
+        let e = 1.0 - ramp_up(-4.0, RINGS_GLOW, far)
+        for c in 0..3 { p.rgba.push(a.cards.gem.inks[i + c].to_u8()) }
+        p.rgba.push((e * e * 0.42 * 255.0 + 0.5).to_u8())
+    } }
+    a.cards.glow = move p
+}
+
+// ---- who and where ----
+
+priv fn App.card_guild(a: App, c: Card) -> u64 { if a.store.channels.get_view(c.channel) is .Some(k) { k.guild } else { 0 } }
+
+priv fn App.card_name(a: App, c: Card) -> str {
+    let m = c.said[c.said.len() - 1]
+    if c.trial || m.webhook { m.author.shown() } else { a.store.name_in(a.card_guild(c), m.author.id) }
+}
+
+priv fn App.card_caller(a: App, c: Card) -> Option<User> {
+    if a.store.channels.get_view(c.channel) is .Some(k) { if k.people.len() > 0 { return .Some(a.store.user(k.people[0])) } }
+    .None
+}
+
+/// How long ago, in as few letters as possible.
+pub fn ago(ms: i64) -> str {
+    let min = std.num.max(ms, 0) / 60_000
+    if min < 1 { "now" } else if min < 60 { "$min min" } else if min < 1440 { "${min / 60} h" } else { "${min / 1440} d" }
+}
+
+// ---- drawing ----
+
+pub fn draw_notices(a: App, mut v: ui.View<Msg>) {
+    v.look = a.look_no()
+    v.place = PLACE_CARDS
+    let fine = std.num.max(a.cards.scale, 1.0)
+    v.hair = std.f32.floor(fine + 0.01) / fine
+    let s = Skin { hair: v.hair, ..skin_of(a.prefs.skin) }
+    for i in 0..a.cards.all.len() { if a.cards.all[i].tall_now > 0.0 { draw_notice(a, s, mut v, a.cards.all[i]) } }
+}
+
+/// How far a card is there, from 0 to 1.
+priv fn App.card_there(a: App, c: Card) -> (f32, f32) {
+    if a.prefs.calm { return (1.0, 1.0) }
+    let come = ui.clamp01((a.tick - std.num.min(c.came, a.tick)).to_f32() / CARD_COMES.to_f32())
+    let left = 1.0 - come
+    let go = if c.gone == 0 { 1.0 } else { 1.0 - ui.clamp01((a.tick - std.num.min(c.gone, a.tick)).to_f32() / CARD_GOES.to_f32()) }
+    (1.0 - left * left * left, go * std.num.min(come * 2.5, 1.0))
+}
+
+priv fn draw_notice(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
+    let (cx, cy) = a.card_spot(c)
+    // One for which the screen is too low is not begun.
+    if cy < 2.0 { return }
+    let (near, alpha) = a.card_there(c)
+    if alpha <= 0.0 { return }
+    let h = c.tall_now
+    let x = if a.prefs.nook.right() { cx + (1.0 - near) * (SLIP_W + SLIP_EDGE) } else { cx * near }
+    let y = std.f32.floor(cy * a.cards.scale + 0.5) / a.cards.scale
+    let id = c.id
+    let made = s.make(.Slip)
+    let open = a.card_open(c)
+    let hold = v.open_stack_at("slip", id, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x - 1.0, top: y - 1.0 } })
+    let st = v.style(cornered(v.look, ui.Style { opacity: alpha, radius: made.radius + 1.0, bg: .Some(if s.dark { hue(0x000000) } else { s.line }), shadow_blur: made.shadow_blur, shadow_dy: made.shadow_dy, shadow_alpha: made.shadow_alpha }))
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: SLIP_W + 2.0 }, h: .Fixed { pt: h + 2.0 }, style: st })
+    put(mut v, "card", 0, 1.0, 1.0, SLIP_W, h, ui.Style { clip_children: true, border_w: 0.0, shadow_blur: 0.0, shadow_dy: 0.0, shadow_alpha: 0.0, ..made }) { mut v =>
+        if c.kind is .Call { lay_wave(a, mut v, h) }
+        coat(mut v, s, .Slip, SLIP_W, h)
+        tap(mut v, "all", 0, 0.0, 0.0, SLIP_W, h, ui.Style {}, .Told(.Open(id))) { mut _ => }
+        match c.kind {
+            .Call => draw_caller(a, s, mut v, c)
+            .More => draw_more(a, s, mut v, c)
+            .Words => draw_said(a, s, mut v, c, open)
+        }
+        // How long it still stays. Under the mouse time stands still, and in calm nothing moves.
+        if c.span > 0 && !open && c.stays() && !a.prefs.calm {
+            let w = SLIP_W - 32.0
+            put(mut v, "life", 0, 16.0, h - 2.0, w, 2.0, ui.Style { radius: 1.0, bg: .Some(if s.dark { light(0.08) } else { s.fade(s.text, 0.12) }), blocks_input: false }) { mut v =>
+                let k = w * ui.clamp01(c.left.to_f32() / c.span.to_f32())
+                put(mut v, "left", 0, 0.0, 0.0, k, 2.0, ui.Style { radius: 1.0, gradient: .Some(ui.Gradient { from: s.own(0x8f1229, mix(s.card, s.love, 0.6)), to: s.own(0xff4a63, s.love), vertical: false }) }) { mut _ => }
+            }
+        }
+        if c.id == a.cards.on && !(c.kind is .Call) {
+            press(mut v, "away", 0, SLIP_W - 34.0, 10.0, 24.0, 24.0, s, .Lit, .Told(.Shut(id))) { mut v => icon(mut v, "i", 0, .Cross, 6.0, 6.0, 12.0, s.text) }
+        }
+    }
+    // The middle button puts it away, also over its field and its buttons.
+    v.on_input({ move ev => match ev.kind { .Down { button: .Middle, .. } => .Send(.Told(.Shut(id))), _ => .Pass } })
+    v.end(move g)
+    v.end(move hold)
+}
+
+priv fn draw_said(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, open: bool) {
+    if c.said.len() == 0 { return }
+    let m = c.said[c.said.len() - 1]
+    let guild = a.card_guild(c)
+    let left = SLIP_PAD + SLIP_FACE + 12.0
+    let thumb = a.card_thumb(c)
+    let right = SLIP_W - SLIP_PAD - if thumb is .Some(_) { SLIP_THUMB + 12.0 } else { 0.0 }
+    let shows = a.card_shows(c)
+    if shows {
+        card_face(mut v, a, s, "face", m.author, SLIP_PAD, SLIP_PAD, SLIP_FACE)
+        if guild != 0 { draw_sign(a, s, mut v, guild, SLIP_PAD + SLIP_FACE - 15.0, SLIP_PAD + SLIP_FACE - 15.0) }
+    } else { draw_mark(s, mut v, .Bell) }
+    // The name, where, and how long ago.
+    let time = if c.id == a.cards.on { "" } else { ago(a.now - m.at) }
+    let tw = if time != "" { width_of(mut v, time, 12.0, 0) + 1.0 } else if thumb is .None { 24.0 } else { 0.0 }
+    let room = right - left - tw - 7.0
+    let place = if shows { a.store.told_place(c.channel) } else { "" }
+    let name = if shows { a.card_name(c) } else { "New message" }
+    let color = if shows && guild != 0 { a.store.color_in(guild, m.author.id) } else { 0 }
+    // A long name leaves the place at least a third of the line.
+    let want = if place != "" { std.num.min(width_of(mut v, place, 13.0, 0) + 8.0, room * 0.36) } else { 0.0 }
+    let shown = cut(mut v, name, 15.0, ui.FACE_SEMIBOLD, room - want)
+    let nw = width_of(mut v, shown, 15.0, ui.FACE_SEMIBOLD)
+    tell_line(mut v, a, shown, left, SLIP_PAD - 1.0, nw + 6.0, SLIP_LINE, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: if color != 0 { s.named(color) } else { s.hi } })
+    if place != "" { let at = cut(mut v, place, 13.0, 0, room - nw - 7.0); tell_line(mut v, a, at, left + nw + 7.0, SLIP_PAD + 0.5, room - nw, SLIP_LINE, Pen { size: 13.0, color: s.own(0xa09796, s.dim) }) }
+    if time != "" { say(mut v, time, right - tw - 4.0, SLIP_PAD, tw + 4.0, SLIP_LINE, Pen { size: 12.0, color: s.own(0x8c8383, s.faint), end: true }) }
+    put(mut v, "words", 0, left, SLIP_PAD + SLIP_LINE + 2.0, right - left + 6.0, std.num.max(c.sheet.h, 1.0), ui.Style { blocks_input: false, clip_children: true }) { mut v => draw_card_words(a, s, mut v, c.sheet) }
+    let low = SLIP_PAD + SLIP_LINE + 2.0 + c.sheet.h
+    if c.count > 1 { say(mut v, if c.count == 2 { "and 1 more message" } else { "and ${c.count - 1} more messages" }, left, low + 6.0, right - left, SLIP_LINE, Pen { size: 12.5, face: ui.FACE_SEMIBOLD, color: s.own(0xff9aa8, s.rose) }) }
+    if thumb is .Some(p) {
+        let tx = SLIP_W - SLIP_PAD - SLIP_THUMB
+        put(mut v, "thumb", 0, tx, SLIP_PAD, SLIP_THUMB, SLIP_THUMB, ui.Style { radius: 10.0, bg: .Some(s.fade(s.raise, 0.6)), blocks_input: false }) { mut _ => }
+        let _ = picture(mut v, a, "pic", 0, p, tx, SLIP_PAD, SLIP_THUMB, SLIP_THUMB, 10.0)
+        outline_round(mut v, tx, SLIP_PAD, SLIP_THUMB, SLIP_THUMB, 10.0, v.hair, light(0.12))
+    }
+    if open { draw_answer_row(a, s, mut v, c, name) }
+}
+
+/// Below the message: a field to answer in, and the button that says it was read.
+priv fn draw_answer_row(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, name: str) {
+    let id = c.id
+    let top = c.tall - SLIP_PAD - SLIP_FIELD
+    let bw = width_of(mut v, "Read", 13.5, ui.FACE_SEMIBOLD) + 49.0
+    let x = SLIP_W - SLIP_PAD - bw
+    if c.wrong != "" { say(mut v, cut(mut v, c.wrong, 12.5, ui.FACE_MEDIUM, SLIP_W - SLIP_PAD * 2.0), SLIP_PAD, top - 24.0, SLIP_W - SLIP_PAD * 2.0, SLIP_LINE, Pen { size: 12.5, face: ui.FACE_MEDIUM, color: s.own(0xff9aa8, s.love) }) }
+    press(mut v, "read", 0, x, top, bw, SLIP_FIELD, s, .Lit, .Told(.Read(id))) { mut v =>
+        icon(mut v, "i", 0, .Check, 13.0, 10.0, 16.0, s.hi)
+        say(mut v, "Read", 36.0, 0.0, bw - 36.0, SLIP_FIELD, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.hi })
+    }
+    if !a.card_answers(c) { return }
+    let w = x - 8.0 - SLIP_PAD
+    let hint = cut(mut v, "Answer $name", 14.0, 0, w - 36.0)
+    if c.writing {
+        text_field(mut v, s, "answer", 0, .None, hint, c.text, SLIP_PAD, top, w, SLIP_FIELD, { move t => .Told(.Text { id, text: move t }) })
+        v.key(.Enter, ui.Mods {}, .Told(.Send(id)))
+        v.key(.Escape, ui.Mods {}, .Told(.Leave))
+        return
+    }
+    tap(mut v, "answer", 0, SLIP_PAD, top, w, SLIP_FIELD, ui.Style { cursor: .Some(.Text), ..s.make(.Well) }, .Told(.Write(id))) { mut v =>
+        coat(mut v, s, .Well, w, SLIP_FIELD)
+        plate(mut v, 12.0, (SLIP_FIELD - 17.0) * 0.5, 2.0, 17.0, 1.0, s.own(0xff4a63, s.iris))
+        if c.text != "" { tell_line(mut v, a, cut(mut v, c.text, 14.0, 0, w - 32.0), 19.0, 0.0, w - 24.0, SLIP_FIELD, Pen { size: 14.0, color: s.text }) }
+        else { tell_line(mut v, a, hint, 19.0, 0.0, w - 24.0, SLIP_FIELD, Pen { size: 14.0, color: s.own(0x8c8383, s.faint) }) }
+    }
+}
+
+priv fn draw_more(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
+    draw_mark(s, mut v, .Inbox)
+    let left = SLIP_PAD + SLIP_FACE + 12.0
+    let room = SLIP_W - SLIP_PAD - left
+    say(mut v, if c.count == 1 { "1 message" } else { "${c.count} messages" }, left, SLIP_PAD - 1.0, room, SLIP_LINE, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+    put(mut v, "words", 0, left, SLIP_PAD + SLIP_LINE + 2.0, room + 6.0, std.num.max(c.sheet.h, 1.0), ui.Style { blocks_input: false }) { mut v => draw_card_words(a, s, mut v, c.sheet) }
+}
+
+/// What stands in the place of a face where there is none to show.
+priv fn draw_mark(s: Skin, mut v: ui.View<Msg>, i: Icon) {
+    slab(mut v, "mark", 0, SLIP_PAD, SLIP_PAD, SLIP_FACE, SLIP_FACE, s, .Lit) { mut v => icon(mut v, "i", 0, i, 11.0, 11.0, 22.0, s.own(0xff4a63, s.love)) }
+}
+
+/// A face, or the letter of who has none.
+priv fn card_face(mut v: ui.View<Msg>, a: App, s: Skin, key: str, u: User, x: f32, y: f32, size: f32) {
+    if avatar_pic(u, size, a.card_scene(0)) is .Some(p) { if picture(mut v, a, key, 0, p, x, y, size, size, size * 0.5) { return } }
+    face(mut v, a, s, key, 1, User { avatar: "", ..u.clone() }, x, y, size, size)
+}
+
+/// The sign of the server, small, at the foot of the face.
+priv fn draw_sign(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, x: f32, y: f32) {
+    let name = a.store.guild_name(id)
+    let art = if a.store.guilds.get_view(id) is .Some(k) { k.icon.clone() } else { "" }
+    put(mut v, "rim", 0, x - 2.5, y - 2.5, SLIP_LINE + 5.0, SLIP_LINE + 5.0, ui.Style { radius: 9.5, bg: .Some(s.own(0x241f20, s.card)), blocks_input: false }) { mut _ => }
+    let shown = if art != "" { picture(mut v, a, "sign", 0, card_sign(a, id, art), x, y, SLIP_LINE, SLIP_LINE, 7.0) } else { false }
+    if shown { return }
+    put(mut v, "sign", 1, x, y, SLIP_LINE, SLIP_LINE, ui.Style { radius: 7.0, bg: .Some(mix(s.ground, s.person(id), if s.dark { 0.58 } else { 0.3 })), blocks_input: false }) { mut v =>
+        say(mut v, initials(name), 0.0, 0.0, SLIP_LINE, SLIP_LINE, Pen { size: 9.0, face: ui.FACE_SEMIBOLD, color: s.hi, mid: true })
+    }
+}
+
+/// The words as they were laid. Names that are called lie on red; what is covered stays covered.
+priv fn draw_card_words(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet) {
+    for p in k.plates {
+        let fill = match p.fill { .Call | .Mention => s.own(0xd2213f, s.love), .Veil => s.raise, .Quote => s.faint, _ => s.raise }
+        if p.veil != 0 && !(p.fill is .Veil) { continue }
+        plate(mut v, p.x, p.y, p.w, p.h, p.radius, if p.fill is .Call | .Mention { s.fade(fill, if s.dark { 0.25 } else { 0.16 }) } else { fill })
+    }
+    for w in k.words {
+        if w.size == 0.0 { continue }
+        if w.veil != 0 { plate(mut v, w.x, w.y + 2.0, w.w, w.h - 4.0, 4.0, s.raise); continue }
+        let c = match w.ink { .Called | .Mention => s.own(0xff9aa8, s.love), .Text => s.own(0xddd6d4, s.text), _ => s.ink(w.ink) }
+        tell_line(mut v, a, std.text.trim_end_view(w.text), w.x, w.y, w.w + 6.0, w.h, Pen { size: w.size, face: w.face, color: c })
+        if w.under { plate(mut v, w.x, w.y + w.h * 0.5 + w.size * 0.52, w.w, 1.0, 0.0, s.fade(c, 0.8)) }
+        if w.strike { plate(mut v, w.x, w.y + w.h * 0.5 + 0.5, w.w, 1.0, 0.0, c) }
+    }
+    for i in 0..k.pics.len() { let p = k.pics[i]; if p.veil == 0 { if p.what is .Pic(x) { let _ = picture(mut v, a, "emoji", i, x, p.x, p.y, p.w, p.h, p.radius) } } }
+}
+
+// ---- a call ----
+
+priv fn lay_wave(a: App, mut v: ui.View<Msg>, h: f32) {
+    let p = a.cards.wave
+    if p.image.is_none() || p.w == 0 { return }
+    let w = p.w.to_f32() / a.cards.gem.k
+    let tall = p.h.to_f32() / a.cards.gem.k
+    put(mut v, "wave", 0, 0.0, h - tall, w, tall, ui.Style { opacity: 0.9, blocks_input: false }) { mut v => v.image("p", ui.Size { w, h: tall }, p.image) }
+}
+
+priv fn draw_caller(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
+    let channel = c.channel
+    let people: u64 = if a.store.channels.get_view(channel) is .Some(k) { k.people.len() } else { 0 }
+    let shows = a.card_shows(c)
+    let y = (RINGS_TALL - RINGS_FACE) * 0.5
+    let x: f32 = 18.0
+    if shows {
+        let p = a.cards.glow
+        // Its light is cut off where the card ends.
+        if !p.image.is_none() {
+            let all = RINGS_FACE + RINGS_GLOW * 2.0
+            let cut_x = RINGS_GLOW - x
+            let cut_y = RINGS_GLOW - y
+            put(mut v, "glow", 0, 0.0, 0.0, all - cut_x, RINGS_TALL, ui.Style { blocks_input: false }) { mut v => v.image_part("p", ui.Size { w: all - cut_x, h: RINGS_TALL }, p.image, ui.Rect.new(cut_x / all, cut_y / all, 1.0 - cut_x / all, RINGS_TALL / all)) }
+        }
+        plate(mut v, x - 2.0, y - 2.0, RINGS_FACE + 4.0, RINGS_FACE + 4.0, RINGS_FACE, s.own(0xff4a63, s.love))
+        card_face(mut v, a, s, "face", a.card_caller(c) ?? User { id: channel }, x, y, RINGS_FACE)
+    } else { slab(mut v, "mark", 0, x, y, RINGS_FACE, RINGS_FACE, s, .Lit) { mut v => icon(mut v, "i", 0, .Call, 18.0, 18.0, 24.0, s.own(0xff4a63, s.love)) } }
+    let left = x + RINGS_FACE + 14.0
+    let right = SLIP_W - 16.0 - 52.0 - 14.0 - BYE_W - 8.0
+    let name = cut(mut v, if shows { a.store.title(channel) } else { "Someone" }, 17.0, ui.FACE_SEMIBOLD, right - left)
+    tell_line(mut v, a, name, left, 27.0, right - left + 6.0, SLIP_LINE, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+    say(mut v, if people > 1 { "calls all of you" } else { "is calling" }, left, 48.0, right - left + 6.0, SLIP_LINE, Pen { size: 14.5, color: s.own(0xddd6d4, s.text) })
+    let yes = SLIP_W - 16.0 - 52.0
+    let no = yes - 12.0 - BYE_W
+    if s.office { tap(mut v, "no", 0, no, 25.0, BYE_W, BYE_H, ui.Style { radius: 4.0, bg: .Some(s.love), hover_bg: .Some(mix(s.love, s.text, 0.2)) }, .Told(.Refuse(channel))) { mut v => icon(mut v, "i", 0, .HangUp, 20.0, 11.0, 24.0, s.on_wet) } }
+    else {
+        let near = on(mut v, "no", 0)
+        draw_bye(a, mut v, no, 25.0, BYE_W, BYE_H, near)
+        tap(mut v, "no", 0, no, 25.0, BYE_W, BYE_H, ui.Style { radius: 15.0 }, .Told(.Refuse(channel))) { mut v => icon(mut v, "i", 0, .HangUp, 21.0, 12.0, 22.0, s.on_wet) }
+    }
+    press(mut v, "yes", 0, yes, 26.0, 52.0, 44.0, s, .Lead, .Told(.Take(channel))) { mut v => icon(mut v, "i", 0, .Call, 14.5, 10.5, 23.0, if s.dark { s.back } else { s.ground }) }
+}

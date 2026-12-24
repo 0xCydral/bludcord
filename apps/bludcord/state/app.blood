@@ -74,6 +74,8 @@ pub enum Tab { Online, All, Waiting, Blocked }
 /// Things a menu can do.
 @derive(Eq, Show)
 pub enum Deed {
+    /// Shows a card, to see how they look.
+    TryCard
     Reply { id: u64 }
     /// Shows the conversation a message is part of by itself.
     Chain { id: u64 }
@@ -393,6 +395,9 @@ pub struct Prefs {
     pub chime: bool = true
     /// The badge on the taskbar button and the dot on the icon beside the clock.
     pub badge: bool = true
+    /// The taskbar button flashes; and in which corner the cards stand.
+    pub flash: bool = true
+    pub nook: Nook = .LowRight
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true

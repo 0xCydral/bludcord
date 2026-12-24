@@ -17,9 +17,9 @@ pub struct Top {
 
 /// A face stands left of the words, and above them who speaks and when.
 /// Where the face is, how large it is, and where the words begin.
-pub fn seat(c: Cast) -> f32 { match c { .Page => 16.0, .Beside => 12.0, .Bubbles => 36.0 } }
-pub fn seat_w(c: Cast) -> f32 { match c { .Page => 40.0, .Beside => 32.0, .Bubbles => 34.0 } }
-pub fn gutter(c: Cast) -> f32 { seat(c) + seat_w(c) + match c { .Page => 16.0, .Beside => 10.0, .Bubbles => 6.0 } }
+pub fn seat(c: Cast) -> f32 { match c { .Page => 16.0, .Beside | .Notice => 12.0, .Bubbles => 36.0 } }
+pub fn seat_w(c: Cast) -> f32 { match c { .Page => 40.0, .Beside | .Notice => 32.0, .Bubbles => 34.0 } }
+pub fn gutter(c: Cast) -> f32 { seat(c) + seat_w(c) + match c { .Page => 16.0, .Beside | .Notice => 10.0, .Bubbles => 6.0 } }
 
 /// How much room the line above a message takes: a new day, or what is new.
 pub fn Top.room(t: Top, c: Cast) -> f32 { if t.day != "" { if c is .Bubbles { 36.0 } else { 38.0 } } else if t.fresh { if c is .Page { 15.5 } else { 18.0 } } else { 0.0 } }

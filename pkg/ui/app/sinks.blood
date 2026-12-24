@@ -18,6 +18,8 @@ struct EveryDecl {
     name_len: u64
     interval_ns: u64
     msg_idx: u64
+    /// The window it belongs to, by its place in `items`; none for the program's own.
+    own: Option<u64> = .None
 }
 
 @derive(Copy, Eq)
@@ -240,6 +242,15 @@ pub fn Shell.every<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, name: str, dura
     }
     let (off, n) = push_str_bytes(mut sh.name_bytes, name)
     sh.everies.push(EveryDecl { name_off: off, name_len: n, interval_ns, msg_idx: m })
+}
+
+/// The same for the window declared just above alone: its message goes to that window, and the others are not drawn anew for it.
+pub fn Shell.every_own<WinId, Msg>(mut sh: ui.app.Shell<WinId, Msg>, name: str, duration: std.time.Duration, move msg: Msg) {
+    let own = sh.last_win
+    sh.every(name, duration, move msg)
+    if !(sh.probe is .None) || sh.everies.len() == 0u64 { return }
+    sh.everies[sh.everies.len() - 1u64].own = own
+    sh.last_win = own
 }
 
 /// Declares a one-shot timer named `name` due at monotonic `deadline_ns`, sending `msg`.
