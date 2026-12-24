@@ -61,12 +61,12 @@ test "a press without a pull is a click, with one it moves, and what Discord ref
         a.store.ready = true
         a.arrange()
         let top = a.rail_first()
-        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Take { what: .Rail(lone(1)), x: 30.0, y: top + 20.0, off: 20.0 }))
         let _ = a.update(.Carry(.Move { x: 32.0, y: top + 22.0 }))
         let _ = a.update(.Carry(.Down))
         assert a.place == 1 && a.store.order == [1, 2, 3]
         a.wishes.clear()
-        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Take { what: .Rail(lone(1)), x: 30.0, y: top + 20.0, off: 20.0 }))
         let _ = a.update(.Carry(.Move { x: 32.0, y: top + 2.0 * RUNG + 44.0 }))
         a.arrange()
         assert a.carried(lone(1))
@@ -78,11 +78,11 @@ test "a press without a pull is a click, with one it moves, and what Discord ref
         a.mend(sent[0].clone())
         assert a.store.order == [1, 2, 3]
         // Escape, or letting go beside the rail, leaves all as it was.
-        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Take { what: .Rail(lone(1)), x: 30.0, y: top + 20.0, off: 20.0 }))
         let _ = a.update(.Carry(.Move { x: 400.0, y: top + 150.0 }))
         let _ = a.update(.Carry(.Down))
         assert a.store.order == [1, 2, 3]
-        let _ = a.update(.Carry(.Take { what: lone(1), x: 30.0, y: top + 20.0, off: 20.0 }))
+        let _ = a.update(.Carry(.Take { what: .Rail(lone(1)), x: 30.0, y: top + 20.0, off: 20.0 }))
         let _ = a.update(.Carry(.Move { x: 32.0, y: top + 150.0 }))
         let _ = a.update(.Close)
         assert a.carry is .None && a.store.order == [1, 2, 3]

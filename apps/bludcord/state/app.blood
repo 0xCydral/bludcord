@@ -524,6 +524,9 @@ pub struct App {
     pub veils: Vec<str> = []
     pub panel: Panel = .People
     pub hits: Vec<Message> = []
+    /// Whom Discord was asked about, by server, and what was on show then.
+    pub sought: Map<u64, Vec<u64>> = Map.new()
+    pub sought_for: Vec<u64> = []
     pub hit_sheets: Vec<Sheet> = []
     /// The width they are laid out for.
     pub hit_for: f32 = 0.0
@@ -683,6 +686,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_log()
     a.arrange_chain()
     a.arrange_hits()
+    a.seek_names()
     // Until Discord hands out its list, and if it never does, the people known so far.
     if a.roll_old && (a.store.bot || a.store.roll.list == "") && a.place != 0 { a.store.roll = a.store.own_roll(a.place, 2_000) }
     a.roll_old = false
@@ -1140,6 +1144,31 @@ pub fn App.watch(mut a: App) {
         let known = if a.store.members.get_view(guild) is .Some(m) { m.len() } else { 0 }
         if known < 3 || known < std.num.min(a.store.roll.total, 50) { a.wish(.Say(members_json(guild, "", 0))) }
     } else { a.wish(.Say(subscribe_json(guild, a.open, 0))) }
+}
+
+/// Messages that are loaded do not say what their people are called in the server, nor their roles. Discord is asked about those
+/// it has not told of, each of them once.
+priv fn App.seek_names(mut a: App) {
+    let guild = a.guild()
+    if guild == 0 || a.demo || !a.store.ready || !(a.link is .Up) { return }
+    let .Some(l) = a.store.logs.get_view(a.open) else { return }
+    let shows: Vec<u64> = [a.open, l.newest(), if l.msgs.len() > 0 { l.msgs[0].id } else { 0 }, if a.hits.len() > 0 { a.hits[0].id + a.hits.len() } else { 0 }]
+    if shows == a.sought_for { return }
+    let who: Vec<u64> = []
+    let asked = a.sought.get_cloned(guild) ?? []
+    for all in [l.msgs.view_of(), a.hits.view_of()] {
+        for m in all {
+            let named: Vec<u64> = if m.webhook { [] } else { [m.author.id] }
+            for u in m.mentions { named.push(u.id) }
+            if m.reply is .Some(q) { if q.author.id != 0 { named.push(q.author.id) } }
+            for id in named { if !(a.store.member(guild, id) is .Some(_)) && !asked.contains(id) { asked.push(id); who.push(id) } }
+        }
+    }
+    a.sought_for = shows
+    if who.len() == 0 { return }
+    a.sought.insert(guild, asked)
+    let from: u64 = 0
+    while from < who.len() { let to = std.num.min(from + 100, who.len()); a.wish(.Say(known_json(guild, [who[i] for i in from..to]))); from = to }
 }
 
 /// Notes the open channel as read, here and at Discord, if its newest message is in view.

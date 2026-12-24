@@ -153,3 +153,45 @@ test "frames for the gateway are JSON" {
     assert subscribe_json(1, 2, 150).contains("[[0,99],[100,199]]")
     assert !identify("Bot abc", "online", 0, Face {}).contains("Bot ")
 }
+
+test "one's roles in a server outlast connecting again, and with them the channels that take one" {
+    let hall = "{\"id\":\"100\",\"name\":\"Hall\",\"owner_id\":\"9\",\"roles\":[{\"id\":\"100\",\"name\":\"@everyone\",\"permissions\":\"1024\"},{\"id\":\"101\",\"name\":\"In\",\"permissions\":\"0\"}],\"channels\":[{\"id\":\"200\",\"type\":4,\"name\":\"for those in\"},{\"id\":\"201\",\"type\":0,\"name\":\"inner\",\"parent_id\":\"200\",\"permission_overwrites\":[{\"id\":\"100\",\"type\":0,\"allow\":\"0\",\"deny\":\"1024\"},{\"id\":\"101\",\"type\":0,\"allow\":\"1024\",\"deny\":\"0\"}]}]"
+    // As accounts get it: the members come apart from their servers.
+    let text = "{\"session_id\":\"a\",\"user\":{\"id\":\"1\",\"username\":\"me\"},\"guilds\":[$hall}],\"merged_members\":[[{\"user_id\":\"1\",\"roles\":[\"101\"]}]]}"
+    let all: Vec<Line> = [.Group { id: 200, shut: false }, .Item { id: 201, deep: false }]
+    let s = Store.new()
+    let _ = s.apply(ev("READY", text, 0), 0)
+    assert s.lines(100, [], 0) == all
+    let _ = s.apply(ev("READY", text, 0), 0)
+    assert s.lines(100, [], 0) == all
+    // Back after it was down, without a word on who is in it.
+    let _ = s.apply(ev("GUILD_CREATE", "$hall}", 1), 0)
+    assert s.lines(100, [], 0) == all
+    // A role that is taken away is gone.
+    let _ = s.apply(ev("GUILD_MEMBER_UPDATE", "{\"guild_id\":\"100\",\"user\":{\"id\":\"1\",\"username\":\"me\"},\"roles\":[]}", 1), 0)
+    assert s.lines(100, [], 0) == []
+}
+
+priv fn old_by(id: u64, who: u64) -> Message { Message { id, channel: 201, guild: 100, author: User { id: who, name: "u$who", global: "User $who" }, text: "hey" } }
+priv fn people_asked(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Say(t) { if t.contains("user_ids") { out.push(t.clone()) } } }
+    out
+}
+
+test "whoever wrote what is loaded is asked for once, and is then called as in the server" {
+    provide { Meter.Fixed } {
+        let a = App { now: 1_800_000_000_000, signed: true, w: 1240.0, h: 800.0, store: ready(), place: 100, open: 201, link: .Up }
+        a.store.me = User { id: 1, name: "me" }
+        a.store.fill(201, .Latest, [old_by(5001, 2), old_by(5002, 7), old_by(5003, 7), Message { webhook: true, ..old_by(5004, 8) }], 50)
+        a.arrange()
+        // 2 is known, and 8 is no one.
+        assert people_asked(a) == ["{\"op\":8,\"d\":{\"guild_id\":\"100\",\"user_ids\":[\"7\"],\"presences\":false}}"]
+        assert a.store.name_in(100, 7) == "User 7"
+        a.store.fill(201, .Latest, [old_by(5005, 7)], 50)
+        a.arrange()
+        assert people_asked(a).len() == 1
+        let _ = a.store.apply(ev("GUILD_MEMBERS_CHUNK", "{\"guild_id\":\"100\",\"members\":[{\"user\":{\"id\":\"7\",\"username\":\"u7\",\"global_name\":\"User 7\"},\"nick\":\"Sev\",\"roles\":[\"101\"]}]}", 1), 0)
+        assert a.store.name_in(100, 7) == "Sev" && a.store.color_in(100, 7) == 0xFF0000
+    }
+}

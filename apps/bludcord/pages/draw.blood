@@ -279,7 +279,7 @@ priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
     let clip = v.style(if s.office { ui.Style { clip_children: true, bg: .Some(s.back) } } else { ui.Style { clip_children: true } })
     let hold = v.open_stack_at("sidehold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: RAIL, top } })
     v.stack("side", ui.Box { w: .Fixed { pt: a.side_w() }, h: .Fixed { pt: h }, style: clip }) { mut v =>
-        roll(a, mut v, .Side, a.side_w(), h) { mut v => if a.place == 0 { draw_talks(a, s, mut v, h) } else { draw_channels(a, s, mut v, h) } }
+        roll(a, mut v, .Side, a.side_w(), h) { mut v => if a.place == 0 { draw_talks(a, s, mut v, h) } else { draw_channels(a, s, mut v, h); draw_nook(a, s, mut v) } }
         slider(a, s, mut v, .Side, a.side_w(), HEAD - top + 4.0, h - HEAD + top - 8.0)
     }
     v.on_input({ move ev => wheel(.Side, move ev) })
@@ -321,7 +321,7 @@ priv fn draw_channels(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
 priv fn group_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, shut: bool, y: f32) {
     if s.office { office_group(a, s, mut v, id, shut, y); return }
     let over = on(mut v, "group", id)
-    tap(mut v, "group", id, 6.0, y + 9.0, a.side_w() - 12.0, 24.0, ui.Style {}, .Shut { id }) { mut v =>
+    tap_in(mut v, "group", id, 6.0, y + 9.0, a.side_w() - 12.0, 24.0, ui.Style { opacity: if a.room_carried(id) { 0.3 } else { 1.0 } }, .Shut { id }, { move ev => room_reply(a, id, move ev) }) { mut v =>
         let c = if over { s.text } else { s.faint }
         let name = cut(mut v, std.text.upper(a.store.title(id)), 15.0, FACE_TALL, a.side_w() - 60.0)
         icon(mut v, "i", 0, if shut { .Right } else { .Down }, 1.0, 6.0, 12.0, c)
@@ -344,14 +344,14 @@ priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, 
     let w = a.side_w() - 8.0 - x
     let h: f32 = if deep { 28.0 } else { 32.0 }
     let color = if here { s.back } else if news || over { s.text } else if a.store.is_muted(id) { s.fade(s.faint, 0.7) } else { s.dim }
-    let st = ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if here { ui.Color.clear() } else { s.fade(s.text, 0.07) }) }
-    tap_in(mut v, "line", id, x, y + 1.0, w, h, st, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
+    let st = ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if here { ui.Color.clear() } else { s.fade(s.text, 0.07) }), opacity: if a.room_carried(id) { 0.3 } else { 1.0 } }
+    tap_in(mut v, "line", id, x, y + 1.0, w, h, st, .Open { id }, { move ev => room_reply(a, id, move ev) }) { mut v =>
         if here { stamped(mut v, 0.0, 2.0, w, h - 4.0, s.love, id) }
         icon(mut v, "i", 0, channel_icon(a, id), 8.0, (h - 17.0) * 0.5, 17.0, if here { s.back } else { s.faint })
         let size: f32 = if deep { 13.0 } else { 14.0 }
         let heavy: u8 = if here { ui.FACE_BOLD } else if news { ui.FACE_SEMIBOLD } else { 0 }
         let name = cut(mut v, a.store.title(id), size, heavy, w - 40.0 - if pings > 0 { 28.0 } else { 0.0 })
-        tell_line(mut v, a, name, 32.0, 0.0, w - 36.0, h, Pen { size, face: heavy, color })
+        tell_line(mut v, a, name, 32.0, 0.0, w - 36.0, h, Pen { size, face: heavy, color, flat: here })
         badge(mut v, s, pings, w - 7.0, h * 0.5)
     }
     if news && !here { plate(mut v, 0.0, y + h * 0.5 - 3.0, 4.0, 8.0, 0.0, s.love) }
@@ -422,10 +422,10 @@ priv fn talk_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) {
         let color = if here { s.back } else if news || over { s.text } else { s.dim }
         let heavy: u8 = if news || here { ui.FACE_BOLD } else { ui.FACE_MEDIUM }
         let name = cut(mut v, a.store.title(id), 14.0, heavy, room)
-        if note == "" { tell_line(mut v, a, name, 50.0, 0.0, room, a.talk_h() - 2.0, Pen { size: 14.0, face: heavy, color }) } else {
-            tell_line(mut v, a, name, 50.0, 4.0, room, 20.0, Pen { size: 14.0, face: heavy, color })
+        if note == "" { tell_line(mut v, a, name, 50.0, 0.0, room, a.talk_h() - 2.0, Pen { size: 14.0, face: heavy, color, flat: here }) } else {
+            tell_line(mut v, a, name, 50.0, 4.0, room, 20.0, Pen { size: 14.0, face: heavy, color, flat: here })
             let small = cut(mut v, note, 11.5, 0, room)
-            tell_line(mut v, a, small, 50.0, 22.0, room, 17.0, Pen { size: 11.5, color: if here { s.fade(s.back, 0.8) } else { s.faint } })
+            tell_line(mut v, a, small, 50.0, 22.0, room, 17.0, Pen { size: 11.5, color: if here { s.fade(s.back, 0.8) } else { s.faint }, flat: here })
         }
         badge(mut v, s, pings, w - 9.0, 22.0)
     }

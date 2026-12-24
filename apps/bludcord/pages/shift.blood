@@ -1,0 +1,214 @@
+/// A server's channels and categories taken hold of with the mouse and put elsewhere, by whoever may change them.
+namespace bludcord
+
+/// Where a channel or category can be put: before another of its kind in that category (0: in none), or with `before` 0
+/// behind the last. `y` is how far down in the list that is; `whole` when it goes into a category as such, as it is shut.
+@derive(Copy, Eq, Show)
+pub enum Nook { Nowhere, At { group: u64, before: u64, y: f32, whole: bool } }
+
+/// Where a channel is: its place among its kind, and its category.
+@derive(Copy, Eq, Show)
+pub struct Stand { pub id: u64, pub position: i64, pub parent: u64 }
+
+/// What is listed under one category, its name included, from `top` to `end`.
+struct Stretch { group: u64, shut: bool = false, top: f32, end: f32 = 0.0, items: Vec<(u64, f32, f32)> = [] }
+
+priv fn stretches(list: Vec<Line>) -> Vec<Stretch> {
+    let out: Vec<Stretch> = [Stretch { group: 0, top: 0.0 }]
+    let y: f32 = 0.0
+    for l in list {
+        let h = line_h(l)
+        if l is .Group { id, shut } { out.push(Stretch { group: id, shut, top: y }) }
+        let b = out.len() - 1
+        if l is .Item { id, deep: false } { out[b].items.push((id, y, y)) }
+        y += h
+        out[b].end = y
+        // Threads, and who is in a call, belong to the channel over them.
+        let n = out[b].items.len()
+        if n > 0 { out[b].items[n - 1].2 = y }
+    }
+    out
+}
+
+/// The category a channel stands under, 0 for none.
+priv fn Store.over_it(s: Store, c: Channel) -> u64 { if s.channels.contains(c.parent) { c.parent } else { 0 } }
+
+/// Where `held` goes when it is let go `y` below the top of the list.
+pub fn Store.nook_at(s: Store, list: Vec<Line>, held: u64, y: f32) -> Nook {
+    let .Some(c) = s.channels.get_view(held) else { return .Nowhere }
+    let all = stretches(list)
+    if c.kind is .Category {
+        // Past others as a whole, never into one.
+        let last: f32 = 0.0
+        let me = false
+        for i in 1..all.len() {
+            let b = all[i].clone()
+            last = b.end
+            if b.group == held { me = true; continue }
+            if y < (b.top + b.end) * 0.5 {
+                // `me` right before it: that is where it is.
+                if me && all[i - 1].group == held { return .Nowhere }
+                return .At { group: 0, before: b.group, y: b.top, whole: false }
+            }
+        }
+        if all[all.len() - 1].group == held { return .Nowhere }
+        return .At { group: 0, before: 0, y: last, whole: false }
+    }
+    let at: u64 = 0
+    for i in 1..all.len() { if y >= all[i].top + 17.0 { at = i } }
+    let b = all[at].clone()
+    let home = s.over_it(c)
+    if b.shut { return if b.group == home { .Nowhere } else { .At { group: b.group, before: 0, y: b.top, whole: true } } }
+    // Calls stand under what is written, whatever their numbers are.
+    let kin: Vec<(u64, f32, f32)> = []
+    for i in b.items { if s.channels.get_view(i.0) is .Some(k) { if rank(k.kind) == rank(c.kind) { kin.push(i) } } }
+    for i in 0..kin.len() {
+        if kin[i].0 == held || y >= kin[i].1 + 17.0 { continue }
+        if i > 0 && kin[i - 1].0 == held { return .Nowhere }
+        return .At { group: b.group, before: kin[i].0, y: kin[i].1, whole: false }
+    }
+    if kin.len() > 0 {
+        let last = kin[kin.len() - 1]
+        return if last.0 == held { .Nowhere } else { .At { group: b.group, before: 0, y: last.2, whole: false } }
+    }
+    let head: f32 = if b.group == 0 { 0.0 } else { 34.0 }
+    .At { group: b.group, before: 0, y: if rank(c.kind) == 1 { std.num.max(b.end, b.top + head) } else { b.top + head }, whole: false }
+}
+
+/// The channels that get another place when `held` goes there: only as many as it takes, as each is a change at Discord.
+/// Those that are not shown count too.
+pub fn Store.places_for(s: Store, held: u64, group: u64, before: u64) -> Vec<Stand> {
+    let out: Vec<Stand> = []
+    let .Some(c) = s.channels.get_view(held) else { return out }
+    let top = c.kind is .Category
+    let kin: Vec<u64> = []
+    for id in s.inside.get_cloned(c.guild) ?? [] {
+        let .Some(k) = s.channels.get_view(id) else { continue }
+        if id == held || k.kind is .Thread || (k.kind is .Category) != top { continue }
+        if top || (rank(k.kind) == rank(c.kind) && s.over_it(k) == group) { kin.push(id) }
+    }
+    let line: Vec<u64> = []
+    for id in s.sorted(move kin) { if id == before { line.push(held) }; line.push(id) }
+    if !line.contains(held) { line.push(held) }
+    let least: i64 = 0
+    for id in line {
+        let .Some(k) = s.channels.get_view(id) else { continue }
+        let position = if id == held { least } else { std.num.max(k.position, least) }
+        let parent = if id == held && !top { group } else { k.parent }
+        if position != k.position || parent != k.parent { out.push(Stand { id, position, parent }) }
+        least = position + 1
+    }
+    out
+}
+
+pub fn Store.stand(s: Store, id: u64) -> Stand { if s.channels.get_view(id) is .Some(c) { Stand { id, position: c.position, parent: c.parent } } else { Stand { id, position: 0, parent: 0 } } }
+
+pub fn Store.put_stands(mut s: Store, all: Vec<Stand>) {
+    for p in all { let _ = s.channels.modify(p.id) { mut c => c.position = p.position; c.parent = p.parent } }
+    s.epoch += 1
+}
+
+/// Whether the user may move this one at all.
+pub fn Store.may_shift(s: Store, id: u64) -> bool {
+    let .Some(c) = s.channels.get_view(id) else { return false }
+    c.guild != 0 && !(c.kind is .Thread) && s.may(c.guild, MANAGE_CHANNELS) && s.can(id, MANAGE_CHANNELS)
+}
+
+/// Whether two channels have the same exceptions for roles and members.
+priv fn Store.same_access(s: Store, x: u64, y: u64) -> bool {
+    let .Some(a) = s.channels.get_view(x) else { return true }
+    let .Some(b) = s.channels.get_view(y) else { return true }
+    if a.overwrites.len() != b.overwrites.len() { return false }
+    for o in a.overwrites { if !b.overwrites.contains(o) { return false } }
+    true
+}
+
+// ---- the mouse ----
+
+/// How far down in the window the list of channels begins, as it is scrolled now.
+priv fn App.list_top(a: App) -> f32 { a.side_top() + 8.0 + a.side_lead() - a.slides[Pane.Side.ix()] }
+
+pub fn App.nook(a: App) -> Nook {
+    let .Some(c) = a.carry else { return .Nowhere }
+    let .Room(id) = c.what else { return .Nowhere }
+    // Beside the list it is let go of without anything coming of it.
+    if !c.far || c.x < RAIL - 30.0 || c.x > a.main_x() + 60.0 || !a.store.may_shift(id) { return .Nowhere }
+    let to = a.store.nook_at(a.list, id, c.y - a.list_top())
+    if to is .At { group, .. } { if group != 0 && !a.store.can(group, MANAGE_CHANNELS) { return .Nowhere } }
+    to
+}
+
+/// What the mouse does on a channel or category. Only what may be moved is taken hold of; the rest is a button.
+pub fn room_reply(a: App, id: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    if a.carry is .Some(_) || a.store.may_shift(id) { if hold_reply(a, .Room(id), ev) is .Some(m) { return .Send(m) } }
+    // A category has no menu.
+    if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Category { return wheel(.Side, move ev) } }
+    menu_reply(a, .Side, .Channel(id), move ev)
+}
+
+/// Lets go of a channel: a click, or a move.
+pub fn App.drop_room(mut a: App, id: u64, far: bool, to: Nook) {
+    let .Some(c) = a.store.channels.get_cloned(id) else { return }
+    if !far { if c.kind is .Category { a.shut_group(id) } else { a.enter(id) }; return }
+    if a.open != 0 { a.wish(.FocusBox) }
+    let .At { group, before, .. } = to else { return }
+    let now = a.store.places_for(id, group, before)
+    if now.len() == 0 { return }
+    let was = [a.store.stand(p.id) for p in now]
+    let new_home = !(c.kind is .Category) && a.store.over_it(c) != group
+    let parts: Vec<str> = []
+    for p in now { parts.push("{\"id\":\"${p.id}\",\"position\":${p.position}${if p.id == id && new_home { ",\"parent_id\":${if group == 0 { "null" } else { "\"$group\"" }}" } else { "" }}}") }
+    a.store.put_stands(now)
+    let place = a.store.stand(id).position
+    a.wish(.Mail(Job { tag: .Fix { what: "${a.store.title(id)} could not be put there", fix: .Rooms { was, now } }, verb: .Patch, path: "/guilds/${c.guild}/channels", body: "[${std.text.join(parts, ",")}]" }))
+    // Who sees it stays as it was until that is asked for: neither is a private one opened by the move, nor the other way round.
+    if new_home && group != 0 && !a.store.same_access(id, group) && a.store.can(id, MANAGE_ROLES) && a.store.can(group, MANAGE_ROLES) {
+        let (name, into) = (a.store.title(id), a.store.title(group))
+        a.deed(sure("Same rights as $into?", "$name is in $into now, but who may see it and write in it is as before. It can take over the rights of $into instead.", "Take over",
+            call(.Patch, "/guilds/${c.guild}/channels", "[{\"id\":\"$id\",\"position\":$place,\"parent_id\":\"$group\",\"lock_permissions\":true}]", "The rights could not be taken over", "$name has the rights of $into now")))
+    }
+}
+
+/// Held at an end of the list, it scrolls on by itself.
+pub fn App.room_scroll(mut a: App, c: Carry) {
+    if c.x < RAIL - 30.0 || c.x > a.main_x() + 60.0 { return }
+    let i = Pane.Side.ix()
+    let low = a.h - 100.0
+    if c.y < HEAD + 30.0 { a.slides[i] = std.num.max(a.slides[i] - (HEAD + 30.0 - std.num.max(c.y, HEAD - 16.0)) * 0.22, 0.0) }
+    if c.y > low { a.slides[i] += (std.num.min(c.y, a.h - 54.0) - low) * 0.22 }
+}
+
+// ---- how it looks ----
+
+/// Whether this one, or the category it is in, is on its way.
+pub fn App.room_carried(a: App, id: u64) -> bool {
+    let .Some(c) = a.carry else { return false }
+    let .Room(held) = c.what else { return false }
+    if !c.far { return false }
+    let at = id
+    for _ in 0..3 {
+        if at == held { return true }
+        if a.store.channels.get_view(at) is .Some(k) { at = k.parent } else { return false }
+    }
+    false
+}
+
+/// Inside the list: a line where it would go, or a frame around the shut category it would go into.
+pub fn draw_nook(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let .At { y, whole, .. } = a.nook() else { return }
+    let top = 8.0 + a.side_lead() + y
+    let w = a.side_w() - 16.0
+    if whole { put(mut v, "into", 0, 6.0, top + 5.0, w + 4.0, 30.0, ui.Style { radius: 6.0, border_w: 2.0, border: .Some(s.mark()), blocks_input: false }) { mut _ => }; return }
+    put(mut v, "nook", 0, 8.0, top - 1.0, w, 3.0, ui.Style { radius: 1.5, bg: .Some(s.mark()), blocks_input: false }) { mut _ => }
+}
+
+/// Over everything: the name of what is held, beside the mouse.
+pub fn draw_room_carried(a: App, s: Skin, mut v: ui.View<Msg>, c: Carry, id: u64) {
+    let group = if a.store.channels.get_view(id) is .Some(k) { k.kind is .Category } else { return }
+    let name = cut(mut v, a.store.title(id), 14.0, ui.FACE_SEMIBOLD, 220.0)
+    let w = width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD) + 48.0
+    put(mut v, "carried", 1, std.num.max(c.x + 10.0, 0.0), std.num.max(c.y - 16.0, 0.0), w, 32.0, ui.Style { radius: 8.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.mark()), overlay: true, blocks_input: false, shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.35 }) { mut v =>
+        icon(mut v, "i", 0, if group { .Down } else { channel_icon(a, id) }, 10.0, 7.5, 17.0, s.dim)
+        tell_line(mut v, a, name, 34.0, 0.0, w - 36.0, 32.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text })
+    }
+}
