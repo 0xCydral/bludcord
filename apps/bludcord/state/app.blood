@@ -512,6 +512,10 @@ pub struct App {
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
     pub stage_big: bool = false
+    /// When the blood of the speakers last moved, how often in a row that was late, and whether it goes in few steps for that.
+    pub swell_at: u64 = 0
+    pub swell_late: u64 = 0
+    pub swell_few: bool = false
     /// Whether anybody can see the window. While nobody can, nothing is drawn.
     pub seen: bool = true
     /// How many times slower time passes, and since when: only for pictures of what moves.

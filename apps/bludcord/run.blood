@@ -142,7 +142,7 @@ priv fn App.beat(a: App) -> i64 {
     if a.hidden || !a.seen { return 10_000_000_000 }
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if a.vein.moves() || a.newline.moves() || a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
-    if a.swells_move() { return if a.focused { FRAME * 2 } else { FRAME * 4 } }
+    if a.swells_move() { return a.swell_step().to_i64() }
     // Three marks that go on by a step.
     if a.store.typists(a.open, a.now).len() > 0 && a.focused { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
     if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
@@ -251,10 +251,12 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
         known = handle
         if a.focused && !a.seen || a.tick >= looked + 400_000_000 {
             looked = a.tick
-            let seen = a.focused || a.hidden || handle == 0
+            // A minimised window may still have the focus.
+            let seen = a.hidden || handle == 0
             if !seen { let _ = r.with_window(FAR) { mut win => seen = win.in_sight() } }
             if seen != a.seen {
                 a.seen = seen
+                desk.stamp(if seen { "in sight" } else { "out of sight" })
                 // Without drawing it looks again from time to time.
                 r.set_idle_wait_ms(if seen { ui.app.DEFAULT_IDLE_WAIT_MS } else { 400 })
                 if seen { fresh = true; for (key, w, h) in late { let _ = k.news.try_send(.Av(.Frame { key: key.clone(), w, h })) }; late = [] }
@@ -512,7 +514,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             // Focus can only be moved from inside a turn.
             if a.wants_box || a.wants_field > 0 || a.wishes.len() > 0 { let _ = desk.Native.wake() }
             if a.seen { r.invalidate(FAR) }
-        } else if wet && !a.hidden && a.seen { r.invalidate(FAR) }
+        // While it moves the next beat draws it; only its last step is drawn by itself.
+        } else if wet && !a.hidden && a.seen && !(a.vein.moves() || a.newline.moves() || a.swells_move()) { r.invalidate(FAR) }
         if hid {
             match play.next(a, drawn) {
                 .None => {}

@@ -273,7 +273,7 @@ pub fn draw_forum(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 }
 
 priv fn post(a: App, s: Skin, mut v: ui.View<Msg>, p: Post, c: Channel, y: f32, w: f32) {
-    let k = std.num.min(w, PAGE) - 40.0
+    let k = if s.office { std.num.min(w, PAGE) - 40.0 } else { w - 32.0 }
     tap(mut v, "post", p.channel, std.f32.floor((w - k) * 0.5), y, k, 74.0, ui.Style { radius: 13.0, bg: .Some(s.card), hover_bg: .Some(mix(s.card, s.text, 0.06)) }, .Open { id: p.channel }) { mut v =>
         let u = a.store.user(p.who)
         face(mut v, a, s, "f", 0, u, 16.0, 18.0, AVATAR, AVATAR)
