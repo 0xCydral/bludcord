@@ -4,7 +4,7 @@
     fonts.py FOLDER_WITH_THE_WOFF2_FILES
 
 Needs fonttools and brotli; only for another font or another cut. Every script stays; from all but the one that code is
-set in goes what a terminal draws its lines and boxes with. The condensed ones are for heads in capitals only, which are set wider apart: that is in
+set in goes what a terminal draws its lines and boxes with. The condensed one is for names in capitals only, which are set wider apart: that is in
 the letters themselves, since the toolkit sets every letter as far as its file says."""
 import os
 import sys
@@ -12,7 +12,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "fonts")
-CUTS = {"mono": ("Regular", 0), "strong": ("Bold", 0), "head": ("CondensedBold", 50), "cap": ("CondensedMedium", 70)}
+CUTS = {"mono": ("Regular", 0), "head": ("CondensedBold", 50)}
 LEAVE = [(0x2500, 0x25ff), (0x2800, 0x28ff), (0xe000, 0xf8ff), (0x1fb00, 0x1fbff), (0x2300, 0x23ff), (0x1cc00, 0x1ceff)]
 KEEP = [0x25a0, 0x25a1, 0x25aa, 0x25ab, 0x25b2, 0x25b6, 0x25ba, 0x25bc, 0x25c0, 0x25c6, 0x25cb, 0x25cf, 0x2318, 0x2325]
 

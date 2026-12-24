@@ -21,7 +21,7 @@ pub fn wet_light(nx: f32, ny: f32, nz: f32, base: f32, dark: f32, tight: f32, gl
     let half = ui.clamp01((nx * HALFWAY[0] + ny * HALFWAY[1] + nz * HALFWAY[2]) * l)
     let rim = ui.clamp01((nx * BELOW[0] + ny * BELOW[1] + nz * BELOW[2]) * l)
     let rim2 = rim * rim
-    base * 0.45 + 0.50 * day + 0.30 * rim2 * rim2 - dark + if half > 0.8 { 0.85 * gloss * std.f32.pow(half, tight) } else { 0.0 }
+    base * 0.45 + 0.50 * day + 0.30 * rim2 * rim2 - dark + if half > 1.0 - 4.6 / tight { 0.85 * gloss * std.f32.pow(half, tight) } else { 0.0 }
 }
 
 /// Smooths a field of numbers by about `s` steps each way.

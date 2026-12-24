@@ -6,14 +6,18 @@ What people who use bludcord will notice, newest first.
 
 **A new look for `Blood`**
 
-- Laid out as Discord is, in bone on black with thin lines and square pictures: the messages take the whole middle, categories
-  fold and have a plus where you may add to them, and who is in a voice channel stands under it.
-- Blood is only where it says something. A vein marks the open channel: it runs down to the next one, and dries and gathers anew
-  on the way up. The line over what is new hangs in three drops. In a call it rises under whoever speaks, as high as they are
-  loud, never over a face or a name. **Calm** shows all of it at rest.
-- A call stands over its chat with what you watch large, everybody else in a row under it and square buttons below. Before
+- Laid out as Discord is, in bone on black: the messages take the whole middle, categories fold and have a plus where you may add
+  to them, and who is in a voice channel stands under it.
+- It has depth. The page lies on a dark ground, the people beside it on the page, and light comes from above: buttons and cards
+  stand out, what you write or search in is sunken, and corners are soft.
+- Blood is only where it says something. The open channel lies in a pool: it lets go, runs down to the next one and gathers there.
+  The line over what is new hangs in three drops, counts are beads, and the button that hangs up is one large drop. In a call it
+  rises behind whoever speaks, as high as they are loud. **Calm** shows all of it at rest.
+- What you watch in a call lights the wall behind it.
+- A message in which you are called has a ground of its own.
+- A call stands over its chat with what you watch large, everybody else in a row under it and the buttons below. Before
   anything is watched all have the same room.
-- Channel names, times and counts are set in Open Mono Kinky, what people say in IBM Plex Sans.
+- Everything is set in IBM Plex Sans, as you write it. Only the names of a server and of the open page stand in tall capitals.
 - A shared screen over the whole window has its loudness too, and a menu opened there no longer ends it.
 - The page for signing in is plain, and every other page is drawn in the same hand.
 - Lines and edges are sharp where the display is set to 125 or 150 %.
@@ -28,7 +32,7 @@ What people who use bludcord will notice, newest first.
   channel. Mark one channel, one server or everything as read.
 - Back and forward work everywhere, with the buttons at the thumb or Alt+Left and Alt+Right.
 - Slow mode counts down under the box for writing.
-- A server's banner stands above its channels again, where the window is high enough.
+- A server's banner stands above its channels again, with the name on it; in a low window it is lower.
 
 **Sending**
 

@@ -93,8 +93,14 @@ pub fn Skin.make(s: Skin, m: Make) -> ui.Style {
     let c = s.tone(m)
     let on = if s.dark { s.hi } else { s.text }
     let still = m is .Well | .WellLit | .Panel | .PanelFoot | .Sheet | .Bar | .Card | .Stamp | .Page | .People | .Pit | .Dock
-    ui.Style { radius: c.radius, bg: .Some(c.bg), hover_bg: .Some(if still { c.bg } else { mix(c.bg, on, 0.09) }), pressed_bg: .Some(if still { c.bg } else { mix(c.bg, s.back, 0.25) })
+    ui.Style { radius: c.radius, border_w: if c.ring > 0.0 && c.top is .None { s.hair } else { 0.0 }, border: .Some(s.ring_of(c)), bg: .Some(c.bg), hover_bg: .Some(if still { c.bg } else { mix(c.bg, on, 0.09) }), pressed_bg: .Some(if still { c.bg } else { mix(c.bg, s.back, 0.25) })
         shadow_blur: c.blur, shadow_dy: c.dy, shadow_alpha: if s.dark { shade(c.dark) } else { c.dark * 0.35 } }
+}
+
+/// The light all around it. It is the style's own edge and costs nothing, except where a colour of its own at the top would cover it.
+priv fn Skin.ring_of(s: Skin, c: Tone) -> ui.Color {
+    let ink = if c.tint is .Some(t) { t } else if s.dark { hue(0xffffff) } else { hue(0x2b2840) }
+    ui.Color { a: if c.tint is .Some(_) { c.ring * 0.6 } else if s.dark { light(c.ring).a } else { c.ring * 1.6 }, ..ink }
 }
 
 /// The same of which only the corners at the top or at the foot are round.
@@ -111,7 +117,7 @@ pub fn coat_as(mut v: ui.View<Msg>, s: Skin, m: Make, w: f32, h: f32, radius: f3
     if s.office || w <= 0.0 || h <= 0.0 { return }
     let c = s.tone(m)
     let r = std.num.min(if radius >= 0.0 { radius } else { c.radius }, std.num.min(w, h) * 0.5)
-    sheen_of(mut v, s, c, w, h, .Some(ui.CornerRadii.new(r, r, r, r)))
+    sheen_of(mut v, s, Tone { ring: if c.top is .None { 0.0 } else { c.ring }, ..c }, w, h, .Some(ui.CornerRadii.new(r, r, r, r)))
 }
 
 /// The same for a panel of which only some corners are round: at the top, or at the foot.
@@ -119,13 +125,12 @@ pub fn coat_half(mut v: ui.View<Msg>, s: Skin, m: Make, w: f32, h: f32, top: boo
     if s.office { return }
     let c = s.tone(m)
     let r = c.radius
-    sheen_of(mut v, s, c, w, h, .Some(if top { ui.CornerRadii.new(r, r, 0.0, 0.0) } else { ui.CornerRadii.new(0.0, 0.0, r, r) }))
+    sheen_of(mut v, s, Tone { ring: if c.top is .None { 0.0 } else { c.ring }, ..c }, w, h, .Some(if top { ui.CornerRadii.new(r, r, 0.0, 0.0) } else { ui.CornerRadii.new(0.0, 0.0, r, r) }))
 }
 
 priv fn sheen_of(mut v: ui.View<Msg>, s: Skin, c: Tone, w: f32, h: f32, corners: Option<ui.CornerRadii>) {
     let radii = corners ?? ui.CornerRadii.new(0.0, 0.0, 0.0, 0.0)
     // Over what is light, light alone is not seen: there it is the shade at the foot and around that tells the form.
-    let ink = if c.tint is .Some(t) { t } else if s.dark { hue(0xffffff) } else { hue(0x2b2840) }
     let round = std.num.max(radii.tl, radii.br)
     if c.shade > 0.0 || c.sunk > 0.0 || c.top is .Some(_) {
         let from = if c.top is .Some(t) { t } else if c.sunk > 0.0 { ui.Color { a: if s.dark { shade(c.sunk) } else { c.sunk * 0.10 }, ..hue(0x000000) } } else { ui.Color { a: if s.dark { light(c.shade).a } else { c.shade * 6.0 }, ..hue(0xffffff) } }
@@ -133,7 +138,7 @@ priv fn sheen_of(mut v: ui.View<Msg>, s: Skin, c: Tone, w: f32, h: f32, corners:
         let st = v.style(ui.Style { radii: if c.sunk > 0.0 || c.reach > 0.0 { .Some(ui.CornerRadii.new(radii.tl, radii.tr, 0.0, 0.0)) } else { corners }, gradient: .Some(ui.Gradient { from, to: ui.Color { a: 0.0, ..from }, vertical: true }) })
         v.rect("shade", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: tall }, style: st })
     }
-    if c.ring > 0.0 { edge_of(mut v, "ring", w, h, corners, ui.Color { a: if c.tint is .Some(_) { c.ring * 0.6 } else if s.dark { light(c.ring).a } else { c.ring * 1.6 }, ..ink }) }
+    if c.ring > 0.0 { edge_of(mut v, "ring", w, h, corners, s.ring_of(c)) }
     // The upper edge: as much of the ring as looks up.
     if c.light > 0.0 {
         let band = std.num.max(round * 0.42, 1.0)

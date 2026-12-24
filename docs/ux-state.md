@@ -166,15 +166,21 @@ left off, uploads and favourites.
 - Bars: `App.new_bar()` is what the bar over new messages shows; `a.left_done` puts it away once the first of them was in sight or
   all was marked as read. `App.foot_bar()` tells when the one at the foot stands (`pages/bars.blood`).
 - `Over.Inbox` shows `a.store.inbox`; `App.letters()` is its list, line by line (`over/inbox.blood`).
-- `App.banner_h()` is the room of the open server's banner, 0 in Teams, without one, or in a window lower than 620.
+- `App.banner_h()` is how high what stands above the list is: 124 with a server's banner, 84 in a window lower than 780, 52 in one
+  lower than 620 and without a banner, 0 in Teams.
 
 - Files: `App.files_room()` is what cards and lines for uploads take above the text; `App.going()` are the uploads with a line, after
   0.7 s or when they failed; `a.cards_at` is the first card shown (`pages/files.blood`). `Duty.File { n }` is the form of one.
 - Dragging inside the window: `a.carry: Option<Carry>` and `Msg.Carry(CarryDo)` (`pages/carry.blood`). `App.carry_hear` turns the
   mouse into it; without a pull `Drop` is the click it would have been. `rearranged` is the pure order of the rail.
 - `a.only_stars` shows only the favourite GIFs; `App.star_emoji`, `App.star_gifs` list them (`over/stars.blood`).
-- Surfaces: ground, corner, edge and shadow come from `look/surface.blood` (`Skin.row`, `card_on`, `bar`, `float`, `held`, `ghost`,
-  `on_picture`, `step`, `keycap`) beside `sheet_style`, `well`, `knob` and `word_button`. Pages do not write their own.
+- Surfaces: ground, corner, edge and shadow come from `look/surface.blood`. A page says what something is made of (`Make`): `s.make(m)`
+  is the style, `coat(v, s, m, w, h)` the light on it, first in the group; `slab` and `press` do both. `glass` is the lit edge over a
+  picture. Pages do not write their own. The page stands `App.lip()` from the edges and is `App.page_h()` high, what is beside the messages
+  at `App.beside_x()`, `beside_w()` wide.
+- What is wet is painted once for each look and scale: `a.wets` (the button that hangs up, beads, the light around who speaks, the way
+  home; `blood/wet.blood`) and `a.vein` (the pool under the open channel). `a.glow` is the light of the stream on the wall of a call,
+  taken from its picture at most every half second, not with Calm (`App.glow_due`, `take_glow` in `pages/wall.blood`).
 
 ## Trying it by script
 

@@ -202,6 +202,8 @@ pub fn Gem.paint_tide(g: Gem, t: Tide, w: u64, h: u64, mut out: Sheen) {
     let k = g.k
     let depth: f32 = 9.0
     let tall = h.to_f32() / k
+    // Deep down the skin is flat, and only how far below its top a place is counts.
+    let flat: Vec<u64> = [g.ink(wet_light(0.0, 0.0, 0.75, 0.40, 0.10 * ramp_up(0.0, tall, y.to_f32() / k), 60.0, 1.0)) for y in 0..h + 2]
     for x in 0..w {
         let at = (x.to_f32() + 0.5) / k
         let high = t.at(at)
@@ -213,6 +215,13 @@ pub fn Gem.paint_tide(g: Gem, t: Tide, w: u64, h: u64, mut out: Sheen) {
             out.rgba[o + 3] = (cover * 255.0 + 0.5).to_u8()
             if cover <= 0.0 { continue }
             let inside = std.num.max(below * 0.96, 0.0)
+            if inside > 20.0 {
+                let ink = flat[y]
+                out.rgba[o] = (g.inks[ink] + 0.5).to_u8()
+                out.rgba[o + 1] = (g.inks[ink + 1] + 0.5).to_u8()
+                out.rgba[o + 2] = (g.inks[ink + 2] + 0.5).to_u8()
+                continue
+            }
             // The skin rises from the edge and is soon flat; the softness of it takes the edge off the first steps.
             let lean = std.f32.exp(0.0 - inside / (depth * 0.6)) / 0.6 * ramp_up(-2.0, 3.4, inside)
             let ink = g.ink(wet_light(0.0 - lean * slope * 0.96, 0.0 - lean * 0.96, 0.75, 0.40, 0.10 * ramp_up(0.0, tall, tall - high + below), 60.0, 1.0))
