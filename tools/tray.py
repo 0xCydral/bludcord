@@ -502,6 +502,13 @@ def main():
             r.stop()
         server.kill()
         server.wait()
+        # In a virtual environment what was started is a launcher, and the server behind it writes for a moment longer.
+        for _ in range(30):
+            try:
+                work.cleanup()
+                break
+            except OSError:
+                time.sleep(0.1)
     print(f"{len(failed)} wrong, {len(skipped)} skipped; pictures in {shots}")
     sys.exit(1 if failed else 0)
 
