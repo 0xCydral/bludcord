@@ -389,6 +389,12 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, tal
         }
         tap(mut v, "large", 0, x, 6.0, 34.0, 34.0, film_button(), .Lens(.Wide { user: t.user, screen })) { mut v => icon(mut v, "i", 0, .Expand, 8.0, 8.0, 18.0, bone) }
         if on(mut v, "large", 0) { tip(mut v, s, "The whole window", std.num.max(t.w - 72.0, 72.0), 46.0) }
+        if screen && !me {
+            let user = t.user
+            let quiet = a.prefs.ears.shown.get_cloned(user) == .Some(0)
+            put_in(mut v, "loudness", 0, x - 38.0, 6.0, 34.0, 34.0, ui.Style { cursor: .Some(.Pointer), ..film_button() }, { move ev => match ev.kind { .Down { .. } => ui.Reply<Msg>.Send(.MenuAt { what: .Loud(user), x: ev.rect.x, y: ev.rect.y + 40.0 - a.barred }), _ => .Pass } }) { mut v => icon(mut v, "i", 0, if quiet { .DeafOff } else { .Speaker }, 8.0, 8.0, 18.0, bone) }
+            if on(mut v, "loudness", 0) { tip(mut v, s, "How loud this screen is", std.num.max(t.w - 110.0, 96.0), 46.0) }
+        }
     }
 }
 

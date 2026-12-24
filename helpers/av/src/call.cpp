@@ -35,10 +35,12 @@ struct Server {
 // The voices of one call, as one thing to be heard.
 class Voices : public Source {
   public:
+    // What somebody shows has a loudness of its own beside that of their voice.
+    explicit Voices(bool stream) : stream_(stream) {}
     bool mix(float* out, int frames, bool deaf) override
     {
         std::lock_guard lock(m_);
-        for (auto& [user, v] : voices_) v->mix(out, frames, deaf ? 0 : sound::volume(user));
+        for (auto& [user, v] : voices_) v->mix(out, frames, deaf ? 0 : sound::volume(user, stream_));
         return true;
     }
     void packet(const std::string& user, uint16_t seq, uint32_t time, const uint8_t* p, size_t n, int64_t now)
@@ -61,6 +63,7 @@ class Voices : public Source {
 
   private:
     std::mutex m_;
+    const bool stream_;
     std::map<std::string, std::unique_ptr<Voice>> voices_;
 };
 
@@ -122,7 +125,7 @@ std::string words(int code)
 class Call : public Talker, public std::enable_shared_from_this<Call> {
   public:
     Call(std::string id, bool stream, bool own, Server s)
-      : id_(std::move(id)), stream_(stream), own_(own), server_(std::move(s)), voices_(std::make_shared<Voices>())
+      : id_(std::move(id)), stream_(stream), own_(own), server_(std::move(s)), voices_(std::make_shared<Voices>(stream))
     {
         out_.kept.resize(kKept);
     }

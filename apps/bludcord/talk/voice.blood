@@ -69,6 +69,8 @@ pub struct Ears {
     pub deaf: bool = false
     /// Those who are louder or quieter than they would be, in percent.
     pub loud: Map<u64, u64> = Map.new()
+    /// The same for the sound of the screens they show.
+    pub shown: Map<u64, u64> = Map.new()
 }
 
 pub struct Devices { pub inputs: Vec<Choice> = [], pub outputs: Vec<Choice> = [], pub cameras: Vec<Choice> = [] }
@@ -197,6 +199,7 @@ priv fn App.av_gear(mut a: App) {
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
     ]
     e.loud.for_each { user, to => lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") }
+    e.shown.for_each { user, to => lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"stream\":true,\"to\":$to}") }
     for l in lines { a.wish(.Av(l.clone())) }
 }
 
@@ -493,10 +496,21 @@ priv fn App.told_ears(mut a: App, off: bool) {
     a.tell_place(a.call.guild, a.call.channel)
 }
 
-pub fn App.set_loud(mut a: App, user: u64, to: u64) {
-    if to == 100 { let _ = a.prefs.ears.loud.remove(user) } else { a.prefs.ears.loud.insert(user, to) }
+/// `show` is the sound of the screen they show, otherwise their voice.
+pub fn App.set_loud(mut a: App, user: u64, show: bool, to: u64) {
+    if show {
+        if to == 100 { let _ = a.prefs.ears.shown.remove(user) } else { a.prefs.ears.shown.insert(user, to) }
+    } else {
+        if to == 100 { let _ = a.prefs.ears.loud.remove(user) } else { a.prefs.ears.loud.insert(user, to) }
+    }
     a.wish(.Save)
-    if a.helper.runs() { a.av("volume", "\"user\":\"$user\",\"to\":$to") }
+    if a.helper.runs() { a.av("volume", "\"user\":\"$user\",\"stream\":$show,\"to\":$to") }
+}
+
+/// How loud someone's voice or screen can be made, with what it is now.
+pub fn App.loud_items(a: App, user: u64, show: bool) -> Vec<Item> {
+    let now = (if show { a.prefs.ears.shown.get_cloned(user) } else { a.prefs.ears.loud.get_cloned(user) }) ?? 100
+    [Item { label: if x == 0 { "Not at all" } else { "$x %" }, icon: if x == now { .Check } else { .Speaker }, deed: .Loud { user, show, to: x } } for x in LOUDER]
 }
 
 // ---- what the helper says ----
@@ -727,8 +741,8 @@ pub fn App.voice_rule(a: App, id: u64) -> Vec<Item> {
     let .Some(v) = a.store.voices.get_view(id) else { return out }
     let mine = id == a.store.me.id
     if !mine && a.in_call(v.channel) {
-        let now = a.prefs.ears.loud.get_cloned(id) ?? 100
-        out.push(Item { label: "How loud", icon: .Speaker, deed: .More([Item { label: if x == 0 { "Not at all" } else { "$x %" }, icon: if x == now { .Check } else { .Speaker }, deed: .Loud { user: id, to: x } } for x in LOUDER]) })
+        out.push(Item { label: "How loud their voice is", icon: .Speaker, deed: .More(a.loud_items(id, false)) })
+        if a.share_of(id) is .Some(_) { out.push(Item { label: "How loud their screen is", icon: .Screen, deed: .More(a.loud_items(id, true)) }) }
     }
     let g = v.guild
     if g == 0 { return out }

@@ -26,7 +26,7 @@ Input input;
 std::string out_device;
 float out_gain = 1;
 bool mute = false, deaf = false, talk = false;
-std::map<std::string, float> volumes;
+std::map<std::pair<std::string, bool>, float> volumes;
 std::atomic<int> loss{5};
 std::atomic<int64_t> latency{60000};
 std::atomic<bool> rendering{false};
@@ -480,17 +480,17 @@ void set_talk(bool on)
     talk = on;
 }
 
-void set_volume(const std::string& user, double percent)
+void set_volume(const std::string& user, bool stream, double percent)
 {
     std::lock_guard lock(m);
-    if (percent == 100) volumes.erase(user);
-    else if (volumes.size() < 10000) volumes[user] = slider(std::clamp(percent, 0.0, 200.0));
+    if (percent == 100) volumes.erase({user, stream});
+    else if (volumes.size() < 10000) volumes[{user, stream}] = slider(std::clamp(percent, 0.0, 200.0));
 }
 
-float volume(const std::string& user)
+float volume(const std::string& user, bool stream)
 {
     std::lock_guard lock(m);
-    auto it = volumes.find(user);
+    auto it = volumes.find({user, stream});
     return it == volumes.end() ? 1 : it->second;
 }
 

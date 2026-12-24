@@ -1401,6 +1401,7 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
             all.push(Item { label: "Make a server", icon: .Plus, deed: .Fill(.NewServer) })
             all.push(Item { label: "Join with an invitation", icon: .Join, deed: .Fill(.Join) })
         }
+        .Loud(id) => all = a.loud_items(id, true)
         .Guild(id) => {
             all.push(Item { label: "Mark as read", icon: .Check, deed: .ReadGuild { guild: id } })
             for q in a.quiet_items(id, 0) { all.push(q.clone()) }
@@ -1600,7 +1601,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         .Invited { code } => { if a.form.entries.len() > 0 { a.form.entries[0].text = code.clone() }; a.submit() }
         .Dismiss { id } => a.store.forget(here, [id])
         .InCall(what) => a.call_do(what)
-        .Loud { user, to } => a.set_loud(user, to)
+        .Loud { user, show, to } => a.set_loud(user, show, to)
         .Record { channel } => a.start_record(channel)
         .SignOut => a.sign_out(true)
     }

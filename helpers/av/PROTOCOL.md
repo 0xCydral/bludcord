@@ -16,7 +16,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `call` | `id`, `kind` (`voice`/`stream`), `endpoint`, `server`, `channel`, `user`, `session`, `token`, `group`, `own` | Joins. `id` is ours to choose. `group` is the number of the encryption group (the channel, or for a stream its `rtc_server_id` less one). `own` is true for the user's own stream. `endpoint` may carry `ws://` in tests; otherwise it is a host for `wss://`. The same `id` again moves the call to the new server. |
 | `hang` | `id` | Leaves. |
 | `mute` / `deaf` | `on` | The microphone / everything heard. |
-| `volume` | `user`, `to` | 0 to 200 percent, for one person. |
+| `volume` | `user`, `stream`, `to` | 0 to 200 percent, for one person: their voice, or with `stream` true the sound of the screen they show. |
 | `input` | `device`, `gain`, `gate`, `clean`, `echo`, `hold` | `device` is "" for the system's own; `gain` and `gate` 0–100 (`gate` 0: automatic); `clean` and `echo` switch noise and echo removal; `hold` true: only while `talk` is on. |
 | `output` | `device`, `gain` | |
 | `talk` | `on` | For `hold`. |

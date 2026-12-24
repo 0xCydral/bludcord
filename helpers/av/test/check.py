@@ -288,11 +288,28 @@ def plain_call(modes):
     return s, a, b, full
 
 @test
+def stream_loudness():
+    """What somebody shows is as loud as it was set, whatever their voice is set to."""
+    s = server(dave=0)
+    a, b = person("1"), person("2", "tone:1000")
+    join(a, s, kind="stream", id="s2"); join(b, s)
+    full = hears(a, 1000)
+    a.do("volume", user="2", to=0); time.sleep(0.3)
+    near(hears(a, 1000) / full, 1, 0.1, "what they show went with the voice")
+    a.do("volume", user="2", stream=True, to=50); time.sleep(0.3)
+    near(hears(a, 1000) / full, 0.25, 0.05, "volume")
+    a.do("volume", user="2", stream=True, to=0); time.sleep(0.3); hears(a)
+    a.close(); b.close()
+
+@test
 def call_plain():
     s, a, b, full = plain_call(["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"])
     a.do("volume", user="2", to=50); time.sleep(0.3)
     near(hears(a, 1000) / full, 0.25, 0.05, "volume")
     a.do("volume", user="2", to=100)
+    a.do("volume", user="2", stream=True, to=0); time.sleep(0.3)
+    near(hears(a, 1000) / full, 1, 0.1, "the voice went with what they show")
+    a.do("volume", user="2", stream=True, to=100)
     b.mark(); a.mark(); a.do("mute", on=True)
     time.sleep(0.4); hears(b)
     ok([e["is"] for e in b.all(on="talk", user="1")] == [False], "no word of the end")

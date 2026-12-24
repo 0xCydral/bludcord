@@ -48,8 +48,9 @@ void set_output(const std::string& device, double gain);
 void set_mute(bool on);
 void set_deaf(bool on);
 void set_talk(bool on);
-void set_volume(const std::string& user, double percent);
-float volume(const std::string& user);
+// Of someone's voice, or of the sound of what they show.
+void set_volume(const std::string& user, bool stream, double percent);
+float volume(const std::string& user, bool stream);
 void set_loss(int percent);  // how much of what we send gets lost, for Opus's own repair
 
 void record(const std::string& path);

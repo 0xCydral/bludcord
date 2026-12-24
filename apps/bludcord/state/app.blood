@@ -130,8 +130,8 @@ pub enum Deed {
     /// Puts a message away that only the user can see.
     Dismiss { id: u64 }
     InCall(CallDo)
-    /// How loud someone is, in percent.
-    Loud { user: u64, to: u64 }
+    /// How loud someone's voice is, or the screen they show, in percent.
+    Loud { user: u64, show: bool, to: u64 }
     /// Starts a voice message.
     Record { channel: u64 }
 }
@@ -262,7 +262,8 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add }
+/// What a menu is about. `Loud`: the sound of the screen someone shows.
+pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add, Loud(u64) }
 
 /// Where a channel's list stands: at the newest message, or with the top of one message at a
 /// height, so nothing jumps when others are loaded above or grow.

@@ -41,7 +41,7 @@ static void command(const Json& c)
     else if (what == "hang") calls::hang(id);
     else if (what == "mute") sound::set_mute(on);
     else if (what == "deaf") sound::set_deaf(on);
-    else if (what == "volume") sound::set_volume(c.str("user"), c.num("to", 100));
+    else if (what == "volume") sound::set_volume(c.str("user"), c.flag("stream"), c.num("to", 100));
     else if (what == "input") {
         sound::Input i;
         i.device = c.str("device");

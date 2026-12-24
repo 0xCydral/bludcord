@@ -81,7 +81,7 @@ class Run:
         self.name, self.checks = name, []
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "share") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "loudness", "share") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "bludcord"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -555,6 +555,55 @@ def zoom():
     return r
 
 
+def loudness():
+    """The sound of a watched screen is set with the speaker on it, and the voice beside it stays as it was."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        # She shows it for as long as somebody looks.
+        until(lambda: r.p.poll() is not None, 40)
+
+    r = Run("loudness", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 180
+        wait 200
+        pick Join the call
+        wait 2500
+        click 884 181
+        wait 3500
+        click 740 99
+        wait 500
+        shot 1.png
+        pick 25 %
+        wait 500
+        right 160 210
+        wait 500
+        shot 2.png
+        pick How loud their screen
+        wait 500
+        shot 3.png
+        key esc
+        wait 700
+    """, told).go(during)
+    kept = json.load(open(os.path.join(r.home, "config", "bludcord", "prefs.json")))["ears"]
+    r.check("the screen has a loudness of its own", kept.get("shown") == {ANA: 25} and kept.get("loud") == {}, (kept.get("shown"), kept.get("loud")))
+    return r
+
+
 def ring():
     """Someone calls; the call is taken from its card."""
     def told(r, op, d):
@@ -628,7 +677,7 @@ def media():
     """, media=av.MEDIA).go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "share": share_screen, "ring": ring, "media": media}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "loudness": loudness, "share": share_screen, "ring": ring, "media": media}
 
 if __name__ == "__main__":
     av.FOLDER = work.name

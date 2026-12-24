@@ -192,6 +192,19 @@ test "a sound someone plays is heard as loud as they are set" {
     assert l.len() == 1 && l[0].contains("/soundboard-sounds/7") && l[0].contains("\"gain\":40")
 }
 
+test "a voice and the screen beside it are as loud as each was set" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.set_loud(2, false, 50)
+    a.set_loud(2, true, 0)
+    assert a.prefs.ears.loud.get_cloned(2) == .Some(50) && a.prefs.ears.shown.get_cloned(2) == .Some(0)
+    let l = av_lines(a, "volume")
+    assert l.len() == 2 && l[0].contains("\"stream\":false,\"to\":50") && l[1].contains("\"stream\":true,\"to\":0")
+    a.set_loud(2, false, 100)
+    assert a.prefs.ears.loud.get_cloned(2) is .None && a.prefs.ears.shown.get_cloned(2) == .Some(0)
+}
+
 test "what the helper says" {
     assert av_news("{\"on\":\"talk\",\"id\":\"voice\",\"user\":\"12\",\"is\":true}") is .Some(.Talk { user: 12, is: true })
     assert av_news("{\"on\":\"frame\",\"key\":\"play:t1\",\"w\":320,\"h\":180}") is .Some(.Frame { w: 320, h: 180, .. })
@@ -216,9 +229,10 @@ test "the choice of devices survives a round trip" {
     let p = Prefs {}
     p.ears = Ears { input: "a \"mic\"", camera: "/dev/video0", in_gain: 70, gate: 12, clean: false, muted: true }
     p.ears.loud.insert(42, 150)
+    p.ears.shown.insert(42, 25)
     let q = prefs_of(prefs_json(p)).ears
     assert q.input == "a \"mic\"" && q.camera == "/dev/video0" && q.in_gain == 70 && q.out_gain == 100 && q.gate == 12 && !q.clean && q.echo && q.muted && !q.deaf
-    assert q.loud.get_cloned(42) == .Some(150)
+    assert q.loud.get_cloned(42) == .Some(150) && q.shown.get_cloned(42) == .Some(25)
     // Settings that name no loudness do not make one silent.
     assert prefs_of("{\"ears\":{\"input\":\"x\"}}").ears.in_gain == 100
 }
