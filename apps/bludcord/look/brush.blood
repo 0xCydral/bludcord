@@ -149,6 +149,8 @@ pub fn say(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, h: f32, p: Pe
 
 pub fn plate(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: ui.Color) {
     if w <= 0.0 || h <= 0.0 { return }
+    let w = if w == 1.0 { v.hair } else { w }
+    let h = if h == 1.0 { v.hair } else { h }
     let radius = if v.look == OFFICE { std.num.min(radius, std.num.min(w, h) * 0.5) } else { 0.0 }
     if v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius }) { return }
     let hold = v.open_stack_at("plate", spot_key(x, y), ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
@@ -230,9 +232,10 @@ pub fn sign_word(mut v: ui.View<Msg>, word: str, right: f32, mid: f32, ink: ui.C
 /// A box of thin lines, with nothing in it.
 pub fn outline(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
     plate(mut v, x, y, w, 1.0, 0.0, ink)
-    plate(mut v, x, y + h - 1.0, w, 1.0, 0.0, ink)
-    plate(mut v, x, y + 1.0, 1.0, h - 2.0, 0.0, ink)
-    plate(mut v, x + w - 1.0, y + 1.0, 1.0, h - 2.0, 0.0, ink)
+    let k = v.hair
+    plate(mut v, x, y + h - k, w, 1.0, 0.0, ink)
+    plate(mut v, x, y + k, 1.0, h - k * 2.0, 0.0, ink)
+    plate(mut v, x + w - k, y + k, 1.0, h - k * 2.0, 0.0, ink)
 }
 
 /// The same in dashes: a place that is still empty.

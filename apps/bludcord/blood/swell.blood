@@ -102,7 +102,7 @@ pub fn App.swells_move(a: App) -> bool { if a.prefs.calm { return false }; a.swe
 pub fn draw_swell(a: App, mut v: ui.View<Msg>, user: u64, w: f32, h: f32, base_y: f32) {
     for s in a.swells {
         if s.user != user || s.level <= 0.0 || s.w != w || s.h != h { continue }
-        lay_sheen(mut v, a, "swell", 0, s.on, 0.0, a.gem.on_pixel(base_y + h) - base_y - s.on.h.to_f32() / a.gem.k)
+        lay_sheen(mut v, a, "swell", 0, s.on, 0.0, std.f32.floor((base_y + h) * a.gem.k + 0.99) / a.gem.k - base_y - s.on.h.to_f32() / a.gem.k)
     }
 }
 

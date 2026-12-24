@@ -487,6 +487,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             }
         }
         if drops >= TRIM_DROPS && trim_at == 0 { trim_at = a.tick + TRIM_AFTER; drops = 0 }
+        // The rounded things of Teams stay as they are where a point is a pixel.
+        let fine = if a.office() && a.scale == std.f32.floor(a.scale) { 0.0 } else { a.scale }
+        let _ = r.with_window(FAR) { mut win => win.set_pixels(fine) }
         if fresh && !a.hidden {
             provide { Meter.Host(handle, a.look_no()) } { a.arrange() }
             if stirs || a.pet.here && a.scale != dropped {

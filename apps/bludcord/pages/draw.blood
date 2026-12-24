@@ -4,6 +4,8 @@ namespace bludcord
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let s = skin_of(a.prefs.skin)
     v.look = a.look_no()
+    let fine = std.num.max(a.scale, 1.0)
+    v.hair = std.f32.floor(fine + 0.01) / fine
     if a.barred > 0.0 { draw_office_bar(a, s, mut v) }
     v.stack("all", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h + a.barred }, pad: ui.Insets { top: a.barred } }) { mut v =>
         // Under the bar the ground is laid with it.

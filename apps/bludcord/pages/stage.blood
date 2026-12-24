@@ -147,7 +147,20 @@ pub fn App.arrange_stage(mut a: App, room: f32, whole: f32) {
         a.seat_down(still, x, OUTSIDE, wide, most, false)
         return
     }
-    if !a.office() { a.arrange_wall(films, still, room, whole); return }
+    if !a.office() {
+        a.arrange_wall(films, still, room, whole)
+        // On whole pixels, so that what lies on the floor of a place reaches down to it.
+        let k = std.num.max(a.scale, 1.0)
+        for t in mut a.tiles {
+            let x = std.f32.floor(t.x * k + 0.5) / k
+            let y = std.f32.floor(t.y * k + 0.5) / k
+            t.w = std.f32.floor((t.x + t.w) * k + 0.5) / k - x
+            t.h = std.f32.floor((t.y + t.h) * k + 0.5) / k - y
+            t.x = x
+            t.y = y
+        }
+        return
+    }
     let wide = a.log_w - 32.0
     let most = room - 90.0
     a.stage_h = if a.stage_big { whole } else if n == 0 { STRIP } else { std.num.min(std.num.clamp(room * if films.len() > 0 { 0.52 } else { 0.42 }, 200.0, if films.len() > 0 { 520.0 } else { 380.0 }), most) }

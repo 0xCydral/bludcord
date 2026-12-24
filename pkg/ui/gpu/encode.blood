@@ -375,6 +375,25 @@ priv fn clip_slot_band_vec(cix: u32, band: u32) -> simd<f32, 4> {
     std.simd.f32x4.from_array([std.f32.from_bits(cix), std.f32.from_bits(band & ui.engine.MAX_DRAW_BAND), 0.0, 0.0])
 }
 
+/// Puts the edges of every box with sharp corners on whole pixels, `k` of them a point, so that it is crisp and a line is as
+/// thick wherever it stands. None gets lost by it.
+@budget(max_heap_allocs: 0)
+pub fn FrameBuffers.put_on_pixels(mut fb: ui.engine.FrameBuffers, k: f32) {
+    if !(k > 0.0) { return }
+    for i in 0..fb.quads.len() {
+        let q = fb.quads[i]
+        if q.kind != ui.engine.QUAD_RECT { continue }
+        let c = std.simd.f16x4.to_array(q.radii)
+        if c[0u64].to_f32() + c[1u64].to_f32() + c[2u64].to_f32() + c[3u64].to_f32() > 0.0 { continue }
+        let r = std.simd.f32x4.to_array(q.rect)
+        let x = std.f32.floor(r[0u64] * k + 0.5)
+        let y = std.f32.floor(r[1u64] * k + 0.5)
+        let w = std.num.max(std.f32.floor((r[0u64] + r[2u64]) * k + 0.5) - x, 1.0)
+        let h = std.num.max(std.f32.floor((r[1u64] + r[3u64]) * k + 0.5) - y, 1.0)
+        fb.quads[i] = ui.engine.QuadInst { rect: std.simd.f32x4.from_array([x / k, y / k, w / k, h / k]), ..q }
+    }
+}
+
 @budget(max_heap_allocs: 0)
 fn apply_quad_clip(q: ui.engine.QuadInst, clip: ui.Rect, radii: [f32; 4], mut fb: FrameBuffers) -> ui.engine.QuadInst {
     if !ui.has_clip_radii(radii) || !(clip.w > 0.0 && clip.h > 0.0) { return q }
