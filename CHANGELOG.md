@@ -6,6 +6,7 @@ What people who use bludcord will notice, newest first.
 
 - Older messages show what people are called in the server, and their colour there. 0.2.0 was meant to do that, but did so only
   for what was written while it ran.
+- The card of a person opens beside the face or name that was clicked, no longer always at the same height.
 
 ## 0.2.0
 

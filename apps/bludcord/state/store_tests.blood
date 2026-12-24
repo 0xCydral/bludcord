@@ -216,3 +216,13 @@ test "one's own nickname, changed while the messages are on show, stands beside 
         assert called_beside(a, 5001) == "Sev"
     }
 }
+
+test "the card of someone stands beside them, and on the other side where there is no room" {
+    let a = App { w: 1240.0, h: 800.0 }
+    assert a.card_x(300.0, 400.0) == 408.0
+    assert a.card_x(1008.0, 1240.0) == 694.0
+    // From a menu it comes where the menu was.
+    a.over = .Menu { x: 500.0, y: 700.0, items: [] }
+    a.deed(.Card { user: 7 })
+    assert match a.over { .Card { user, x, y } => user == 7 && x == 500.0 && y == 700.0, _ => false }
+}
