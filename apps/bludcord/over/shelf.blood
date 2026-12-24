@@ -301,7 +301,7 @@ priv fn App.people_slips(a: App, g: u64, role: u64) -> Vec<Slip> {
         let shown = a.store.name_in(g, id)
         let u = a.store.user(id)
         let joined = if a.store.member(g, id) is .Some(m) { m.joined } else { 0 }
-        all.push((std.text.lower(shown), Slip { label: shown, note: u.name.clone(), at: joined, user: id, color: a.store.color_in(g, id), deed: .Some(.Card { user: id }), more: a.rule_items(g, id) }))
+        all.push((std.text.lower(shown), Slip { label: shown, note: a.account(u.name), at: joined, user: id, color: a.store.color_in(g, id), deed: .Some(.Card { user: id }), more: a.rule_items(g, id) }))
     }
     all.sort_by_key { p => p.0.clone() }
     [p.1.clone() for p in all]
@@ -419,7 +419,7 @@ priv fn App.shared_slips(a: App, user: u64) -> Vec<Slip> {
     if p.guilds.len() > 0 { out.push(Slip { head: true, label: "Servers" }) }
     for (g, nick) in p.guilds { out.push(Slip { label: a.store.guild_name(g), note: nick.clone(), icon: .Home, pic: if a.store.guilds.get_view(g) is .Some(k) { if k.icon != "" { Option<Pic>.Some(server_pic(a, g, k.icon)) } else { .None } } else { .None }, deed: .Some(.Go { guild: g }) }) }
     if p.friends.len() > 0 { out.push(Slip { head: true, label: "Friends" }) }
-    for f in p.friends { out.push(Slip { label: a.store.name_in(0, f), note: a.store.user(f).name.clone(), user: f, deed: .Some(.Card { user: f }) }) }
+    for f in p.friends { out.push(Slip { label: a.store.name_in(0, f), note: a.account(a.store.user(f).name), user: f, deed: .Some(.Card { user: f }) }) }
     out
 }
 
@@ -446,7 +446,7 @@ priv fn App.friend_slips(a: App, but: Vec<u64>) -> Vec<Slip> {
     let all: Vec<(str, u64)> = []
     a.store.bonds.for_each { id, b => if b is .Friend && !but.contains(id) { all.push((std.text.lower(a.store.name_in(0, id)), id)) } }
     all.sort_by_key { p => (p.0.clone(), p.1) }
-    [Slip { label: a.store.name_in(0, p.1), note: a.store.user(p.1).name.clone(), user: p.1, value: "${p.1}" } for p in all]
+    [Slip { label: a.store.name_in(0, p.1), note: a.account(a.store.user(p.1).name), user: p.1, value: "${p.1}" } for p in all]
 }
 
 priv fn App.give_slips(a: App, g: u64, user: u64) -> Vec<Slip> {

@@ -406,7 +406,7 @@ pub fn App.call_news(mut a: App, e: Event) {
             a.ringing.push((channel, a.now))
             if a.store.status == "dnd" { return }
             a.av("chime", "\"what\":\"ring\"")
-            if !a.focused && a.prefs.notify { a.wish(.Notify { title: a.store.title(channel), body: "is calling" }) }
+            if !a.focused && a.prefs.notify { let (title, body) = a.told_plainly(a.store.title(channel), "is calling"); a.wish(.Notify { title, body }) }
         }
         .Stream { key, server, channel, .. } => {
             for i in 0..a.shares.len() { if a.shares[i].key == key { a.shares[i].server = server; a.shares[i].channel = channel } }

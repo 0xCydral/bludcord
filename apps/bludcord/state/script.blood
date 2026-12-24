@@ -19,6 +19,8 @@ priv fn App.try_out(mut a: App, what: str) {
             a.uploads.insert(id, Upload { id, channel: a.open, files: ups, total: 34_000_000, sent: 12_400_000, state: .Sending })
             if what == "failed" { a.unsent.insert(id, Outgoing { channel: a.open, wire: "" }); a.upload_failed(id, "the line broke off") }
         }
+        "filming" => a.filmed_by(!a.filmed)
+        "newer" => a.newer_came("v0.2.0")
         "over" => a.made_up_drag = !a.made_up_drag
         "star" => for i in 0..a.shelf.rows.len() { if gif_of(a.shelf.rows[i]) is .Some(g) { a.star_gif(g); if i > 2 { return } } }
         _ => {}

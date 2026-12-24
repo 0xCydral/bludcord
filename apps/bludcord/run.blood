@@ -49,7 +49,7 @@ pub fn tray_wanted(demo: bool, script: str) -> bool needs { std.sys.Env } {
 
 pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std.sys.Stdio,
     ui.WindowHost, ui.FileDrops, std.tasks.Tasks, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots,
-    http.HostLookup, http.Client, desk.Desk, desk.Native,
+    http.HostLookup, http.Client, desk.Desk, desk.Native, Runs,
 } {
     if tray_wanted(demo, script) && !desk.one_start() { return 0 }
     let orders = std.sync.Channel.unbounded<Order>()
@@ -301,6 +301,13 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 break
             }
         }
+        if known != 0 && a.out_w > 0.0 && a.size_now() != a.sized {
+            a.sized = a.size_now()
+            let _ = r.with_window(FAR) { mut win => let _ = win.set_ui_scale(a.sized * 10) }
+            fresh = true
+        }
+        if a.film_due() { let _ = k.chores.try_send(.Films) }
+        if a.newer_due() { let _ = k.chores.try_send(.Newest) }
         let shape = r.pointer_shape(FAR)
         let _ = r.with_window(FAR) { mut win => let _ = win.set_cursor(shape) }
         // Its shape is only known when what was done has been drawn: one more turn for that.
@@ -457,6 +464,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 }
                 .Note { text, bad } => a.hear(.Note { text, bad })
                 .Renewed { old, new } => a.hear(.Renewed { old, new })
+                .Films(on) => a.hear(.Films(on))
+                .Newest(tag) => a.hear(.Newest(tag))
             }
         }
         if left == 0 { let _ = desk.Native.wake() }
@@ -751,7 +760,9 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
         "key" => {
             let mods: u32 = 0
             let code: i32 = 0
+            if w[1].ends_with("++") { code = 43 }
             for k in w[1].split("+") {
+                if k == "" { continue }
                 match k {
                     "ctrl" => mods = mods | 1, "shift" => mods = mods | 2, "alt" => mods = mods | 4
                     "enter" => code = 13, "esc" => code = 27, "space" => code = 32, "tab" => code = 9, "back" => code = 127
@@ -782,7 +793,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
             let left = a.form_left()
             if a.over is .Settings {
                 let n: f32 = 0.0
-                for (page, _, label) in PAGES { if page.fits(a.store.bot) { if label.starts_with(name) && a.page != page { return .Some((a.set_at().0 + 80.0, a.set_at().1 + SET_TOP + n * LEAF_H + 18.0)) }; n += 1.0 } }
+                for (page, _, label) in PAGES { if page.fits(a.store.bot) { if label.starts_with(name) && a.page != page { return .Some((a.set_at().0 + 80.0, a.set_at().1 + SET_TOP + (n + 0.5) * a.leaf_h())) }; n += 1.0 } }
             }
             let foot = a.form_top() + a.form_room() + 33.0
             if f.yes == name { return .Some((left + FORM_W - 80.0, foot)) }

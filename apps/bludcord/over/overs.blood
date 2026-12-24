@@ -201,7 +201,7 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
         draw_tag(a, s, mut v, u.tag, after, cy, 27.0)
         let c = a.store.color_in(g, user)
         tell_line(mut v, a, name, 18.0, cy, 296.0, 27.0, Pen { size: 19.0, face: ui.FACE_BOLD, color: if c != 0 { s.named(c) } else { s.text } })
-        let called = cut(mut v, "${u.name}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 13.5, 0, 296.0)
+        let called = cut(mut v, "${a.account(u.name)}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 13.5, 0, 296.0)
         tell_line(mut v, a, called, 18.0, cy + 26.0, 296.0, 18.0, Pen { size: 13.5, color: s.dim })
         say(mut v, "since ${date_of(made_at(user), a.zone)}", 18.0, cy + 45.0, 270.0, 17.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint })
         cy += 72.0

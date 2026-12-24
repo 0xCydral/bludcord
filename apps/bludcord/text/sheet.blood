@@ -96,7 +96,7 @@ pub fn lay_message(s: Store, g: Scene, mut c: Widths, m: Message, width: f32, to
     let said = g.cast is .Bubbles
     let right = if said { std.num.min(width - said_edge(width), left + 860.0) } else { width - if g.cast is .Beside { 14.0 } else if width < 700.0 { 20.0 } else { 48.0 } }
     if !m.is_talk() && m.kind != 21 { return system_message(s, g, mut c, m, move out, y + 6.0, left, right) }
-    y += if top.first { lead(g.cast) } else if g.cast is .Page { 1.0 } else { 2.0 }
+    y += if g.tight { 2.0 } else if top.first { lead(g.cast) } else if g.cast is .Page { 1.0 } else { 2.0 }
     if m.reply is .Some(q) && !said { reply_line(s, g, mut c, m, q, mut out, y, left, right); y += above(g.cast) }
     else if m.command != "" {
         out.pics.push(Shown { x: left, y: y + 1.0, w: 15.0, h: 15.0, what: .Icon(.Slash), ink: .Faint })
@@ -110,7 +110,9 @@ pub fn lay_message(s: Store, g: Scene, mut c: Widths, m: Message, width: f32, to
         left += BUBBLE_X
         right = std.num.min(right, left + (right - left) * 0.86) - BUBBLE_X
         if m.reply is .Some(q) { y = said_to(s, g, mut c, m, q, mut out, y, left, right) }
-    } else if top.first { header(s, g, mut c, m, mut out, y, right); y += g.line() }
+    } else if top.first && !g.tight { header(s, g, mut c, m, mut out, y, right); y += g.line() }
+    let in_by: f32 = 0.0
+    if g.tight { in_by = first_name(s, g, mut c, m, mut out, y, right) }
     let body = m.text.clone()
     // Built of parts, which say it all.
     let built = (m.flags & FLAG_PARTS) != 0 && m.parts.len() > 0
@@ -122,9 +124,10 @@ pub fn lay_message(s: Store, g: Scene, mut c: Widths, m: Message, width: f32, to
         out.words.push(Word { x: left + 19.0, y: y + 1.0, w: 120.0, h: 18.0, text: "Forwarded", size: 13.0, face: FACE_ITALIC, ink: .Faint })
         y += 21.0
     }
+    if g.tight && (body == "" || m.forwarded) { y += g.line(); in_by = 0.0 }
     let edited = if m.edited { "(edited)" } else { "" }
     if body != "" {
-        let t = set_mark(s, g, mut c, read_mark(body), left, right, y, g.body(), edited)
+        let t = set_mark(s, Scene { in_by, ..g.clone() }, mut c, read_mark(body), left, right, y, g.body(), edited)
         let h = t.h
         out.lay(move t, 0.0, 0.0)
         y += h
@@ -198,7 +201,7 @@ pub fn lay_message(s: Store, g: Scene, mut c: Widths, m: Message, width: f32, to
     // Next to an avatar there is always room for it.
     out.own = y + if g.cast is .Page && !top.first { 1.0 } else { 2.0 }
     if top.fresh && g.cast is .Page { out.clear_drops(top, width) }
-    if top.first { out.deep = avatar_top(m, top, g.cast) + seat_w(g.cast) + 4.0 }
+    if top.first && !g.tight { out.deep = avatar_top(m, top, g.cast) + seat_w(g.cast) + 4.0 }
     out.h = std.num.max(out.own, out.deep)
     out
 }
@@ -355,6 +358,27 @@ priv fn header(s: Store, g: Scene, mut c: Widths, m: Message, mut out: Sheet, y:
     out.words.push(Word { x, y: y + 1.0, w: ww, h: high, text: when, size: small, face: FACE_NOTE, ink: .Faint })
     if m.pinned { out.pics.push(Shown { x: x + ww + 10.0, y: y + 5.0, w: 13.0, h: 13.0, what: .Icon(.Pin), ink: .Faint }) }
 }
+
+/// Who speaks, in front of the first words. Tells how far in those begin.
+priv fn first_name(s: Store, g: Scene, mut c: Widths, m: Message, mut out: Sheet, y: f32, right: f32) -> f32 needs { Meter } {
+    let (name, ink) = writer(s, m)
+    let left = gutter(g.cast)
+    let shown = c.fit(name, g.body(), ui.FACE_SEMIBOLD, std.num.max((right - left) * 0.45, 60.0))
+    let w = c.of(shown, g.body(), ui.FACE_SEMIBOLD)
+    out.words.push(Word { x: left, y, w, h: g.line(), text: shown.clone(), size: g.body(), face: ui.FACE_SEMIBOLD, ink })
+    if !m.webhook { out.spots.push(Spot { x: left, y, w, h: g.line(), act: .Who { user: m.author.id }, touch: .Under, hint: if shown == name { "" } else { name } }) }
+    let x = left + w + 9.0
+    if m.author.bot || m.webhook {
+        let bw = c.of("bot", 13.0, FACE_NOTE) + 10.0
+        out.plates.push(Plate { x, y: y + 3.5, w: bw, h: 16.0, radius: 5.0, fill: .Bit })
+        out.words.push(Word { x: x + 5.0, y: y + 3.5, w: bw, h: 16.0, text: "bot", size: 13.0, face: FACE_NOTE, ink: .Dim })
+        x += bw + 9.0
+    }
+    x - left
+}
+
+/// How far down in a tight message its first line is.
+pub fn tight_line(m: Message) -> f32 { 2.0 + if m.reply is .Some(_) || m.command != "" { above(.Page) } else { 0.0 } }
 
 /// A text on one line, for quotes and lists: marks read away, mentions by name.
 pub fn flat_text(s: Store, guild: u64, text: str) -> str {

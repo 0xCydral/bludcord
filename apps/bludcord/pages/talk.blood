@@ -94,7 +94,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     let lit = a.hover == m.id || (a.over is .Menu { .. } && a.menu_of == m.id)
     let from = k.top.room(a.cast())
     // Of someone's first words the room above them is not lit along.
-    let high = if s.office { from } else if k.top.first && m.is_talk() { from + 6.0 } else { from }
+    let high = if s.office || a.tight() { from } else if k.top.first && m.is_talk() { from + 6.0 } else { from }
     // Whoever is called finds the message by its ground, which comes from the left.
     if !s.office && m.is_talk() && m.author.id != a.store.me.id && a.guild() != 0 && a.store.addressed(m) {
         let w = a.log_w - 20.0
@@ -108,11 +108,12 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     else if lit && !s.office { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.text, 0.075)) }
     if m.is_talk() && s.office {
         if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.zone), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
+    } else if m.is_talk() && a.tight() { say(mut v, clock_of(m.at, a.zone), 0.0, from + tight_line(m), gutter(.Page) - 20.0, PAGE_LINE, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true })
     } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 1.0, gutter(.Page) - 20.0, PAGE_LINE, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true }) }
     if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
     draw_sheet(a, s, mut v, k.sheet, m.id, m.delivery is .Sending)
     if a.tune.id != "" && a.tune.message == m.id { draw_tune(a, s, mut v, k.sheet) }
-    if k.top.first && m.is_talk() && !(s.office && m.author.id == a.store.me.id && !m.webhook) {
+    if k.top.first && m.is_talk() && !a.tight() && !(s.office && m.author.id == a.store.me.id && !m.webhook) {
         let y = if s.office { k.sheet.seat } else { avatar_top(m, k.top, .Page) }
         let k = seat_w(a.cast())
         tap(mut v, "face", 0, seat(a.cast()), y, k, k, ui.Style { radius: AVATAR * 0.5, hover_opacity: .Some(0.85) }, .Card { user: m.author.id, x: a.main_x() + gutter(a.cast()), y: a.h * 0.3 }) { mut v =>

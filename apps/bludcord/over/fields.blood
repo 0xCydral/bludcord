@@ -372,7 +372,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
     floating(mut v, s, "shelf", (a.w - SHELF_W) * 0.5, std.num.max((a.h - h) * 0.42, 14.0), SHELF_W, h, 18.0, { move ev => wheel(.Shelf, move ev) }) { mut v =>
         let title = cut(mut v, k.title.clone(), s.title(27.0), ui.FACE_BOLD, SHELF_W - 90.0)
         tell_line(mut v, a, title, 22.0, 14.0, SHELF_W - 80.0, 30.0, Pen { size: s.title(27.0), face: ui.FACE_BOLD, color: s.text })
-        if k.note != "" { let t = cut(mut v, k.note, 14.0, 0, SHELF_W - 60.0); tell_line(mut v, a, t, 22.0, 42.0, SHELF_W - 60.0, 18.0, Pen { size: 14.0, color: s.dim }) }
+        if k.note != "" { let t = cut(mut v, if k.stock is .SendInvite { .. } && a.hides_codes() { "Its address is on your clipboard" } else { k.note }, 14.0, 0, SHELF_W - 60.0); tell_line(mut v, a, t, 22.0, 42.0, SHELF_W - 60.0, 18.0, Pen { size: 14.0, color: s.dim }) }
         knob(mut v, s, "shut", .Cross, SHELF_W - 46.0, 12.0, 34.0, false, "", .Close)
         line_field(mut v, s, "query", .Search, k.hint, k.query, 16.0, top - 50.0, SHELF_W - 32.0, 40.0, { move t => Msg.Shelf(move t) })
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
@@ -434,7 +434,7 @@ priv fn draw_slip(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f32, 
         let when = if r.at != 0 { stamp_of(r.at, a.now, a.zone) } else { "" }
         let tw = if when != "" { width_of(mut v, when, 12.0, FACE_NOTE) + 12.0 } else { 0.0 }
         let two = r.note != ""
-        let label = cut(mut v, r.label, 14.5, ui.FACE_MEDIUM, right - 54.0 - tw)
+        let label = cut(mut v, if a.shelf.stock is .Invites { .. } && a.hides_codes() { "An invitation" } else { r.label }, 14.5, ui.FACE_MEDIUM, right - 54.0 - tw)
         tell_line(mut v, a, label, 52.0, if two { 5.0 } else { 0.0 }, right - 48.0, if two { 20.0 } else { h - 2.0 }, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: if r.color != 0 { s.named(r.color) } else { s.text } })
         if two { let note = cut(mut v, r.note, 13.0, 0, right - 54.0 - tw); tell_line(mut v, a, note, 52.0, 24.5, right - 48.0, 17.0, Pen { size: 13.0, color: s.faint }) }
         if when != "" { say(mut v, when, right - tw, 0.0, tw, h - 2.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint, end: true }) }

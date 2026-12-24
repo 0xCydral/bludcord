@@ -219,7 +219,7 @@ pub fn App.suggest(mut a: App) {
             let u = a.store.user(id)
             let fit = std.num.max(near(shown, want), near(u.name, want))
             if fit > 1 || (fit == 1 && want.len() > 2) || want == "" {
-                found.push((9 - fit, std.text.lower(shown), Hint { label: shown.clone(), note: u.name.clone(), put: "@$shown", wire: "<@$id>", user: id, pic: avatar_pic(u, 24.0, g) }))
+                found.push((9 - fit, std.text.lower(shown), Hint { label: shown.clone(), note: a.account(u.name), put: "@$shown", wire: "<@$id>", user: id, pic: avatar_pic(u, 24.0, g) }))
             }
         }
         if a.store.guilds.get_view(guild) is .Some(gu) {

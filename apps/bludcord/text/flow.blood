@@ -324,6 +324,9 @@ pub struct Scene {
     pub scale: f32 = 1.0
     pub cdn: str = ""
     pub cast: Cast = .Beside
+    /// Whether messages stand close to each other, and how far in the first line of the words begins.
+    pub tight: bool = false
+    pub in_by: f32 = 0.0
 }
 
 /// Where messages stand: on the page, in the narrower lists beside it, or in Teams' bubbles.
@@ -370,6 +373,9 @@ pub fn set_mark(s: Store, g: Scene, mut c: Widths, blocks: Vec<Block>, left: f32
         let from = left + if b.quoted { 13.0 } else { 0.0 }
         let base = Hand { size, body: true }
         t.lh = size * high
+        // What stands before the first words has a line of its own where they cannot begin beside it.
+        let in_by = if at == 0 { g.in_by } else { 0.0 }
+        if in_by > 0.0 && (jumbo || b.quoted || b.shape is .Item { .. } | .Code { .. } | .Head(_)) { t.y += g.line(); in_by = 0.0; quote_from = t.y }
         match b.shape {
             .Body => if jumbo { t.lh = 46.0 }
             .Head(n) => {
@@ -394,7 +400,7 @@ pub fn set_mark(s: Store, g: Scene, mut c: Widths, blocks: Vec<Block>, left: f32
             }
         }
         t.left = from
-        t.x = from
+        t.x = from + in_by
         t.line = t.sheet.words.len()
         for sp in b.spans { t.span(mut c, s, g, sp, base, if jumbo { 40.0 } else { base.size * 1.5 }) }
         if at + 1 == blocks.len() && tail != "" {

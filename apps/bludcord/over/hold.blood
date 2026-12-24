@@ -190,7 +190,7 @@ pub fn App.suggest_find(mut a: App) {
             if guild == 0 { if a.store.channels.get_view(a.open) is .Some(c) { ids = c.people.clone() } }
             else if a.store.members.get_view(guild) is .Some(all) { ids = all.keys() }
             let me = a.store.me.id
-            if want == "" || "me".starts_with(want) { found.push((0, "", Hint { label: "me", note: a.store.me.name.clone(), put: "$key:me", wire: "", user: me })) }
+            if want == "" || "me".starts_with(want) { found.push((0, "", Hint { label: "me", note: a.account(a.store.me.name), put: "$key:me", wire: "", user: me })) }
             for id in ids {
                 let shown = a.store.name_in(guild, id)
                 let name = a.store.user(id).name.clone()

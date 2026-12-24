@@ -3,8 +3,8 @@ Package {
     name: "bludcord"
     version: "0.1.0"
     entry: "bludcord.main"
-    // No C of its own; but `Meter.Host` is made of the toolkit's, for which this has to be here.
-    ffi: Ffi { symbols: [] }
+    // No C of its own: `Runs` asks Windows which programs run, and `Meter.Host` is made of the toolkit's.
+    ffi: Ffi { symbols: ["CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "CloseHandle"] }
     deps: [
         Dep { name: "desk", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }

@@ -45,7 +45,7 @@ const MOST_FILMS: u64 = 25
 /// Where the messages begin.
 pub fn App.log_top(a: App) -> f32 { a.head() + a.stage_h }
 /// How much room the list of channels has.
-pub fn App.side_h(a: App) -> f32 { a.h - a.side_top() - if a.office() { if a.call.state is .Off { 0.0 } else { CARD + 6.0 } } else { ME_H + 6.0 + if a.call.state is .Off { 0.0 } else { VOICE_H } } }
+pub fn App.side_h(a: App) -> f32 { a.h - a.side_top() - a.newer_h() - if a.office() { if a.call.state is .Off { 0.0 } else { CARD + 6.0 } } else { ME_H + 6.0 + if a.call.state is .Off { 0.0 } else { VOICE_H } } }
 
 /// How `n` pictures of 16 to 9 fill a room best: how many beside each other, and how large.
 pub fn best_grid(n: u64, w: f32, h: f32) -> (u64, f32, f32) {
@@ -333,7 +333,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
         let tight = t.w < 160.0
         let sign = if screen { Option<Icon>.None } else { a.hushed_by(t.user, here) }
         if sign is .Some(k) {
-            if tight { plate(mut v, SEAT_H - 18.0, SEAT_H - 18.0, 18.0, 18.0, 0.0, fade(hue(0x080606), 0.82)); icon(mut v, "m", 0, k, SEAT_H - 16.0, SEAT_H - 16.0, 14.0, hue(BONE)) }
+            if tight { plate(mut v, SEAT_H - 18.0, SEAT_H - 18.0, 18.0, 18.0, if s.office { 0.0 } else { 9.0 }, fade(hue(0x080606), 0.82)); icon(mut v, "m", 0, k, SEAT_H - 16.0, SEAT_H - 16.0, 14.0, hue(BONE)) }
             else { icon(mut v, "m", 0, k, right - 16.0, 12.0, 16.0, s.dim); right -= 24.0 }
         }
         if screen && here && !tight { right -= sign_word(mut v, "WATCH", right, SEAT_H * 0.5, s.iris, s.back) + 8.0 }

@@ -16,7 +16,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
         if a.signed && !s.office { slab(mut v, "page", 0, a.main_x(), a.lip(), a.main_w(), a.page_h(), s, .Page) { mut _ => } }
         if !a.signed { draw_door(a, s, mut v); draw_toasts(a, s, mut v); return }
         draw_rail(a, s, mut v)
-        if !a.prefs.folded { draw_side(a, s, mut v); draw_call_card(a, s, mut v); if !s.office { draw_me(a, s, mut v) } }
+        if !a.prefs.folded { draw_side(a, s, mut v); draw_call_card(a, s, mut v); draw_newer(a, s, mut v); if !s.office { draw_me(a, s, mut v) } }
         draw_main(a, s, mut v)
         draw_corner(a, s, mut v)
         draw_over(a, s, mut v)
@@ -51,6 +51,8 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     if std.os.target() is .MacOs { v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back); v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Forward) }
     else { v.key(.Left, ui.Mods { opt: true }, .Back); v.key(.Right, ui.Mods { opt: true }, .Forward) }
     if !a.signed { v.key(.Enter, ui.Mods {}, .TokenGo); return }
+    // A shared screen that is watched has these keys for itself.
+    if !(a.over is .Wide) && a.lens_ready() is .None { size_keys(mut v) }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenQuick)
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Panel(.Find))
     v.key(.Char { ch: 'e' }, ui.Mods { cmd: true }, .Tray(.Emoji))
@@ -101,7 +103,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
             else if a.emoji_hits.len() > 0 { v.key(.Enter, ui.Mods {}, .TakeEmoji { n: 0, stay: false }); v.key(.Enter, ui.Mods { shift: true }, .TakeEmoji { n: 0, stay: true }) }
         }
         .None => {
-            if a.lens_ready() is .Some(_) { lens_keys(mut v) }
+            if a.lens.user != 0 && a.lens_ready() is .Some(_) { lens_keys(mut v) }
             if a.panel is .Find {
                 v.key(.Enter, ui.Mods {}, .FindGo)
                 if a.find_hints.len() > 0 {
@@ -542,6 +544,7 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
             let name = cut(mut v, me.shown(), 15.5, ui.FACE_SEMIBOLD, room)
             tell_line(mut v, a, name, 46.0, 3.0, room + 4.0, 22.0, Pen { size: 15.5, face: ui.FACE_SEMIBOLD, color: s.hi })
             let (line, color) = match a.link {
+                .Up if a.prefs.stream => ("streamer", s.gold)
                 .Up => (if a.store.ready { std.text.lower(Status.of(a.store.status).label()) } else { "loading…" }, s.faint)
                 .Joining => ("connecting…", s.gold)
                 .Down(_) => ("reconnecting…", s.gold)

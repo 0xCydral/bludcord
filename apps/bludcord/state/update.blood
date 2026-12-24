@@ -93,6 +93,8 @@ pub fn App.hear(mut a: App, move n: News) {
             a.wish(.FocusBox)
         }
         .Upload { id, file, bytes } => a.upload_progress(id, file, bytes)
+        .Films(on) => a.filmed_by(on)
+        .Newest(tag) => a.newer_came(tag)
     }
 }
 
@@ -290,7 +292,8 @@ priv fn App.effect(mut a: App, move x: Effect) {
             let from = a.store.name_in(message.guild, message.author.id)
             let where = if message.guild != 0 { " · #${a.store.title(message.channel)}" } else { "" }
             let text = flat_text(a.store, message.guild, message.text)
-            a.wish(.Notify { title: "$from$where", body: if text == "" { "sent a picture or a file" } else { text } })
+            let (title, body) = a.told_plainly("$from$where", if text == "" { "sent a picture or a file" } else { text })
+            a.wish(.Notify { title, body })
         }
         .ChannelLost { id } => { a.trim_trail(); if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
         .GuildLost { id } => { a.trim_trail(); if id == a.place { a.place = 0; a.open = 0; a.enter(0) } }
@@ -472,6 +475,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Info(i) => {
             let was = a.focused
             a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused && !a.hidden
+            a.out_w = i.w * a.sized.to_f32() / 100.0
+            a.out_h = i.h * a.sized.to_f32() / 100.0
             if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
             if a.focused && !was { a.read_here() }
             if a.focused { a.flashing = false }
@@ -595,6 +600,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             // A person's own status is a setting of the account; over the gateway alone it may not count.
             if !a.store.bot { a.wish(.Ask(Job { tag: .Hush, verb: .Patch, path: "/users/@me/settings", body: "{\"status\":${quoted(s)}}" })) }
         }
+        .Resize(by) => a.resize(by)
+        .PutNewer => { a.prefs.newer_put = a.prefs.newer_is.clone(); a.wish(.Save) }
         .Skin(n) => { a.prefs.skin = n; a.measure_anew(); a.wish(.Save) }
         .Token(t) => a.token_text = t.clone()
         .TokenGo => { let t = a.token_text.clone(); a.sign_in(t, true) }
@@ -1050,6 +1057,9 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
             '+' | '=' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(1)); true }
             '-' | '_' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(-1)); true }
             '0' if a.lens_ready() is .Some(_) => { a.lens_do(.Fit); true }
+            '+' | '=' => { a.resize(1); true }
+            '-' | '_' => { a.resize(-1); true }
+            '0' => { a.resize(0); true }
             _ => false
         }
         _ => false

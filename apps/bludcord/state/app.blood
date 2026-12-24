@@ -225,6 +225,10 @@ pub enum Msg {
     Skin(u8)
     /// A page of the settings.
     Page(Leaf)
+    /// Everything a step larger or smaller, or as it was with 0.
+    Resize(i64)
+    /// No word any more about the version there is one about.
+    PutNewer
     /// Something is pulled or stepped to a value; `held` while the mouse still has it.
     Dial { what: Dial, to: u64, held: bool }
     DialUp
@@ -404,6 +408,21 @@ pub struct Prefs {
     pub ears: Ears = Ears {}
     /// The corner in which a call stands while one reads elsewhere (`App.corner_at`).
     pub corner: u8 = 0
+    /// How large everything is, in percent, and whether messages stand close to each other.
+    pub size: u64 = 100
+    pub tight: bool = false
+    /// Streamer mode, whether it came on by itself, and whether it may; and what it keeps off the screen.
+    pub stream: bool = false
+    pub stream_self: bool = false
+    pub stream_auto: bool = true
+    pub hide_names: bool = true
+    pub hide_codes: bool = true
+    pub hide_told: bool = true
+    /// Whether GitHub is asked for a new version, when it was last, what it said, and which one was put away.
+    pub newer: bool = true
+    pub newer_at: i64 = 0
+    pub newer_is: str = ""
+    pub newer_put: str = ""
 }
 
 pub enum Quest { Channel(u64), Guild(u64), User(u64) }
@@ -429,6 +448,13 @@ pub struct App {
     pub signed: bool = false
     /// What is shown is from the last time: Discord has not answered yet.
     pub cold: bool = false
+    /// The window's inside at 100 percent, and how large everything in it is now.
+    pub out_w: f32 = 0.0
+    pub out_h: f32 = 0.0
+    pub sized: u64 = 100
+    /// A program for streaming was seen running, and when it is looked for again.
+    pub filmed: bool = false
+    pub film_at: u64 = 0
     /// The account shown is made up and nothing leaves the program.
     pub demo: bool = false
     /// There is an icon beside the clock for this run.
@@ -804,6 +830,8 @@ pub fn App.called_in(a: App, guild: u64) -> bool {
 }
 
 pub fn App.cast(a: App) -> Cast { if a.office() { .Bubbles } else { .Page } }
+/// Whether messages stand close to each other, each on a line that begins with who speaks. Teams knows no such thing.
+pub fn App.tight(a: App) -> bool { a.prefs.tight && !a.office() }
 
 /// How wide what was found is shown.
 pub fn App.hit_w(a: App) -> f32 { if a.panel is .Chain { a.beside_w() - 4.0 } else { std.num.min(a.beside_w() - 24.0, 620.0) } }
@@ -910,6 +938,8 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
     if n == 0 { return Strip {} }
     let out = Strip { newest: l.newest(), hs: [if l.top { 150.0 } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
     let tops = tops_of(l, mark, g.now, g.zone)
+    // Close together each says who speaks.
+    if g.tight { for i in 0..n { if l.msgs[i].is_talk() { tops[i].first = true; tops[i].later = false } } }
     let day = day_of(g.now, g.zone).number
     let own: Vec<f32> = []
     let deep: Vec<f32> = []
@@ -931,7 +961,7 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
         out.ids.push(id)
         own.push(h)
         after.push(i > 0 && !tops[i].first && l.msgs[i].is_talk() && l.msgs[i - 1].is_talk())
-        face.push(if tops[i].first && l.msgs[i].is_talk() { avatar_top(l.msgs[i], tops[i], g.cast) + seat_w(g.cast) + 5.0 } else { 0.0 })
+        face.push(if tops[i].first && l.msgs[i].is_talk() && !g.tight { avatar_top(l.msgs[i], tops[i], g.cast) + seat_w(g.cast) + 5.0 } else { 0.0 })
     }
     let left: f32 = 0.0
     let all = stack_up(own, deep, after)
@@ -964,7 +994,7 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.rows.clear()
     a.moving = false
     a.store.relabel()
-    let g = Scene { guild: a.guild(), cast: a.cast(), ..a.scene() }
+    let g = Scene { guild: a.guild(), cast: a.cast(), tight: a.tight(), ..a.scene() }
     let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
     let n = l.ids.len()
     a.slide_most[Pane.Log.ix()] = 0.0

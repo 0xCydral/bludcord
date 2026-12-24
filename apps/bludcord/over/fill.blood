@@ -292,7 +292,7 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             let me = a.store.me.clone()
             let p = a.profiles.get_cloned(me.id) ?? Profile {}
             Form { title: "Your profile", said: "Your profile is changed", entries: [
-                line("name", "Display name", me.global, me.name, false, 32)
+                line("name", "Display name", me.global, a.account(me.name), false, 32)
                 line("pronouns", "Pronouns", p.pronouns, "", false, 40)
                 tall("bio", "About me", p.bio, 190)
                 Entry { kind: .Swatch, ..line("color", "Colour", if p.accent == 0 { "" } else { hex_of(p.accent) }, "#c4a7e7", false, 7) }
@@ -461,7 +461,7 @@ pub fn App.picks(a: App, e: Entry, query: str) -> Vec<Choice> {
             let shown = a.store.name_in(guild, id)
             let u = a.store.user(id)
             let fit = std.num.max(near(shown, want), near(u.name, want))
-            if want == "" || fit > 1 { found.push((9 - fit, std.text.lower(shown), Choice { label: shown, value: "$id", note: u.name.clone() })) }
+            if want == "" || fit > 1 { found.push((9 - fit, std.text.lower(shown), Choice { label: shown, value: "$id", note: a.account(u.name) })) }
         }
     }
     if e.from is .Roles | .Both { if a.store.guilds.get_view(guild) is .Some(g) { for r in g.roles { let fit = near(r.name, want); if r.id != guild && (want == "" || fit > 1) { found.push((9 - fit, "", Choice { label: r.name.clone(), value: "${r.id}", note: "Role", color: r.color })) } } } }

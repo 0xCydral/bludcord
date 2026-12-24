@@ -229,7 +229,7 @@ class Run:
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
                     env.update(XDG_RUNTIME_DIR=run_dir, BLUDCORD_AV_TEST="1")
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
-            env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", TZ="Asia/Kolkata")
+            env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", BLUDCORD_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["BLUDCORD_TOKEN"] = token
             self.profile = {"saw": False, "account": False, "sizes": {"Login Data": -1, "Bookmarks": -1, "History": -1}}
@@ -981,7 +981,41 @@ def main():
             wait 2200
         """, token="test-token")
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, calls, inbox, unread, uploads, favs)]
+    def filmed():
+        # Beside a program for streaming the notifications say nothing, and after it they do again; larger and closer; the word about a version.
+        home = os.path.join(work.name, "filmed")
+        out["filmed"] = Run("filmed", """
+            wait 1800
+            click 40 105
+            wait 700
+            shot filmed-on.png
+            key ctrl+=
+            key ctrl++
+            key ctrl++
+            key ctrl+-
+            wait 400
+            key ctrl+0
+            key ctrl++
+            wait 600
+            shot filmed-110.png
+            key ctrl+0
+            wait 300
+            key ctrl++
+            wait 14500
+            shot filmed-off.png
+            wait 2500
+            key ctrl+,
+            wait 400
+            pick Messages close
+            wait 600
+        """, token="test-token", before=lambda _: open(os.path.join(home, "programs"), "w").write("explorer.exe\nobs64.exe\n"),
+            controls=[(3.2, {"say": "the first secret", "in": "3001"}), (4.0, lambda: open(os.path.join(home, "programs"), "w").write("explorer.exe\n")),
+                      (19.0, {"say": "the second secret", "in": "3001"})], again="""
+            wait 1500
+            shot filmed-again.png
+        """)
+
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, calls, inbox, unread, uploads, favs)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1051,6 +1085,19 @@ def main():
         check("tells of a private message elsewhere", any(x.startswith("notify-send|") and "a word in private" in x for x in c.called), c.called)
         posts = [l["body"] for l in c.rest("POST", "/channels/2003/threads")]
         check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it", posts)
+
+    if "filmed" in out:
+        c = out["filmed"]
+        asks = [l["release"] for l in c.lines if "release" in l]
+        check("filmed: asks once for the newest version, and tells nothing", len(asks) == 1 and asks[0].get("User-Agent") == "bludcord" and not {k.lower() for k in asks[0]} - {"user-agent", "accept", "host", "connection", "accept-encoding"}, asks)
+        p = json.load(open(f"{c.home}/config/bludcord/prefs.json"))
+        check("filmed: remembers the size, close messages and the version", p.get("size") == 110 and p.get("tight") is True and p.get("newer_is") == "v9.8.7" and p.get("newer_at", 0), p)
+        check("filmed: streamer mode is off again after the program", p.get("stream") is False and p.get("stream_self") is False, p)
+        if WINDOWS:
+            skip("filmed: what notifications say", "they are the system's own here")
+        else:
+            told = [x for x in c.called if x.startswith("notify-send|")]
+            check("filmed: hides what notifications say, and only as long", len(told) == 2 and "secret" not in told[0] and "A new message" in told[0] and "the second secret" in told[1], told)
 
     if "plays" in out:
         c = out["plays"]

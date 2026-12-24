@@ -9,6 +9,8 @@ pub struct Site {
     pub cdn: str = "https://cdn.discordapp.com"
     pub qr: str = "wss://remote-auth-gateway.discord.gg"
     pub web: str = "https://discord.com"
+    /// What GitHub says of the newest release of this program.
+    pub releases: str = "https://api.github.com/repos/binoverfl0w/bludcord/releases/latest"
     /// Allows addresses on this machine and connections without encryption.
     pub near: bool = false
 }
@@ -16,7 +18,7 @@ pub struct Site {
 pub fn Site.of_env() -> Site needs { std.sys.Env } {
     let s = Site {}
     if std.sys.Env.var_non_empty("BLUDCORD_TEST_SERVER") is .Some(at) {
-        s = Site { api: "http://$at/api", gateway: "ws://$at/gateway", cdn: "http://$at/cdn", qr: "ws://$at/qr", web: "http://$at", near: true }
+        s = Site { api: "http://$at/api", gateway: "ws://$at/gateway", cdn: "http://$at/cdn", qr: "ws://$at/qr", web: "http://$at", releases: "http://$at/releases/latest", near: true }
     }
     s
 }
@@ -57,6 +59,9 @@ pub enum News {
     Dropped { paths: Vec<str> }
     /// Discord gave the account a new token in place of the old one.
     Renewed { old: str, new: str }
+    /// Whether a program for streaming runs, and the newest release there is.
+    Films(bool)
+    Newest(str)
     /// A word for the user from a task.
     Note { text: str, bad: bool }
     /// Bytes of file `file` of an upload were handed to its request.

@@ -454,6 +454,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.gateway()
         if path.rstrip("/") == "/qr":
             return self.phone()
+        if path == "/releases/latest":
+            # What GitHub says of the newest release.
+            log(release=dict(self.headers), query=query)
+            return self.answer(200, {"tag_name": "v9.8.7", "html_url": "https://example.com/", "assets": []})
         if path == "/login":
             # Discord's page as far as it matters: once someone is in, it asks for things with their token.
             log(page=self.headers.get("User-Agent"))
