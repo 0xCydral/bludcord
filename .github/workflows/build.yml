@@ -79,13 +79,17 @@ jobs:
 
   # What will be downloaded, on a machine that has nothing else of ours, in parts that run side by side.
   linux-tried:
+    name: linux-tried (${{ matrix.part }})
     needs: linux
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [names phone stickers day, left page gone files pictures, acts wrong chain, shaky bot plays bots keeper, rail shift fresh]
+        part: [names phone stickers day, left page gone files pictures, acts wrong chain, shaky bot plays bots keeper, rail fresh]
+        # What came later. The names of these jobs are what the rules of `main` wait for, so they stay as they are.
+        include:
+          - { part: rail fresh, more: shift }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { persist-credentials: false }
@@ -108,8 +112,8 @@ jobs:
           done
       - name: End to end
         # There is no graphics card, so everything gets more time.
-        env: { SLOW: "2.5", PART: "${{ matrix.part }}" }
-        run: xvfb-run -a python3 -B tools/end_to_end.py bludcord/bludcord "shots/${PART%% *}" $PART
+        env: { SLOW: "2.5", PART: "${{ matrix.part }}", MORE: "${{ matrix.more }}" }
+        run: xvfb-run -a python3 -B tools/end_to_end.py bludcord/bludcord "shots/${PART%% *}" $PART $MORE
       - name: Look at it
         if: startsWith(matrix.part, 'names')
         run: xvfb-run -a bludcord/bludcord --demo --play tools/release/look.play
