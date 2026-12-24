@@ -295,6 +295,8 @@ pub fn App.chain_target(a: App) -> u64 {
 pub fn App.send_beside(mut a: App, text: str) {
     if text == "" && a.files.len() == 0 { return }
     if !a.store.can_send(a.open) { a.fail("Writing here is not allowed"); return }
+    if a.slow_hold(a.open) { return }
+    if a.files_too_big(a.open) is .Some(why) { a.fail(why); return }
     let wire = a.wired(text)
     if char_count(wire) > 2_000 { a.fail("Too long by ${char_count(wire) - 2_000} characters: Discord takes 2000"); return }
     let to = a.chain_target()

@@ -1,0 +1,205 @@
+/// Favourite GIFs and emoji, kept by Discord in settings proto 2. A change is written into the
+/// proto that came from Discord without touching any other field, and sent with the data version
+/// it had; when Discord says it changed meanwhile, it is read anew and tried once more.
+namespace bludcord
+
+@derive(Eq, Show)
+pub struct FavGif {
+    pub url: str = ""
+    pub src: str = ""
+    /// 1 image, 2 video.
+    pub format: u64 = 0
+    pub w: u64 = 0
+    pub h: u64 = 0
+    pub order: u64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Favorites {
+    pub emojis: Vec<str> = []
+    pub gifs: Vec<FavGif> = []
+}
+
+/// What can be done with favourites.
+@derive(Eq, Show)
+pub enum FavDo {
+    Load
+    Emoji { id: str, on: bool }
+    Gif { gif: FavGif, on: bool }
+    ToggleEmoji(str)
+    ToggleGif(FavGif)
+}
+
+pub fn App.proto_tries_for(a: App, which: u8) -> u64 { a.proto_tries.get_cloned(which.to_u64()) ?? 0 }
+
+pub fn App.ask_proto(mut a: App, which: u8) {
+    if a.store.bot || a.proto_busy.contains(which) { return }
+    a.proto_busy.push(which)
+    a.wish(.Ask(Job { tag: .ProtoRead { which }, path: "/users/@me/settings-proto/$which" }))
+}
+
+pub fn App.load_favorites(mut a: App) {
+    if a.store.bot { return }
+    if a.store.proto2 != "" { return }
+    a.ask_proto(2)
+}
+
+pub fn App.fav_do(mut a: App, what: FavDo) {
+    match what {
+        .Load => a.load_favorites()
+        .Emoji { id, on } => a.fav_set_emoji(id, on)
+        .Gif { gif, on } => a.fav_set_gif(gif, on)
+        .ToggleEmoji(id) => { let on = !a.store.favorites.emojis.contains(id); a.fav_set_emoji(id, on) }
+        .ToggleGif(gif) => {
+            let on = true
+            for g in a.store.favorites.gifs { if g.url == gif.url { on = false } }
+            a.fav_set_gif(gif, on)
+        }
+    }
+}
+
+pub fn App.fav_set_emoji(mut a: App, id: str, on: bool) {
+    if a.store.bot || id == "" { return }
+    if on {
+        if !a.store.favorites.emojis.contains(id) { a.store.favorites.emojis.push(id.clone()) }
+    } else {
+        a.store.favorites.emojis.retain { x => x != id }
+    }
+    a.fav_emo_dirty = true
+    a.proto_tries.insert(2, 0)
+    if a.store.proto2 == "" { a.ask_proto(2) } else { a.save_favs() }
+}
+
+pub fn App.fav_set_gif(mut a: App, gif: FavGif, on: bool) {
+    if a.store.bot || gif.url == "" { return }
+    if on {
+        let had = false
+        for i in 0..a.store.favorites.gifs.len() { if a.store.favorites.gifs[i].url == gif.url { a.store.favorites.gifs[i] = gif.clone(); had = true } }
+        if !had {
+            let g = gif.clone()
+            if g.order == 0 { g.order = a.store.favorites.gifs.len() + 1 }
+            a.store.favorites.gifs.push(g)
+        }
+    } else {
+        a.store.favorites.gifs.retain { g => g.url != gif.url }
+    }
+    a.fav_gif_dirty = true
+    a.proto_tries.insert(2, 0)
+    if a.store.proto2 == "" { a.ask_proto(2) } else { a.save_favs() }
+}
+
+/// Writes the changed fields into the proto that was read and sends it with its data version.
+pub fn App.save_favs(mut a: App) {
+    if a.store.bot { return }
+    let emo = a.fav_emo_dirty
+    let gif = a.fav_gif_dirty
+    if !emo && !gif { return }
+    if a.store.proto2 == "" { a.ask_proto(2); return }
+    if a.proto_busy.contains(2) { return }
+    let text = a.store.proto2.clone()
+    let version: u64 = 0
+    if emo {
+        let .Some(pair) = patch_emoji_text(text, a.store.favorites.emojis) else { a.fail("The favourites could not be changed"); return }
+        text = pair.0
+        version = pair.1
+    }
+    if gif {
+        let .Some(pair) = patch_gifs_text(text, a.store.favorites.gifs) else { a.fail("The favourites could not be changed"); return }
+        text = pair.0
+        version = pair.1
+    }
+    a.fav_emo_dirty = false
+    a.fav_gif_dirty = false
+    a.fav_emo_sent = emo
+    a.fav_gif_sent = gif
+    a.proto_busy.push(2)
+    a.wish(.Mail(Job { tag: .ProtoSave { which: 2 }, verb: .Patch, path: "/users/@me/settings-proto/2", body: "{\"settings\":${quoted(text)},\"required_data_version\":$version}" }))
+}
+
+/// A settings proto came from Discord.
+pub fn App.proto_got(mut a: App, which: u8, settings: str) {
+    a.proto_busy.retain { x => x != which }
+    if which == 2 {
+        a.store.proto2 = settings.clone()
+        if a.fav_emo_dirty || a.fav_gif_dirty { a.save_favs() } else { a.store.favorites = read_favorites_text(settings) }
+    } else {
+        a.store.proto1 = settings.clone()
+        if a.folders_want is .Some(_) {
+            a.send_folders()
+        } else {
+            let (all, _) = folders_of_text(settings)
+            a.store.sort_rail(all)
+        }
+    }
+}
+
+/// Discord answered a settings proto change; `out_of_date` means it was not taken because another
+/// client changed the settings meanwhile.
+pub fn App.proto_saved(mut a: App, which: u8, settings: str, out_of_date: bool) {
+    a.proto_busy.retain { x => x != which }
+    if out_of_date {
+        let tried = a.proto_tries_for(which)
+        if tried < 1 {
+            a.proto_tries.insert(which.to_u64(), 1)
+            if which == 2 {
+                if a.fav_emo_sent { a.fav_emo_dirty = true }
+                if a.fav_gif_sent { a.fav_gif_dirty = true }
+                a.fav_emo_sent = false
+                a.fav_gif_sent = false
+            }
+            a.ask_proto(which)
+            return
+        }
+        a.proto_tries.insert(which.to_u64(), 0)
+        if which == 2 {
+            a.fav_emo_dirty = false
+            a.fav_gif_dirty = false
+            a.fav_emo_sent = false
+            a.fav_gif_sent = false
+            if a.store.proto2 != "" { a.store.favorites = read_favorites_text(a.store.proto2) }
+            a.fail("The favourites changed elsewhere, and Discord did not take the change")
+        } else {
+            a.folders_want = .None
+            if a.store.proto1 != "" {
+                let (all, _) = folders_of_text(a.store.proto1)
+                a.store.sort_rail(all)
+            }
+            a.fail("The folders changed elsewhere, and Discord did not take the change")
+        }
+        return
+    }
+    a.proto_tries.insert(which.to_u64(), 0)
+    if which == 2 {
+        a.store.proto2 = settings.clone()
+        a.fav_emo_sent = false
+        a.fav_gif_sent = false
+        if a.fav_emo_dirty || a.fav_gif_dirty { a.save_favs() } else { a.store.favorites = read_favorites_text(settings) }
+    } else {
+        a.store.proto1 = settings.clone()
+        if a.folders_rev != a.folders_sent { a.send_folders() } else { a.folders_want = .None }
+    }
+}
+
+// ---- the order of servers and folders ----
+
+pub fn App.send_folders(mut a: App) {
+    if a.store.bot { return }
+    let .Some(all) = a.folders_want.clone() else { return }
+    if a.store.proto1 == "" { a.ask_proto(1); return }
+    if a.proto_busy.contains(1) { return }
+    let .Some(pair) = folders_patch_text(a.store.proto1, all) else { a.fail("The folders could not be changed"); a.folders_want = .None; return }
+    a.proto_busy.push(1)
+    a.folders_sent = a.folders_rev
+    a.wish(.Mail(Job { tag: .ProtoSave { which: 1 }, verb: .Patch, path: "/users/@me/settings-proto/1", body: "{\"settings\":${quoted(pair.0)},\"required_data_version\":${pair.1}}" }))
+}
+
+/// Puts the servers into these folders, here at once and at Discord without touching any other
+/// field of the settings proto.
+pub fn App.set_folders(mut a: App, all: Vec<Folder>) {
+    a.store.sort_rail(all.clone())
+    a.folders_want = .Some(all.clone())
+    a.folders_rev += 1
+    a.proto_tries.insert(1, 0)
+    if a.store.bot { return }
+    a.send_folders()
+}

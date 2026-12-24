@@ -1,0 +1,278 @@
+/// Uploads: how far each file and the whole are, calling one off, what failed and again, and per
+/// file a spoiler mark, a description, a new name and the order. Size limits are checked before
+/// anything leaves the program.
+namespace bludcord
+
+/// What a file may be sent as, apart from its path. The path stays its name in the box.
+@derive(Eq, Show)
+pub struct FileMeta { pub name: str = "", pub about: str = "" }
+
+@derive(Copy, Eq, Show)
+pub enum UpState { Waiting, Sending, Done, Failed, Cancelled }
+
+@derive(Eq, Show)
+pub struct UpFile {
+    pub path: str = ""
+    /// The name it has in the message, with SPOILER_ in front when it is covered.
+    pub name: str = ""
+    pub size: u64 = 0
+    /// Bytes handed to the request so far.
+    pub sent: u64 = 0
+    pub spoiler: bool = false
+    pub state: UpState = .Waiting
+}
+
+@derive(Eq, Show)
+pub struct Upload {
+    pub id: u64 = 0
+    pub channel: u64 = 0
+    pub files: Vec<UpFile> = []
+    pub total: u64 = 0
+    pub sent: u64 = 0
+    pub state: UpState = .Sending
+    pub why: str = ""
+}
+
+/// What can be done with files in the box and uploads on their way.
+@derive(Eq, Show)
+pub enum UploadDo {
+    /// Calls an upload off; files not sent yet go back into the box.
+    Cancel(u64)
+    /// Sends a failed upload again.
+    Retry(u64)
+    Name { n: u64, name: str }
+    About { n: u64, text: str }
+    Spoiler(u64)
+    Move { from: u64, to: u64 }
+}
+
+/// Discord's upload limits, in bytes: 20 MB free, 50 MB Nitro Basic or Classic, 1 GB Nitro; a
+/// server boosted to level 2 lends 50 MB and level 3 lends 100 MB (Discord's help pages, 2026-12-23).
+pub const UPLOAD_MB: u64 = 1_000_000
+pub const ABOUT_MOST: u64 = 1024
+
+pub fn account_limit(nitro: u8, bot: bool) -> u64 {
+    match (if bot { 0u8 } else { nitro }) {
+        2 => 1000 * UPLOAD_MB
+        1 | 3 => 50 * UPLOAD_MB
+        _ => 20 * UPLOAD_MB
+    }
+}
+
+pub fn server_limit(tier: u64) -> u64 {
+    match std.num.min(tier, 3) {
+        2 => 50 * UPLOAD_MB
+        3 => 100 * UPLOAD_MB
+        _ => 0
+    }
+}
+
+/// The most one file may take in a channel: the larger of the account's own limit and what the
+/// server lends; in a private chat only the account's.
+pub fn Store.upload_limit(s: Store, channel: u64) -> u64 {
+    let own = account_limit(s.nitro, s.bot)
+    let lent = if s.channels.get_view(channel) is .Some(c) {
+        if c.guild != 0 && s.guilds.get_view(c.guild) is .Some(g) { server_limit(g.tier) } else { 0 }
+    } else { 0 }
+    std.num.max(own, lent)
+}
+
+pub fn App.upload_limit(a: App, channel: u64) -> u64 { a.store.upload_limit(channel) }
+
+pub fn App.file_size(a: App, path: str) -> u64 { a.file_sizes.get_cloned(path) ?? 0 }
+
+/// Notes the size of picked files, so a too large one is told before anything is sent.
+pub fn App.note_sizes(mut a: App, paths: Vec<str>) needs { std.sys.Fs } {
+    for p in paths {
+        let st = std.sys.Fs.stat(p) catch { _ => continue }
+        a.file_sizes.insert(p.clone(), st.len)
+    }
+}
+
+pub fn App.set_file_size(mut a: App, path: str, bytes: u64) { a.file_sizes.insert(path.clone(), bytes) }
+
+/// The name a file has in a message; SPOILER_ goes before a covered one.
+pub fn App.sent_file_name(a: App, path: str, veils: Vec<str>) -> str {
+    let base = if a.file_meta.get_view(path) is .Some(m) { if m.name != "" { m.name.clone() } else { file_name(path) } } else { file_name(path) }
+    if veils.contains(path) { "SPOILER_$base" } else { base }
+}
+
+/// Cuts text to at most `most` letters, never inside a character.
+pub fn clip_chars(text: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n >= most { break }
+        out.push_char(c)
+        n += 1
+    }
+    out
+}
+
+/// The attachments of a message: each file's name as it is sent and its description, if any.
+pub fn App.attachments_json(a: App, files: Vec<str>, veils: Vec<str>) -> str {
+    if files.len() == 0 { return "" }
+    let list = ""
+    for i in 0..files.len() {
+        if i > 0 { list.push(",") }
+        let name = a.sent_file_name(files[i], veils.clone())
+        let about = if a.file_meta.get_view(files[i]) is .Some(m) { m.about.clone() } else { "" }
+        let desc = if about != "" { ",\"description\":${quoted(about)}" } else { "" }
+        list.push("{\"id\":$i,\"filename\":${quoted(name)}$desc}")
+    }
+    ",\"attachments\":[$list]"
+}
+
+/// Why the files in the box cannot go to `channel`, or none.
+pub fn App.files_too_big(a: App, channel: u64) -> Option<str> {
+    if a.files.len() == 0 { return .None }
+    let limit = a.upload_limit(channel)
+    for p in a.files {
+        let size = a.file_size(p)
+        if size > limit { return .Some("${file_name(p)} is ${size_of(size)}; the limit here is ${size_of(limit)}") }
+    }
+    .None
+}
+
+pub fn App.set_file_name(mut a: App, n: u64, name: str) {
+    if n >= a.files.len() { return }
+    let path = a.files[n].clone()
+    let clean = std.text.trim(name).replace("\"", "'").replace("\n", " ").replace("\r", " ").replace("/", "_").replace("\\", "_")
+    let old = a.file_meta.get_cloned(path) ?? FileMeta {}
+    a.file_meta.insert(path, FileMeta { name: clean, about: old.about })
+}
+
+pub fn App.set_file_about(mut a: App, n: u64, text: str) {
+    if n >= a.files.len() { return }
+    let path = a.files[n].clone()
+    let old = a.file_meta.get_cloned(path) ?? FileMeta {}
+    a.file_meta.insert(path, FileMeta { name: old.name, about: clip_chars(text, ABOUT_MOST) })
+}
+
+/// Covers or uncovers a file in the box.
+pub fn App.toggle_spoiler(mut a: App, n: u64) {
+    if n >= a.files.len() { return }
+    let path = a.files[n].clone()
+    if a.veils.contains(path) { a.veils.retain { x => x != path } } else { a.veils.push(path) }
+}
+
+/// Changes the order of the files in the box.
+pub fn App.move_file(mut a: App, from: u64, to: u64) {
+    if from >= a.files.len() || to >= a.files.len() || from == to { return }
+    let path = a.files[from].clone()
+    let _ = (try a.files.remove(from)).ok()
+    a.files.insert(to, path) catch { _ => {} }
+}
+
+/// A message with files on its way: starts at nothing and keeps its files and their order.
+pub fn App.begin_upload(mut a: App, id: u64, channel: u64, files: Vec<str>, veils: Vec<str>) {
+    if files.len() == 0 { return }
+    let ups: Vec<UpFile> = []
+    let total: u64 = 0
+    for p in files {
+        let size = a.file_size(p)
+        let name = a.sent_file_name(p, veils.clone())
+        let spoiler = veils.contains(p)
+        ups.push(UpFile { path: p.clone(), name, size, sent: 0, spoiler, state: .Sending })
+        total += size
+    }
+    a.uploads.insert(id, Upload { id, channel, files: ups, total, sent: 0, state: .Sending })
+    if a.uploads.len() > 16 {
+        let old: Vec<u64> = []
+        let n = a.uploads.len()
+        let i: u64 = 0
+        a.uploads.for_each { k, u => if i < n - 16 && !(u.state is .Sending) { old.push(k) }; i += 1 }
+        for k in old { let _ = a.uploads.remove(k) }
+    }
+}
+
+/// Bytes of file `file` went into the request. The whole is the sum of its files.
+pub fn App.upload_progress(mut a: App, id: u64, file: u64, bytes: u64) {
+    if !a.uploads.contains(id) { return }
+    let _ = a.uploads.modify(id) { mut u =>
+        if u.state is .Sending && file < u.files.len() {
+            let cap = u.files[file].size
+            u.files[file].sent = if cap > 0 { std.num.min(bytes, cap) } else { bytes }
+            let whole: u64 = 0
+            for f in u.files { whole += f.sent }
+            u.sent = whole
+        }
+    }
+}
+
+pub fn App.upload_done(mut a: App, id: u64) {
+    if !a.uploads.contains(id) { return }
+    let _ = a.uploads.modify(id) { mut u =>
+        for f in mut u.files { f.sent = f.size; f.state = .Done }
+        u.sent = u.total
+        u.state = .Done
+        u.why = ""
+    }
+}
+
+pub fn App.upload_failed(mut a: App, id: u64, why: str) {
+    if !a.uploads.contains(id) { return }
+    let _ = a.uploads.modify(id) { mut u =>
+        if !(u.state is .Done) && !(u.state is .Cancelled) {
+            for f in mut u.files { if !(f.state is .Done) { f.state = .Failed } }
+            u.state = .Failed
+            u.why = why.clone()
+        }
+    }
+}
+
+/// Calls an upload off. Files whose bytes have not all gone yet go back into the box, covered as
+/// they were. The message is taken out of the list before Discord has it.
+pub fn App.cancel_upload(mut a: App, id: u64) -> bool {
+    let .Some(u) = a.uploads.get_cloned(id) else { return false }
+    if u.state is .Done || u.state is .Cancelled { return false }
+    for f in u.files {
+        if f.state is .Done { continue }
+        if !a.files.contains(f.path) { a.files.push(f.path.clone()) }
+        if f.spoiler && !a.veils.contains(f.path) { a.veils.push(f.path.clone()) }
+    }
+    let _ = a.uploads.modify(id) { mut x => x.state = .Cancelled; x.why = "Called off"; for f in mut x.files { if !(f.state is .Done) { f.state = .Cancelled } } }
+    a.store.forget_pending(u.channel, id)
+    let _ = a.unsent.remove(id)
+    a.chain_drop(id)
+    if !a.upload_cancelled.contains(id) { a.upload_cancelled.push(id) }
+    a.wish(.CancelUpload(id))
+    true
+}
+
+/// Sends a failed upload again with the same files, names, descriptions and order.
+pub fn App.retry_upload(mut a: App, id: u64) -> bool {
+    let .Some(u) = a.uploads.get_cloned(id) else { return false }
+    if !(u.state is .Failed) { return false }
+    if a.open != u.channel { return false }
+    let _ = a.uploads.remove(id)
+    a.act(id, .Retry)
+    true
+}
+
+/// The upload of a message, if it had files.
+pub fn App.upload_of(a: App, id: u64) -> Option<Upload> { a.uploads.get_cloned(id) }
+
+pub fn Upload.fraction(u: Upload) -> f32 {
+    if u.total == 0 { if u.state is .Done { 1.0 } else { 0.0 } } else { std.num.min(u.sent.to_f32() / u.total.to_f32(), 1.0) }
+}
+
+pub fn UpFile.fraction(f: UpFile) -> f32 {
+    if f.size == 0 { if f.state is .Done { 1.0 } else { 0.0 } } else { std.num.min(f.sent.to_f32() / f.size.to_f32(), 1.0) }
+}
+
+/// Whether a message was called off while it was on its way to Discord.
+pub fn App.take_cancelled(mut a: App, id: u64) -> bool {
+    if a.upload_cancelled.contains(id) { a.upload_cancelled.retain { x => x != id }; true } else { false }
+}
+
+pub fn App.upload_do(mut a: App, what: UploadDo) {
+    match what {
+        .Cancel(id) => { let _ = a.cancel_upload(id) }
+        .Retry(id) => { let _ = a.retry_upload(id) }
+        .Name { n, name } => a.set_file_name(n, name)
+        .About { n, text } => a.set_file_about(n, text)
+        .Spoiler(n) => a.toggle_spoiler(n)
+        .Move { from, to } => a.move_file(from, to)
+    }
+}

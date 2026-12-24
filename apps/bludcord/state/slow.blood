@@ -1,0 +1,54 @@
+/// Slow mode: how long until one may write in a channel again, kept before Discord has to refuse.
+namespace bludcord
+
+/// Since 23 February 2026 Discord exempts bots and holders of BYPASS_SLOWMODE (1 << 52), not
+/// MANAGE_MESSAGES or MANAGE_CHANNELS, from slow mode (Discord's channel object, read 2026-12-23).
+pub const BYPASS_SLOWMODE: u64 = 4503599627370496
+
+pub fn Store.slow_seconds(s: Store, channel: u64) -> u64 {
+    if s.bot || s.can(channel, BYPASS_SLOWMODE) { return 0 }
+    if s.channels.get_view(channel) is .Some(c) { c.slow } else { 0 }
+}
+
+/// Whole seconds still to wait before writing in a channel.
+pub fn App.slow_left(a: App, channel: u64) -> u64 {
+    let secs = a.store.slow_seconds(channel)
+    if secs == 0 { return 0 }
+    let until = a.slow_until.get_cloned(channel) ?? 0
+    if until <= a.now { return 0 }
+    let left = until - a.now
+    ((left + 999) / 1000).to_u64()
+}
+
+/// Starts the wait after one's own message went out.
+pub fn App.slow_note(mut a: App, channel: u64) {
+    let secs = a.store.slow_seconds(channel)
+    if secs == 0 { return }
+    a.slow_until.insert(channel, a.now + secs.to_i64() * 1000)
+}
+
+/// Starts the wait Discord named in a refusal, in seconds.
+pub fn App.slow_refused(mut a: App, channel: u64, seconds: u64) {
+    if seconds == 0 { return }
+    a.slow_until.insert(channel, a.now + seconds.to_i64() * 1000)
+}
+
+/// Holds a message back when the wait is not over, keeping what was written. True when it held it.
+pub fn App.slow_hold(mut a: App, channel: u64) -> bool {
+    let n = a.slow_left(channel)
+    if n == 0 { return false }
+    a.say("Slow mode: write again in ${n}s", true)
+    true
+}
+
+/// Whether the window needs a tick every second for the countdown: only while the user is
+/// looking at the channel that is in slow mode.
+pub fn App.slow_shown(a: App) -> bool {
+    !a.hidden && a.focused && a.open != 0 && a.slow_left(a.open) > 0
+}
+
+/// A short line about the wait in a channel, empty when there is none.
+pub fn App.slow_text(a: App, channel: u64) -> str {
+    let n = a.slow_left(channel)
+    if n == 0 { "" } else { "Slow mode: write again in ${n}s" }
+}

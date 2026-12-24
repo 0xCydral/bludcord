@@ -26,6 +26,51 @@ sockets = []          # open gateway connections
 channels = {}         # id -> messages, oldest first
 limited = set()
 counter = [0]
+mentions = []         # mention inbox, newest first
+stale_pending = [False]  # next PATCH of settings proto 2 is refused as out of date once
+OLD_READ = "old-read" in sys.argv
+if "favstale" in sys.argv:
+    stale_pending[0] = True
+
+
+def _varint(n):
+    out = bytearray()
+    while n >= 128:
+        out.append((n & 127) | 128)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+def _fld_msg(num, body):
+    return _varint((num << 3) | 2) + _varint(len(body)) + body
+
+
+def _fld_num(num, n):
+    return _varint(num << 3) + _varint(n)
+
+
+def proto2_bytes(version=7, emojis=("wave",)):
+    """FrecencyUserSettings with unknown fields of every wire kind, one favourite emoji and GIF."""
+    v = _fld_num(1, 1) + _fld_num(2, 0) + _fld_num(3, version)
+    g = _fld_num(1, 2) + _fld_msg(2, b"https://media.tenor.com/cat.mp4") + _fld_num(3, 200) + _fld_num(4, 150) + _fld_num(5, 1)
+    entry = _fld_msg(1, b"https://tenor.com/view/a-cat-1") + _fld_msg(2, g)
+    gifs = _fld_num(2, 1) + _fld_num(9, 5) + _fld_msg(1, entry)
+    em = b"".join(_fld_msg(1, e.encode()) for e in emojis)
+    return (_fld_msg(1, v) + _fld_msg(2, gifs) + _fld_msg(5, em) + _fld_msg(12, b"keep-me") + _fld_num(15, 99)
+            + bytes([(13 << 3) | 5, 1, 2, 3, 4]) + bytes([(14 << 3) | 1, 5, 6, 7, 8, 9, 10, 11, 12]))
+
+
+def proto1_bytes(version=4):
+    v = _fld_num(1, 1) + _fld_num(3, version)
+    ids = struct.pack("<Q", 2000)
+    f0 = _fld_msg(1, ids)
+    positions = struct.pack("<QQ", 2000, 2001)
+    gf = _fld_msg(1, f0) + _fld_msg(2, positions) + _fld_msg(9, b"inside-unknown")
+    return _fld_msg(1, v) + _fld_msg(14, gf) + _fld_msg(20, b"keep")
+
+
+SETTINGS = {"1": proto1_bytes(), "2": proto2_bytes()}
 
 
 def log(**k):
@@ -105,7 +150,7 @@ def ready():
                         "channels": [ch(GENERAL, 0, "general", 0, topic="Talk"), ch(PICS, 0, "pictures", 1), ch(FORUM, 15, "questions", 2)] + ([ch("2004", 2, "Stairwell", 3)] if CALLS else []),
                         "members": [{"user": ME, "roles": []}, {"user": ANA, "roles": ["2100"]}], "emojis": [], "presences": [], "voice_states": [], "threads": []}] + crowd(),
             "private_channels": [ch(DM, 1, "", 0, recipients=[ANA])],
-            "read_state": [{"id": GENERAL, "last_message_id": channels[GENERAL][99]["id"], "mention_count": 0}],
+            "read_state": [{"id": GENERAL, "last_message_id": (channels[GENERAL][10]["id"] if OLD_READ else channels[GENERAL][99]["id"]), "mention_count": 0}],
             "relationships": [{"id": ANA["id"], "type": 1, "user": ANA}], "presences": [{"user": {"id": ANA["id"]}, "status": "online", "activities": []}]}
 
 
@@ -456,6 +501,10 @@ class Handler(BaseHTTPRequestHandler):
             o = json.loads(raw)
             if "say" in o:
                 m = message(o.get("in", GENERAL), ANA, o["say"], **o.get("with", {}))
+                if o.get("in", GENERAL) != DM and (any(x.get("id") == ME["id"] for x in m.get("mentions", [])) or m.get("mention_everyone")):
+                    with lock:
+                        mentions.insert(0, m)
+                    log(mention=m["id"])
                 if "to_old" in o:
                     # An answer to something the user wrote long before what a client asks for at first.
                     old = message(m["channel_id"], ME, o["to_old"], time.time() - 90000)
@@ -467,6 +516,8 @@ class Handler(BaseHTTPRequestHandler):
                 tell_all(o["event"], o["d"])
             if o.get("do") == "revoke":
                 revoked.set()
+            if o.get("do") == "settings-stale":
+                stale_pending[0] = True
             if o.get("do") == "captcha":
                 phone_captcha.set()
                 lose_script.clear()
@@ -568,6 +619,32 @@ class Handler(BaseHTTPRequestHandler):
     def route(self, verb, p, q, o, raw, kind):
         if p[-1] == "application-command-index":
             return self.answer(200, COMMANDS)
+        if p[:3] == ["users", "@me", "mentions"]:
+            if len(p) == 3 and verb == "GET":
+                limit = int(q.get("limit", 25))
+                before = int(q["before"]) if "before" in q else None
+                got = [m for m in mentions if before is None or int(m["id"]) < before]
+                return self.answer(200, got[:limit])
+            if len(p) == 4 and verb == "DELETE":
+                with lock:
+                    mentions[:] = [m for m in mentions if m["id"] != p[3]]
+                return self.answer(204)
+        if p == ["read-states", "ack-bulk"] and verb == "POST":
+            return self.answer(204)
+        if p[0] == "users" and len(p) == 4 and p[1:3] == ["@me", "settings-proto"]:
+            which = p[3]
+            if which not in SETTINGS:
+                return self.answer(404, {"message": "Unknown settings proto", "code": 10001})
+            if verb == "GET":
+                return self.answer(200, {"settings": base64.b64encode(SETTINGS[which]).decode()})
+            if verb == "PATCH":
+                settings = (o or {}).get("settings", "")
+                if which == "2" and stale_pending[0]:
+                    stale_pending[0] = False
+                    SETTINGS[which] = proto2_bytes(8, ("wave",))
+                    return self.answer(200, {"settings": base64.b64encode(SETTINGS[which]).decode(), "out_of_date": True})
+                SETTINGS[which] = base64.b64decode(settings)
+                return self.answer(200, {"settings": settings, "out_of_date": False})
         if p == ["interactions"]:
             self.answer(204)
             return self.interaction(o)

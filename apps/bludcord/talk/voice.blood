@@ -32,6 +32,8 @@ pub struct Call {
     /// Whether the others are to be rung once it stands.
     pub rings: bool = false
     pub camera: bool = false
+    /// In a stage as someone who listens, not one who speaks.
+    pub listening: bool = false
     pub talking: Vec<u64> = []
     /// Who was in it when last looked.
     pub with: Vec<u64> = []
@@ -221,24 +223,56 @@ pub fn App.can_join(a: App, channel: u64) -> bool {
     match c.kind { .Voice | .Stage => a.store.can(channel, CONNECT), .Dm | .Group => true, _ => false }
 }
 
+/// Why the user cannot join a call in `channel`, or empty when they can. Private calls are a
+/// button of their own and do not go through here.
+pub fn App.why_not_join(a: App, channel: u64) -> str {
+    if a.in_call(channel) { return "" }
+    if a.store.bot { return "bludcord joins calls only for people" }
+    let .Some(c) = a.store.channels.get_view(channel) else { return "You may not join that call" }
+    let open = c.guild != 0 && (c.kind is .Voice | .Stage)
+    // Private and group calls are joined by their own button.
+    let private = c.guild == 0 && (c.kind is .Dm | .Group)
+    if !open && !private { return "You may not join that call" }
+    if !a.can_join(channel) { return "You may not join that call" }
+    // Someone who may move others can also join a call that is full.
+    if open && c.limit > 0 && a.callers(channel).len() >= c.limit && !a.store.can(channel, MOVE_OTHERS) { return "That call is full" }
+    if a.helper is .Missing { return no_av(std.os.target(), "Calls") }
+    ""
+}
+
+/// A click on a channel. A voice or stage channel of a server joins it, as in Discord: one not in
+/// a call joins, one in another call changes over, one already in it only opens the page. Without
+/// the right to join, or when the call is full, it opens and says why. A stage is joined as a
+/// listener. Private calls stay a button; nothing else joins a call.
+pub fn App.click_channel(mut a: App, channel: u64) {
+    let .Some(c) = a.store.channels.get_cloned(channel) else { a.enter(channel); return }
+    a.enter(channel)
+    if c.guild == 0 || !(c.kind is .Voice | .Stage) { return }
+    if a.in_call(channel) { return }
+    let why = a.why_not_join(channel)
+    if why != "" { a.fail(why); return }
+    a.join(channel)
+}
+
 /// Where the user is, for Discord. Channel 0 is nowhere.
 priv fn App.tell_place(mut a: App, guild: u64, channel: u64) {
     let e = a.prefs.ears
-    a.wish(.Say("{\"op\":4,\"d\":{\"guild_id\":${or_null(guild)},\"channel_id\":${or_null(channel)},\"self_mute\":${e.muted || e.deaf},\"self_deaf\":${e.deaf},\"self_video\":${a.call.camera && channel != 0},\"flags\":2}}"))
+    let listen = a.call.listening && a.call.channel == channel
+    a.wish(.Say("{\"op\":4,\"d\":{\"guild_id\":${or_null(guild)},\"channel_id\":${or_null(channel)},\"self_mute\":${e.muted || e.deaf || listen},\"self_deaf\":${e.deaf},\"self_video\":${a.call.camera && channel != 0},\"flags\":2}}"))
 }
 pub fn or_null(id: u64) -> str { if id == 0 { "null" } else { "\"$id\"" } }
 
 pub fn App.join(mut a: App, channel: u64) {
-    if a.store.bot { a.fail("bludcord joins calls only for people"); return }
     if a.in_call(channel) { return }
-    if !a.can_join(channel) { a.fail("You may not join that call"); return }
-    if a.helper is .Missing { a.fail(no_av(std.os.target(), "Calls")); return }
+    let why = a.why_not_join(channel)
+    if why != "" { a.fail(why); return }
     let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    let stage = if a.store.channels.get_view(channel) is .Some(c) { c.kind is .Stage } else { false }
     let there = a.callers(channel).len()
     a.end_shares()
     let had = !(a.call.state is .Off)
     if had { a.av("hang", "\"id\":\"voice\"") }
-    a.call = Call { state: .Asking, channel, guild, since: a.now, rings: guild == 0 && there == 0, with: a.callers(channel) }
+    a.call = Call { state: .Asking, channel, guild, since: a.now, rings: guild == 0 && there == 0, listening: stage, with: a.callers(channel) }
     a.hush_ring(channel)
     a.tell_place(guild, channel)
 }
@@ -312,6 +346,7 @@ pub fn App.call_news(mut a: App, e: Event) {
                 // Somebody moved the user; the server of the new call is named next.
                 a.call.channel = channel
                 a.call.endpoint = ""
+                a.call.listening = if a.store.channels.get_view(channel) is .Some(c) { c.kind is .Stage } else { false }
                 a.call.with = a.callers(channel)
                 a.say("You were moved to ${a.store.title(channel)}", false)
             }
@@ -695,6 +730,7 @@ pub fn App.film_do(mut a: App, what: FilmDo) {
 
 pub fn App.start_record(mut a: App, channel: u64) {
     if a.rec.on || a.rec.path != "" { return }
+    if a.slow_hold(channel) { return }
     if a.helper is .Missing { a.fail(no_av(std.os.target(), "Voice messages")); return }
     a.hush_tune()
     let path = std.path.join_in(std.path.host_flavor(), a.scratch, "voice-message-${a.nonce()}.ogg")
@@ -717,6 +753,7 @@ pub fn App.post_voice(mut a: App, channel: u64, path: str, secs: f32, wave: str)
     let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
     let f = File { name: "voice-message.ogg", mime: "audio/ogg", ms: (secs * 1000.0).to_u64(), wave: wave.clone() }
     let body = "{\"content\":\"\",\"nonce\":\"$id\",\"tts\":false,\"flags\":$FLAG_VOICE,\"attachments\":[{\"id\":0,\"filename\":${quoted(file_name(path))},\"duration_secs\":$secs,\"waveform\":${quoted(wave)}}]}"
+    a.slow_note(channel)
     a.send_off(Message { id, channel, guild, author: a.store.me.clone(), at: a.now, flags: FLAG_VOICE, files: [f], nonce: "$id", delivery: .Sending }, move body, Outgoing { channel, wire: "", spoken: .Some((path.clone(), secs, wave.clone())) })
     a.to_bottom()
 }
@@ -733,6 +770,33 @@ pub fn App.call_items(a: App, id: u64) -> Vec<Item> {
     if a.in_call(id) { return [Item { label: "Leave the call", icon: .HangUp, deed: .InCall(.Hang), hot: true }] }
     let dm = if a.store.channels.get_view(id) is .Some(c) { c.guild == 0 } else { false }
     [Item { label: if dm && a.callers(id).len() == 0 { "Call" } else { "Join the call" }, icon: .Call, deed: .InCall(.Join(id)) }]
+}
+
+/// Whether the user may move `user` into the call of `channel`: they must be in a call of the same
+/// server, and the user needs the right to move others in both calls.
+pub fn App.can_move_to(a: App, user: u64, channel: u64) -> bool {
+    if a.store.bot || user == 0 || user == a.store.me.id { return false }
+    let .Some(v) = a.store.voices.get_view(user) else { return false }
+    let .Some(c) = a.store.channels.get_view(channel) else { return false }
+    if c.guild == 0 || !(c.kind is .Voice | .Stage) { return false }
+    if v.guild != c.guild || v.channel == channel { return false }
+    if !a.store.can(channel, CONNECT) { return false }
+    a.store.can(v.channel, MOVE_OTHERS) && a.store.can(channel, MOVE_OTHERS)
+}
+
+/// Moves someone into another call of their server, after checking the rights.
+pub fn App.move_to_call(mut a: App, user: u64, channel: u64) -> bool {
+    if !a.can_move_to(user, channel) {
+        let why = if user == 0 || user == a.store.me.id { "You cannot move yourself" }
+            else if a.store.voices.get_view(user) is .None { "They are not in a call" }
+            else { "You may not move them there" }
+        a.fail(why)
+        return false
+    }
+    let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    a.wish(.Mail(Job { tag: .Do("They could not be moved"), verb: .Patch, path: "/guilds/$guild/members/$user", body: "{\"channel_id\":\"$channel\"}" }))
+    a.say("Moved to ${a.store.title(channel)}", false)
+    true
 }
 
 /// What can be done about someone in a call.

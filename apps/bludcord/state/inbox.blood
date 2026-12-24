@@ -1,0 +1,202 @@
+/// The inbox: mentions of the user over all servers, and the channels with something unread.
+/// What is known is shown at once; a channel's last messages are asked for only when looked at.
+namespace bludcord
+
+pub struct Inbox {
+    /// Newest first.
+    pub mentions: Vec<Message> = []
+    /// Older mentions may still be on Discord.
+    pub more: bool = false
+    pub loaded: bool = false
+    pub busy: bool = false
+    /// The oldest mention in the list; the next page asks for what is before it.
+    pub before: u64 = 0
+    pub on: bool = false
+    /// 0 mentions, 1 unreads.
+    pub tab: u8 = 0
+    /// The channel looked at in the unread list.
+    pub looking: u64 = 0
+    /// Last messages of the unread channels that were looked at, oldest first.
+    pub previews: Map<u64, Vec<Message>> = Map.new()
+    pub preview_busy: Vec<u64> = []
+}
+
+/// What can be done with the inbox.
+@derive(Copy, Eq, Show)
+pub enum InboxDo {
+    Open
+    Mentions
+    Unreads
+    /// Older mentions.
+    More
+    Close
+    /// Put away one mention.
+    Dismiss(u64)
+    /// Go to the message of a mention.
+    Goto(u64)
+    /// Show the last messages of this unread channel.
+    Look(u64)
+    /// Mark one channel, one server or everything in the unread list as read.
+    ReadOne(u64)
+    ReadGuild(u64)
+    ReadAll
+}
+
+/// A mention that arrives by the gateway joins the list at once. Mentions are of servers only.
+pub fn Store.inbox_hear(mut s: Store, m: Message) {
+    if s.bot || m.id == 0 || m.author.id == s.me.id { return }
+    let guild = if m.guild != 0 { m.guild } else if s.channels.get_view(m.channel) is .Some(c) { c.guild } else { 0 }
+    if guild == 0 { return }
+    for x in s.inbox.mentions { if x.id == m.id { return } }
+    s.inbox.mentions.insert(0, m.clone()) catch { _ => {} }
+    if s.inbox.mentions.len() > 100 { s.inbox.mentions.truncate(100) }
+}
+
+pub fn Store.inbox_forget(mut s: Store, ids: Vec<u64>) {
+    if s.inbox.mentions.len() == 0 || ids.len() == 0 { return }
+    s.inbox.mentions.retain { m => !ids.contains(m.id) }
+}
+
+/// Channels with something unread, over all servers, muted ones left out, newest first.
+pub fn Store.inbox_unreads(s: Store) -> Vec<u64> {
+    let out: Vec<(u64, u64)> = []
+    if s.bot { return [] }
+    s.channels.for_each { id, c =>
+        let here = c.guild != 0 && c.kind.reads() && c.last != 0 && s.can(id, VIEW) && s.unread(id) && !s.is_muted(id)
+        let hushed = if s.quiet.get_view(c.guild) is .Some(q) { q.muted } else { false }
+        if here && !hushed { out.push((c.last, id)) }
+    }
+    out.sort_by { a, b => b.0.cmp(a.0).then(a.1.cmp(b.1)) }
+    [p.1 for p in out]
+}
+
+pub fn App.inbox_unreads(a: App) -> Vec<u64> { a.store.inbox_unreads() }
+
+/// The last messages of a channel that was looked at, oldest first; none when not fetched yet.
+pub fn App.inbox_preview(a: App, channel: u64) -> Vec<Message> {
+    if a.store.inbox.previews.get_cloned(channel) is .Some(ms) { ms } else { [] }
+}
+
+pub fn App.inbox_mentions(mut a: App, older: bool) {
+    if a.store.bot { return }
+    let ib = a.store.inbox
+    if ib.busy { return }
+    if older && (!ib.more || ib.before == 0) { return }
+    let before = if older { ib.before } else { 0 }
+    let path = if before == 0 { "/users/@me/mentions?limit=25&roles=true&everyone=true" } else { "/users/@me/mentions?limit=25&roles=true&everyone=true&before=$before" }
+    a.store.inbox.busy = true
+    a.wish(.Ask(Job { tag: .Mentions { before }, path }))
+}
+
+pub fn App.inbox_got(mut a: App, before: u64, messages: Vec<Message>) {
+    let count = messages.len()
+    a.store.inbox.busy = false
+    if before == 0 {
+        // What came by the gateway while this was on its way stays.
+        let all: Vec<Message> = []
+        for m in messages {
+            let known = false
+            for x in all { if x.id == m.id { known = true } }
+            if !known { all.push(m.clone()) }
+        }
+        for m in a.store.inbox.mentions {
+            let known = false
+            for x in all { if x.id == m.id { known = true } }
+            if !known { all.push(m.clone()) }
+        }
+        all.sort_by { x, y => y.id.cmp(x.id) }
+        a.store.inbox.mentions = all
+        a.store.inbox.loaded = true
+    } else {
+        for m in messages {
+            let known = false
+            for x in a.store.inbox.mentions { if x.id == m.id { known = true } }
+            if !known { a.store.inbox.mentions.push(m.clone()) }
+        }
+    }
+    a.store.inbox.more = count == 25
+    if count > 0 { a.store.inbox.before = messages[count - 1].id }
+}
+
+/// Asks for the last messages of an unread channel when it is looked at.
+pub fn App.inbox_look(mut a: App, channel: u64) {
+    if a.store.bot || channel == 0 { return }
+    a.store.inbox.looking = channel
+    if a.store.inbox.previews.contains(channel) || a.store.inbox.preview_busy.contains(channel) { return }
+    if !a.store.channels.contains(channel) || !a.store.can(channel, VIEW) { return }
+    a.store.inbox.preview_busy.push(channel)
+    a.wish(.Ask(Job { tag: .Preview { channel }, path: "/channels/$channel/messages?limit=10" }))
+}
+
+pub fn App.inbox_preview_got(mut a: App, channel: u64, messages: Vec<Message>) {
+    a.store.inbox.preview_busy.retain { x => x != channel }
+    let all: Vec<Message> = []
+    for m in messages { all.push(m.clone()) }
+    all.sort_by { x, y => x.id.cmp(y.id) }
+    a.store.inbox.previews.insert(channel, all)
+}
+
+/// Puts one mention away at Discord; the list loses it when Discord says yes.
+pub fn App.dismiss_mention(mut a: App, id: u64) {
+    if a.store.bot || id == 0 { return }
+    a.wish(.Ask(Job { tag: .DismissMention { id }, verb: .Delete, path: "/users/@me/mentions/$id" }))
+}
+
+/// Goes to the message a mention is; it is loaded around when it is not here.
+pub fn App.goto_mention(mut a: App, id: u64) -> bool {
+    let channel: u64 = 0
+    for m in a.store.inbox.mentions { if m.id == id { channel = m.channel } }
+    if channel == 0 { return false }
+    a.jump(channel, id)
+    true
+}
+
+/// Marks channels read, up to their newest message, at Discord in one batch of at most 100.
+pub fn App.read_channels(mut a: App, ids: Vec<u64>) {
+    let targets: Vec<(u64, u64)> = []
+    for id in ids {
+        let last = if a.store.channels.get_view(id) is .Some(c) { c.last } else { 0 }
+        if last != 0 && a.store.mark_read(id) { targets.push((id, last)) }
+    }
+    a.ack_bulk(targets)
+}
+
+pub fn App.ack_bulk(mut a: App, targets: Vec<(u64, u64)>) {
+    if a.store.bot { return }
+    let clean: Vec<(u64, u64)> = []
+    for t in targets { if t.0 != 0 && t.1 != 0 { clean.push(t) } }
+    let at: u64 = 0
+    while at < clean.len() {
+        let end = std.num.min(at + 100, clean.len())
+        let parts: Vec<str> = []
+        for i in at..end {
+            let p = clean[i]
+            parts.push("{\"read_state_type\":0,\"channel_id\":\"${p.0}\",\"message_id\":\"${p.1}\"}")
+        }
+        a.wish(.Ask(Job { tag: .Do("The channels could not be marked as read"), verb: .Post, path: "/read-states/ack-bulk", body: "{\"read_states\":[${std.text.join(parts, ",")}]}" }))
+        at = end
+    }
+}
+
+pub fn App.inbox_do(mut a: App, what: InboxDo) {
+    if a.store.bot { a.store.inbox.on = false; return }
+    match what {
+        .Open => { a.store.inbox.on = true; a.store.inbox.tab = 0; if !a.store.inbox.loaded { a.inbox_mentions(false) } }
+        .Mentions => { a.store.inbox.on = true; a.store.inbox.tab = 0; if !a.store.inbox.loaded { a.inbox_mentions(false) } }
+        .Unreads => { a.store.inbox.on = true; a.store.inbox.tab = 1; a.store.inbox.looking = 0 }
+        .More => a.inbox_mentions(true)
+        .Close => a.store.inbox.on = false
+        .Dismiss(id) => a.dismiss_mention(id)
+        .Goto(id) => { let _ = a.goto_mention(id) }
+        .Look(channel) => a.inbox_look(channel)
+        .ReadOne(channel) => a.read_channels([channel])
+        .ReadGuild(g) => {
+            let ids: Vec<u64> = []
+            for id in a.store.inbox_unreads() {
+                if a.store.channels.get_view(id) is .Some(c) { if c.guild == g { ids.push(id) } }
+            }
+            a.read_channels(ids)
+        }
+        .ReadAll => { let ids = a.store.inbox_unreads(); a.read_channels(ids) }
+    }
+}

@@ -1,0 +1,82 @@
+/// Actions of a `--play` script that are not a mouse or a key: what the inbox, unread marks,
+/// favourites and uploads can be told to do before those have a place on the page. Every line is
+/// the same as the message a button will send. `do LINE` in a script.
+namespace bludcord
+
+pub fn App.script_do(mut a: App, line: str) -> bool {
+    let w = line.split_whitespace()
+    if w.len() == 0 { return false }
+    match w[0] {
+        "back" => { let _ = a.back(); true }
+        "forward" => { let _ = a.forward(); true }
+        "left" => {
+            if w.len() < 2 { return false }
+            match w[1] {
+                "jump" => { let _ = a.jump_left_off(); true }
+                "newest" => { let _ = a.jump_newest(); true }
+                "read" => { a.mark_here_read(); true }
+                _ => false
+            }
+        }
+        "inbox" => {
+            if w.len() < 2 { return false }
+            match w[1] {
+                "open" => { a.inbox_do(.Open); true }
+                "mentions" => { a.inbox_do(.Mentions); true }
+                "unreads" => { a.inbox_do(.Unreads); true }
+                "more" => { a.inbox_do(.More); true }
+                "close" => { a.inbox_do(.Close); true }
+                "readall" => { a.inbox_do(.ReadAll); true }
+                "dismiss" => {
+                    if w.len() < 3 { return false }
+                    let at = num_in(w[2])
+                    let i: u64 = 0
+                    let id: u64 = 0
+                    for m in a.store.inbox.mentions { if i == at { id = m.id }; i += 1 }
+                    if id == 0 { return false }
+                    a.inbox_do(.Dismiss(id))
+                    true
+                }
+                "goto" => {
+                    if w.len() < 3 { return false }
+                    let at = num_in(w[2])
+                    let i: u64 = 0
+                    let id: u64 = 0
+                    for m in a.store.inbox.mentions { if i == at { id = m.id }; i += 1 }
+                    if id == 0 { return false }
+                    a.inbox_do(.Goto(id))
+                    true
+                }
+                "look" => if w.len() >= 3 { a.inbox_do(.Look(num_in(w[2]))); true } else { false }
+                "readone" => if w.len() >= 3 { a.inbox_do(.ReadOne(num_in(w[2]))); true } else { false }
+                "readguild" => if w.len() >= 3 { a.inbox_do(.ReadGuild(num_in(w[2]))); true } else { false }
+                _ => false
+            }
+        }
+        "fav" => {
+            if w.len() < 2 { return false }
+            match w[1] {
+                "load" => { a.fav_do(.Load); true }
+                "emoji" => if w.len() >= 3 { a.fav_do(.ToggleEmoji(w[2].clone())); true } else { false }
+                "gif" => if w.len() >= 3 {
+                    let url = w[2].clone()
+                    a.fav_do(.ToggleGif(FavGif { url: url.clone(), src: url, format: 2, w: 320, h: 200, order: 2 }))
+                    true
+                } else { false }
+                _ => false
+            }
+        }
+        "upload" => {
+            if w.len() < 3 { return false }
+            let n = num_in(w[2])
+            match w[1] {
+                "name" => if w.len() >= 4 { a.upload_do(.Name { n, name: w[3].clone() }); true } else { false }
+                "about" => if w.len() >= 4 { a.upload_do(.About { n, text: w[3].clone() }); true } else { false }
+                "veil" => { a.upload_do(.Spoiler(n)); true }
+                "move" => if w.len() >= 4 { a.upload_do(.Move { from: n, to: num_in(w[3]) }); true } else { false }
+                _ => false
+            }
+        }
+        _ => false
+    }
+}

@@ -59,6 +59,8 @@ pub enum News {
     Renewed { old: str, new: str }
     /// A word for the user from a task.
     Note { text: str, bad: bool }
+    /// Bytes of file `file` of an upload were handed to its request.
+    Upload { id: u64, file: u64, bytes: u64 }
 }
 
 /// How a program that helps this one is. `Missing` is for good: it cannot be started here.
