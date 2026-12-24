@@ -604,7 +604,7 @@ priv fn App.carry_out(mut a: App) -> str {
             let e = a.prefs.ears
             let keys_on = f.has("speak")
             // Without a key the microphone would open by voice, which is not what was asked for.
-            if keys_on && f.pick("speak") == "push" && f.text("push_key") == "" { a.form.wrong = "Choose the key to talk with"; return }
+            if keys_on && f.pick("speak") == "push" && f.text("push_key") == "" { return "Choose the key to talk with" }
             a.prefs.ears = Ears { input: f.pick("input"), output: f.pick("output"), camera: f.pick("camera"), in_gain: std.num.parse_u64(f.pick("in_gain")) ?? 100, out_gain: std.num.parse_u64(f.pick("out_gain")) ?? 100, gate: std.num.parse_u64(f.pick("gate")) ?? 0, clean: f.on("clean"), echo: f.on("echo"), muted: e.muted, deaf: e.deaf, push: keys_on && f.pick("speak") == "push", push_key: if keys_on { num_in(f.text("push_key")) } else { 0 }, mute_key: if keys_on { num_in(f.text("mute_key")) } else { 0 }, deaf_key: if keys_on { num_in(f.text("deaf_key")) } else { 0 }, push_tail: if keys_on { tail_of(num_in(f.pick("push_tail"))) } else { e.push_tail }, loud: e.loud.clone(), shown: e.shown.clone() }
             a.over = .None
             a.wish(.Save)

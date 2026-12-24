@@ -27,11 +27,11 @@ pub fn hush_here(s: Store, channel: u64) -> bool {
 /// window, so only channels with a mark are looked at.
 pub fn store_has_unread(s: Store) -> bool {
     let any = false
-    s.reads.for_each { id, r => { let _ = r; if !any && s.unread(id) && !hush_here(s, id) && (guild_of(s, id) == 0 || s.can(id, VIEW)) { any = true } } }
+    s.reads.for_each { id, r => { let _ = r; if !any && s.unread(id) && !hush_here(s, id) && (home_of(s, id) == 0 || s.can(id, VIEW)) { any = true } } }
     any
 }
 
-priv fn guild_of(s: Store, channel: u64) -> u64 { if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 } }
+priv fn home_of(s: Store, channel: u64) -> u64 { if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 } }
 
 @derive(Copy, Eq, Show)
 pub enum Badge { None, Dot, Count(u64) }
