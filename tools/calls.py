@@ -508,27 +508,27 @@ def zoom():
         shape move
         wait 1000
         shot 2.png
-        down 800 170
-        move 500 170
-        up 500 170
-        down 800 170
-        move 500 170
-        up 500 170
-        down 800 170
-        move 500 170
-        up 500 170
-        down 800 170
-        move 500 170
-        up 500 170
-        down 800 170
-        move 500 170
-        up 500 170
-        down 800 170
-        move 500 170
-        up 500 170
-        down 800 170
-        move 500 170
-        up 500 170
+        down 770 190
+        move 500 190
+        up 500 190
+        down 770 190
+        move 500 190
+        up 500 190
+        down 770 190
+        move 500 190
+        up 500 190
+        down 770 190
+        move 500 190
+        up 500 190
+        down 770 190
+        move 500 190
+        up 500 190
+        down 770 190
+        move 500 190
+        up 500 190
+        down 770 190
+        move 500 190
+        up 500 190
         wait 300
         shot 3.png
         key ctrl+0
