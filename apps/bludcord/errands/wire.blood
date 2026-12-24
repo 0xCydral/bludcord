@@ -78,6 +78,8 @@ pub enum Door {
     Token(str)
     /// What Discord answered on its own page, while that is open.
     Said(str)
+    /// Discord's own page opens now, because the phone's code alone was not enough.
+    Page(str)
     Ended(str)
     /// Nobody scanned the code while it was good.
     Late

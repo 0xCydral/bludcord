@@ -195,6 +195,8 @@ def seal(der, data):
 phone_key = [b""]
 scanned = threading.Event()
 lose_script = threading.Event()
+phone_captcha = threading.Event()
+phone_asked = []
 page_shown = threading.Event()
 # Tokens taken; one Discord gave in place of another; whether the account's sign-in was ended.
 taken = {TOKEN}
@@ -416,6 +418,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, b'<title>Sign in</title><script src="/page.js"></script>', "text/html")
         if path == "/page.js":
             log(script=True)
+            if phone_captcha.is_set():
+                # Somebody scans the page's own code. First Discord wants a captcha and then no longer takes the ticket; the
+                # code of the page that is loaded after that is taken.
+                if len(phone_asked) < 3:
+                    return self.answer(200, b"""
+                        const go = () => fetch("/api/v9/users/@me/remote-auth/login", {method: "POST", body: JSON.stringify({ticket: "a-secret-word"})});
+                        setTimeout(go, 700); setTimeout(go, 1700);""", "text/javascript")
+                return self.answer(200, b"""setTimeout(() => fetch("/api/v9/users/@me", {headers: {Authorization: "test-token"}}), 1500)""", "text/javascript")
             if lose_script.is_set():
                 # As when the browser drops what it is loading: the page stays white until it is loaded again. A browser that
                 # asks once more for the script by itself, on a new connection, does not get it either.
@@ -457,6 +467,10 @@ class Handler(BaseHTTPRequestHandler):
                 tell_all(o["event"], o["d"])
             if o.get("do") == "revoke":
                 revoked.set()
+            if o.get("do") == "captcha":
+                phone_captcha.set()
+                lose_script.clear()
+                scanned.set()
             if o.get("do") == "scan":
                 scanned.set()
             if o.get("do") == "typing":
@@ -484,6 +498,11 @@ class Handler(BaseHTTPRequestHandler):
             auth=self.headers.get("Authorization"), props=props_of(self.headers.get("X-Super-Properties")), origin=self.headers.get("Origin"),
             heads=[k for k in self.headers.keys()], cookie=self.headers.get("Cookie"))
         p = path.removeprefix("/api/").split("/")[1:]
+        if p == ["users", "@me", "remote-auth", "login"] and phone_captcha.is_set():
+            phone_asked.append(1)
+            if len(phone_asked) < 3:
+                return self.answer(400, {"captcha_key": ["captcha-required"], "captcha_service": "hcaptcha"})
+            return self.answer(400, {"message": "Ticket de autenticaci\u00f3n remoto no v\u00e1lido", "code": 50035})
         if p == ["users", "@me", "remote-auth", "login"]:
             return self.answer(200, {"encrypted_token": seal(phone_key[0], TOKEN.encode())})
         if revoked.is_set() or self.headers.get("Authorization") not in ({"Bot " + TOKEN} if BOT else taken):
