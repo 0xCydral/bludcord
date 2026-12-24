@@ -1,0 +1,324 @@
+/// The life of the cards: coming, counting, waiting, going, and what a click, an answer or a call does.
+namespace bludcord
+
+const MS: u64 = 1_000_000
+
+/// The window is not in front, and this system has cards.
+priv fn card_app() -> App {
+    let a = App { now: 1_800_000_000_000, tick: 5_000 * MS, signed: true, link: .Up, focused: false }
+    a.cards.here = true
+    let s = Store.new()
+    s.ready = true
+    s.me = User { id: 1, name: "me" }
+    s.guilds.insert(100, Guild { id: 100, name: "Hall", owner: 9, roles: [Role { id: 100, name: "@everyone", perms: VIEW | SEND }] })
+    for id in [101u64, 102, 103, 104, 105] { s.channels.insert(id, Channel { id, guild: 100, name: "c$id" }); s.inside.push_entry(100, id); s.reads.insert(id, Read { last: 1 }) }
+    for id in [301u64, 302] { s.channels.insert(id, Channel { id, kind: .Dm, people: [id - 100] }); s.direct.push(id); s.reads.insert(id, Read { last: 1 }); s.users.insert(id - 100, User { id: id - 100, name: "u${id - 100}" }) }
+    a.store = move s
+    a
+}
+
+/// Someone writes; what they write is `text`.
+priv fn writes(mut a: App, channel: u64, id: u64, text: str, named: bool) {
+    let m = Message { id, channel, guild: if channel < 200 { 100 } else { 0 }, author: User { id: 201, name: "u201" }, text: text.clone(), at: a.now, mentions: if named { [User { id: 1 }] } else { [] } }
+    a.hear(.Event(.Said { message: m, member: .None }))
+}
+
+/// Time goes by, in steps as the window takes them.
+priv fn passes(mut a: App, ms: u64) { let left = ms; while left > 0 { let k = std.num.min(left, 50); a.tick += k * MS; a.now += k.to_i64(); a.cards_turn(); left -= k } }
+priv fn live(a: App) -> Vec<u64> { [c.channel for c in a.cards.all if c.stays()] }
+priv fn sent(a: App) -> Vec<Job> { let out: Vec<Job> = []; for w in a.wishes { if w is .Mail(j) { out.push(j.clone()) } }; out }
+
+test "a card stays six seconds, one for the user eight, and then fades out" {
+    let a = card_app()
+    writes(mut a, 101, 10, "one", false)
+    writes(mut a, 102, 11, "two", true)
+    assert live(a) == [101u64, 102]
+    passes(mut a, 5_900)
+    assert live(a) == [101u64, 102]
+    passes(mut a, 100)
+    // On its way out it is still drawn, and then nothing of it is left.
+    assert live(a) == [102u64] && a.cards.all.len() == 2
+    passes(mut a, 150)
+    assert a.cards.all.len() == 1
+    passes(mut a, 2_100)
+    assert a.cards.all.len() == 0 && a.cards_beat() is .None
+    // With Calm nothing fades.
+    a.prefs.calm = true
+    writes(mut a, 101, 12, "three", false)
+    passes(mut a, 6_000)
+    assert a.cards.all.len() == 0
+}
+
+test "one place has one card, which counts" {
+    let a = card_app()
+    for i in 0u64..5 { writes(mut a, 101, 10 + i, "message $i", false); passes(mut a, 1_000) }
+    assert a.cards.all.len() == 1 && a.cards.all[0].count == 5 && a.cards.all[0].newest() == 14
+    // Each one gives it its whole time again.
+    passes(mut a, 4_900)
+    assert live(a) == [101u64]
+    passes(mut a, 200)
+    assert live(a).len() == 0
+    // One that comes while the old card fades gets a new one.
+    writes(mut a, 101, 20, "again", false)
+    assert live(a) == [101u64] && a.cards.all[a.cards.all.len() - 1].count == 1
+}
+
+test "forty messages in a second are one card, from many places three" {
+    let a = card_app()
+    for i in 0u64..40 { writes(mut a, 101, 100 + i, "x", false); passes(mut a, 25) }
+    assert a.cards.all.len() == 1 && a.cards.all[0].count == 40 && a.cards.all[0].said.len() == CARD_KEEPS
+    for i in 0u64..200 { writes(mut a, 101 + i % 5, 200 + i, "x", false) }
+    assert live(a).len() == CARDS_MOST && a.cards.all[0].kind is .More && a.cards.all[0].places.len() >= 3
+    let all: u64 = 0
+    for c in a.cards.all { all += c.count }
+    assert all == 240
+}
+
+test "a fourth place makes the oldest two one that counts, and the newest stands below" {
+    let a = card_app()
+    for i in 0u64..4 { writes(mut a, 101 + i, 10 + i, "x", false) }
+    assert a.cards.all.len() == 3 && a.cards.all[0].kind is .More && a.cards.all[0].count == 2 && a.cards.all[0].places == [101u64, 102]
+    assert live(a) == [0u64, 103, 104]
+    writes(mut a, 105, 15, "x", false)
+    assert live(a) == [0u64, 104, 105] && a.cards.all[0].count == 3
+    // Its click leads to the inbox.
+    a.wishes.clear()
+    a.card_do(.Open(a.cards.all[0].id))
+    assert a.over is .Inbox && a.wishes.any { w => w is .Front }
+}
+
+test "under the mouse all of them wait" {
+    let a = card_app()
+    writes(mut a, 101, 10, "one", false)
+    passes(mut a, 5_000)
+    a.card_do(.Over(true))
+    passes(mut a, 60_000)
+    assert live(a) == [101u64]
+    a.card_do(.Over(false))
+    passes(mut a, 900)
+    assert live(a) == [101u64]
+    passes(mut a, 200)
+    assert live(a).len() == 0
+}
+
+test "a click opens the window at that message, also while the card fades" {
+    let a = card_app()
+    writes(mut a, 101, 10, "one", false)
+    a.hidden = true
+    a.over = .Settings
+    let id = a.cards.all[0].id
+    passes(mut a, 6_050)
+    assert a.cards.all.len() == 1 && live(a).len() == 0
+    a.card_do(.Open(id))
+    assert a.open == 101 && a.seek == 10 && a.over is .None && a.wishes.any { w => w is .Front }
+    // A channel that is gone by then does no harm.
+    let b = card_app()
+    writes(mut b, 102, 10, "one", false)
+    let _ = b.store.channels.remove(102)
+    b.card_do(.Open(b.cards.all[0].id))
+    assert b.open == 0
+    b.card_do(.Open(999))
+}
+
+test "read elsewhere, deleted, or seen in the window, it goes" {
+    let a = card_app()
+    writes(mut a, 101, 10, "one", false)
+    writes(mut a, 101, 11, "two", false)
+    a.hear(.Event(.ReadTo { channel: 101, message: 10, pings: 0 }))
+    assert live(a) == [101u64]
+    // The newest was taken back: the one before it is there again.
+    a.hear(.Event(.Unsaid { channel: 101, ids: [11] }))
+    assert live(a) == [101u64] && a.cards.all[0].count == 1 && a.cards.all[0].newest() == 10
+    // Also while it still comes in.
+    a.hear(.Event(.Unsaid { channel: 101, ids: [10] }))
+    assert live(a).len() == 0
+    a.hear(.Event(.Unsaid { channel: 101, ids: [10, 11] }))
+    writes(mut a, 102, 12, "three", false)
+    a.hear(.Event(.ReadTo { channel: 102, message: 12, pings: 0 }))
+    assert live(a).len() == 0
+    writes(mut a, 103, 13, "four", false)
+    a.hear(.Event(.ChannelGone { id: 103 }))
+    assert live(a).len() == 0
+    writes(mut a, 104, 14, "five", false)
+    a.focused = true
+    a.cards_turn()
+    assert live(a).len() == 0
+    // With the window in front nothing more comes.
+    writes(mut a, 104, 15, "six", false)
+    assert live(a).len() == 0
+}
+
+test "what is changed is changed on the card" {
+    let a = card_app()
+    writes(mut a, 101, 10, "teh boots", false)
+    a.hear(.Event(.Edited { message: Message { id: 10, channel: 101, text: "the boots" }, has_text: true, has_files: false, has_mentions: false, has_embeds: false, has_pinned: false, has_parts: false, has_flags: false }))
+    assert told_words(a.store, a.cards.all[0].said[0]) == "the boots"
+}
+
+test "Read marks it as read, here and at Discord" {
+    let a = card_app()
+    writes(mut a, 301, 10, "one", false)
+    assert a.store.pings(301) == 1
+    a.wishes.clear()
+    a.card_do(.Read(a.cards.all[0].id))
+    assert a.store.pings(301) == 0 && live(a).len() == 0
+    assert a.wishes.any { w => match w { .Ask(j) => j.path == "/channels/301/messages/10/ack", _ => false } }
+}
+
+test "an answer goes as an answer in a server and as a message in private" {
+    let a = card_app()
+    writes(mut a, 101, 10, "one", false)
+    writes(mut a, 301, 11, "two", false)
+    let (hall, dm) = (a.cards.all[0].id, a.cards.all[1].id)
+    a.card_do(.Write(hall))
+    a.card_do(.Text { id: hall, text: " on my way \"now\" " })
+    // What comes meanwhile does not change what is answered.
+    writes(mut a, 101, 12, "three", false)
+    a.wishes.clear()
+    a.card_do(.Send(hall))
+    let out = sent(a)
+    assert out.len() == 1 && out[0].path == "/channels/101/messages" && out[0].body.contains("\"content\":\"on my way \\\"now\\\"\"") && out[0].body.contains("\"message_id\":\"10\"")
+    assert live(a) == [301u64]
+    a.card_do(.Write(dm))
+    a.card_do(.Text { id: dm, text: "yes" })
+    a.wishes.clear()
+    a.card_do(.Send(dm))
+    a.card_do(.Send(dm))
+    assert sent(a).len() == 1 && !sent(a)[0].body.contains("message_reference")
+}
+
+test "what was typed is not lost" {
+    let a = card_app()
+    writes(mut a, 301, 10, "one", false)
+    let id = a.cards.all[0].id
+    a.card_do(.Write(id))
+    a.card_do(.Text { id, text: "half a" })
+    // Out of the field, and long after its time.
+    a.card_do(.Leave)
+    passes(mut a, 60_000)
+    assert live(a) == [301u64] && a.cards.all[0].text == "half a"
+    // Discord refuses: the card is there again, with the words and the reason.
+    a.card_do(.Send(id))
+    passes(mut a, 500)
+    assert a.cards.all.len() == 0
+    a.hear(.Reply(.Failed { tag: .Card { channel: 301, to: 10, text: "half a" }, status: 403, why: "No" }))
+    assert live(a) == [301u64] && a.cards.all[0].text == "half a" && a.cards.all[0].wrong == "No"
+    // Nothing left in the field, and it goes in its time.
+    a.card_do(.Text { id: a.cards.all[0].id, text: "" })
+    passes(mut a, 8_100)
+    assert live(a).len() == 0
+}
+
+test "where one may not write, or not yet, there is no field" {
+    let a = card_app()
+    writes(mut a, 101, 10, "one", false)
+    assert a.card_answers(a.cards.all[0])
+    a.store.channels.modify(101) { mut c => c.slow = 10 }
+    a.slow_note(101)
+    assert !a.card_answers(a.cards.all[0])
+    a.now += 11_000
+    a.store.channels.modify(101) { mut c => c.overwrites = [Overwrite { id: 100, deny: SEND }] }
+    assert !a.card_answers(a.cards.all[0])
+}
+
+test "what came during a game or do not disturb is one card afterwards" {
+    let a = card_app()
+    a.cards.around = .Covered
+    for i in 0u64..9 { writes(mut a, 101 + i % 3, 10 + i, "x", false) }
+    assert a.cards.all.len() == 0 && a.cards_beat() is .Some(_)
+    passes(mut a, 3_000)
+    assert a.cards.all.len() == 0
+    a.cards.around = .Free
+    a.store.status = "dnd"
+    for i in 0u64..3 { writes(mut a, 301, 30 + i, "x", false) }
+    passes(mut a, 3_000)
+    assert a.cards.all.len() == 0
+    a.store.status = "online"
+    passes(mut a, 50)
+    assert a.cards.all.len() == 1 && a.cards.all[0].meanwhile && a.cards.all[0].count == 12 && a.cards.all[0].places.len() == 4
+    passes(mut a, 9_000)
+    assert a.cards.all.len() == 0 && a.cards_beat() is .None
+    // Who came back to the window themselves needs no such card.
+    a.cards.around = .Presents
+    writes(mut a, 101, 40, "x", false)
+    a.focused = true
+    a.cards_turn()
+    a.focused = false
+    a.cards.around = .Free
+    passes(mut a, 50)
+    assert a.cards.all.len() == 0
+}
+
+priv fn calls(mut a: App, who: Vec<u64>, over: bool) { a.hear(.Event(.Ring { channel: 301, who: who.clone(), over, voices: [] })) }
+
+test "a call stays until it is taken, declined or over" {
+    let a = card_app()
+    a.cards.around = .Covered
+    calls(mut a, [1], false)
+    assert a.cards.all.len() == 1 && a.cards.all[0].kind is .Call
+    passes(mut a, 30_000)
+    assert live(a) == [301u64]
+    // The window comes to the front, where a card of its own does this; and goes again.
+    a.focused = true
+    a.ring_cards()
+    assert live(a).len() == 0
+    a.focused = false
+    a.ring_cards()
+    assert live(a) == [301u64]
+    a.card_do(.Refuse(301))
+    assert live(a).len() == 0 && a.ringing.len() == 0 && sent(a).any { j => j.path == "/channels/301/call/stop-ringing" }
+    calls(mut a, [], true)
+    passes(mut a, 500)
+    assert a.cards.all.len() == 0 && a.cards.missed == 0
+}
+
+test "a call nobody took is told of afterwards" {
+    let a = card_app()
+    calls(mut a, [1], false)
+    calls(mut a, [], true)
+    assert a.cards.all.len() == 2 && live(a) == [301u64]
+    let c = a.cards.all[1]
+    assert c.kind is .Words && told_words(a.store, c.said[0]) == "called you" && c.said[0].author.id == 201
+    // Taken on the phone, it is not.
+    let b = card_app()
+    calls(mut b, [1], false)
+    b.store.voices.insert(1, Voice { user: 1, channel: 301 })
+    calls(mut b, [], false)
+    assert live(b).len() == 0
+}
+
+test "a call finds room, and is never folded away" {
+    let a = card_app()
+    for i in 0u64..3 { writes(mut a, 101 + i, 10 + i, "x", false) }
+    calls(mut a, [1], false)
+    assert live(a) == [0u64, 103, 301]
+    for i in 0u64..3 { writes(mut a, 103 + i, 20 + i, "x", false) }
+    assert live(a).contains(301) && live(a).len() == 3
+}
+
+test "all three in use, the rest waits and is told later" {
+    let a = card_app()
+    for i in 0u64..3 { writes(mut a, 101 + i, 10 + i, "x", false); a.card_do(.Text { id: a.cards.all[i].id, text: "half" }) }
+    writes(mut a, 104, 20, "x", false)
+    assert live(a) == [101u64, 102, 103] && a.cards.missed == 1
+    a.card_do(.Shut(a.cards.all[0].id))
+    passes(mut a, 200)
+    assert live(a).len() == 3 && a.cards.missed == 0
+}
+
+test "the way one is told is the user's choice" {
+    let a = card_app()
+    a.prefs.telling = .Nothing
+    writes(mut a, 101, 10, "one", false)
+    assert a.cards.all.len() == 0 && a.cards.missed == 0 && !(a.wishes.any { w => w is .Notify { .. } })
+    a.prefs.telling = .System
+    a.prefs.told_words = false
+    writes(mut a, 101, 11, "secret", false)
+    let said: Vec<str> = []
+    for w in a.wishes { if w is .Notify { title, body } { said.push("$title: $body") } }
+    assert a.cards.all.len() == 0 && said == ["u201 · #c101: wrote a message"]
+    // Where there are no cards, the system's own are the next best.
+    a.prefs.telling = .Cards
+    a.cards.here = false
+    assert a.telling() is .System
+}

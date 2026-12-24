@@ -56,7 +56,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             }
         }
         .Told => {
-            f.entries.push(flag("notify", "Notifications", "For messages meant for you", p.notify))
+            f.entries.push(flag("notify", "Notifications", "For messages meant for you", !(p.telling is .Nothing)))
             if windows {
                 f.entries.push(flag("chime", "Message sounds", "A soft sound when a message is meant for you", p.chime))
                 f.entries.push(flag("badge", "Badge for what is unread", "On the taskbar button and beside the clock", p.badge))
@@ -175,7 +175,7 @@ pub fn App.settle(mut a: App, n: u64) {
         "past" => { a.prefs.past = e.on; if !e.on { a.wish(.NoPast) } }
         "keep" => a.prefs.keep = e.on
         "starts" => a.wish(.StartWith(e.on))
-        "notify" => a.prefs.notify = e.on
+        "notify" => a.prefs.telling = if e.on { .Cards } else { .Nothing }
         "chime" => a.prefs.chime = e.on
         "badge" => a.prefs.badge = e.on
         "input" => { a.prefs.ears.input = first; gear = true }

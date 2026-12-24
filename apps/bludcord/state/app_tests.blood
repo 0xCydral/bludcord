@@ -2,16 +2,17 @@
 namespace bludcord
 
 test "settings survive a round trip" {
-    let p = Prefs { skin: 2, people: false, notify: false, calm: true, folded: true, place: 77, shut: [5, 6], keep: false, keep_told: true }
+    let p = Prefs { skin: 2, people: false, telling: .System, told_words: false, calm: true, folded: true, place: 77, shut: [5, 6], keep: false, keep_told: true }
     p.last.insert(77, 88)
     let q = prefs_of(prefs_json(p))
-    assert q.skin == 2 && !q.people && !q.notify && q.calm && q.folded && q.place == 77 && q.shut == [5, 6]
+    assert q.skin == 2 && !q.people && q.telling is .System && !q.told_words && q.calm && q.folded && q.place == 77 && q.shut == [5, 6]
     assert q.last.get_cloned(77) == .Some(88) && !q.keep && q.keep_told
     assert Prefs {}.keep && !Prefs {}.keep_told && prefs_of("{}").keep
     // A broken file is as good as none.
     assert prefs_of("{oops").people == Prefs {}.people
     // One from before has none of what came later: it is as Discord has it.
     let old = prefs_of("{\"look\":0,\"notify\":true}")
+    assert old.telling is .Cards && old.told_words && prefs_of("{\"notify\":false}").telling is .Nothing
     assert old.size == 100 && !old.tight && !old.stream && old.stream_auto && old.hide_names && old.hide_codes && old.hide_told && old.newer && old.newer_is == ""
     let new = Prefs { size: 175, tight: true, stream: true, stream_self: true, stream_auto: false, hide_names: false, hide_codes: false, hide_told: false, newer: false, newer_at: 7, newer_is: "v2", newer_put: "v1", ..Prefs {} }
     let back = prefs_of(prefs_json(new))

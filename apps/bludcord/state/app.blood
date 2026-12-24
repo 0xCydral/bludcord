@@ -31,6 +31,8 @@ pub enum Wish {
     Knock(Knock)
     Save
     FocusBox
+    /// Brings the window to the front, also from beside the clock.
+    Front
     /// Puts the caret into the search field that just opened.
     FocusField
     Title(str)
@@ -295,6 +297,7 @@ pub enum Msg {
     Film(FilmDo)
     Lens(LensDo)
     Showing(ShowDo)
+    Told(CardDo)
     /// Ends a voice message, to send it or not.
     Spoken { send: bool }
     Inbox(InboxDo)
@@ -383,7 +386,9 @@ pub struct Prefs {
     pub skin: u8 = 0
     pub letters: bool = true
     pub people: bool = true
-    pub notify: bool = true
+    /// How one is told of messages, and whether with their words.
+    pub telling: Telling = .Cards
+    pub told_words: bool = true
     /// A soft sound for messages meant for the user.
     pub chime: bool = true
     /// The badge on the taskbar button and the dot on the icon beside the clock.
@@ -644,6 +649,8 @@ pub struct App {
     pub lens: Lens = Lens {}
     /// Choosing what to show, and what is shown.
     pub show: Showing = Showing {}
+    /// What tells of messages while one looks elsewhere.
+    pub cards: Cards = Cards {}
     /// The call while one reads elsewhere.
     pub corner: Corner = Corner {}
     /// What is dragged inside the window.
@@ -1430,6 +1437,7 @@ pub fn App.read_here(mut a: App) {
     let loaded = if a.store.logs.get_view(a.open) is .Some(l) { l.tail } else { false }
     if !loaded || !a.store.mark_read(a.open) { return }
     a.left_on = false
+    a.cards_read(a.open, last)
     a.ack(a.open, last)
 }
 

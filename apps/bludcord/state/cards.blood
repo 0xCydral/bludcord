@@ -1,0 +1,341 @@
+/// The cards that tell of what came while one looks elsewhere: how they come, count, wait and go, and what a click on them does.
+/// Nothing here draws; time is `App.tick`, in nanoseconds.
+namespace bludcord
+
+/// How the user wants to be told: by these cards, by the system's own notices, or not at all.
+@derive(Copy, Eq, Show)
+pub enum Telling { Cards, System, Nothing }
+pub fn Telling.code(t: Telling) -> u64 { match t { .Cards => 0, .System => 1, .Nothing => 2 } }
+pub fn telling_of(n: u64) -> Telling { match n { 0 => .Cards, 1 => .System, _ => .Nothing } }
+
+/// Whether something may stand over what is on the screen now.
+@derive(Copy, Eq, Show)
+pub enum Around {
+    Free
+    /// A game or a film has the whole screen.
+    Covered
+    /// Someone presents, or has the screen for a program alone, or Windows asks for quiet.
+    Presents
+    /// Nobody is there: the screen is locked.
+    Locked
+}
+
+@derive(Copy, Eq, Show)
+pub enum CardKind {
+    /// Messages of one place.
+    Words
+    /// A private call that rings.
+    Call
+    /// What found no room, or came while nothing could be shown.
+    More
+}
+
+pub struct Card {
+    pub id: u64
+    pub kind: CardKind = .Words
+    pub channel: u64 = 0
+    /// The last messages it stands for, the newest last, and how many there are in all.
+    pub said: Vec<Message> = []
+    pub count: u64 = 0
+    /// Where they are from, for `More`; and whether they came while nothing could be shown.
+    pub places: Vec<u64> = []
+    pub meanwhile: bool = false
+    /// How long it stays, and how much of that is left.
+    pub span: i64 = 0
+    pub left: i64 = 0
+    pub came: u64 = 0
+    /// Since when it is on its way out; 0 while it stays.
+    pub gone: u64 = 0
+    /// What is being answered, and to which message.
+    pub text: str = ""
+    pub to: u64 = 0
+    pub writing: bool = false
+    /// Why the answer did not go out.
+    pub wrong: str = ""
+}
+
+pub struct Cards {
+    /// From top to bottom.
+    pub all: Vec<Card> = []
+    /// This system has them.
+    pub here: bool = false
+    pub around: Around = .Free
+    /// The mouse is on one of them.
+    pub over: bool = false
+    /// Came while nothing could be shown: how many, and from where.
+    pub missed: u64 = 0
+    pub missed_at: Vec<u64> = []
+    serial: u64 = 0
+    /// When time was last taken off.
+    turned: u64 = 0
+}
+
+@derive(Eq, Show)
+pub enum CardDo {
+    Open(u64)
+    Shut(u64)
+    Read(u64)
+    Over(bool)
+    Write(u64)
+    Text { id: u64, text: str }
+    Send(u64)
+    /// Out of the field; what stands in it stays.
+    Leave
+    Take(u64)
+    Refuse(u64)
+}
+
+pub const CARDS_MOST: u64 = 3
+const CARD_SEC: i64 = 1_000_000_000
+const STAY: i64 = 6 * CARD_SEC
+const STAY_LONG: i64 = 8 * CARD_SEC
+/// Coming in and fading out.
+pub const CARD_COMES: u64 = 180_000_000
+pub const CARD_GOES: u64 = 140_000_000
+/// As many of a place's messages are kept, for when the newest is deleted.
+const CARD_KEEPS: u64 = 8
+
+pub fn Card.stays(c: Card) -> bool { c.gone == 0 }
+/// Nothing but the user ends it.
+priv fn Card.holds(c: Card) -> bool { c.kind is .Call || c.text != "" || c.writing }
+pub fn Card.newest(c: Card) -> u64 { if c.said.len() > 0 { c.said[c.said.len() - 1].id } else { 0 } }
+
+/// How the user is told here: a system without cards has its own notices.
+pub fn App.telling(a: App) -> Telling { if a.prefs.telling is .Cards && !a.cards.here { .System } else { a.prefs.telling } }
+
+/// A message that is worth telling of came, and the window is not in front.
+pub fn App.tell(mut a: App, m: Message, ping: bool) {
+    match a.telling() {
+        .Nothing => {}
+        .System => if a.store.status != "dnd" { let (title, body) = a.told_plainly(a.store.told_by(m), a.words_of(m)); a.wish(.Notify { title, body }) }
+        .Cards => {
+            if a.store.status == "dnd" || !(a.cards.around is .Free) { a.cards.missed += 1; note_place(mut a.cards.missed_at, m.channel); return }
+            a.put_card(m, if ping { STAY_LONG } else { STAY })
+        }
+    }
+}
+
+/// The words of a message, or only that there is one.
+pub fn App.words_of(a: App, m: Message) -> str { if a.prefs.told_words { told_words(a.store, m) } else { "wrote a message" } }
+
+priv fn note_place(mut all: Vec<u64>, channel: u64) { if !all.contains(channel) { all.push(channel) } }
+
+priv fn App.put_card(mut a: App, m: Message, span: i64) {
+    for c in mut a.cards.all {
+        if c.channel != m.channel || !(c.kind is .Words) || !c.stays() { continue }
+        c.said.push(m.clone())
+        if c.said.len() > CARD_KEEPS { c.said.drop_front(1) }
+        c.count += 1
+        c.span = std.num.max(c.span, span)
+        c.left = c.span
+        return
+    }
+    if !a.card_room() { a.cards.missed += 1; note_place(mut a.cards.missed_at, m.channel); return }
+    a.new_card(Card { id: 0, channel: m.channel, said: [m.clone()], count: 1, span, left: span })
+}
+
+priv fn App.new_card(mut a: App, move c: Card) {
+    if a.cards.all.len() == 0 { a.cards.turned = a.tick; a.cards.over = false }
+    a.cards.serial += 1
+    c.id = a.cards.serial
+    c.came = a.tick
+    a.cards.all.push(move c)
+}
+
+/// Makes room for one more: what has stood longest goes into one card that counts. False when all three are needed.
+priv fn App.card_room(mut a: App) -> bool {
+    let live: Vec<u64> = []
+    let more: Option<u64> = .None
+    for i in 0..a.cards.all.len() { let c = a.cards.all[i]; if c.stays() { live.push(i); if c.kind is .More { more = .Some(i) } } }
+    if live.len() < CARDS_MOST { return true }
+    let free = [i for i in live if a.cards.all[i].kind is .Words && !a.cards.all[i].holds()]
+    let need: u64 = if more is .Some(_) { 1 } else { 2 }
+    if free.len() < need { return false }
+    let (count, places) = (0u64, Vec.new<u64>())
+    for k in 0..need { let c = a.cards.all[free[k]]; count += c.count; note_place(mut places, c.channel) }
+    let into = more ?? free[0]
+    if more is .None { a.cards.all[into] = Card { id: a.cards.all[into].id, kind: .More, came: a.cards.all[into].came } }
+    a.cards.all[into].count += count
+    for p in places { note_place(mut a.cards.all[into].places, p) }
+    a.cards.all[into].span = STAY
+    a.cards.all[into].left = STAY
+    let out = if more is .Some(_) { free[0] } else { free[1] }
+    let _ = (try a.cards.all.remove(out)).ok()
+    true
+}
+
+/// A private call rings, or no longer does.
+pub fn App.ring_cards(mut a: App) {
+    if !a.cards.here || !(a.prefs.telling is .Cards) { return }
+    let shown = !a.focused && a.store.status != "dnd" && a.cards.around is .Free | .Covered
+    for c in mut a.cards.all { if c.kind is .Call && c.stays() && !(shown && a.ringing.any({ r => r.0 == c.channel })) { c.gone = a.tick } }
+    if !shown { return }
+    for (channel, _) in a.ringing.clone() {
+        if a.cards.all.any({ c => c.kind is .Call && c.stays() && c.channel == channel }) { continue }
+        let _ = a.card_room()
+        a.new_card(Card { id: 0, kind: .Call, channel })
+    }
+}
+
+/// A call stopped ringing by itself, and nobody took it on any device.
+pub fn App.call_missed(mut a: App, channel: u64) {
+    if a.focused { return }
+    if a.store.voices.get_view(a.store.me.id) is .Some(v) { if v.channel == channel { return } }
+    let who: u64 = if a.store.channels.get_view(channel) is .Some(c) { if c.people.len() > 0 { c.people[0] } else { 0 } } else { return }
+    a.tell(Message { id: 0, channel, author: a.store.user(who), kind: CALL_MISSED, at: a.now }, true)
+}
+
+// ---- time ----
+
+/// Takes off the time that went by, and lets go of what is over.
+pub fn App.cards_turn(mut a: App) {
+    if a.cards.missed > 0 { a.show_missed() }
+    if a.cards.all.len() == 0 { return }
+    let spent = (a.tick - std.num.min(a.cards.turned, a.tick)).to_i64()
+    a.cards.turned = a.tick
+    // While the mouse is on any of them, or one is being answered, all of them wait.
+    let still = a.cards.over || a.cards.all.any { c => c.writing && c.stays() }
+    for c in mut a.cards.all {
+        if !c.stays() || c.kind is .Call { continue }
+        // The window is in front: there it is all said.
+        if a.focused { c.gone = a.tick; c.writing = false; continue }
+        if still || c.holds() { continue }
+        c.left -= spent
+        if c.left <= 0 { c.gone = a.tick }
+    }
+    let now = a.tick
+    let calm = a.prefs.calm
+    a.cards.all.retain { c => c.stays() || !calm && now < c.gone + CARD_GOES }
+    if a.cards.all.len() == 0 { a.cards.over = false }
+}
+
+/// What came while a game, a presentation or "do not disturb" was on is one card afterwards.
+priv fn App.show_missed(mut a: App) {
+    if a.focused || !(a.telling() is .Cards) { a.cards.missed = 0; a.cards.missed_at.clear(); return }
+    if a.store.status == "dnd" || !(a.cards.around is .Free) || !a.card_room() { return }
+    let places = std.mem.replace(mut a.cards.missed_at, [])
+    let count = std.mem.replace(mut a.cards.missed, 0)
+    a.new_card(Card { id: 0, kind: .More, count, places, meanwhile: true, span: STAY_LONG, left: STAY_LONG })
+}
+
+/// How long until a card has something new to show; none while there are none.
+pub fn App.cards_beat(a: App) -> Option<i64> {
+    // Only to see whether the screen is free again.
+    if a.cards.all.len() == 0 { return if a.cards.missed > 0 { .Some(3 * CARD_SEC) } else { .None } }
+    let quick = false
+    let soon: i64 = CARD_SEC
+    for c in a.cards.all {
+        if !c.stays() || a.tick < c.came + CARD_COMES || c.kind is .Call { quick = true }
+        else if !c.holds() && !a.cards.over { soon = std.num.min(soon, std.num.max(c.left, 0) + 1_000_000) }
+    }
+    .Some(if quick && !a.prefs.calm { 16_000_000 } else { soon })
+}
+
+// ---- what changes elsewhere ----
+
+/// Read on another device, deleted, or its place is gone: the card goes too.
+pub fn App.cards_hear(mut a: App, e: Event) {
+    if a.cards.all.len() == 0 { return }
+    match e {
+        .ReadTo { channel, message, .. } => a.cards_read(channel, message)
+        .Unsaid { channel, ids } => for i in 0..a.cards.all.len() {
+            if a.cards.all[i].channel != channel || !(a.cards.all[i].kind is .Words) { continue }
+            let left = [m.clone() for m in a.cards.all[i].said if !ids.contains(m.id)]
+            let lost = a.cards.all[i].said.len() - left.len()
+            if lost == 0 { continue }
+            a.cards.all[i].count = std.num.max(a.cards.all[i].count, lost) - lost
+            if left.len() == 0 && a.cards.all[i].stays() { a.cards.all[i].gone = a.tick; a.cards.all[i].writing = false; continue }
+            a.cards.all[i].said = left
+        }
+        .Edited { message, has_text, .. } => if has_text { for c in mut a.cards.all { for m in mut c.said { if m.id == message.id { m.text = message.text.clone(); m.edited = true } } } }
+        .ChannelGone { id } => a.cards_read(id, ALL)
+        .GuildGone { id } => { for c in mut a.cards.all { if c.said.len() > 0 && c.stays() { if c.said[0].guild == id { c.gone = a.tick } } } }
+        .BondSet { user, .. } => if a.store.shuns(user) {
+            let theirs = [c.id for c in a.cards.all if c.said.len() > 0 && c.said.all({ m => m.author.id == user })]
+            for id in theirs { a.card_do(.Shut(id)) }
+        }
+        _ => {}
+    }
+}
+
+/// A place was read up to a message.
+pub fn App.cards_read(mut a: App, channel: u64, message: u64) {
+    for c in mut a.cards.all { if c.channel == channel && c.kind is .Words && c.stays() && c.newest() <= message { c.gone = a.tick; c.writing = false } }
+}
+
+// ---- what the user does ----
+
+priv fn App.card_at(a: App, id: u64) -> Option<u64> { for i in 0..a.cards.all.len() { if a.cards.all[i].id == id { return .Some(i) } }; .None }
+
+/// Whether an answer can be written on it: not where one may not write, or not yet.
+pub fn App.card_answers(a: App, c: Card) -> bool {
+    c.kind is .Words && c.said.len() > 0 && !a.prefs.shows_plain() && a.store.can_send(c.channel) && a.slow_left(c.channel) == 0
+}
+
+pub fn App.card_do(mut a: App, what: CardDo) {
+    match what {
+        .Over(on) => a.cards.over = on
+        // Also while it fades: who saw it and clicked meant it.
+        .Open(id) => {
+            let .Some(i) = a.card_at(id) else { return }
+            let c = a.cards.all[i]
+            let (kind, channel, message) = (c.kind, c.channel, c.newest())
+            a.cards.all[i].gone = std.num.max(a.cards.all[i].gone, a.tick)
+            a.cards.all[i].writing = false
+            a.wish(.Front)
+            a.over = .None
+            if kind is .More { a.inbox_do(.Open); return }
+            if !a.store.channels.contains(channel) { return }
+            if kind is .Call || message == 0 { a.enter(channel) } else { a.jump(channel, message) }
+        }
+        .Shut(id) => if a.card_at(id) is .Some(i) { a.cards.all[i].gone = a.tick; a.cards.all[i].writing = false }
+        .Read(id) => {
+            let .Some(i) = a.card_at(id) else { return }
+            let channel = a.cards.all[i].channel
+            a.cards.all[i].gone = a.tick
+            a.cards.all[i].writing = false
+            let last = if a.store.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
+            if a.store.mark_read(channel) { a.ack(channel, last) }
+        }
+        .Write(id) => {
+            for c in mut a.cards.all { c.writing = false }
+            let .Some(i) = a.card_at(id) else { return }
+            if !a.cards.all[i].stays() { return }
+            a.cards.all[i].writing = true
+            // What is answered stays the same, whatever comes meanwhile.
+            if a.cards.all[i].text == "" { a.cards.all[i].to = a.cards.all[i].newest() }
+        }
+        .Text { id, text } => if a.card_at(id) is .Some(i) { a.cards.all[i].text = text.clone(); a.cards.all[i].wrong = "" }
+        .Leave => for c in mut a.cards.all { c.writing = false }
+        .Send(id) => a.send_card(id)
+        .Take(channel) => { a.wish(.Front); a.join(channel); if !(a.call.state is .Off) { a.enter(channel) } }
+        .Refuse(channel) => a.call_do(.Refuse(channel))
+    }
+}
+
+/// Sends what was written on a card: in a server as an answer to the message, in private as a message of its own.
+priv fn App.send_card(mut a: App, id: u64) {
+    let .Some(i) = a.card_at(id) else { return }
+    let (channel, to) = (a.cards.all[i].channel, a.cards.all[i].to)
+    let text = std.text.trim(a.cards.all[i].text)
+    if text == "" || !a.cards.all[i].stays() { return }
+    let wrong = if char_count(text) > 2_000 { "Too long by ${char_count(text) - 2_000}: Discord takes 2000" } else if !a.store.can_send(channel) { "Writing here is not allowed" } else { a.slow_text(channel) }
+    if wrong != "" { a.cards.all[i].wrong = wrong; return }
+    let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    let answers = if guild != 0 && to != 0 { ",\"message_reference\":{\"message_id\":\"$to\",\"fail_if_not_exists\":false}" } else { "" }
+    a.slow_note(channel)
+    a.wish(.Mail(Job { tag: .Card { channel, to, text: text.clone() }, verb: .Post, path: "/channels/$channel/messages",
+        body: "{\"content\":${quoted(text)},\"nonce\":\"${a.nonce()}\",\"tts\":false,\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":true}$answers}" }))
+    a.cards.all[i].text = ""
+    a.cards.all[i].writing = false
+    a.cards.all[i].gone = a.tick
+}
+
+/// The answer did not go out: its card is there again with what was written.
+pub fn App.card_refused(mut a: App, channel: u64, to: u64, text: str, why: str) {
+    if a.focused || !(a.telling() is .Cards) { a.fail("Your answer was not sent: $why"); return }
+    let m = Message { id: to, channel, author: a.store.me.clone(), text: "Your answer was not sent" }
+    if a.store.message(channel, to) is .Some(old) { m = old.to_owned() }
+    let _ = a.card_room()
+    a.new_card(Card { id: 0, channel, said: [m], count: 1, span: STAY_LONG, left: STAY_LONG, text: text.clone(), to, wrong: why.clone() })
+}

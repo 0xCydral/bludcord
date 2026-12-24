@@ -8,6 +8,9 @@ const FILM_EVERY: u64 = 15_000_000_000
 pub fn App.account(a: App, name: str) -> str { if a.prefs.stream && a.prefs.hide_names { "" } else { name.clone() } }
 pub fn App.hides_codes(a: App) -> bool { a.prefs.stream && a.prefs.hide_codes }
 
+/// Whether what is told must not say from whom.
+pub fn Prefs.shows_plain(p: Prefs) -> bool { p.stream && p.hide_told }
+
 /// A notification as it may be seen by everybody.
 pub fn App.told_plainly(a: App, title: str, body: str) -> (str, str) {
     if a.prefs.stream && a.prefs.hide_told { ("bludcord", if body == "is calling" { "Someone is calling" } else { "A new message" }) } else { (title.clone(), body.clone()) }

@@ -61,8 +61,12 @@ pub fn Store.told_place(s: Store, channel: u64) -> str {
     if c.guild == 0 { s.title(channel) } else { "#${s.title(channel)}" }
 }
 
+/// Not one of Discord's kinds: a call that nobody took.
+pub const CALL_MISSED: u64 = 1000
+
 /// What a message says, or what it is when it has no words. Marks are read away and mentions are names.
 pub fn told_words(s: Store, m: Message) -> str {
+    if m.kind == CALL_MISSED { return "called you" }
     if !m.is_talk() { return happened(s, m).1 }
     let said = if lone_gif(m) { "" } else { std.text.trim(flat_text(s, m.guild, m.text)) }
     let what = if said != "" { said } else { sent_what(s, m) }

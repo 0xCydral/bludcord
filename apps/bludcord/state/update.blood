@@ -37,6 +37,7 @@ pub fn App.hear(mut a: App, move n: News) {
         .Event(e) => {
             let what = a.store.apply(e, a.now)
             a.notice(e)
+            a.cards_hear(e)
             if e is .Members { .. } | .Seen { .. } | .MemberSet { .. } | .MemberGone { .. } | .Arrive(_) { a.roll_old = true }
             let named = e is .Members { .. }
             for x in move what { a.effect(move x) }
@@ -287,9 +288,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
                 }
             }
             // Over a window in front nothing is put: the count and the inbox say it there.
-            if !loud || a.focused || !a.prefs.notify || a.store.status == "dnd" { return }
-            let (title, body) = a.told_plainly(a.store.told_by(message), told_words(a.store, message))
-            a.wish(.Notify { title, body })
+            if loud && !a.focused { a.tell(message, ping) }
         }
         .ChannelLost { id } => { a.trim_trail(); if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
         .GuildLost { id } => { a.trim_trail(); if id == a.place { a.place = 0; a.open = 0; a.enter(0) } }
@@ -396,6 +395,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
             .Send { channel, id } => { a.store.unsent(channel, id, why); a.upload_failed(id, why.clone()); a.chain_touch(id) { mut m => m.delivery = .Failed(why.clone()) } }
             .Chain { from, .. } => if from == a.chain.from { a.chain.busy = false; a.fail(why) }
             .Do(what) => a.fail("$what: $why")
+            .Card { channel, to, text } => a.card_refused(channel, to, text, why)
             // What is not there any more need not be put back.
             .Fix { what, fix } => if status != 404 || !(fix is .Keep { .. }) { a.mend(fix); a.fail("$what: $why") }
             .Reactors { message, emoji } => a.reactors.insert(react_key(message, emoji), Reactors { why: why.clone() })
@@ -476,6 +476,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
             if a.focused && !was { a.read_here() }
             if a.focused { a.flashing = false }
+            if a.focused != was { a.ring_cards(); a.cards_turn() }
             if was && !a.focused { a.left_at = a.now }
         }
         .Frame => {}
@@ -489,6 +490,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.call_tick()
             a.lens_turn()
             a.show_turn()
+            a.cards_turn()
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
         }
         .Pet(what) => a.pet.touch(what)
@@ -520,6 +522,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Film(what) => a.film_do(what)
         .Lens(what) => a.lens_do(what)
         .Showing(what) => a.show_do(what)
+        .Told(what) => a.card_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
         .Do(d) => {
             // The picture is looked at again after what was done with it.

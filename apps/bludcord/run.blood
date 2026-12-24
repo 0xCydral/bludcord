@@ -527,6 +527,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Knock(on) => if demo { if on is .Phone { a.hear(.Door(.Code("https://discord.com/ra/made-up-and-of-no-use-to-anyone-at-all-000"))) } } else { let _ = k.knocks.try_send(on) }
                 .Save => if !demo { let now = prefs_json(a.prefs); if now != saved { save_prefs(home, a.prefs); saved = now } }
                 .FocusBox => a.wants_box = true
+                .Front => {
+                    a.hidden = false
+                    let _ = r.with_window(FAR) { mut win => let _ = win.set_visible(true) }
+                }
                 .FocusField => a.wants_field = 4
                 .Title(text) => { let _ = r.with_window(FAR) { mut win => let _ = win.set_title(text) } }
                 .Av(line) => if demo { for n in trial.av(line) ?? demo_av(line, a.store.me.id) { let _ = k.news.try_send(.Av(n.clone())) }; let _ = desk.Native.wake() } else {
