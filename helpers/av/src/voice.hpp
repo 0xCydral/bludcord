@@ -14,7 +14,8 @@ class Voice {
     Voice(const Voice&) = delete;
     void packet(uint16_t seq, uint32_t time, const uint8_t* opus, size_t size, int64_t now_us);
     // Adds the next `frames` stereo frames. Costs next to nothing while the person is silent.
-    void mix(float* out, int frames, float gain);
+    // `energy`, if given, gets the sum of squares of what was taken before `gain`.
+    void mix(float* out, int frames, float gain, double* energy = nullptr);
 
   private:
     void decode_next();

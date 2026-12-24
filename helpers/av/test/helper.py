@@ -43,7 +43,7 @@ class Helper:
         e = dict(os.environ, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1")
         # Out of reach of the real sound server, portal and window, always
         for k in ("DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_WINDOW", "BLUDCORD_AV_TEST_SOUND",
-                  "BLUDCORD_AV_TEST_SOUND_SOURCE", "BLUDCORD_AV_SOUND_COUNT"): e.pop(k, None)
+                  "BLUDCORD_AV_TEST_SOUND_SOURCE", "BLUDCORD_AV_SOUND_COUNT", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK"): e.pop(k, None)
         if desk: e.update(desk.env)
         elif not WINDOWS: e.update(XDG_RUNTIME_DIR=folder, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent")
         if env: e.update(env)
