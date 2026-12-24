@@ -100,7 +100,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
 pub const HOME_PAGE: str = "https://github.com/binoverfl0w/bludcord"
 
 /// Every key, in groups; a line without words begins one.
-const KEYS: [(str, str, str); 34] = [
+const KEYS: [(str, str, str); 38] = [
     ("Going somewhere", "", "")
     ("", "Go to a server, channel or person", "Ctrl K")
     ("", "Back, forward", "Alt Left, Alt Right")
@@ -109,6 +109,8 @@ const KEYS: [(str, str, str); 34] = [
     ("", "Search", "Ctrl F")
     ("", "Inbox", "Ctrl I")
     ("", "Put the list of channels away, or back", "Ctrl L")
+    ("", "A server or folder up or down, on its sign", "Ctrl Up, Ctrl Down")
+    ("", "The menu of what is marked", "Shift F10")
     ("Reading", "", "")
     ("", "Up and down a page", "PageUp, PageDown")
     ("", "To the newest message, and mark as read", "Esc")
@@ -119,6 +121,8 @@ const KEYS: [(str, str, str); 34] = [
     ("", "GIFs, stickers, emoji", "Ctrl G, Ctrl S, Ctrl E")
     ("", "Take one and keep it open for more", "Shift Click")
     ("", "Pick files, in an empty box", "Ctrl U")
+    ("", "A file before or after the next, on its card", "Left, Right")
+    ("", "An emoji or GIF among the favourites", "Alt Enter")
     ("", "Bold, italic, underlined", "Ctrl B, Ctrl I, Ctrl U")
     ("In a call", "", "")
     ("", "Mute", "Ctrl Shift M")
@@ -240,7 +244,7 @@ pub fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             let here = page == a.page
             if here { title = name.clone() }
             let near = on(mut v, "page", i)
-            tap(mut v, "page", i, 8.0, SET_TOP + n.to_f32() * LEAF_H, lw - 16.0, LEAF_H - 2.0, ui.Style { radius: 4.0, bg: .Some(if here { s.raise } else { ui.Color.clear() }), hover_bg: .Some(if here { s.raise } else { s.fade(s.text, 0.1) }) }, .Page(page)) { mut v =>
+            tap(mut v, "page", i, 8.0, SET_TOP + n.to_f32() * LEAF_H, lw - 16.0, LEAF_H - 2.0, s.row(here), .Page(page)) { mut v =>
                 if here { plate(mut v, 0.0, 0.0, 3.0, LEAF_H - 2.0, 0.0, if s.office { s.iris } else { s.hi }) }
                 let c = if here { s.hi } else if near { s.text } else { s.dim }
                 icon(mut v, "i", 0, sign, 16.0, 9.0, 18.0, c)
@@ -365,9 +369,7 @@ pub fn caps(mut v: ui.View<Msg>, s: Skin, text: str, right: f32, y: f32) {
             let name = keys[keys.len() - 1 - k].replace("_", " ")
             let w = std.num.max(width_of(mut v, name, 13.0, FACE_NOTE) + 12.0, 24.0)
             x -= w
-            plate(mut v, x, y, w, 22.0, 3.0, s.edge())
-            plate(mut v, x + v.hair, y + v.hair, w - v.hair * 2.0, 21.0 - v.hair * 2.0, 3.0, s.raise)
-            say(mut v, name, x, y, w, 21.0, Pen { size: 13.0, face: FACE_NOTE, color: s.text, mid: true })
+            keycap(mut v, s, name, x, y, w)
             x -= 4.0
         }
         x -= 10.0

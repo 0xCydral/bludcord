@@ -44,6 +44,8 @@ pub enum UploadDo {
     About { n: u64, text: str }
     Spoiler(u64)
     Move { from: u64, to: u64 }
+    /// The row of files in the box goes on by so many.
+    Scroll(i64)
 }
 
 /// Discord's upload limits, in bytes: 10 MB free, 50 MB Nitro Basic or Classic, 500 MB Nitro; a
@@ -274,5 +276,6 @@ pub fn App.upload_do(mut a: App, what: UploadDo) {
         .About { n, text } => a.set_file_about(n, text)
         .Spoiler(n) => a.toggle_spoiler(n)
         .Move { from, to } => a.move_file(from, to)
+        .Scroll(by) => a.cards_at = std.num.max(a.cards_from().to_i64() + by, 0).to_u64()
     }
 }

@@ -30,6 +30,20 @@ What people who use bludcord will notice, newest first.
 - Slow mode counts down under the box for writing.
 - A server's banner stands above its channels again, where the window is high enough.
 
+**Sending**
+
+- Files wait in the box as cards: a small picture, the size, and buttons to cover, name, describe and remove each. Drag one to
+  another place, or move it with Left and Right.
+- What takes longer shows how far it is, and can be called off; what did not arrive can be sent once more.
+- Files held over the window say where they would go, and how large they may be.
+- Favourite emoji and GIFs, shared with Discord's own apps. A right click on an emoji or the star on a GIF makes it one; the emoji have
+  a group of their own, the GIFs a star beside the search.
+
+**Order**
+
+- Servers and folders can be dragged in the rail; onto another server makes a folder. Whoever may move people drags them from one
+  voice channel to another.
+
 **Settings**
 
 - They have pages now: Look, Habits, Notifications, Voice and video, Keys, About. What you change holds at once.

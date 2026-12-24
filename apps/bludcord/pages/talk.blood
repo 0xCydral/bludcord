@@ -243,7 +243,7 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     put(mut v, "compose", 0, a.box_x(), y, w, a.box_h + extra, if s.office { ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(0xc7c7c7)), clip_children: true } } else { ui.Style { bg: .Some(s.ground), border_w: 1.0, border: .Some(if a.box_on { mix(s.edge(), s.faint, 0.45) } else { s.edge() }) } }) { mut v =>
         let top: f32 = 0.0
         if a.reply_to != 0 || a.editing != 0 { draw_answer(a, s, mut v, w); top += 34.0 }
-        if a.files.len() > 0 { draw_files(a, s, mut v, a.files, a.veils, false, top, w); top += 50.0 }
+        if a.files_room() > 0.0 { draw_going(a, s, mut v, top, w); if a.files.len() > 0 { draw_cards(a, s, mut v, top + a.going().len().to_f32() * 40.0, w) }; top += a.files_room() }
         let low = top + a.box_h - 41.0
         if s.office { knob(mut v, s, "attach", .Plus, w - 90.0, low, 36.0, false, "", .Plus) }
         else { let over = on(mut v, "attach", 0); tap(mut v, "attach", 0, 7.0, low, 36.0, 36.0, soft(s, 0.0), .Plus) { mut v => icon(mut v, "i", 0, .Plus, 8.0, 8.0, 20.0, if over { s.hi } else { s.dim }) } }

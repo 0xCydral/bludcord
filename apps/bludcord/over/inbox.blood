@@ -76,7 +76,7 @@ pub fn draw_inbox_knob(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32) {
     if a.store.bot { return }
     let lit = a.over is .Inbox
     let near = on(mut v, "inbox", 0)
-    tap(mut v, "inbox", 0, x, y, 36.0, 36.0, soft(s, 4.0), .Inbox(if lit { .Close } else { .Open })) { mut v =>
+    tap(mut v, "inbox", 0, x, y, 36.0, 36.0, s.ghost(), .Inbox(if lit { .Close } else { .Open })) { mut v =>
         icon(mut v, "i", 0, .Inbox, 7.0, 7.0, 22.0, if lit || near { if s.office { s.iris } else { s.hi } } else { s.dim })
         if a.called_out() { plate(mut v, 22.0, 4.0, 12.0, 12.0, 6.0, if s.office { hue(0xe2edf4) } else { s.ground }); plate(mut v, 24.0, 6.0, 8.0, 8.0, 4.0, s.hi) }
     }
@@ -138,12 +138,12 @@ priv fn draw_letter(a: App, s: Skin, mut v: ui.View<Msg>, l: Letter, y: f32, w: 
             let name = cut(mut v, a.store.guild_name(id), 14.0, ui.FACE_SEMIBOLD, w - 200.0)
             tell_line(mut v, a, name, 47.0, y + 8.0, w - 190.0, 30.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.dim })
             let near = on(mut v, "home read", id)
-            tap(mut v, "home read", id, w - 122.0, y + 9.0, 106.0, 28.0, soft(s, 4.0), .Inbox(.ReadGuild(id))) { mut v => say(mut v, "Mark as read", 0.0, 0.0, 98.0, 28.0, Pen { size: 13.0, color: if near { s.hi } else { s.dim }, end: true }) }
+            tap(mut v, "home read", id, w - 122.0, y + 9.0, 106.0, 28.0, s.ghost(), .Inbox(.ReadGuild(id))) { mut v => say(mut v, "Mark as read", 0.0, 0.0, 98.0, 28.0, Pen { size: 13.0, color: if near { s.hi } else { s.dim }, end: true }) }
         }
         .Room(id) => {
             let open = a.store.inbox.looking == id
             let near = on(mut v, "room", id)
-            tap(mut v, "room", id, 8.0, y, w - 60.0, 38.0, soft(s, 4.0), .Do(.Enter { channel: id })) { mut v =>
+            tap(mut v, "room", id, 8.0, y, w - 60.0, 38.0, s.ghost(), .Do(.Enter { channel: id })) { mut v =>
                 icon(mut v, "i", 0, channel_icon(a, id), 40.0, 10.0, 18.0, if near { s.hi } else { s.dim })
                 let c = a.store.channels.get_cloned(id) ?? Channel { id }
                 let when = stamp_of(made_at(c.last), a.now, a.zone)
@@ -156,9 +156,9 @@ priv fn draw_letter(a: App, s: Skin, mut v: ui.View<Msg>, l: Letter, y: f32, w: 
                 tell_line(mut v, a, name, 66.0, 0.0, right - ww - bw - 80.0, 38.0, Pen { size: 15.0, face: FACE_SIGN, color: s.hi })
             }
             let over = on(mut v, "look", id)
-            tap(mut v, "look", id, 12.0, y + 5.0, 28.0, 28.0, soft(s, 4.0), .Inbox(.Look(if open { 0 } else { id }))) { mut v => icon(mut v, "i", 0, if open { .Down } else { .Right }, 7.0, 7.0, 14.0, if over { s.hi } else { s.dim }) }
+            tap(mut v, "look", id, 12.0, y + 5.0, 28.0, 28.0, s.ghost(), .Inbox(.Look(if open { 0 } else { id }))) { mut v => icon(mut v, "i", 0, if open { .Down } else { .Right }, 7.0, 7.0, 14.0, if over { s.hi } else { s.dim }) }
             let read = on(mut v, "read", id)
-            tap(mut v, "read", id, w - 48.0, y + 4.0, 30.0, 30.0, soft(s, 4.0), .Inbox(.ReadOne(id))) { mut v => icon(mut v, "i", 0, .Check, 6.0, 6.0, 18.0, if read { s.hi } else { s.dim }) }
+            tap(mut v, "read", id, w - 48.0, y + 4.0, 30.0, 30.0, s.ghost(), .Inbox(.ReadOne(id))) { mut v => icon(mut v, "i", 0, .Check, 6.0, 6.0, 18.0, if read { s.hi } else { s.dim }) }
             if read { tip(mut v, s, "Mark as read", w - 76.0, y + 34.0) }
         }
         .Said { channel, n } => {
@@ -189,7 +189,7 @@ priv fn letter_text(a: App, m: Message, g: u64) -> str {
 priv fn draw_call_letter(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, n: u64, y: f32, w: f32) {
     let g = if m.guild != 0 { m.guild } else { a.store.home_of(m.channel) }
     if n > 0 { plate(mut v, 18.0, y, w - 36.0, 1.0, 0.0, s.line) }
-    tap(mut v, "letter", m.id, 8.0, y + 1.0, w - 16.0, CALL_H - 2.0, soft(s, 4.0), .Inbox(.Goto(m.id))) { mut v =>
+    tap(mut v, "letter", m.id, 8.0, y + 1.0, w - 16.0, CALL_H - 2.0, s.ghost(), .Inbox(.Goto(m.id))) { mut v =>
         let title = a.store.title(m.channel)
         icon(mut v, "r", 0, channel_icon(a, m.channel), 10.0, 10.0, 14.0, s.dim)
         let when = stamp_of(m.at, a.now, a.zone)
@@ -206,7 +206,7 @@ priv fn draw_call_letter(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, n: u6
         for i in 0..lines.len() { tell_line(mut v, a, lines[i], 54.0, 52.0 + i.to_f32() * 19.0, w - 78.0, 19.0, Pen { size: 14.0, color: s.text }) }
     }
     let near = on(mut v, "away", m.id)
-    tap(mut v, "away", m.id, w - 50.0, y + 4.0, 30.0, 28.0, soft(s, 4.0), .Inbox(.Dismiss(m.id))) { mut v => icon(mut v, "i", 0, .Check, 6.0, 5.0, 18.0, if near { s.hi } else { s.dim }) }
+    tap(mut v, "away", m.id, w - 50.0, y + 4.0, 30.0, 28.0, s.ghost(), .Inbox(.Dismiss(m.id))) { mut v => icon(mut v, "i", 0, .Check, 6.0, 5.0, 18.0, if near { s.hi } else { s.dim }) }
     if near { tip(mut v, s, "Put away", w - 62.0, y + 34.0) }
 }
 

@@ -62,16 +62,15 @@ pub fn draw_bars(a: App, s: Skin, mut v: ui.View<Msg>) {
 priv fn bar(a: App, s: Skin, mut v: ui.View<Msg>, key: str, y: f32, text: str, sign: Icon, move go: Msg, other: str, mark: Icon, move then: Msg) {
     let x: f32 = 16.0
     let w = a.log_w - x - 20.0
-    let bg = if s.office { s.iris } else { s.raise }
     let ink = if s.office { s.ground } else { s.hi }
     let ow = width_of(mut v, other, 13.5, ui.FACE_SEMIBOLD) + 42.0
-    put(mut v, key, 0, x, y, w, BAR_H, ui.Style { bg: .Some(bg), radius: 4.0, border_w: if s.office { 0.0 } else { 1.0 }, border: .Some(s.edge()), shadow_blur: 14.0, shadow_dy: 3.0, shadow_alpha: 0.45, clip_children: true }) { mut v =>
-        tap(mut v, "go", 0, 1.0, 1.0, w - ow - 1.0, BAR_H - 2.0, soft(s, 0.0), move go) { mut v =>
+    put(mut v, key, 0, x, y, w, BAR_H, s.bar()) { mut v =>
+        tap(mut v, "go", 0, 1.0, 1.0, w - ow - 1.0, BAR_H - 2.0, s.ghost(), move go) { mut v =>
             icon(mut v, "i", 0, sign, 10.0, 7.0, 16.0, ink)
             let shown = cut(mut v, text, 13.5, ui.FACE_SEMIBOLD, w - ow - 46.0)
             say(mut v, shown, 34.0, 0.0, w - ow - 36.0, BAR_H - 2.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: ink })
         }
-        tap(mut v, "then", 0, w - ow, 1.0, ow - 1.0, BAR_H - 2.0, soft(s, 0.0), move then) { mut v =>
+        tap(mut v, "then", 0, w - ow, 1.0, ow - 1.0, BAR_H - 2.0, s.ghost(), move then) { mut v =>
             say(mut v, other, 12.0, 0.0, ow, BAR_H - 2.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: if s.office { s.ground } else { s.dim } })
             icon(mut v, "i", 0, mark, ow - 26.0, 7.0, 16.0, if s.office { s.ground } else { s.dim })
         }
@@ -84,6 +83,11 @@ pub fn App.bar_spot(a: App, name: str) -> Option<(f32, f32)> {
     if a.new_bar() is .Some(_) {
         if name == "Jump to new" { return .Some((a.main_x() + 60.0, top + 16.0)) }
         if name == "Mark as read" { return .Some((a.main_x() + a.log_w - 60.0, top + 16.0)) }
+    }
+    for i in 0..a.files.len() {
+        for (word, k) in [("Cover", 0.0f32), ("Edit", 1.0f32), ("Remove", 2.0f32)] {
+            if name == "$word card $i" { return .Some((a.main_x() + a.box_x() + 12.0 + (i - std.num.min(a.cards_from(), i)).to_f32() * 156.0 + 74.0 + k * 29.0, top + a.log_h + a.compose_more() - 134.0 + 26.0)) }
+        }
     }
     if a.foot_bar() && name == "To the newest" { return .Some((a.main_x() + a.log_w - 60.0, top + a.log_h - 16.0)) }
     .None

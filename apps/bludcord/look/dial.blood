@@ -96,7 +96,7 @@ pub fn track_number(a: App, s: Skin, mut v: ui.View<Msg>, key: str, ix: u64, d: 
     say(mut v, text, right - 130.0 - if back { 28.0 } else { 0.0 }, y, 130.0, 22.0, Pen { size: 13.0, face: FACE_NOTE, color: if back { s.text } else { s.dim }, end: true })
     if !back { return }
     let near = on(mut v, key, ix)
-    tap(mut v, key, ix, right - 24.0, y - 1.0, 24.0, 24.0, soft(s, 4.0), .Dial { what: d, to: g.rest, held: false }) { mut v => icon(mut v, "i", 0, .Reply, 4.0, 4.0, 16.0, if near { s.hi } else { s.dim }) }
+    tap(mut v, key, ix, right - 24.0, y - 1.0, 24.0, 24.0, s.ghost(), .Dial { what: d, to: g.rest, held: false }) { mut v => icon(mut v, "i", 0, .Reply, 4.0, 4.0, 16.0, if near { s.hi } else { s.dim }) }
 }
 
 /// How loud the microphone hears, in cells beside each other; what is under `gate` percent does not go out.

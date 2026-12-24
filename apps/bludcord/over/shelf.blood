@@ -117,6 +117,7 @@ pub fn App.open_shelf(mut a: App, stock: Stock) { a.open_shelf_at(stock, "") }
 /// The same, looking for something at once.
 pub fn App.open_shelf_at(mut a: App, stock: Stock, look: str) {
     let from = if a.over is .Shelf { a.shelf.stock.clone() } else { Stock.None }
+    a.only_stars = false
     a.form_turn += 1
     let same = from == stock
     let query = if same { a.shelf.query.clone() } else { look.clone() }
@@ -544,7 +545,7 @@ pub fn Store.home_of(s: Store, channel: u64) -> u64 { if s.channels.get_view(cha
 pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people: Vec<User>) {
     for u in people { a.store.meet(u) }
     if what is .Stickers { .. } { a.packs = [s.clone() for s in slips] }
-    if !(a.over is .Shelf) || a.shelf.turn != turn { return }
+    if !(a.over is .Shelf) || a.shelf.turn != turn || (a.only_stars && what is .Gifs { .. }) { return }
     a.shelf.busy = false
     if what is .Stickers { .. } { a.restock(); return }
     let add = what is .Sounds { .. }
@@ -728,6 +729,7 @@ pub fn App.seek_shelf(mut a: App, text: str) {
     a.shelf.query = text.clone()
     a.slides[Pane.Shelf.ix()] = 0.0
     a.sift()
+    if a.only_stars && a.shelf.stock is .Gifs { .. } { a.fill_stars(); return }
     // Discord is asked once the typing pauses.
     if a.shelf.stock is .Gifs { .. } | .People { .. } | .NewAccess { .. } | .Holders { .. } { a.shelf.due = a.now + 350 }
 }

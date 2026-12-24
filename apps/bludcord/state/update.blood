@@ -530,7 +530,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if a.open != 0 { a.wish(.FocusBox) } }
         .All(all) => { for d in all { a.deed(d) }; if a.open != 0 { a.wish(.FocusBox) } }
         .Plus => a.menu_plus()
-        .Folder { id } => { if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }; a.wish(.Save) }
+        .Folder { id } => { let _ = a.update_folder(id) }
         .Veil { n } => a.toggle_spoiler(n)
         .Field { n, text } => a.write_field(n, text)
         .FieldOn { n } => { a.form.waiting = .None; if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on; a.settle(n) } }
@@ -586,6 +586,9 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Dial { what, to, held } => a.turn_dial(what, to, held)
         .DialUp => a.let_dial()
         .Corner(what) => a.corner_do(what)
+        .Carry(what) => a.carry_do(what)
+        .StarCell { n } => a.star_cell(n)
+        .Stars(on) => a.show_stars(on)
         .Fold => a.fold()
         // Whoever says they are online still goes idle when they leave, as in Discord.
         .Status(s) => { a.status_set = s != "online"; a.auto_idle = false; a.store.status = s.clone(); a.wish(.Say(status_json(s, a.own_status)))
@@ -1375,6 +1378,7 @@ pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
     let shots = stills(m)
     let shot: Option<Still> = if on is .Some(n) && n < shots.len() { .Some(shots[n].clone()) } else if shots.len() == 1 { .Some(shots[0].clone()) } else { .None }
     let pic: (Vec<Item>, Vec<Item>) = if shot is .Some(k) { still_items(k) } else { ([], []) }
+    if shot is .Some(k) { if !a.store.bot && (k.film != "" || is_gif(k.url)) { let at = if k.web != "" { k.web.clone() } else { k.url.clone() }; pic.0.push(Item { label: if a.gif_starred(at) { "Not a favourite any more" } else { "Favourite GIF" }, icon: .Star, deed: .Star(FavGif { url: at, src: k.url.clone(), format: 1, w: k.w, h: k.h }) }) } }
     // With several and the mouse on none, which one is still to be said.
     if shot is .None && shots.len() > 1 { pic.0.push(Item { label: "Copy image", icon: .Copy, deed: .More([Item { label: saved_name(shots[i]), icon: .Copy, deed: .CopyPicture(shots[i].clone()) } for i in 0..shots.len()]) }) }
     if (m.flags & FLAG_ONLY_ME) != 0 {
@@ -1689,7 +1693,7 @@ pub fn App.deed(mut a: App, d: Deed) {
             a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/gifs/select", body: "{\"id\":${quoted(last_word(url))},\"q\":${quoted(q)}}" }))
         }
         .Tray(t) => a.open_tray(t)
-        .FindGif(q) => { a.over = .Shelf; a.shelf.query = q.clone(); a.slides[Pane.Shelf.ix()] = 0.0; a.ask_stock(); a.wish(.FocusField) }
+        .FindGif(q) => { a.over = .Shelf; a.only_stars = false; a.shelf.query = q.clone(); a.slides[Pane.Shelf.ix()] = 0.0; a.ask_stock(); a.wish(.FocusField) }
         .Sound { channel, id, guild: g } => {
             a.over = .Shelf
             a.wish(.Mail(Job { tag: .Do("The sound could not be played"), verb: .Post, path: "/channels/$channel/send-soundboard-sound", body: "{\"sound_id\":\"$id\"${if g != 0 { ",\"source_guild_id\":\"$g\"" } else { "" }}}" }))
@@ -1737,6 +1741,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         }
         .Page(p) => a.open_page(p)
         .Record { channel } => a.start_record(channel)
+        .Star(g) => { if was is .Shelf { a.over = .Shelf }; a.star_gif(g) }
         .SignOut => a.sign_out(true)
     }
 }

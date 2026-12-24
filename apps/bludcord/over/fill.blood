@@ -36,6 +36,8 @@ pub enum Duty {
     Sticker { guild: u64 }
     /// A page of the settings.
     Set(Leaf)
+    /// How a file in the box is sent.
+    File { n: u64 }
 }
 
 @derive(Copy, Eq, Show)
@@ -116,6 +118,8 @@ pub fn Form.text(f: Form, key: str) -> str {
 }
 pub fn Form.on(f: Form, key: str) -> bool { for e in f.entries { if e.key == key { return e.on } }; false }
 pub fn Form.pick(f: Form, key: str) -> str { for e in f.entries { if e.key == key && e.chosen.len() > 0 { return e.chosen[0].clone() } }; "" }
+/// The first entry that takes a file.
+pub fn Form.first_file(f: Form) -> Option<u64> { for i in 0..f.entries.len() { if f.entries[i].kind is .File { return .Some(i) } }; .None }
 pub fn Form.has(f: Form, key: str) -> bool { for e in f.entries { if e.key == key { return true } }; false }
 
 /// The first entry to write in.
@@ -377,6 +381,16 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             Form { title: if f.id == 0 { "New folder" } else { "Folder" }, said: "Done", entries: [line("name", "Name", f.name, "Work", false, 32), Entry { kind: .Swatch, ..line("color", "Colour", if f.color == 0 { "" } else { hex_of(f.color) }, "#c4a7e7", false, 7) }] }
         }
         .Set(p) => a.page_form(p)
+        .File { n } => {
+            if n >= a.files.len() { return Form {} }
+            let path = a.files[n].clone()
+            let m = a.file_meta.get_cloned(path) ?? FileMeta {}
+            Form { title: "This file", yes: "Keep", entries: [
+                line("name", "Name", if m.name != "" { m.name } else { file_name(path) }, file_name(path), true, 200)
+                tall("about", "Description, for who cannot see it", m.about, ABOUT_MOST)
+                flag("veil", "Spoiler", "It is covered until someone clicks on it", a.veils.contains(path))
+            ] }
+        }
         .Forward { .. } | .Modal { .. } | .Run { .. } | .None => Form {}
     }
 }
@@ -549,6 +563,15 @@ priv fn App.carry_out(mut a: App) -> str {
             b.str("content", "")
             b.raw("poll", "{\"question\":{\"text\":${quoted(f.text("ask"))}},\"answers\":[${std.text.join(answers, ",")}],\"duration\":${f.pick("long")},\"allow_multiselect\":${f.on("many")},\"layout_type\":1}")
             a.form_job(.Post, "/channels/$channel/messages", b.done())
+        }
+        .File { n } => {
+            if n < a.files.len() {
+                a.set_file_name(n, if f.text("name") == file_name(a.files[n]) { "" } else { f.text("name") })
+                a.set_file_about(n, f.text("about"))
+                if a.veils.contains(a.files[n]) != f.on("veil") { a.toggle_spoiler(n) }
+            }
+            a.over = .None
+            a.wish(.FocusBox)
         }
         .Status => {
             let text = f.text("text")

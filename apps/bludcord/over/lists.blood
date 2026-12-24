@@ -56,6 +56,9 @@ pub fn App.gather_emoji(mut a: App) {
     let guilds: Vec<u64> = if r.here != 0 { [r.here] } else { [] }
     for g in a.store.order { if g != r.here { guilds.push(g) } }
     if want == "" {
+        for e in a.star_emoji(guilds, r) { out.push(e.clone()) }
+        let stars = out.len()
+        if stars > 0 { heads.push((0, STARRED, false)) }
         for h in a.prefs.handy {
             if h.id == 0 { out.push(h.clone()); continue }
             for g in guilds {
@@ -63,7 +66,7 @@ pub fn App.gather_emoji(mut a: App) {
                 for e in gu.emojis { if e.id == h.id && lock_emoji(r, gu, e) == .None { out.push(e.clone()) } }
             }
         }
-        if out.len() > 0 { heads.push((0, RECENT, false)) }
+        if out.len() > stars { heads.push((stars, RECENT, false)) }
     }
     for g in guilds {
         let .Some(gu) = a.store.guilds.get_view(g) else { continue }

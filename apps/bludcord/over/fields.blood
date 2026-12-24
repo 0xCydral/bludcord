@@ -412,6 +412,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
 priv fn slip_reply(a: App, n: u64, more: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
         .Wheel { .. } => wheel(.Shelf, move ev)
+        .Key { key, .. } if key is .Enter && ev.mods.opt && !a.store.bot => if n < a.shelf.rows.len() && gif_of(a.shelf.rows[n]) is .Some(g) { .Send(.Do(.Star(g))) } else { .Pass }
         .Down { button, .. } => if button is .Left && ev.mods.shift { .Send(.SlipMore { n }) } else if button is .Right && more { .Send(.SlipMenu { n, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred }) } else { .Pass }
         _ => .Pass
     }

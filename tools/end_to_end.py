@@ -940,10 +940,20 @@ def main():
             wait 250
             pick File
             wait 900
-            do upload name 0 cat.bin
-            do upload about 0 hello
-            do upload veil 1
-            do upload move 1 0
+            pick Edit card 0
+            wait 300
+            key ctrl+a
+            type cat.bin
+            pick Description
+            wait 100
+            type hello
+            pick Keep
+            wait 300
+            pick Cover card 1
+            wait 200
+            shot uploads-cards.png
+            drag 597 699 400 699
+            wait 300
             type two files
             key enter
             wait 1800

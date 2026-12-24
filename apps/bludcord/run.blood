@@ -157,7 +157,7 @@ pub fn App.beat(a: App) -> i64 {
     // Something is asked for as soon as the typing pauses.
     if a.form_due != 0 || (a.over is .Shelf && a.shelf.due != 0) { return 90_000_000 }
     if a.form.hold is .Some(_) && a.over is .Form && a.caret_blinks() { return 265_000_000 }
-    if a.toasts.len() > 0 { return 500_000_000 }
+    if a.toasts.len() > 0 || a.about_to_go() { return 500_000_000 }
     // A slow mode countdown is shown once a second, only while one looks at that channel.
     if a.slow_shown() { return 1_000_000_000 }
     // The moment the ten minutes without input are up.
@@ -340,7 +340,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
         }
         let _ = desk.Native.woken()
-        let over = ui.FileDrops.over() != 0
+        let over = ui.FileDrops.over() != 0 || a.made_up_drag
         if over != a.dragging { a.dragging = over; fresh = true }
         let paths = ui.dropped_files()
         if paths.len() > 0 { a.note_sizes(paths.clone()); a.hear(.Dropped { paths }); fresh = true }
@@ -744,7 +744,7 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
                     "ctrl" => mods = mods | 1, "shift" => mods = mods | 2, "alt" => mods = mods | 4
                     "enter" => code = 13, "esc" => code = 27, "space" => code = 32, "tab" => code = 9, "back" => code = 127
                     "up" => code = 63232, "down" => code = 63233, "left" => code = 63234, "right" => code = 63235, "home" => code = 63273, "end" => code = 63275
-                    "pageup" => code = 63276, "pagedown" => code = 63277
+                    "f10" => code = 63245, "pageup" => code = 63276, "pagedown" => code = 63277
                     _ => code = std.bytes.of_str(k)[0].to_i32()
                 }
             }

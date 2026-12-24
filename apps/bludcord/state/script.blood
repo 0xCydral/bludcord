@@ -3,11 +3,35 @@
 /// the same as the message a button will send. `do LINE` in a script.
 namespace bludcord
 
+/// Things of the demo that come from outside otherwise: files, uploads and what is held over the window.
+priv fn App.try_out(mut a: App, what: str) {
+    match what {
+        "files" => {
+            a.files = ["build/demo/game.jpg", "build/demo/noon.jpg", "tide tables for the whole of next winter.pdf", "build/demo/dawn.jpg", "engine-room.zip"]
+            let sizes: [u64; 5] = [85_070, 19_534, 2_400_000, 13_928, 61_000_000]
+            for i in 0..5 { let p = a.files[i].clone(); a.set_file_size(p, sizes[i]) }
+            a.set_file_about(1, "The pier at noon, empty")
+            a.toggle_spoiler(3)
+        }
+        "going" | "failed" => {
+            let id = id_at(a.now - 5_000)
+            let ups: Vec<UpFile> = [UpFile { path: "clip.mp4", name: "clip.mp4", size: 34_000_000, sent: 12_400_000, state: .Sending }]
+            a.uploads.insert(id, Upload { id, channel: a.open, files: ups, total: 34_000_000, sent: 12_400_000, state: .Sending })
+            if what == "failed" { a.unsent.insert(id, Outgoing { channel: a.open, wire: "" }); a.upload_failed(id, "the line broke off") }
+        }
+        "over" => a.made_up_drag = !a.made_up_drag
+        "star" => for i in 0..a.shelf.rows.len() { if gif_of(a.shelf.rows[i]) is .Some(g) { a.star_gif(g); if i > 2 { return } } }
+        _ => {}
+    }
+}
+
 pub fn App.script_do(mut a: App, line: str) -> bool {
     let w = line.split_whitespace()
     if w.len() == 0 { return false }
     match w[0] {
         "back" => { let _ = a.back(); true }
+        "stars" => { a.show_stars(w.len() > 1 && w[1] == "on"); true }
+        "try" => if a.demo && w.len() > 1 { a.try_out(w[1]); true } else { false }
         "forward" => { let _ = a.forward(); true }
         "left" => {
             if w.len() < 2 { return false }

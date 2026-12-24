@@ -147,6 +147,8 @@ pub enum Deed {
     Page(Leaf)
     /// Starts a voice message.
     Record { channel: u64 }
+    /// Makes a GIF a favourite, or not any more.
+    Star(FavGif)
 }
 
 @derive(Eq, Show)
@@ -227,6 +229,11 @@ pub enum Msg {
     Dial { what: Dial, to: u64, held: bool }
     DialUp
     Corner(CornerDo)
+    Carry(CarryDo)
+    /// Emoji `n` of the tray becomes a favourite, or ends being one.
+    StarCell { n: u64 }
+    /// The tray shows only the favourite GIFs, or all.
+    Stars(bool)
     /// A field waits for a key or mouse button to be pressed in the window.
     KeyWait { n: u64 }
     Token(str)
@@ -558,6 +565,8 @@ pub struct App {
     pub form_due: i64 = 0
     /// Files are being dragged over the window.
     pub dragging: bool = false
+    /// The same made up, for pictures of it.
+    pub made_up_drag: bool = false
     /// Where short-lived files go that the helper program writes.
     pub scratch: str = "/tmp"
     pub call: Call = Call {}
@@ -602,6 +611,11 @@ pub struct App {
     pub show: Showing = Showing {}
     /// The call while one reads elsewhere.
     pub corner: Corner = Corner {}
+    /// What is dragged inside the window.
+    pub carry: Option<Carry> = .None
+    /// The first file in the box that is shown.
+    pub cards_at: u64 = 0
+    pub only_stars: bool = false
     pub sent: Vec<(str, u32, u32)> = []
     /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
     pub trues: Vec<(str, u32)> = []
@@ -816,7 +830,7 @@ pub fn App.box_edge(a: App) -> f32 { if a.office() { 25.0 } else { 23.0 } }
 pub fn App.box_w(a: App) -> f32 { a.log_w - a.box_x() * 2.0 - a.box_in() - a.tools_w() }
 
 /// What stands above the text in the box for writing: what is answered, and files.
-pub fn App.compose_more(a: App) -> f32 { (if a.reply_to != 0 || a.editing != 0 { 34.0 } else { 0.0 }) + if a.files.len() > 0 { 50.0 } else { 0.0 } }
+pub fn App.compose_more(a: App) -> f32 { (if a.reply_to != 0 || a.editing != 0 { 34.0 } else { 0.0 }) + a.files_room() }
 
 // ---- arranging ----
 

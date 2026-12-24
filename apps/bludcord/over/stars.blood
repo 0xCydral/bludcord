@@ -1,0 +1,152 @@
+/// Favourites in the tray: the star on a GIF, the group of favourite emoji, and the GIFs one keeps by themselves.
+namespace bludcord
+
+/// What the group of the favourite emoji is called.
+pub const STARRED: str = "Favourites"
+
+/// An emoji as Discord's list of favourites names it: its number, or the name of a common one.
+pub fn star_name(e: Emoji) -> str { if e.id != 0 { "${e.id}" } else { named_emoji_of(e).replace(":", "") } }
+
+pub fn App.starred(a: App, e: Emoji) -> bool { a.store.favorites.emojis.len() > 0 && a.store.favorites.emojis.contains(star_name(e)) }
+
+/// Whether a cell of the tray is marked with a star: not in the group of the favourites itself.
+pub fn App.star_shows(a: App, n: u64) -> bool {
+    let own = if a.emoji_heads.len() > 1 && a.emoji_heads[0].1 == STARRED { a.emoji_heads[1].0 } else { 0 }
+    n >= own && a.starred(a.emoji_hits[n])
+}
+
+/// What is said of a cell under the mouse.
+pub fn App.cell_said(a: App, n: u64) -> str {
+    let e = a.emoji_hits[n].clone()
+    let name = named_emoji_of(e)
+    if a.emoji_locks[n] != .None { return "$name · ${a.emoji_locks[n].why()}" }
+    if a.store.bot { return name }
+    if a.starred(e) { "$name   right click: no favourite" } else { "$name   right click: favourite" }
+}
+
+/// The number in a favourite's name, 0 for a common emoji.
+priv fn star_id(name: str) -> u64 { std.num.parse_u64(name) ?? 0 }
+
+/// The favourite emoji that can be used here, in the order they were chosen.
+pub fn App.star_emoji(a: App, guilds: Vec<u64>, r: Rights) -> Vec<Emoji> {
+    let out: Vec<Emoji> = []
+    if a.store.favorites.emojis.len() == 0 { return out }
+    let common: Map<str, str> = Map.new()
+    for name in a.store.favorites.emojis { if star_id(name) == 0 { common.insert(name.clone(), "") } }
+    if common.len() > 0 {
+        each_emoji { _, glyph, names, _ => {
+            for n in std.text.from_utf8_lossy(names).split(" ") { if common.get_cloned(n) == .Some("") { common.insert(n.clone(), std.text.from_utf8_lossy(glyph)) } }
+        } }
+    }
+    for name in a.store.favorites.emojis {
+        let id = star_id(name)
+        if id != 0 {
+            for g in guilds { if a.store.guilds.get_view(g) is .Some(gu) { for e in gu.emojis { if e.id == id && lock_emoji(r, gu, e) == .None { out.push(e.clone()) } } } }
+        } else { let glyph = common.get_cloned(name) ?? ""; if glyph != "" { out.push(Emoji { name: glyph }) } }
+    }
+    out
+}
+
+/// Makes emoji `n` of the tray a favourite, or not any more; the list stays where it is.
+pub fn App.star_cell(mut a: App, n: u64) {
+    if a.store.bot || n >= a.emoji_hits.len() { return }
+    let e = a.emoji_hits[n].clone()
+    let up = a.slides[Pane.Emoji.ix()]
+    let was = a.starred(e)
+    let rows = emoji_height(a)
+    a.fav_do(.ToggleEmoji(star_name(e)))
+    a.gather_emoji()
+    // What came in above moves what is looked at by as much.
+    a.slides[Pane.Emoji.ix()] = std.num.max(up + emoji_height(a) - rows, 0.0)
+    a.say(if was { "No favourite any more" } else { "Among your favourites" }, false)
+}
+
+// ---- GIFs ----
+
+/// A GIF of the search as Discord keeps it.
+pub fn gif_of(r: Slip) -> Option<FavGif> {
+    if r.value == "" || r.value.starts_with("?") || !(r.icon is .Gif) { return .None }
+    let src = if r.pic is .Some(p) { if p is .Net { url, .. } { url.clone() } else { "" } } else { "" }
+    .Some(FavGif { url: r.value.clone(), src, format: 1, w: (r.w * 2.0).to_u64(), h: (r.h * 2.0).to_u64() })
+}
+
+pub fn App.gif_starred(a: App, url: str) -> bool { for g in a.store.favorites.gifs { if g.url == url { return true } }; false }
+
+/// Tenor has every film as a small moving picture too, by the end of its number.
+pub fn still_of(src: str) -> str {
+    if !src.starts_with("https://media.tenor.com/") && !src.starts_with("https://media.tenor.co/") { return src.clone() }
+    let parts = src.split("/")
+    if parts.len() != 5 || parts[3].len() < 6 || !(src.ends_with(".mp4") || src.ends_with(".webm")) { return src.clone() }
+    let id = part(parts[3], 0, parts[3].len() - 2)
+    let name = parts[4].split(".")[0]
+    "${parts[0]}//${parts[2]}/${id}AM/$name.gif"
+}
+
+/// The favourites as tiles, those of what is looked for, newest first.
+pub fn App.star_gifs(a: App) -> Vec<Slip> {
+    let want = std.text.lower(std.text.trim(a.shelf.query))
+    let all = [g.clone() for g in a.store.favorites.gifs]
+    all.sort_by { x, y => y.order.cmp(x.order) }
+    let out: Vec<Slip> = []
+    for g in all {
+        let at = g.url.split("/")
+        let name = at[at.len() - 1].replace("-", " ")
+        if want != "" && !std.text.lower(name).contains(want) { continue }
+        let k = std.num.max(g.w, 1).to_f32()
+        let tall = std.num.min(std.num.max(154.0 * std.num.max(g.h, 1).to_f32() / k, 60.0), 260.0)
+        out.push(Slip { label: name, value: g.url.clone(), w: 154.0, h: tall, icon: .Gif, pic: .Some(.Net { url: still_of(g.src), w: 308, h: (tall * 2.0).to_u32(), cover: true }), deed: .Some(.SendGif { channel: a.open, url: g.url.clone(), q: "" }) })
+    }
+    out
+}
+
+/// Shows only the favourites, or what Discord finds.
+pub fn App.show_stars(mut a: App, on: bool) {
+    a.only_stars = on
+    a.slides[Pane.Shelf.ix()] = 0.0
+    if on { a.fill_stars() } else { a.shelf.rows.clear(); a.sift(); a.ask_stock() }
+    a.wish(.FocusField)
+}
+
+pub fn App.fill_stars(mut a: App) {
+    a.shelf.due = 0
+    a.shelf.busy = false
+    a.shelf.rows = a.star_gifs()
+    a.sift()
+}
+
+pub fn App.star_gif(mut a: App, g: FavGif) {
+    let was = a.gif_starred(g.url)
+    a.fav_do(.ToggleGif(g.clone()))
+    if a.over is .Shelf && a.only_stars { a.fill_stars() }
+    a.say(if was { "No favourite any more" } else { "Among your favourites" }, false)
+}
+
+/// The star at the corner of a GIF. It is there while the mouse is, and stays where it is one.
+pub fn draw_star(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
+    let .Some(g) = gif_of(a.shelf.rows[i]) else { return }
+    let lit = a.gif_starred(g.url)
+    let near = on(mut v, "star", i)
+    if !lit && !near && !on(mut v, "tile", i) { return }
+    tap(mut v, "star", i, x, y, 28.0, 28.0, s.on_picture(near), .Do(.Star(g))) { mut v => star(mut v, s, lit, 5.0, 5.0, 18.0, if lit { s.gold } else { hue(0xf7f4ee) }) }
+}
+
+/// A star, full where something is a favourite.
+pub fn star(mut v: ui.View<Msg>, s: Skin, full: bool, x: f32, y: f32, size: f32, ink: ui.Color) {
+    icon(mut v, "star", 0, .Star, x, y, size, ink)
+    if full && !s.office { plate(mut v, x + size * 0.36, y + size * 0.42, size * 0.28, size * 0.28, 0.0, ink) }
+}
+
+test "favourites come first among the emoji, and GIFs by themselves" {
+    let a = App { signed: true, open: 5, now: 1_800_000_000_000 }
+    a.store.me.id = 1
+    a.store.favorites = Favorites { emojis: ["skull"], gifs: [FavGif { url: "https://tenor.com/view/wet-cat-1", src: "https://media.tenor.com/abcAAAPo/wet-cat.mp4", format: 2, w: 200, h: 100, order: 1 }, FavGif { url: "https://tenor.com/view/dog-2", src: "https://media.tenor.com/x.gif", format: 1, w: 10, h: 10, order: 2 }] }
+    a.gather_emoji()
+    assert a.emoji_heads[0].1 == STARRED && a.starred(a.emoji_hits[0]) && star_name(a.emoji_hits[0]) == "skull"
+    a.star_cell(0)
+    assert a.emoji_heads[0].1 != STARRED && a.store.favorites.emojis.len() == 0
+    assert still_of("https://media.tenor.com/abcAAAPo/wet-cat.mp4") == "https://media.tenor.com/abcAAAAM/wet-cat.gif" && still_of("https://x.y/z.mp4") == "https://x.y/z.mp4"
+    let all = a.star_gifs()
+    assert all.len() == 2 && all[0].value.ends_with("dog-2") && all[1].h == 77.0
+    a.shelf.query = "wet"
+    assert a.star_gifs().len() == 1
+}

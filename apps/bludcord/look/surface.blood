@@ -1,0 +1,38 @@
+/// What things are made of: ground, corner, edge and shadow of every kind of surface, in one place. Pages say what something is
+/// (a row, a card, a button), and never how that looks.
+///
+/// Corners are given in full here; `cornered` cuts them for looks that have none.
+namespace bludcord
+
+/// A line of a list or a menu; `here` is the chosen one.
+pub fn Skin.row(s: Skin, here: bool) -> ui.Style {
+    if here { ui.Style { radius: 6.0, bg: .Some(s.raise), hover_bg: .Some(s.raise) } } else { ui.Style { radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.1)), pressed_bg: .Some(s.fade(s.text, 0.13)) } }
+}
+
+/// Something that lies on the page and can be taken: a file, a tile.
+pub fn Skin.card_on(s: Skin) -> ui.Style { ui.Style { radius: 8.0, bg: .Some(if s.office { s.back } else { s.raise }), hover_bg: .Some(mix(if s.office { s.back } else { s.raise }, s.text, 0.06)), clip_children: true } }
+
+/// A bar that lies over the messages.
+pub fn Skin.bar(s: Skin) -> ui.Style { ui.Style { radius: 8.0, bg: .Some(if s.office { s.iris } else { s.raise }), border_w: if s.office { 0.0 } else { 1.0 }, border: .Some(s.edge()), shadow_blur: 14.0, shadow_dy: 3.0, shadow_alpha: 0.45, clip_children: true } }
+
+/// A small panel that floats over a page and can be moved about.
+pub fn Skin.float(s: Skin) -> ui.Style { ui.Style { radius: 10.0, bg: .Some(if s.office { s.card } else { s.raise }), border_w: 1.0, border: .Some(if s.office { s.line } else { s.edge() }), shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: 0.5, clip_children: true } }
+
+/// What is dragged, beside the mouse.
+pub fn Skin.held(s: Skin) -> ui.Style { ui.Style { radius: 8.0, bg: .Some(s.raise), overlay: true, blocks_input: false, shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.5 } }
+
+/// A button without a ground of its own until the mouse is on it.
+pub fn Skin.ghost(s: Skin) -> ui.Style { soft(s, 6.0) }
+
+/// A button that lies on a picture, whatever the picture is.
+pub fn Skin.on_picture(s: Skin, near: bool) -> ui.Style { let _ = s; ui.Style { radius: 6.0, bg: .Some(fade(hue(0x0a0a0a), if near { 1.0 } else { 0.85 })) } }
+
+/// A small plain button beside what it moves.
+pub fn Skin.step(s: Skin) -> ui.Style { ui.Style { radius: 6.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.edge()), hover_bg: .Some(s.raise) } }
+
+/// The cap of a key.
+pub fn keycap(mut v: ui.View<Msg>, s: Skin, name: str, x: f32, y: f32, w: f32) {
+    plate(mut v, x, y, w, 22.0, 4.0, s.edge())
+    plate(mut v, x + v.hair, y + v.hair, w - v.hair * 2.0, 21.0 - v.hair * 2.0, 3.0, s.raise)
+    say(mut v, name, x, y, w, 21.0, Pen { size: 13.0, face: FACE_NOTE, color: s.text, mid: true })
+}

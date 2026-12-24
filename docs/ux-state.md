@@ -168,6 +168,14 @@ left off, uploads and favourites.
 - `Over.Inbox` shows `a.store.inbox`; `App.letters()` is its list, line by line (`over/inbox.blood`).
 - `App.banner_h()` is the room of the open server's banner, 0 in Teams, without one, or in a window lower than 620.
 
+- Files: `App.files_room()` is what cards and lines for uploads take above the text; `App.going()` are the uploads with a line, after
+  0.7 s or when they failed; `a.cards_at` is the first card shown (`pages/files.blood`). `Duty.File { n }` is the form of one.
+- Dragging inside the window: `a.carry: Option<Carry>` and `Msg.Carry(CarryDo)` (`pages/carry.blood`). `App.carry_hear` turns the
+  mouse into it; without a pull `Drop` is the click it would have been. `rearranged` is the pure order of the rail.
+- `a.only_stars` shows only the favourite GIFs; `App.star_emoji`, `App.star_gifs` list them (`over/stars.blood`).
+- Surfaces: ground, corner, edge and shadow come from `look/surface.blood` (`Skin.row`, `card_on`, `bar`, `float`, `held`, `ghost`,
+  `on_picture`, `step`, `keycap`) beside `sheet_style`, `well`, `knob` and `word_button`. Pages do not write their own.
+
 ## Trying it by script
 
 `tools/end_to_end.py` uses `do …` script lines (`state/script.blood`) to reach what has no button

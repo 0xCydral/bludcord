@@ -79,6 +79,7 @@ priv fn gather(a: App, mut n: Needs) {
         if y > -60.0 && y < a.h { match k { .Guild { id, .. } => n.server(a, id), .Folder { id, .. } => for f in a.store.folders { if f.id == id { for i in 0..std.num.min(f.guilds.len(), 4) { n.server(a, f.guilds[i]) } } } } }
         y += a.rung()
     }
+    for i in 0..a.files.len() { if a.card_pic(a.files[i]) is .Some(p) { n.pics.push(p) } }
     if a.over is .Inbox {
         for l in a.letters() { match l {
             .Call(i) => { let m = a.store.inbox.mentions[i].clone(); if avatar_pic(m.author, AVATAR, n.g) is .Some(p) { n.pics.push(p.clone()) }; n.text(m.text); n.text(a.store.title(m.channel)) }
