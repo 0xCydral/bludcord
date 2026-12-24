@@ -1,5 +1,6 @@
 <p align="center"><img src="assets/icon/bludcord.svg" width="128" alt="bludcord's icon: a red drop with a face, shaped as a speech bubble"></p>
 <h1 align="center">bludcord</h1>
+<p align="center"><a href="https://binoverfl0w.github.io/bludcord/">binoverfl0w.github.io/bludcord</a></p>
 
 A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and
 window, one 14 MB program without a browser in it. Calls, films and voice messages are handled by a small C++ program beside it,

@@ -99,6 +99,13 @@ jobs:
           # Ubuntu's ImageMagick has a program for each thing it does instead of one for all.
           command -v magick >/dev/null || printf '#!/bin/sh\nif [ "$1" = compare ]; then exec "$@"; fi\nexec convert "$@"\n' | sudo install -m 755 /dev/stdin /usr/local/bin/magick
           tar -xzf bludcord-*-linux-x86_64.tar.gz && mkdir shots
+      - name: Start the browser once
+        # Its first start on a new machine takes many seconds, longer than the runs that sign in with it wait.
+        if: startsWith(matrix.part, 'left')
+        run: |
+          for _ in 1 2; do
+            time timeout 120 google-chrome-stable --headless=new --user-data-dir="$(mktemp -d)" --no-first-run --dump-dom about:blank
+          done
       - name: End to end
         # There is no graphics card, so everything gets more time.
         env: { SLOW: "2.5", PART: "${{ matrix.part }}" }
