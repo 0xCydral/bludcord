@@ -29,6 +29,8 @@ pub struct Skin {
 }
 
 pub fn hue(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+/// The other way round, for pictures: 0xFFRRGGBB.
+pub fn ink_of(c: ui.Color) -> u32 { 0xFF00_0000 | (ui.linear_to_srgb_u8(c.r).to_u32() << 16) | (ui.linear_to_srgb_u8(c.g).to_u32() << 8) | ui.linear_to_srgb_u8(c.b).to_u32() }
 
 pub const SKINS: [str; 5] = ["Blood", "Teams", "Night", "Moon", "Dawn"]
 
@@ -112,8 +114,9 @@ pub fn Skin.person(s: Skin, id: u64) -> ui.Color {
 
 // ---- text and plates ----
 
+/// With `flat`, emoji are stamped in the letters' colour too.
 @derive(Copy)
-pub struct Pen { pub size: f32, pub face: u8 = 0, pub color: ui.Color, pub mid: bool = false, pub end: bool = false }
+pub struct Pen { pub size: f32, pub face: u8 = 0, pub color: ui.Color, pub mid: bool = false, pub end: bool = false, pub flat: bool = false }
 
 /// One line of text in a box at a point of the open group. Blood paints on a group only until it
 /// has a child; after that the text gets a group of its own.
@@ -162,7 +165,10 @@ pub fn tell_line(mut v: ui.View<Msg>, a: App, text: str, x: f32, y: f32, w: f32,
     let k = p.size * 1.22
     for (glyph, bit) in bits {
         if glyph {
-            let _ = picture(mut v, a, "glyph", spot_key(at, y), glyph_of(bit, g), at + p.size * 0.04, y + (h - k) * 0.5, k, k, 0.0)
+            let pic = if p.flat { inked_glyph(bit, g, p.color) } else { glyph_of(bit, g) }
+            // Until the stamp is made, a moment after the click, it is shown as it was.
+            if !(a.frame_of(pic) is .Some(_)) { pic = glyph_of(bit, g) }
+            let _ = picture(mut v, a, "glyph", spot_key(at, y), pic, at + p.size * 0.04, y + (h - k) * 0.5, k, k, 0.0)
             at += glyph_w(p.size)
         } else {
             let bw = v.measure_text(bit, ui.Font.sized(p.size, face_in(v.look, p.face)))

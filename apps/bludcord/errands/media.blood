@@ -5,8 +5,8 @@ namespace bludcord
 pub enum Pic {
     /// From the network, to fill (`cover`) or fit inside `w`×`h` pixels.
     Net { url: str, w: u32, h: u32, cover: bool }
-    /// An emoji of Unicode's.
-    Glyph { text: str, size: u32 }
+    /// An emoji of Unicode's; with `ink` (0xAARRGGBB) as a stamp of that one colour.
+    Glyph { text: str, size: u32, ink: u32 = 0 }
     /// A file on this machine.
     Disk { path: str, w: u32, h: u32 }
 }
@@ -15,7 +15,7 @@ pub enum Pic {
 pub fn Pic.key(p: Pic) -> str {
     match p {
         .Net { url, w, h, cover } => "$url $w $h ${if cover { "c" } else { "f" }}"
-        .Glyph { text, size } => "$text $size"
+        .Glyph { text, size, ink } => if ink == 0 { "$text $size" } else { "$text $size $ink" }
         .Disk { path, w, h } => "file $path $w $h"
     }
 }
@@ -33,7 +33,7 @@ pub fn media_worker(site: Site, cache: str, key: std.sync.Shared<std.sync.Mutex<
     loop {
         let p = asks.recv() catch { _ => return }
         let film = match p {
-            .Glyph { text, size } => glyph(text, size)
+            .Glyph { text, size, ink } => glyph(text, size, ink)
             .Net { url, w, h, cover } => if site.cdn == "demo:" { demo_paint(url, w, h) } else {
                 let face = key.with_mutex { mut p => p.face.clone() }
                 fetched(site, cache, face, url, w, h, cover)
@@ -47,10 +47,41 @@ pub fn media_worker(site: Site, cache: str, key: std.sync.Shared<std.sync.Mutex<
     }
 }
 
-priv fn glyph(text: str, size: u32) -> Option<Film> needs { desk.Native } {
+priv fn glyph(text: str, size: u32, ink: u32) -> Option<Film> needs { desk.Native } {
     let out: Vec<u8> = Vec.filled(size.to_u64() * size.to_u64() * 4, 0)
     if desk.Native.emoji(std.bytes.of_str(text), size.to_u64(), mut out) == 0 { return .None }
+    if ink != 0 { stamp(mut out, ink) }
     .Some(Film { frames: [Pixels { w: size, h: size, rgba: out }], waits: [0] })
+}
+
+/// Turns a picture into one of a single ink. What most of it is made of stays whole; the more a part differs from that,
+/// the less ink it gets, so that a face keeps its eyes.
+pub fn stamp(mut rgba: Vec<u8>, ink: u32) {
+    // The colour in the middle of all that are there, each part of it for itself.
+    let counts: Vec<u64> = Vec.filled(768, 0)
+    let all: u64 = 0
+    let i: u64 = 0
+    while i + 3 < rgba.len() {
+        if rgba[i + 3] > 127 { all += 1; for k in 0..3 { counts[k * 256 + rgba[i + k].to_u64()] += 1 } }
+        i += 4
+    }
+    let main: [f32; 3] = [0.0, 0.0, 0.0]
+    for k in 0..3 {
+        let seen: u64 = 0
+        for v in 0..256 { seen += counts[k * 256 + v]; if seen * 2 >= all { main[k] = v.to_f32(); break } }
+    }
+    i = 0
+    while i + 3 < rgba.len() {
+        let far: f32 = 0.0
+        for k in 0..3 { let d = rgba[i + k].to_f32() - main[k]; far += d * d }
+        // Shades of the same thing are 60 apart or less.
+        let less = ui.clamp01((std.f32.sqrt(far) - 60.0) / 110.0) * 0.75
+        rgba[i] = ((ink >> 16) & 255).to_u8()
+        rgba[i + 1] = ((ink >> 8) & 255).to_u8()
+        rgba[i + 2] = (ink & 255).to_u8()
+        rgba[i + 3] = (rgba[i + 3].to_f32() * (1.0 - less)).to_u8()
+        i += 4
+    }
 }
 
 /// Only Discord's own hosts and those of the GIF search: an address in a message must not tell its

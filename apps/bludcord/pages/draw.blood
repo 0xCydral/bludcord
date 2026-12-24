@@ -351,7 +351,7 @@ priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, 
         let size: f32 = if deep { 13.0 } else { 14.0 }
         let heavy: u8 = if here { ui.FACE_BOLD } else if news { ui.FACE_SEMIBOLD } else { 0 }
         let name = cut(mut v, a.store.title(id), size, heavy, w - 40.0 - if pings > 0 { 28.0 } else { 0.0 })
-        tell_line(mut v, a, name, 32.0, 0.0, w - 36.0, h, Pen { size, face: heavy, color })
+        tell_line(mut v, a, name, 32.0, 0.0, w - 36.0, h, Pen { size, face: heavy, color, flat: here })
         badge(mut v, s, pings, w - 7.0, h * 0.5)
     }
     if news && !here { plate(mut v, 0.0, y + h * 0.5 - 3.0, 4.0, 8.0, 0.0, s.love) }
@@ -422,10 +422,10 @@ priv fn talk_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) {
         let color = if here { s.back } else if news || over { s.text } else { s.dim }
         let heavy: u8 = if news || here { ui.FACE_BOLD } else { ui.FACE_MEDIUM }
         let name = cut(mut v, a.store.title(id), 14.0, heavy, room)
-        if note == "" { tell_line(mut v, a, name, 50.0, 0.0, room, a.talk_h() - 2.0, Pen { size: 14.0, face: heavy, color }) } else {
-            tell_line(mut v, a, name, 50.0, 4.0, room, 20.0, Pen { size: 14.0, face: heavy, color })
+        if note == "" { tell_line(mut v, a, name, 50.0, 0.0, room, a.talk_h() - 2.0, Pen { size: 14.0, face: heavy, color, flat: here }) } else {
+            tell_line(mut v, a, name, 50.0, 4.0, room, 20.0, Pen { size: 14.0, face: heavy, color, flat: here })
             let small = cut(mut v, note, 11.5, 0, room)
-            tell_line(mut v, a, small, 50.0, 22.0, room, 17.0, Pen { size: 11.5, color: if here { s.fade(s.back, 0.8) } else { s.faint } })
+            tell_line(mut v, a, small, 50.0, 22.0, room, 17.0, Pen { size: 11.5, color: if here { s.fade(s.back, 0.8) } else { s.faint }, flat: here })
         }
         badge(mut v, s, pings, w - 9.0, 22.0)
     }

@@ -1,0 +1,13 @@
+namespace bludcord
+
+test "a stamp has one colour, whole where most of the picture is, and keeps what differs visible" {
+    // A yellow face with a dark eye, a shade of yellow, and nothing around it.
+    let p: Vec<u8> = []
+    for _ in 0..6 { for c in [255u8, 204, 50, 255] { p.push(c) } }
+    for c in [240u8, 180, 40, 255, 90, 50, 10, 255, 0, 0, 0, 0] { p.push(c) }
+    stamp(mut p, 0xFF0A0B0C)
+    for i in 0..9 { assert p[i * 4] == 10 && p[i * 4 + 1] == 11 && p[i * 4 + 2] == 12 }
+    assert p[3] == 255 && p[27] == 255
+    assert p[31] > 40 && p[31] < 120
+    assert p[35] == 0
+}
