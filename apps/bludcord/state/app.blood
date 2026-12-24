@@ -516,6 +516,8 @@ pub struct App {
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
     pub stage_big: bool = false
+    /// Whether anybody can see the window. While nobody can, nothing is drawn.
+    pub seen: bool = true
     /// How many times slower time passes, and since when: only for pictures of what moves.
     pub slow: u64 = 1
     pub slow_real: u64 = 0

@@ -3991,6 +3991,12 @@ static void apply_cursor_invalidation(uint64_t host) {
     if (wake) post_wakeup_event();
 }
 
+uint64_t blood_ui_in_sight(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->window == nil || ![NSThread isMainThread]) return 1u;
+    return (s->window.occlusionState & NSWindowOcclusionStateVisible) != 0 ? 1u : 0u;
+}
+
 uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
     if (kind > UI_CURSOR_MOVE) return 0u;
     bool has_win = false;

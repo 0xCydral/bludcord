@@ -207,6 +207,8 @@ test "a voice and the screen beside it are as loud as each was set" {
 
 test "what the helper says" {
     assert av_news("{\"on\":\"talk\",\"id\":\"voice\",\"user\":\"12\",\"is\":true}") is .Some(.Talk { user: 12, is: true })
+    let .Some(.Voices(all)) = av_news("{\"on\":\"voices\",\"id\":\"voice\",\"all\":{\"12\":50,\"13\":0,\"x\":9}}") else { assert false; return }
+    assert all == [(12, 0.5), (13, 0.0)]
     assert av_news("{\"on\":\"frame\",\"key\":\"play:t1\",\"w\":320,\"h\":180}") is .Some(.Frame { w: 320, h: 180, .. })
     assert av_news("{\"on\":\"ping\",\"id\":\"s2\",\"ms\":5}") is .None
     assert av_news("{\"on\":\"something new\"}") is .None

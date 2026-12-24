@@ -17,7 +17,9 @@ priv fn App.row_down(mut a: App, who: Vec<u64>, y: f32, h: f32, across: f32, wid
     let n = who.len().to_f32()
     if who.len() == 0 { return true }
     let gaps = WALL_GAP * (n - 1.0)
-    let each = std.num.min((std.num.max(across, std.num.min(wide, n * h * 1.5 + gaps)) - gaps) / n, h * 2.1)
+    // As wide together as what is above them, unless they would be too narrow for a name.
+    let whole = if (across - gaps) / n >= PLACE_LEAST { across } else { std.num.min(wide, n * h * 1.5 + gaps) }
+    let each = std.num.min((whole - gaps) / n, h * 2.1)
     if each < PLACE_LEAST { return false }
     let left = WALL_GAP + (wide - each * n - gaps) * 0.5
     for i in 0..who.len() {

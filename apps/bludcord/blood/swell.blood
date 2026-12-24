@@ -62,7 +62,8 @@ pub fn App.swell_turn(mut a: App) -> bool {
             if a.swells[i].level == still && !moved { continue }
             a.swells[i].level = still
         } else {
-            if secs < 0.012 && !moved { continue }
+            // Thirty times a second is enough for something so slow, and half of that beside other work.
+            if secs < (if a.focused { 0.028 } else { 0.06 }) && !moved { continue }
             let l = a.swells[i].level
             a.swells[i].level = to + (l - to) * std.f32.exp(0.0 - secs / if to > l { SWELL_UP } else { SWELL_DOWN })
             a.swells[i].phase += secs * (0.9 + 2.2 * ui.clamp01(l / std.num.max(t.h * SWELL_MOST, 1.0)))
@@ -95,7 +96,7 @@ pub fn App.swell_turn(mut a: App) -> bool {
 }
 
 /// Whether anyone's still moves.
-pub fn App.swells_move(a: App) -> bool { if a.prefs.calm { return false }; a.swells.len() > 0 && !a.hidden }
+pub fn App.swells_move(a: App) -> bool { if a.prefs.calm { return false }; a.swells.len() > 0 && !a.hidden && a.seen }
 
 /// At the floor of someone's place, `w` by `h`; `base_y` is where the place begins in the window.
 pub fn draw_swell(a: App, mut v: ui.View<Msg>, user: u64, w: f32, h: f32, base_y: f32) {

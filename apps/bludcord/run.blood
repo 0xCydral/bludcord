@@ -139,7 +139,7 @@ priv fn slant(mut r: ui.app.Runner<ui.app.Main, Msg>, own: bool) needs { ui.Wind
 /// How long until the window has something new to show by itself.
 priv fn App.beat(a: App) -> i64 {
     // Beside the clock nothing is drawn and the liquid stands still.
-    if a.hidden { return 10_000_000_000 }
+    if a.hidden || !a.seen { return 10_000_000_000 }
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if !a.signed && a.focused && a.gore.lively() { return FRAME }
     if a.vein.moves() || a.newline.moves() || a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
@@ -218,6 +218,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
     let past_of: (u64, u64) = (0, 0)
     let past_at = a.tick + PAST_EVERY
     let drawn: u64 = 0
+    // When it was last asked whether the window can be seen, and the pictures that came while it could not.
+    let looked: u64 = 0
+    let late: Vec<(str, u32, u32)> = []
     while r.next(mut a,
         { a, mut sh =>
             let spec = ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: wide, h: high }, min: .Some(ui.app.Size { w: 760.0, h: 480.0 }), visible: !a.hidden } }
@@ -248,6 +251,17 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
         // Only blood moved: it is drawn anew, and nothing is placed anew.
         let wet = false
         known = handle
+        if a.focused && !a.seen || a.tick >= looked + 400_000_000 {
+            looked = a.tick
+            let seen = a.focused || a.hidden || handle == 0
+            if !seen { let _ = r.with_window(FAR) { mut win => seen = win.in_sight() } }
+            if seen != a.seen {
+                a.seen = seen
+                // Without drawing it looks again from time to time.
+                r.set_idle_wait_ms(if seen { ui.app.DEFAULT_IDLE_WAIT_MS } else { 400 })
+                if seen { fresh = true; for (key, w, h) in late { let _ = k.news.try_send(.Av(.Frame { key: key.clone(), w, h })) }; late = [] }
+            }
+        }
         if tray_started {
             let cmd = desk.tray_take()
             if cmd == desk.TRAY_SHOW {
@@ -302,7 +316,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             }
             if trial is .Tide && a.call.began > a.now - 6_000_000 { a.call.began -= 6_120_000 }
             if trial is .Tide && a.call.state is .Up { a.call.be_loud(at_shore("Maren"), tide_voice((a.tick % 900_000_000_000).to_f32() / 1.0e9)) }
-            if a.signed && !a.office() {
+            if a.signed && !a.office() && a.seen {
                 if a.vein_turn() { wet = true }
                 if a.fresh_turn() { wet = true }
                 if a.swell_turn() { wet = true }
@@ -389,6 +403,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                                 }
                             }
                         }
+                        // One that nobody can see waits, and with it the helper.
+                        .Frame { key, w, h } if !a.seen => { late.retain { l => l.0 != key }; late.push((key.clone(), w, h)) }
                         .Frame { key, .. } => {
                             for i in 0..a.canvases.len() {
                                 if a.canvases[i].key != key { continue }
@@ -509,8 +525,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             }
             // Focus can only be moved from inside a turn.
             if a.wants_box || a.wants_field > 0 || a.wishes.len() > 0 { let _ = desk.Native.wake() }
-            r.invalidate(FAR)
-        } else if wet && !a.hidden { r.invalidate(FAR) }
+            if a.seen { r.invalidate(FAR) }
+        } else if wet && !a.hidden && a.seen { r.invalidate(FAR) }
         if hid {
             match play.next(a, drawn) {
                 .None => {}
