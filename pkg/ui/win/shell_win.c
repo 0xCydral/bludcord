@@ -413,6 +413,18 @@ static float effective_scale(const WinShell *s) {
     return es < 0.5f ? 0.5f : es;
 }
 
+/// How far one notch of the wheel goes, in points: as many lines as the user has set in Windows, three to begin with, which is
+/// 100 points as in browsers. "One page at a time" is most of the window.
+static double wheel_notch(WinShell *s, UINT which) {
+    UINT lines = 3u;
+    if (!SystemParametersInfoW(which, 0, &lines, 0)) lines = 3u;
+    if (lines != WHEEL_PAGESCROLL) return (double)(lines > 100u ? 100u : lines) * (100.0 / 3.0);
+    RECT r;
+    if (!s->hwnd || !GetClientRect(s->hwnd, &r)) return 600.0;
+    UINT dpi = GetDpiForWindow(s->hwnd);
+    return (double)(r.bottom - r.top) * 96.0 / (double)(dpi ? dpi : 96u) * 0.85;
+}
+
 static int32_t clamp_fp16(double v) {
     if (!isfinite(v)) return 0;
     double scaled = v * 16.0;
@@ -1301,7 +1313,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_MOUSEWHEEL: {
             short delta = (short)HIWORD(wp);
-            double dy = ((double)delta / (double)WHEEL_DELTA) * 24.0;
+            double dy = ((double)delta / (double)WHEEL_DELTA) * wheel_notch(s, SPI_GETWHEELSCROLLLINES);
             (void)push_event_shell(s, (HostEvent){
                 .kind = EV_SCROLL,
                 .mods = win_current_mods(),
@@ -1314,7 +1326,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_MOUSEHWHEEL: {
             short delta = (short)HIWORD(wp);
-            double dx = -((double)delta / (double)WHEEL_DELTA) * 24.0;
+            double dx = -((double)delta / (double)WHEEL_DELTA) * wheel_notch(s, SPI_GETWHEELSCROLLCHARS);
             (void)push_event_shell(s, (HostEvent){
                 .kind = EV_SCROLL,
                 .mods = win_current_mods(),
@@ -1941,6 +1953,28 @@ static uint64_t headless_next_event(WinShell *s, HostEvent *ev_buf) {
     return 1uLL;
 }
 
+/// Waits for input, a wake or the end of `ms`. Windows counts its own timeouts in steps of 15.6 ms, so that a wait for 8 may take
+/// 31 and what moves stutters: short waits go by a timer that is exact, and that costs nothing while nobody waits for it.
+static void wait_ms_exact(HANDLE wake, DWORD ms, bool input) {
+    static _Thread_local HANDLE timer = NULL;
+    static _Thread_local bool   tried = false;
+    if (!tried) {
+        tried = true;
+        timer = CreateWaitableTimerExW(NULL, NULL, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, Windows 10 1803 */, TIMER_ALL_ACCESS);
+    }
+    HANDLE handles[2];
+    DWORD  n = 0;
+    if (wake) handles[n++] = wake;
+    DWORD timeout = ms;
+    if (timer && ms <= 50u) {
+        LARGE_INTEGER due;
+        due.QuadPart = -(LONGLONG)ms * 10000;
+        if (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) { handles[n++] = timer; timeout = ms + 32u; }
+    }
+    if (input) (void)MsgWaitForMultipleObjectsEx(n, handles, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    else if (n > 0u) (void)WaitForMultipleObjects(n, handles, FALSE, timeout);
+}
+
 static DWORD ms_until(uint64_t when, uint64_t now) {
     if (when <= now) return 0u;
     uint64_t ms = (when - now + 999999uLL) / 1000000uLL;
@@ -2547,7 +2581,7 @@ static uint64_t poll_internal(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf
         if (ui_shell_core_is_closing(&s->core)) return 0uLL;
         if (empty && !explicit_wake && wait_ms > 0uLL && s->wake_event) {
             DWORD timeout = wait_ms > 2000uLL ? 2000u : (DWORD)wait_ms;
-            (void)WaitForSingleObject(s->wake_event, timeout);
+            wait_ms_exact(s->wake_event, timeout, false);
         }
         return drain_inbox(s, ev_buf, ev_cap);
     }
@@ -2575,9 +2609,7 @@ static uint64_t poll_internal(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf
             if (t < timeout) timeout = t;
         }
         if (timeout > 0u) {
-            HANDLE handles[1] = { s->wake_event };
-            DWORD n_handles = s->wake_event ? 1u : 0u;
-            (void)MsgWaitForMultipleObjectsEx(n_handles, handles, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            wait_ms_exact(s->wake_event, timeout, true);
         }
         pump_win_messages();
         if (ui_shell_core_is_closing(&s->core)) return 0uLL;
@@ -3678,7 +3710,7 @@ uint64_t blood_ui_font_features(uint64_t host, uint64_t face, const uint8_t *fea
 void blood_ui_wait(uint64_t wait_ms) {
     if (wait_ms == 0uLL || tl_win_in_live_cb) return;
     DWORD timeout = wait_ms > 2000uLL ? 2000u : (DWORD)wait_ms;
-    (void)MsgWaitForMultipleObjectsEx(0u, NULL, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    wait_ms_exact(NULL, timeout, true);
     pump_win_messages();
 }
 
