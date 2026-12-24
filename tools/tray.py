@@ -297,6 +297,8 @@ class Run:
         env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
         env.update(APPDATA=self.config, LOCALAPPDATA=self.cache, USERPROFILE=self.user, HOME=self.user, TEMP=self.run_dir, TMP=self.run_dir,
                    PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
+        if name == "session":
+            env["BLUDCORD_TEST_TRAY_LATE"] = "1"
         env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", BLUDCORD_TEST_SERVER=f"127.0.0.1:{port}",
                    BLUDCORD_TEST_TRAY=self.tag, BLUDCORD_TOKEN="test-token", TZ="Asia/Kolkata")
         self.env = env
@@ -360,6 +362,7 @@ def main():
         tr = until(lambda: r.tray(), 3)
         check(f"keep: window is there after {time.monotonic() - start:.1f} s with the icon beside the clock", tr is not None, windows_of(r.pid))
         if tr:
+            until(lambda: in_notification_area(tr["hwnd"])[0], 6)
             ok, hr, where = in_notification_area(tr["hwnd"])
             check("keep: the icon is in the notification area", ok, f"Shell_NotifyIconGetRect: 0x{hr & 0xFFFFFFFF:08x}")
             taskbar = user32.RegisterWindowMessageW("TaskbarCreated")
@@ -486,6 +489,8 @@ def main():
         if ws:
             trs = until(lambda: rs.tray(), 3)
             if trs:
+                # Explorer did not answer in the first seconds, as may be right after signing in to Windows.
+                check("session: the icon comes when Explorer was too busy at first", until(lambda: in_notification_area(trs["hwnd"])[0], 9))
                 answer = user32.SendMessageW(trs["hwnd"], WM_QUERYENDSESSION, 0, 0)
                 check("session: WM_QUERYENDSESSION says yes", answer != 0, answer)
                 t0 = time.monotonic()

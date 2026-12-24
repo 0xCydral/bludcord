@@ -488,6 +488,16 @@ static void tray_request(uint64_t what) {
     desk_wake();
 }
 
+/// For the tests: Explorer does not answer in the first four seconds.
+static bool tray_late(void) {
+    static ULONGLONG first = 0;
+    if (first == 0) first = GetTickCount64();
+    return GetTickCount64() - first < 4000 && GetEnvironmentVariableW(L"BLUDCORD_TEST_TRAY_LATE", NULL, 0) > 0;
+}
+
+/// The timer that tries again as long as the icon is not there.
+#define TRAY_AGAIN 1
+
 static bool tray_add(void) {
     if (!tray.hwnd) return false;
     NOTIFYICONDATAW d;
@@ -500,7 +510,9 @@ static bool tray_add(void) {
     d.hIcon = tray.icon;
     wcsncpy(d.szTip, tray.tip, sizeof d.szTip / sizeof d.szTip[0] - 1);
     d.szTip[sizeof d.szTip / sizeof d.szTip[0] - 1] = 0;
-    tray.added = Shell_NotifyIconW(NIM_ADD, &d) != FALSE;
+    // Explorer may be too busy to answer, above all right after signing in to Windows. It may have taken the icon all the same.
+    tray.added = !tray_late() && (Shell_NotifyIconW(NIM_ADD, &d) || Shell_NotifyIconW(NIM_MODIFY, &d));
+    if (tray.added) KillTimer(tray.hwnd, TRAY_AGAIN); else SetTimer(tray.hwnd, TRAY_AGAIN, 2000, NULL);
     return tray.added;
 }
 
@@ -550,6 +562,10 @@ static LRESULT CALLBACK tray_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // Explorer began anew: the old icon went with it.
         tray.added = false;
         (void)tray_add();
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == TRAY_AGAIN) {
+        if (tray.added) KillTimer(hwnd, TRAY_AGAIN); else (void)tray_add();
         return 0;
     }
     if (tray.show != 0 && msg == tray.show) {
