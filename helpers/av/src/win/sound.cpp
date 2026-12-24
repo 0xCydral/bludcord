@@ -1,9 +1,15 @@
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cwchar>
+#include <cwctype>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -19,6 +25,7 @@
 #include <mmdeviceapi.h>
 #include <propidl.h>
 #include <propsys.h>
+#include <tlhelp32.h>
 
 // WASAPI does not call into this namespace on audio threads of its own. Threads we start call only
 // sound::captured, sound::render and sound::set_latency, which take sound.cpp's locks and never take
@@ -106,6 +113,15 @@ struct Handle {
     ~Handle() { if (h) CloseHandle(h); }
     Handle(const Handle&) = delete;
     Handle& operator=(const Handle&) = delete;
+    Handle(Handle&& o) noexcept : h(std::exchange(o.h, nullptr)) {}
+    Handle& operator=(Handle&& o) noexcept
+    {
+        if (this != &o) {
+            if (h) CloseHandle(h);
+            h = std::exchange(o.h, nullptr);
+        }
+        return *this;
+    }
     explicit operator bool() const { return h != nullptr; }
 };
 
@@ -120,17 +136,8 @@ struct Stream {
     std::thread thread;
 };
 
-struct Desktop {
-    HANDLE stop = nullptr;
-    HANDLE ready = nullptr;
-    std::mutex pcm_mutex;
-    std::vector<float> pcm;
-    std::atomic<bool> started{false};
-    std::atomic<bool> ok{false};
-    std::atomic<bool> failed{false};
-    std::thread thread;
-};
-
+struct Desktop;
+struct Client;
 std::shared_ptr<Stream> in_stream, out_stream;
 std::shared_ptr<Desktop> desktop_stream;
 
@@ -609,46 +616,246 @@ bool collect(IMMDeviceEnumerator* enumerator, EDataFlow flow, std::vector<Device
 
 // ---- the desktop's sound
 
-constexpr size_t kDesktopMaxFloats = 2 * 5760;  // 120 ms of stereo
-constexpr size_t kDesktopKeepFloats = 2 * 2880; // 60 ms kept when catching up
+constexpr size_t kDesktopMaxFloats = 2 * 5760;   // 120 ms of stereo
+constexpr size_t kDesktopKeepFloats = 2 * 2880;  // 60 ms kept when catching up
+constexpr size_t kDesktopPrimeFloats = 2 * 3840; // 80 ms a new program gathers before it is mixed in
+constexpr size_t kDesktopMost = 16;              // one loopback client for each program at most
 
-void append_desktop(Desktop& d, const float* data, size_t count)
+// ---- which programs a share's sound takes (kept free of Windows calls, so it can be tried on a table)
+
+struct ProcRow {
+    uint32_t pid = 0, parent = 0;
+    std::string path;  // lowercased executable: the full path when Windows lets us read it
+};
+
+struct ProcSnap {
+    std::vector<ProcRow> rows;
+    std::map<uint32_t, size_t> index;
+    std::map<uint32_t, std::string> full;  // full paths already looked up in this scan
+};
+
+struct Player {
+    uint32_t pid = 0;
+    bool active = false;
+};
+
+struct Choice {
+    std::vector<uint32_t> roots;
+    size_t discord = 0, own = 0, covered = 0, capped = 0;
+};
+
+const ProcRow* row_of(const std::vector<ProcRow>& rows, uint32_t pid)
 {
-    std::lock_guard lock(d.pcm_mutex);
-    d.pcm.insert(d.pcm.end(), data, data + count);
-    if (d.pcm.size() > kDesktopMaxFloats) d.pcm.erase(d.pcm.begin(), d.pcm.end() - std::ptrdiff_t(kDesktopKeepFloats));
+    for (auto& r : rows)
+        if (r.pid == pid) return &r;
+    return nullptr;
 }
 
-void append_desktop_silence(Desktop& d, UINT32 frames)
+std::string exe_base(const std::string& path)
 {
-    std::lock_guard lock(d.pcm_mutex);
-    d.pcm.insert(d.pcm.end(), size_t(frames) * 2, 0.0f);
-    if (d.pcm.size() > kDesktopMaxFloats) d.pcm.erase(d.pcm.begin(), d.pcm.end() - std::ptrdiff_t(kDesktopKeepFloats));
+    size_t slash = path.find_last_of("\\/");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
-bool drain_desktop(IAudioCaptureClient* capture, Desktop& d)
+bool official_discord(const std::string& path)
 {
-    UINT32 next = 0;
+    std::string b = exe_base(path);
+    return b == "discord.exe" || b == "discordptb.exe" || b == "discordcanary.exe";
+}
+
+// The topmost ancestor of `pid` that runs the same executable: a browser's window and sound live in
+// processes of its own, under the one process the person started.
+uint32_t tree_root(const std::vector<ProcRow>& rows, uint32_t pid)
+{
+    const ProcRow* row = row_of(rows, pid);
+    if (!row) return 0;
+    uint32_t cur = pid;
+    std::string path = row->path;
+    for (int n = 0; n < 64; ++n) {
+        const ProcRow* up = row_of(rows, row->parent);
+        if (!up || up->pid == cur || up->path != path) break;
+        cur = up->pid;
+        row = up;
+    }
+    return cur;
+}
+
+bool is_ancestor(const std::vector<ProcRow>& rows, uint32_t ancestor, uint32_t pid)
+{
+    const ProcRow* row = row_of(rows, pid);
+    for (int n = 0; row && n < 64; ++n) {
+        if (row->parent == ancestor) return true;
+        if (row->parent == row->pid || row->parent == 0) return false;
+        row = row_of(rows, row->parent);
+    }
+    return false;
+}
+
+std::vector<uint32_t> subtree(const std::vector<ProcRow>& rows, uint32_t root)
+{
+    std::vector<uint32_t> out;
+    for (auto& r : rows)
+        if (r.pid == root || is_ancestor(rows, root, r.pid)) out.push_back(r.pid);
+    return out;
+}
+
+// 0: take it; 1: our own process or the tree of the program that started us; 2: official Discord.
+int root_rule(const std::vector<ProcRow>& rows, uint32_t root, uint32_t self, uint32_t parent)
+{
+    std::vector<uint32_t> own{self};
+    if (parent) {
+        auto t = subtree(rows, parent);
+        own.insert(own.end(), t.begin(), t.end());
+    }
+    auto has = [](const std::vector<uint32_t>& all, uint32_t p) { return std::find(all.begin(), all.end(), p) != all.end(); };
+    auto tree = subtree(rows, root);
+    for (uint32_t p : tree)
+        if (has(own, p)) return 1;
+    for (uint32_t p : tree)
+        if (auto r = row_of(rows, p); r && official_discord(r->path)) return 2;
+    return 0;
+}
+
+// The program trees a screen share takes: those playing on an output the person listens with, never
+// our own, the program that started us and its tree, or official Discord. Active players first, an
+// ancestor instead of its descendant, at most `most` together.
+Choice choose_screen(const std::vector<ProcRow>& rows, const std::vector<Player>& players, uint32_t self, uint32_t parent,
+                     size_t most = kDesktopMost)
+{
+    Choice out;
+    std::map<uint32_t, bool> want;
+    for (auto& p : players) {
+        if (!p.pid || !row_of(rows, p.pid)) continue;
+        uint32_t root = tree_root(rows, p.pid);
+        if (!root) continue;
+        auto [it, added] = want.try_emplace(root, false);
+        if (p.active) it->second = true;
+    }
+    struct Item {
+        uint32_t root;
+        bool active;
+        int depth;
+    };
+    std::vector<Item> items;
+    for (auto& [root, active] : want) {
+        int rule = root_rule(rows, root, self, parent);
+        if (rule == 1) {
+            ++out.own;
+            continue;
+        }
+        if (rule == 2) {
+            ++out.discord;
+            continue;
+        }
+        int depth = 0;
+        for (const ProcRow* r = row_of(rows, root); r && r->parent && r->parent != r->pid && depth < 64; ++depth)
+            r = row_of(rows, r->parent);
+        items.push_back({root, active, depth});
+    }
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+        if (a.active != b.active) return a.active;
+        if (a.depth != b.depth) return a.depth < b.depth;
+        return a.root < b.root;
+    });
+    std::vector<Item> chosen;
+    for (auto& it : items) {
+        bool already = false;
+        for (auto& c : chosen)
+            if (c.root == it.root || is_ancestor(rows, c.root, it.root)) already = true;
+        if (already) {
+            ++out.covered;
+            continue;
+        }
+        // This program's tree holds one already chosen: take this instead, once, so nothing is heard twice.
+        std::erase_if(chosen, [&](const Item& c) { return is_ancestor(rows, it.root, c.root); });
+        if (chosen.size() >= most) {
+            ++out.capped;
+            continue;
+        }
+        chosen.push_back(it);
+    }
+    for (auto& c : chosen) out.roots.push_back(c.root);
+    return out;
+}
+
+// The program tree that owns a window, or 0 when it is one we never take.
+uint32_t choose_window(const std::vector<ProcRow>& rows, uint32_t window_pid, uint32_t self, uint32_t parent)
+{
+    if (!window_pid || !row_of(rows, window_pid)) return 0;
+    uint32_t root = tree_root(rows, window_pid);
+    return root && root_rule(rows, root, self, parent) == 0 ? root : 0;
+}
+
+// ---- one loopback client for each chosen program
+
+struct Client {
+    std::atomic<bool> leaving{false};
+    std::mutex q_mutex;
+    std::vector<float> pcm;
+    bool primed = false;  // the mixer's alone: it has its lead and is heard
+    float gain = 0;       // the mixer's alone: its fade in or out
+};
+
+struct Desktop {
+    HANDLE stop = nullptr;
+    HANDLE ready = nullptr;
+    HANDLE wake = nullptr;  // auto-reset: the share's source or output changed
+    std::mutex wish_mutex;
+    DesktopWish wish;
+    uint64_t generation = 0;
+    std::atomic<bool> started{false};
+    std::atomic<bool> ok{false};
+    std::atomic<bool> failed{false};
+    std::mutex list_mutex;
+    std::vector<std::shared_ptr<Client>> clients;  // those the mixer takes from
+    std::thread thread;
+};
+
+// One program's loopback stream, read on the desktop's own thread (never the sound sender's).
+struct Worker {
+    uint32_t root = 0;
+    std::shared_ptr<Client> client;
+    Com<IAudioClient> audio;
+    Com<IAudioCaptureClient> capture;
+    bool dead = false;
+};
+
+void append_client(Client& c, const float* data, size_t count)
+{
+    std::lock_guard lock(c.q_mutex);
+    c.pcm.insert(c.pcm.end(), data, data + count);
+    if (c.pcm.size() > kDesktopMaxFloats) c.pcm.erase(c.pcm.begin(), c.pcm.end() - std::ptrdiff_t(kDesktopKeepFloats));
+}
+
+void append_client_silence(Client& c, UINT32 frames)
+{
+    std::lock_guard lock(c.q_mutex);
+    c.pcm.insert(c.pcm.end(), size_t(frames) * 2, 0.0f);
+    if (c.pcm.size() > kDesktopMaxFloats) c.pcm.erase(c.pcm.begin(), c.pcm.end() - std::ptrdiff_t(kDesktopKeepFloats));
+}
+
+bool drain_client(IAudioCaptureClient* capture, Client& c)
+{
+    // GetBuffer itself says when there is nothing, which saves a call a packet beside GetNextPacketSize.
     for (;;) {
-        HRESULT hr = capture->GetNextPacketSize(&next);
-        if (FAILED(hr) || next == 0) return SUCCEEDED(hr);
         BYTE* data = nullptr;
         UINT32 frames = 0;
         DWORD flags = 0;
-        hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+        HRESULT hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
         if (hr == AUDCLNT_S_BUFFER_EMPTY) return true;
         if (FAILED(hr)) return false;
         if (frames > 0) {
             if (flags & AUDCLNT_BUFFERFLAGS_SILENT)
-                append_desktop_silence(d, frames);
-            else if (!data)
+                append_client_silence(c, frames);
+            else if (!data) {
+                capture->ReleaseBuffer(frames);
                 return false;
+            }
             else
-                append_desktop(d, reinterpret_cast<const float*>(data), size_t(frames) * 2);
+                append_client(c, reinterpret_cast<const float*>(data), size_t(frames) * 2);
         }
         hr = capture->ReleaseBuffer(frames);
         if (FAILED(hr)) return false;
-        if (WaitForSingleObject(d.stop, 0) == WAIT_OBJECT_0) return true;
     }
 }
 
@@ -711,19 +918,258 @@ class ActivateHandler final : public IActivateAudioInterfaceCompletionHandler {
     HANDLE done_ = nullptr;
 };
 
-bool run_desktop(const std::shared_ptr<Desktop>& d)
+std::string device_id(IMMDevice* d)
 {
-    Mta mta;
-    ProAudio pro;
-    Handle audio(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-    if (!audio) {
-        say("desktop sound: could not create an event");
-        return false;
+    LPWSTR id = nullptr;
+    if (!d || FAILED(d->GetId(&id)) || !id) return {};
+    std::string s = narrow(id);
+    CoTaskMemFree(id);
+    return s;
+}
+
+struct Endpoint {
+    Com<IMMDevice> device;
+    std::string id;
+};
+
+bool find_endpoint(IMMDeviceEnumerator* en, const std::string& id, Com<IMMDevice>& out)
+{
+    Com<IMMDeviceCollection> all;
+    if (FAILED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, all.out())) || !all) return false;
+    UINT count = 0;
+    if (FAILED(all->GetCount(&count))) return false;
+    for (UINT i = 0; i < count; ++i) {
+        Com<IMMDevice> d;
+        if (FAILED(all->Item(i, d.out())) || !d) continue;
+        if (device_id(d.get()) == id) {
+            out = std::move(d);
+            return true;
+        }
     }
+    return false;
+}
+
+// The outputs the person listens with: the one bludcord uses (or the default) and the default outputs
+// for console and multimedia. In a test run only the one BLUDCORD_AV_TEST_SOUND names, never a default.
+// A program that plays on one of these and on a virtual cable at once is taken whole: process loopback
+// follows its process tree and cannot tell one of its outputs from another.
+std::vector<Endpoint> heard_endpoints(IMMDeviceEnumerator* en, const std::string& output)
+{
+    std::vector<Endpoint> out;
+    auto add = [&](Com<IMMDevice> d) {
+        if (!d) return;
+        std::string id = device_id(d.get());
+        if (id.empty()) return;
+        for (auto& e : out)
+            if (e.id == id) return;
+        out.push_back({std::move(d), std::move(id)});
+    };
+    if (testing()) {
+        const char* only = getenv("BLUDCORD_AV_TEST_SOUND");
+        if (!only || !*only) return out;
+        Com<IMMDevice> d;
+        if (find_endpoint(en, only, d)) add(std::move(d));
+        return out;
+    }
+    for (ERole role : {eConsole, eMultimedia}) {
+        Com<IMMDevice> d;
+        if (SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, role, d.out()))) add(std::move(d));
+    }
+    if (!output.empty()) {
+        Com<IMMDevice> d;
+        if (find_endpoint(en, output, d)) add(std::move(d));
+    }
+    return out;
+}
+
+// The processes with a session that has not expired under `manager`, and whether any of them plays now.
+void read_sessions(IAudioSessionManager2* manager, std::map<uint32_t, bool>& players)
+{
+    Com<IAudioSessionEnumerator> sessions;
+    if (!manager || FAILED(manager->GetSessionEnumerator(sessions.out())) || !sessions) return;
+    int count = 0;
+    if (FAILED(sessions->GetCount(&count))) return;
+    for (int i = 0; i < count; ++i) {
+        Com<IAudioSessionControl> control;
+        if (FAILED(sessions->GetSession(i, control.out())) || !control) continue;
+        AudioSessionState state = AudioSessionStateExpired;
+        if (FAILED(control->GetState(&state)) || state == AudioSessionStateExpired) continue;
+        Com<IAudioSessionControl2> control2;
+        if (FAILED(control->QueryInterface(__uuidof(IAudioSessionControl2), control2.out_void())) || !control2) continue;
+        if (control2->IsSystemSoundsSession() == S_OK) continue;
+        DWORD pid = 0;
+        if (FAILED(control2->GetProcessId(&pid)) || !pid) continue;
+        auto [it, added] = players.try_emplace(uint32_t(pid), false);
+        if (state == AudioSessionStateActive) it->second = true;
+    }
+}
+
+void scan_sessions(IMMDevice* dev, std::map<uint32_t, bool>& players)
+{
+    Com<IAudioSessionManager2> manager;
+    if (FAILED(dev->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.out_void())) || !manager) return;
+    read_sessions(manager.get(), players);
+}
+
+std::wstring lower_wide(std::wstring s)
+{
+    for (auto& c : s) c = wchar_t(std::towlower(c));
+    return s;
+}
+
+// SYSTEM_PROCESS_INFORMATION, up to the parent process id; the same fields Toolhelp hands out, from
+// one call rather than several passes over every process.
+struct NtName {
+    USHORT length, maximum;
+    PWSTR buffer;
+};
+struct NtProcess {
+    ULONG next;
+    ULONG threads;
+    LONGLONG working_set_private;
+    ULONG hard_faults;
+    ULONG threads_high;
+    ULONGLONG cycle_time;
+    LONGLONG create_time, user_time, kernel_time;
+    NtName image;
+    LONG base_priority;
+    HANDLE pid;
+    HANDLE parent;
+};
+static_assert(offsetof(NtProcess, image) == 0x38, "NtProcess layout");
+static_assert(offsetof(NtProcess, pid) == 0x50 && offsetof(NtProcess, parent) == 0x58, "NtProcess layout");
+
+ProcSnap take_procs()
+{
+    ProcSnap snap;
+    using Query = LONG(WINAPI*)(ULONG, PVOID, ULONG, PULONG);
+    static const Query query = [] {
+        HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+        return nt ? reinterpret_cast<Query>(reinterpret_cast<void*>(GetProcAddress(nt, "NtQuerySystemInformation"))) : nullptr;
+    }();
+    if (query) {
+        thread_local std::vector<uint8_t> buffer;
+        if (buffer.size() < (1u << 20)) buffer.resize(1u << 20);
+        ULONG needed = 0;
+        LONG status = query(5, buffer.data(), ULONG(buffer.size()), &needed);
+        if (status == LONG(0xC0000004) && needed > buffer.size()) {
+            buffer.resize(size_t(needed) + 65536);
+            status = query(5, buffer.data(), ULONG(buffer.size()), &needed);
+        }
+        if (status == 0) {
+            for (size_t at = 0; at + sizeof(NtProcess) <= buffer.size();) {
+                const auto* e = reinterpret_cast<const NtProcess*>(buffer.data() + at);
+                uint32_t pid = uint32_t(uintptr_t(e->pid));
+                if (pid) {
+                    std::wstring name;
+                    if (e->image.buffer && e->image.length) name.assign(e->image.buffer, e->image.length / sizeof(wchar_t));
+                    snap.index[pid] = snap.rows.size();
+                    snap.rows.push_back({pid, uint32_t(uintptr_t(e->parent)), narrow(lower_wide(std::move(name)))});
+                }
+                if (!e->next) break;
+                at += e->next;
+            }
+            return snap;
+        }
+    }
+    HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (h == INVALID_HANDLE_VALUE) return snap;
+    PROCESSENTRY32W e{};
+    e.dwSize = sizeof e;
+    if (Process32FirstW(h, &e)) {
+        do {
+            if (!e.th32ProcessID) continue;
+            snap.index[e.th32ProcessID] = snap.rows.size();
+            snap.rows.push_back({e.th32ProcessID, e.th32ParentProcessID, narrow(lower_wide(e.szExeFile))});
+        } while (Process32NextW(h, &e));
+    }
+    CloseHandle(h);
+    return snap;
+}
+
+std::string full_exe(ProcSnap& snap, uint32_t pid)
+{
+    auto it = snap.full.find(pid);
+    if (it != snap.full.end()) return it->second;
+    std::string path;
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (p) {
+        std::wstring full(32768, L'\0');
+        DWORD got = DWORD(full.size());
+        if (QueryFullProcessImageNameW(p, 0, full.data(), &got) && got) {
+            full.resize(got);
+            path = narrow(lower_wide(std::move(full)));
+        }
+        CloseHandle(p);
+    }
+    snap.full[pid] = path;
+    return path;
+}
+
+// Gives `pid` and the ancestors of its program (the same executable's name) their full paths, as far
+// as they match. Opening other programs is slow, so only these are asked.
+void resolve_program(ProcSnap& snap, uint32_t pid)
+{
+    auto at = snap.index.find(pid);
+    if (at == snap.index.end()) return;
+    std::vector<size_t> chain;
+    size_t cur = at->second;
+    for (int n = 0; n < 64; ++n) {
+        chain.push_back(cur);
+        const ProcRow& r = snap.rows[cur];
+        auto up = snap.index.find(r.parent);
+        if (!r.parent || r.parent == r.pid || up == snap.index.end()) break;
+        if (exe_base(snap.rows[up->second].path) != exe_base(r.path)) break;
+        cur = up->second;
+    }
+    std::string child;
+    for (size_t i = 0; i < chain.size(); ++i) {
+        ProcRow& r = snap.rows[chain[i]];
+        std::string full = full_exe(snap, r.pid);
+        if (full.empty()) return;
+        if (i && full != child) return;
+        r.path = full;
+        child = full;
+    }
+}
+
+uint32_t parent_of(const std::vector<ProcRow>& rows, uint32_t pid)
+{
+    const ProcRow* r = row_of(rows, pid);
+    return r && r->parent != pid ? r->parent : 0;
+}
+
+// A test can hardly share a screen, so BLUDCORD_AV_TEST_SOUND_SOURCE names a file holding the source
+// the sound is to be taken from ("m:..." or "w:<number>"), read anew each time; otherwise the share's
+// own source is used.
+DesktopWish wish_now(const DesktopWish& w)
+{
+    DesktopWish out = w;
+    out.output = sound::output_device();
+    if (testing()) {
+        const char* path = getenv("BLUDCORD_AV_TEST_SOUND_SOURCE");
+        if (path && *path)
+            if (FILE* f = open_file(path, "rb")) {
+                char b[128];
+                std::string s(b, fread(b, 1, sizeof b, f));
+                fclose(f);
+                while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
+                size_t at = 0;
+                while (at < s.size() && std::isspace(static_cast<unsigned char>(s[at]))) ++at;
+                s.erase(0, at);
+                if (!s.empty()) out.source = s;
+            }
+    }
+    return out;
+}
+
+// Opens one process-tree loopback client and reads it on a thread of its own.
+bool open_client(uint32_t root, Worker& out)
+{
     AUDIOCLIENT_ACTIVATION_PARAMS params{};
     params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
-    params.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
-    params.ProcessLoopbackParams.TargetProcessId = GetCurrentProcessId();
+    params.ProcessLoopbackParams.ProcessLoopbackMode = PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
+    params.ProcessLoopbackParams.TargetProcessId = root;
     PROPVARIANT pv;
     PropVariantInit(&pv);
     pv.vt = VT_BLOB;
@@ -761,18 +1207,15 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
         return false;
     }
 
+    // Read by one timer every 10 ms, not an event for each stream: a process loopback holds only about
+    // 30 ms unread, so the look is closer together than that. 80 ms in the endpoint's own buffer.
     WAVEFORMATEXTENSIBLE format = float_format(2, SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT);
     hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
-                                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                            hns_for(kFrame), 0, &format.Format, nullptr);
+                            AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                            hns_for(4 * kFrame), 0, &format.Format, nullptr);
     if (FAILED(hr)) {
         log_hr("desktop sound: initialize failed", hr);
-        return false;
-    }
-    hr = client->SetEventHandle(audio.h);
-    if (FAILED(hr)) {
-        log_hr("desktop sound: set event failed", hr);
         return false;
     }
     Com<IAudioCaptureClient> capture;
@@ -786,44 +1229,217 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
         log_hr("desktop sound: start failed", hr);
         return false;
     }
+    auto c = std::make_shared<Client>();
+    out.root = root;
+    out.client = std::move(c);
+    out.audio = std::move(client);
+    out.capture = std::move(capture);
+    return true;
+}
 
+bool run_desktop(const std::shared_ptr<Desktop>& d)
+{
+    Mta mta;
+    ProAudio pro;
+    Com<IMMDeviceEnumerator> enumerator;
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), enumerator.out_void());
+    if (FAILED(hr)) {
+        log_hr("desktop sound: sound service unavailable", hr);
+        return false;
+    }
+    std::vector<Worker> workers;
+    auto stop_worker = [&](Worker& w) {
+        w.client->leaving = true;
+        if (w.audio) w.audio->Stop();
+        w.capture.reset();
+        w.audio.reset();
+    };
+    // Endpoints, their session managers and the process table are kept from one look to the next:
+    // COM activation and a whole process list every second cost more than the sound itself.
+    std::map<std::string, Com<IMMDevice>> devices;
+    std::map<std::string, Com<IAudioSessionManager2>> managers;
+    auto heard_now = [&](const std::string& output) {
+        std::vector<Endpoint> out;
+        auto add = [&](Com<IMMDevice> d) {
+            if (!d) return;
+            std::string id = device_id(d.get());
+            if (id.empty()) return;
+            for (auto& e : out)
+                if (e.id == id) return;
+            out.push_back({std::move(d), std::move(id)});
+        };
+        auto named = [&](const std::string& id) {
+            auto it = devices.find(id);
+            if (it != devices.end()) {
+                add(it->second);
+                return;
+            }
+            Com<IMMDevice> d;
+            if (find_endpoint(enumerator.get(), id, d)) {
+                devices[id] = d;
+                add(std::move(d));
+            }
+        };
+        if (testing()) {
+            const char* only = getenv("BLUDCORD_AV_TEST_SOUND");
+            if (only && *only) named(only);
+            return out;
+        }
+        for (ERole role : {eConsole, eMultimedia}) {
+            Com<IMMDevice> d;
+            if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, role, d.out()))) add(std::move(d));
+        }
+        if (!output.empty()) named(output);
+        return out;
+    };
+    ProcSnap snap;
+    std::vector<uint32_t> snap_players;
+    uint32_t snap_window = 0;
+    bool snap_for_window = false;
+    int64_t snap_at = 0;
+    auto apply = [&](const DesktopWish& raw, bool first) -> bool {
+        DesktopWish wish = wish_now(raw);
+        uint32_t self = GetCurrentProcessId();
+        std::vector<uint32_t> want;
+        bool window = wish.source.rfind("w:", 0) == 0;
+        uint32_t window_pid = 0;
+        std::map<uint32_t, bool> heard;
+        if (window) {
+            char* end = nullptr;
+            unsigned long long number = strtoull(wish.source.c_str() + 2, &end, 10);
+            HWND hwnd = end && end != wish.source.c_str() + 2 && !*end && number ? reinterpret_cast<HWND>(uintptr_t(number)) : nullptr;
+            DWORD pid = 0;
+            if (hwnd) GetWindowThreadProcessId(hwnd, &pid);
+            window_pid = uint32_t(pid);
+        }
+        else {
+            for (auto& ep : heard_now(wish.output)) {
+                auto& manager = managers[ep.id];
+                if (!manager && (FAILED(ep.device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.out_void())) || !manager))
+                    continue;
+                read_sessions(manager.get(), heard);
+            }
+        }
+        std::vector<uint32_t> player_pids;
+        for (auto& [pid, active] : heard) player_pids.push_back(pid);
+        bool missing = snap.rows.empty();
+        if (!missing) {
+            if (window) missing = window_pid && !snap.index.contains(window_pid);
+            else
+                for (uint32_t pid : player_pids)
+                    if (!snap.index.contains(pid)) missing = true;
+        }
+        int64_t now = now_ms();
+        bool same = window ? (snap_for_window && snap_window == window_pid)
+                           : (!snap_for_window && snap_players == player_pids);
+        if (missing || !same || now - snap_at >= 5000) {
+            snap = take_procs();
+            snap_at = now;
+            snap_for_window = window;
+            snap_players = window ? std::vector<uint32_t>{} : player_pids;
+            snap_window = window ? window_pid : 0;
+        }
+        uint32_t parent = parent_of(snap.rows, self);
+        if (window) {
+            if (window_pid) resolve_program(snap, window_pid);
+            uint32_t root = window_pid ? choose_window(snap.rows, window_pid, self, parent) : 0;
+            if (root) want.push_back(root);
+        }
+        else {
+            std::vector<Player> players;
+            for (auto& [pid, active] : heard) {
+                resolve_program(snap, pid);
+                players.push_back({pid, active});
+            }
+            want = choose_screen(snap.rows, players, self, parent, kDesktopMost).roots;
+        }
+        for (auto it = workers.begin(); it != workers.end();) {
+            bool still = !it->dead && std::find(want.begin(), want.end(), it->root) != want.end();
+            if (!still) {
+                stop_worker(*it);
+                it = workers.erase(it);
+            }
+            else ++it;
+        }
+        for (uint32_t root : want) {
+            if (std::any_of(workers.begin(), workers.end(), [&](const Worker& w) { return w.root == root; })) continue;
+            Worker w;
+            if (!open_client(root, w)) {
+                if (window && first) return false;
+                continue;
+            }
+            {
+                std::lock_guard lock(d->list_mutex);
+                d->clients.push_back(w.client);
+            }
+            workers.push_back(std::move(w));
+        }
+        return true;
+    };
+    DesktopWish wish;
+    uint64_t generation = 0;
+    {
+        std::lock_guard lock(d->wish_mutex);
+        wish = d->wish;
+        generation = d->generation;
+    }
+    if (!apply(wish, true)) {
+        for (auto& w : workers) stop_worker(w);
+        return false;
+    }
     d->started = true;
     d->ok = true;
     SetEvent(d->ready);
-
-    bool good = true;
-    HANDLE waits[2] = {d->stop, audio.h};
-    for (;;) {
-        DWORD w = WaitForMultipleObjects(2, waits, FALSE, 1000);
-        if (w == WAIT_OBJECT_0) break;
-        if (w == WAIT_OBJECT_0 + 1) {
-            if (!drain_desktop(capture.get(), *d)) {
-                good = false;
-                break;
+    Handle timer(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
+    if (!timer) timer = Handle(CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS));
+    if (timer) {
+        LARGE_INTEGER due;
+        due.QuadPart = -100000;  // 10 ms from now, then every 10 ms
+        if (!SetWaitableTimer(timer.h, &due, 10, nullptr, nullptr, FALSE)) timer = Handle();
+    }
+    int64_t scan_at = now_ms() + 1000;
+    while (true) {
+        HANDLE handles[3] = {d->stop, d->wake, timer ? timer.h : nullptr};
+        DWORD count = timer ? 3 : 2;
+        DWORD r = WaitForMultipleObjects(count, handles, FALSE, timer ? INFINITE : 10);
+        if (r == WAIT_OBJECT_0 || r == WAIT_FAILED) break;
+        bool scan = r == WAIT_OBJECT_0 + 1;
+        bool tick = r == WAIT_TIMEOUT || (timer && r == WAIT_OBJECT_0 + 2);
+        if (tick) {
+            bool dead = false;
+            for (auto& w : workers) {
+                if (w.dead) continue;
+                if (!drain_client(w.capture.get(), *w.client)) {
+                    w.dead = true;
+                    dead = true;
+                    say("desktop sound: a stream stopped");
+                }
+            }
+            if (dead || now_ms() >= scan_at) scan = true;
+        }
+        if (!scan) continue;
+        scan_at = now_ms() + 1000;
+        // Empty the streams before the look: what arrives while it runs is then one ordinary tick's
+        // worth at most, not a burst that would push a program's sound over its 120 ms.
+        for (auto& w : workers)
+            if (!w.dead && !drain_client(w.capture.get(), *w.client)) w.dead = true;
+        {
+            std::lock_guard lock(d->wish_mutex);
+            if (d->generation != generation) {
+                generation = d->generation;
+                wish = d->wish;
             }
         }
-        else if (w == WAIT_TIMEOUT) {
-            UINT32 next = 0;
-            if (FAILED(capture->GetNextPacketSize(&next)) || (next > 0 && !drain_desktop(capture.get(), *d))) {
-                good = false;
-                break;
-            }
-        }
-        else {
-            good = false;
-            break;
-        }
+        apply(wish, false);
     }
-    if (!good) {
-        d->failed = true;
-        say("desktop sound: stream stopped");
-    }
-    client->Stop();
+    if (timer) CancelWaitableTimer(timer.h);
+    for (auto& w : workers) stop_worker(w);
     return true;
 }
 
 void desktop_thread(std::shared_ptr<Desktop> d)
 {
+    name_thread("av-dsound");
     try {
         if (run_desktop(d)) return;
     }
@@ -834,6 +1450,88 @@ void desktop_thread(std::shared_ptr<Desktop> d)
         d->ok = false;
         SetEvent(d->ready);
     }
+}
+
+// Reads only: how many programs a screen share would take now, and how many are left out and why. No
+// audio is opened, no sound is kept, and no process name is printed.
+void count_check()
+{
+    Mta mta;
+    Com<IMMDeviceEnumerator> en;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), en.out_void()))) {
+        say("sound count: no sound service");
+        return;
+    }
+    FILETIME c0, e0, k0, u0, c1, e1, k1, u1;
+    GetProcessTimes(GetCurrentProcess(), &c0, &e0, &k0, &u0);
+    int64_t began = now_us();
+    size_t taken = 0, discord = 0, own = 0, other = 0;
+    for (int round = 0; round < 10; ++round) {
+        if (round) {
+            int64_t wait = began + int64_t(round) * 1000000 - now_us();
+            if (wait > 0) Sleep(DWORD((wait + 999) / 1000));
+        }
+        auto heard = heard_endpoints(en.get(), sound::output_device());
+        std::set<std::string> heard_ids;
+        std::map<uint32_t, bool> players;
+        for (auto& ep : heard) {
+            heard_ids.insert(ep.id);
+            scan_sessions(ep.device.get(), players);
+        }
+        std::map<uint32_t, bool> elsewhere;
+        Com<IMMDeviceCollection> all;
+        if (SUCCEEDED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, all.out())) && all) {
+            UINT n = 0;
+            if (SUCCEEDED(all->GetCount(&n)))
+                for (UINT i = 0; i < n; ++i) {
+                    Com<IMMDevice> dev;
+                    if (FAILED(all->Item(i, dev.out())) || !dev) continue;
+                    if (heard_ids.contains(device_id(dev.get()))) continue;
+                    std::map<uint32_t, bool> there;
+                    scan_sessions(dev.get(), there);
+                    for (auto& [pid, active] : there) {
+                        auto [it, added] = elsewhere.try_emplace(pid, false);
+                        if (active) it->second = true;
+                    }
+                }
+        }
+        ProcSnap snap = take_procs();
+        uint32_t self = GetCurrentProcessId(), parent = parent_of(snap.rows, self);
+        std::vector<Player> list;
+        for (auto& [pid, active] : players) {
+            resolve_program(snap, pid);
+            list.push_back({pid, active});
+        }
+        for (auto& [pid, active] : elsewhere) resolve_program(snap, pid);
+        Choice choice = choose_screen(snap.rows, list, self, parent, kDesktopMost);
+        taken = choice.roots.size();
+        discord = choice.discord;
+        own = choice.own;
+        std::set<uint32_t> taken_roots(choice.roots.begin(), choice.roots.end());
+        std::set<uint32_t> other_roots;
+        for (auto& [pid, active] : elsewhere) {
+            if (!row_of(snap.rows, pid)) continue;
+            uint32_t root = tree_root(snap.rows, pid);
+            if (!root) continue;
+            bool on_heard = false;
+            for (auto& [hp, ha] : players)
+                if (tree_root(snap.rows, hp) == root) on_heard = true;
+            if (on_heard || taken_roots.contains(root)) continue;
+            if (root_rule(snap.rows, root, self, parent) != 0) continue;
+            other_roots.insert(root);
+        }
+        other = other_roots.size();
+    }
+    if (int64_t left = began + 10000000 - now_us(); left > 0) Sleep(DWORD((left + 999) / 1000));
+    GetProcessTimes(GetCurrentProcess(), &c1, &e1, &k1, &u1);
+    auto ticks = [](const FILETIME& a, const FILETIME& b) {
+        auto val = [](const FILETIME& f) { return (uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+        return double(val(a) - val(b)) / 1e7;
+    };
+    double secs = double(now_us() - began) / 1e6;
+    double cpu = ticks(k1, k0) + ticks(u1, u0);
+    say("sound count: taken=%zu excluded: discord=%zu own=%zu other-device=%zu", taken, discord, own, other);
+    say("sound count: cpu=%.2f%% over %.1fs", cpu * 100.0 / std::max(secs, 0.001), secs);
 }
 
 } // namespace
@@ -938,6 +1636,7 @@ bool out_good()
 
 bool devices(std::vector<Device>& inputs, std::vector<Device>& outputs)
 {
+    if (getenv("BLUDCORD_AV_SOUND_COUNT")) count_check();
     Mta mta;
     Com<IMMDeviceEnumerator> enumerator;
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -954,18 +1653,34 @@ void close()
     // WASAPI keeps no shared server connection to drop here.
 }
 
-bool open_desktop()
+bool open_desktop(const DesktopWish& wish)
 {
     std::lock_guard guard(pulse_mutex);
-    if (testing()) return false;
-    if (desktop_stream) return desktop_stream->ok.load() && !desktop_stream->failed.load();
+    if (testing()) {
+        const char* only = getenv("BLUDCORD_AV_TEST_SOUND");
+        if (!only || !*only) return false;
+    }
+    if (desktop_stream) {
+        if (!desktop_stream->ok.load() || desktop_stream->failed.load()) return false;
+        {
+            std::lock_guard lock(desktop_stream->wish_mutex);
+            desktop_stream->wish = wish;
+            ++desktop_stream->generation;
+        }
+        SetEvent(desktop_stream->wake);
+        return true;
+    }
     auto d = std::make_shared<Desktop>();
     d->stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     d->ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!d->stop || !d->ready) {
+    d->wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    d->wish = wish;
+    d->generation = 1;
+    if (!d->stop || !d->ready || !d->wake) {
         say("desktop sound: could not create events");
         if (d->stop) CloseHandle(d->stop);
         if (d->ready) CloseHandle(d->ready);
+        if (d->wake) CloseHandle(d->wake);
         return false;
     }
     try {
@@ -975,6 +1690,7 @@ bool open_desktop()
         say("desktop sound: could not start a thread");
         CloseHandle(d->stop);
         CloseHandle(d->ready);
+        CloseHandle(d->wake);
         return false;
     }
     DWORD wait = WaitForSingleObject(d->ready, 5000);
@@ -984,6 +1700,7 @@ bool open_desktop()
         if (d->thread.joinable()) d->thread.join();
         CloseHandle(d->stop);
         CloseHandle(d->ready);
+        CloseHandle(d->wake);
         return false;
     }
     desktop_stream = std::move(d);
@@ -999,11 +1716,74 @@ void read_desktop(float* pcm, int frames)
         d = desktop_stream;
     }
     if (!d) return;
-    std::lock_guard lock(d->pcm_mutex);
-    size_t n = std::min(d->pcm.size(), size_t(frames) * 2);
-    for (size_t i = 0; i < n; ++i) pcm[i] += d->pcm[i];
-    d->pcm.erase(d->pcm.begin(), d->pcm.begin() + std::ptrdiff_t(n));
+    std::vector<std::shared_ptr<Client>> clients;
+    {
+        std::lock_guard lock(d->list_mutex);
+        clients = d->clients;
+    }
+    // Each program gives what it has of the next 20 ms; what it is missing is silence. A program that
+    // comes fades in and one that goes fades out over 5 ms, so neither makes a click.
+    const float step = 1.0f / float(kRate / 200);
+    std::vector<std::shared_ptr<Client>> over;
+    for (auto& c : clients) {
+        std::lock_guard lock(c->q_mutex);
+        bool leaving = c->leaving.load(std::memory_order_relaxed);
+        if (!c->primed) {
+            if (leaving) {
+                over.push_back(c);
+                continue;
+            }
+            if (c->pcm.size() < kDesktopPrimeFloats) continue;
+            c->primed = true;
+            c->gain = 0;
+        }
+        size_t have = std::min(c->pcm.size(), size_t(frames) * 2);
+        size_t n = have / 2;
+        const float* src = c->pcm.data();
+        float g = c->gain;
+        if (leaving) {
+            float was = g;
+            for (int i = 0; i < frames && g > 0.0f; ++i) {
+                g = std::max(0.0f, g - step);
+                if (size_t(i) < n) {
+                    pcm[size_t(i) * 2] += src[size_t(i) * 2] * g;
+                    pcm[size_t(i) * 2 + 1] += src[size_t(i) * 2 + 1] * g;
+                }
+            }
+            g = std::max(0.0f, was - step * float(frames));
+        }
+        else if (g >= 1.0f) {
+            for (size_t i = 0; i < have; ++i) pcm[i] += src[i];
+        }
+        else {
+            size_t i = 0;
+            for (; i < size_t(frames) && g < 1.0f; ++i) {
+                g = std::min(1.0f, g + step);
+                if (i < n) {
+                    pcm[i * 2] += src[i * 2] * g;
+                    pcm[i * 2 + 1] += src[i * 2 + 1] * g;
+                }
+            }
+            for (; i < n; ++i) {
+                pcm[i * 2] += src[i * 2];
+                pcm[i * 2 + 1] += src[i * 2 + 1];
+            }
+            if (g < 1.0f) g = std::min(1.0f, g + step * float(frames - int(i)));
+        }
+        c->gain = g;
+        c->pcm.erase(c->pcm.begin(), c->pcm.begin() + std::ptrdiff_t(have));
+        if (leaving && g <= 0.0f)
+            over.push_back(c);
+        else if (!leaving && c->pcm.empty()) {
+            c->primed = false;  // starved: gather a fresh lead rather than play half frames
+            c->gain = 0;
+        }
+    }
     for (int i = 0; i < 2 * frames; ++i) pcm[i] = std::clamp(pcm[i], -1.0f, 1.0f);
+    if (!over.empty()) {
+        std::lock_guard lock(d->list_mutex);
+        for (auto& c : over) std::erase(d->clients, c);
+    }
 }
 
 void close_desktop()
@@ -1015,6 +1795,79 @@ void close_desktop()
     if (d->thread.joinable()) d->thread.join();
     if (d->stop) CloseHandle(d->stop);
     if (d->ready) CloseHandle(d->ready);
+    if (d->wake) CloseHandle(d->wake);
+}
+
+bool choose_test(std::string& why)
+{
+    why.clear();
+    auto fail = [&](const char* text) {
+        if (why.empty()) why = text;
+    };
+    auto same = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) { return a == b; };
+    std::vector<ProcRow> rows = {
+        {10, 0, "c:\\windows\\explorer.exe"},
+        {100, 10, "c:\\chrome\\chrome.exe"},
+        {101, 100, "c:\\chrome\\chrome.exe"},
+        {102, 101, "c:\\chrome\\chrome.exe"},
+        {200, 10, "c:\\game\\game.exe"},
+        {201, 200, "c:\\game\\game.exe"},
+        {202, 201, "c:\\game\\helper.exe"},
+        {300, 10, "c:\\discord\\discord.exe"},
+        {301, 300, "c:\\discord\\discord.exe"},
+        {310, 10, "c:\\discordptb\\discordptb.exe"},
+        {320, 10, "c:\\discordcanary\\discordcanary.exe"},
+        {400, 10, "c:\\launcher\\launcher.exe"},
+        {401, 400, "c:\\discord\\discord.exe"},
+        {700, 10, "c:\\python\\python.exe"},
+        {800, 10, "c:\\bludcord\\bludcord.exe"},
+        {801, 800, "c:\\bludcord\\bludcord.exe"},
+        {810, 800, "c:\\windows\\cmd.exe"},
+        {900, 800, "c:\\bludcord\\bludcord-av.exe"},
+        {901, 900, "c:\\bludcord\\bludcord-av.exe"},
+    };
+    const uint32_t self = 900, parent = 800;
+    if (tree_root(rows, 102) != 100) fail("a child's root is not the top process of its program");
+    if (choose_window(rows, 101, self, parent) != 100) fail("a browser window did not take the whole browser");
+    if (choose_window(rows, 200, self, parent) != 200) fail("a window's own program was not taken");
+    if (!same(choose_screen(rows, {{102, true}}, self, parent).roots, {100}))
+        fail("a player below the program's top was not taken once");
+    if (!same(choose_screen(rows, {{200, true}, {202, false}}, self, parent).roots, {200}))
+        fail("a program and a program it started were both taken");
+    if (!same(choose_screen(rows, {{200, false}, {202, true}}, self, parent).roots, {200}))
+        fail("an ancestor was not taken once instead of its child");
+    {
+        auto c = choose_screen(rows, {{301, true}, {310, true}, {320, true}}, self, parent);
+        if (!c.roots.empty() || c.discord != 3) fail("official Discord was not left out");
+    }
+    {
+        auto c = choose_screen(rows, {{400, true}}, self, parent);
+        if (!c.roots.empty() || c.discord != 1) fail("a program that holds official Discord was not left out");
+    }
+    if (choose_window(rows, 301, self, parent) != 0) fail("a Discord window was taken");
+    {
+        auto c = choose_screen(rows, {{900, true}, {800, true}, {801, true}, {901, true}, {810, true}}, self, parent);
+        if (!c.roots.empty() || c.own != 3) fail("our own process or the tree that started us was taken");
+    }
+    if (choose_window(rows, 801, self, parent) != 0 || choose_window(rows, 901, self, parent) != 0)
+        fail("a window of our own was taken");
+    if (!same(choose_screen(rows, {{700, true}, {0, true}}, self, parent).roots, {700}))
+        fail("another program was left out with our own, or system sounds were taken");
+    {
+        std::vector<ProcRow> many = {{10, 0, "c:\\windows\\explorer.exe"}};
+        std::vector<Player> players;
+        for (uint32_t i = 0; i < 17; ++i) {
+            many.push_back({1000 + i, 10, "c:\\apps\\p" + std::to_string(i) + ".exe"});
+            players.push_back({1000 + i, i != 0});
+        }
+        auto c = choose_screen(many, players, self, parent);
+        if (c.roots.size() != 16) fail("not at most 16 programs were taken");
+        else if (std::find(c.roots.begin(), c.roots.end(), 1000) != c.roots.end()) fail("an idle program was taken before active ones");
+        for (auto& p : players) p.active = true;
+        auto d = choose_screen(many, players, self, parent);
+        if (d.roots.size() != 16) fail("more than 16 programs were taken");
+    }
+    return why.empty();
 }
 
 } // namespace pulse

@@ -315,7 +315,7 @@ bool devices(std::vector<Device>& inputs, std::vector<Device>& outputs)
     return true;
 }
 
-bool open_desktop()
+bool open_desktop(const DesktopWish&)
 {
     std::lock_guard guard(outer);
     if (!connect()) return false;
@@ -347,6 +347,12 @@ void close_desktop()
     tapping = false;
     pa_context_set_subscribe_callback(context, nullptr, nullptr);
     while (!taps.empty()) untap(taps.begin()->first);
+}
+
+bool choose_test(std::string& why)
+{
+    why.clear();
+    return true;
 }
 
 } // namespace pulse
