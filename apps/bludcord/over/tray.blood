@@ -148,7 +148,9 @@ pub fn App.tools(a: App) -> Vec<Tool> {
 }
 
 /// How much of the box for writing is to the right of its text.
-pub fn App.tools_w(a: App) -> f32 { (if a.office() { 100.0 } else { 56.0 }) + a.tools().len().to_f32() * 36.0 }
+pub fn App.tools_w(a: App) -> f32 { if a.office() { 100.0 + a.tools().len().to_f32() * 36.0 } else { 20.0 + (a.tools().len() + 1).to_f32() * TOOL_STEP } }
+/// How far apart they are.
+pub const TOOL_STEP: f32 = 38.0
 
 // ---- where it is ----
 
@@ -193,7 +195,24 @@ pub fn App.emoji_spot(a: App, name: str) -> Option<(f32, f32)> {
 pub fn draw_tools(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, low: f32) {
     let all = a.tools()
     let now = if a.tabbed() { a.tray_now() } else { Option<Tray>.None }
-    let x = w - (if s.office { 90.0 } else { 46.0 }) - all.len().to_f32() * 36.0
+    if !s.office {
+        for i in 0..all.len() {
+            let (key, sign, tray, name, msg): (str, Icon, Option<Tray>, str, Msg) = match all[i] {
+                .Voice => ("voice", .Mic, .None, "Voice message", .Do(.Record { channel: a.open }))
+                .Gifs => ("gifs", .Gif, .Some(.Gifs), "GIFs  $CTRL G", .Tray(.Gifs))
+                .Stickers => ("stickers", .Sticker, .Some(.Stickers), "Stickers  $CTRL S", .Tray(.Stickers))
+                .Emoji => ("emoji", .Smile, .Some(.Emoji), "Emoji  $CTRL E", .Tray(.Emoji))
+            }
+            let x = w - 6.0 - (all.len() - i).to_f32() * TOOL_STEP
+            let over = on(mut v, key, 0)
+            let ink = if over || tray is .Some(_) && tray == now { s.hi } else { s.dim }
+            let gif = sign is .Gif
+            tap(mut v, key, 0, x, low, 36.0, 36.0, soft(s, 0.0), move msg) { mut v => if gif { say(mut v, "GIF", 0.0, 0.0, 36.0, 36.0, Pen { size: 15.0, face: FACE_TALL, color: ink, mid: true }) } else { icon(mut v, "i", 0, sign, 7.0, 7.0, 22.0, ink) } }
+            if over && now is .None { tip(mut v, s, name, std.num.min(x + 18.0, w - 60.0), low - 32.0) }
+        }
+        return
+    }
+    let x = w - 90.0 - all.len().to_f32() * 36.0
     for t in all {
         match t {
             .Voice => knob(mut v, s, "voice", .Mic, x, low, 36.0, false, "Voice message", .Do(.Record { channel: a.open }))
@@ -209,10 +228,10 @@ pub fn draw_tools(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, low: f32) {
 pub fn draw_reach(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = a.log_w - a.box_x() * 2.0
     let h = a.box_h + a.compose_more()
-    put(mut v, "reach", 0, a.main_x() + a.box_x(), 8.0 + a.log_top() + a.log_h, w, h, ui.Style {}) { mut v =>
+    put(mut v, "reach", 0, a.main_x() + a.box_x(), a.lip() + a.log_top() + a.log_h, w, h, ui.Style {}) { mut v =>
         let low = h - 41.0
         draw_tools(a, s, mut v, w, low)
-        tap(mut v, "send", 0, w - 43.0, low, 36.0, 36.0, ui.Style {}, .Send) { mut _ => }
+        tap(mut v, "send", 0, if s.office { w - 43.0 } else { a.send_x(w) }, low, 36.0, 36.0, ui.Style {}, .Send) { mut _ => }
     }
 }
 

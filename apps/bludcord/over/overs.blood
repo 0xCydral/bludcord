@@ -13,7 +13,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
         tap(mut v, "beside", 0, 0.0, 0.0, a.w, a.h, ui.Style { cursor: .Some(.Default) }, .Close) { mut _ => }
         if a.tray_now() is .Some(_) { draw_reach(a, s, mut v) }
         // A second click on the plus picks files at once.
-        if a.plus && a.over is .Menu { .. } { tap(mut v, "again", 0, a.main_x() + a.plus_x(), 8.0 + a.log_top() + a.log_h + a.compose_more() + a.box_h - 41.0, 36.0, 36.0, ui.Style {}, .Do(.Files)) { mut _ => } }
+        if a.plus && a.over is .Menu { .. } { tap(mut v, "again", 0, a.main_x() + a.plus_x(), a.lip() + a.log_top() + a.log_h + a.compose_more() + a.box_h - 41.0, 36.0, 36.0, ui.Style {}, .Do(.Files)) { mut _ => } }
         // What was opened from a shelf stands before it.
         if a.under && a.over is .Menu { .. } | .Ask { .. } { draw_shelf(a, s, mut v); tap(mut v, "above", 0, 0.0, 0.0, a.w, a.h, ui.Style { bg: .Some(s.fade(hue(0x080606), 0.25)), cursor: .Some(.Default) }, .Close) { mut _ => } }
         if a.over is .Menu { .. } { if seen is .Some(look) { draw_view(a, s, mut v, look.0, look.1); tap(mut v, "above", 0, 0.0, 0.0, a.w, a.h, ui.Style { cursor: .Some(.Default) }, .Close) { mut _ => } } }
@@ -369,7 +369,6 @@ priv fn draw_ask(a: App, s: Skin, mut v: ui.View<Msg>, title: str, text: str, ye
     floating(mut v, s, "ask", (a.w - 400.0) * 0.5, (a.h - h) * 0.5 - 30.0, 400.0, h, 18.0, { move ev => still(move ev) }) { mut v =>
         sheet_foot(mut v, s, 400.0, h, 66.0)
         // It waits for an answer.
-        if !s.office { bleed(mut v, a, s, 0.0, 0.0, 400.0, 23) }
         let head = cut(mut v, s.head(title), s.head_size(27.0), FACE_TALL, 352.0)
         tell_line(mut v, a, head, 24.0, 22.0, 352.0, 28.0, Pen { size: s.head_size(27.0), face: FACE_TALL, color: s.text })
         for i in 0..lines.len() { tell_line(mut v, a, lines[i], 24.0, 58.0 + i.to_f32() * 23.0, 356.0, 23.0, Pen { size: 15.0, color: s.dim }) }

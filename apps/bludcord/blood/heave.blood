@@ -1,0 +1,84 @@
+/// The surface that heaves while a voice message is spoken: one picture, painted for as long as it moves and then let go of.
+namespace bludcord
+
+pub const HEAVE_H: f32 = 45.0
+/// So far beside each other are two of the measures of how loud it was.
+const HEAVE_STEP: f32 = 13.0
+/// The button that sends it lies over the right end, and what is heard comes out from under it.
+const HEAVE_END: f32 = 48.0
+
+/// How far in from its edge it is still round.
+const RIM: f32 = 7.0
+
+pub struct Heave { pub w: u64 = 0, pub h: u64 = 0, pub at_w: f32 = 0.0, pub rgba: Vec<u8> = [], pub image: ui.ImageId = ui.ImageId.none(), seen: u64 = 0 }
+
+/// How high the blood stands `x` points from where the newest comes in, between 0 and 1: a smooth curve that lies a
+/// little lower than the loudest and higher than the most quiet, as anything heavy does.
+pub fn heave_at(loud: Vec<f32>, x: f32) -> f32 {
+    let n = loud.len()
+    let i = std.num.max(x, 0.0) / HEAVE_STEP
+    let k = i.to_u64()
+    let of = { let (weights, _) = cubic(i - k.to_f32()); weights }
+    let sum: f32 = 0.0
+    for j in 0..4 {
+        // The weights are for the one before, the two it is between, and the one after.
+        let at = if k + j == 0 { 0 } else { k + j - 1 }
+        if at < n { sum += ui.clamp01(loud[n - 1 - at]) * of[j] }
+    }
+    sum
+}
+
+/// How high the surface is above the foot of the box, in points.
+priv fn heave_high(loud: Vec<f32>, x: f32) -> f32 {
+    // It is never quite flat, and rises where it comes in.
+    6.0 + 0.8 * std.f32.sin(x * 0.021) + 0.5 * std.f32.sin(x * 0.047 + 1.0) + heave_at(loud, x) * (HEAVE_H - 14.0)
+}
+
+/// Paints the surface for what was heard last. Tells whether there is a new picture.
+pub fn App.heave_turn(mut a: App, room: f32) -> bool {
+    if !a.rec.on || a.office() || room < 40.0 { if a.heave.rgba.len() > 0 { a.heave = Heave { image: a.heave.image } }; return false }
+    let n = a.rec.loud.len()
+    if n == a.heave.seen && a.heave.at_w == room && a.heave.rgba.len() > 0 { return false }
+    a.heave.seen = n
+    a.heave.at_w = room
+    let k = std.num.clamp(a.scale, 1.0, 2.0)
+    let w = std.f32.ceil(room * k).to_u64()
+    let h = std.f32.ceil(HEAVE_H * k).to_u64()
+    if a.heave.rgba.len() != w * h * 4 { a.heave.w = w; a.heave.h = h; a.heave.rgba = Vec.filled(w * h * 4, 0u8) }
+    let ink = seen_as(skin_of(a.prefs.skin).wet)
+    for x in 0..w {
+        let far = room - HEAVE_END - x.to_f32() / k
+        let top = (HEAVE_H - heave_high(a.rec.loud, far)) * k
+        let next = (HEAVE_H - heave_high(a.rec.loud, far - 1.0)) * k
+        let slope = (next - top) / k
+        let l = std.f32.sqrt(1.0 + slope * slope)
+        for y in 0..h {
+            let o = (y * w + x) * 4
+            let d = (top - y.to_f32() - 0.5) / l
+            let cover = ui.clamp01(0.5 - d)
+            a.heave.rgba[o + 3] = (cover * 255.0 + 0.5).to_u8()
+            if cover <= 0.0 { continue }
+            let c = wet_light(slope / l, -1.0 / l, 0.0 - d, RIM * k, k, ink)
+            a.heave.rgba[o] = c[0]; a.heave.rgba[o + 1] = c[1]; a.heave.rgba[o + 2] = c[2]
+        }
+    }
+    true
+}
+
+/// The colour of the skin `deep` pixels within an edge that lies towards (nx, ny), where it is round for `thick`.
+@inline
+pub fn wet_light(nx: f32, ny: f32, deep: f32, thick: f32, scale: f32, ink: [f32; 3]) -> [u8; 3] {
+    let lean = 1.0 - ui.clamp01(deep / std.num.max(thick, 0.6))
+    let flat = std.f32.sqrt(std.num.max(1.0 - lean * lean, 0.0))
+    let (day, spark) = lit(nx * lean, ny * lean, flat)
+    // Light gathers on the far side, as in anything clear.
+    let far = std.num.max((nx * 0.42 + ny * 0.78) * lean + flat * 0.30, 0.0)
+    let glow = far * far * far * ui.clamp01(lean * 2.0)
+    // Where it is deep it is dark, and light comes through where it is thin.
+    let shade = (0.62 + 0.52 * day) * (0.86 + 0.30 * lean) + 0.85 * glow
+    // Too thin a film has no room for a light on it.
+    let shine = std.num.min(spark * std.f32.sqrt(spark) * 1.6, 1.0) * 0.62 * ui.clamp01((thick / scale - 1.0) * 0.8)
+    let out: [u8; 3] = [0, 0, 0]
+    for i in 0..3 { let v = std.num.min(ink[i] * shade, 255.0); out[i] = std.num.clamp(v + (255.0 - v) * shine, 0.0, 255.0).to_u8() }
+    out
+}

@@ -33,8 +33,17 @@ pub struct Call {
     pub rings: bool = false
     pub camera: bool = false
     pub talking: Vec<u64> = []
+    /// How loud those are of whom that is known, from 0 to 1.
+    pub louds: Vec<(u64, f32)> = []
+    /// When it first stood.
+    pub began: i64 = 0
     /// Who was in it when last looked.
     pub with: Vec<u64> = []
+}
+
+pub fn Call.be_loud(mut c: Call, user: u64, to: f32) {
+    c.louds.retain { l => l.0 != user }
+    c.louds.push((user, to))
 }
 
 /// Someone's screen, the user's own or one that is watched.
@@ -104,6 +113,8 @@ pub enum CallDo {
     /// Asks for the word on a stage, or takes it.
     Hand
     Goto
+    /// Whether noise is taken out of the user's voice.
+    Clean
 }
 
 /// What the helper says.
@@ -112,7 +123,8 @@ pub enum AvNews {
     Gone
     Call { id: str, state: str, secure: bool, why: str, code: i64 }
     Ping { ms: i64 }
-    Talk { user: u64, is: bool }
+    /// `to` is how loud, from 0 to 1, where the helper says so.
+    Talk { user: u64, is: bool, to: Option<f32> }
     Sharing { id: str, what: str, is: bool, why: str }
     Film { key: str, path: str }
     Frame { key: str, w: u32, h: u32 }
@@ -155,7 +167,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
         "hello" => .Some(.Hello)
         "call" => .Some(.Call { id, state: jstr(n, "state"), secure: jbool(n, "secure"), why: jstr(n, "why"), code: jnum(n, "code").to_i64() })
         "ping" => if id == "voice" { .Some(.Ping { ms: jnum(n, "ms").to_i64() }) } else { .None }
-        "talk" => .Some(.Talk { user: jid(n, "user"), is: jbool(n, "is") })
+        "talk" => .Some(.Talk { user: jid(n, "user"), is: jbool(n, "is"), to: if jget(n, "to") is .Some(_) { .Some(ui.clamp01(jreal(n, "to") / 100.0)) } else { .None } })
         "sharing" => .Some(.Sharing { id, what: jstr(n, "what"), is: jbool(n, "is"), why: jstr(n, "why") })
         "film" => .Some(.Film { key: jstr(n, "key"), path: jstr(n, "path") })
         "frame" => .Some(.Frame { key: jstr(n, "key"), w: jnum(n, "w").to_u32(), h: jnum(n, "h").to_u32() })
@@ -482,6 +494,7 @@ pub fn App.call_do(mut a: App, what: CallDo) {
                 else { "\"suppress\":true" }
             a.wish(.Mail(Job { tag: .Do("The stage did not take that"), verb: .Patch, path: "/guilds/${a.call.guild}/voice-states/@me", body: "{\"channel_id\":\"${a.call.channel}\",$body}" }))
         }
+        .Clean => { a.prefs.ears.clean = !a.prefs.ears.clean; a.wish(.Save); if a.helper.runs() { a.av_gear() } }
         .Goto => if a.call.channel != 0 { a.enter(a.call.channel) }
     }
 }
@@ -537,7 +550,8 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
         }
         .Call { id, state, secure, why, code } => { a.call_said(id, state, secure, why, code); true }
         .Ping { ms } => { let news = a.call.ms != ms; a.call.ms = ms; news }
-        .Talk { user, is } => {
+        .Talk { user, is, to } => {
+            if to is .Some(l) { a.call.be_loud(user, l) }
             let had = a.call.talking.contains(user)
             if had == is { return false }
             if is { a.call.talking.push(user) } else { a.call.talking.retain { u => u != user } }
@@ -565,6 +579,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             true
         }
         .Level(to) => {
+            a.call.be_loud(a.store.me.id, to / 100.0)
             if !a.rec.on { return false }
             a.rec.loud.push(to / 100.0)
             true
@@ -604,6 +619,7 @@ priv fn App.call_said(mut a: App, id: str, state: str, secure: bool, why: str, c
             let first = !(a.call.state is .Again)
             a.call.state = .Up
             a.call.since = a.now
+            if a.call.began == 0 { a.call.began = a.now }
             a.call.secure = secure
             a.call.with = a.callers(a.call.channel)
             if first { a.av("chime", "\"what\":\"join\"") }

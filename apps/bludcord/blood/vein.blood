@@ -1,0 +1,208 @@
+/// Where one is: a vein down the left edge of the open line, with a bead at its foot. Going to a line further down, it runs
+/// there. Blood does not run uphill: for one further up the old vein dries, and a new one gathers. It rests as one small
+/// picture and costs nothing then.
+namespace bludcord
+
+/// How wide the room for it is, in points, and how far below the top of its line the bead hangs.
+const VEIN_W: f32 = 15.0
+const VEIN_DEEP: f32 = 27.5
+/// The longest it gets while it runs, and the longest it takes, in seconds.
+const VEIN_LONG: f32 = 66.0
+const VEIN_MOST: f32 = 0.40
+const VEIN_TIME: f32 = 0.28
+
+@derive(Copy, Eq, Show)
+pub enum Veins { Rest, Run, Gather }
+
+/// From where to where it reaches, and how much of its thickness it has.
+@derive(Copy, Eq, Show)
+struct Reach2 { top: f32 = 0.0, head: f32 = 0.0, full: f32 = 1.0 }
+
+pub struct Vein {
+    place: u64 = 0
+    open: u64 = 0
+    /// The line it belongs to, in the list beside the rail.
+    line: Option<ui.Rect> = .None
+    how: Veins = .Rest
+    from: Reach2 = Reach2 {}
+    since: u64 = 0
+    span: f32 = 0.0
+    /// What is left of the one before.
+    old: Reach2 = Reach2 {}
+    old_since: u64 = 0
+    dries: bool = false
+    pub now: Sheen = Sheen {}
+    pub gone: Sheen = Sheen {}
+}
+
+pub fn Vein.moves(v: Vein) -> bool { !(v.how is .Rest) || v.dries }
+
+/// Where the line of the open channel or conversation is in its list.
+pub fn App.chosen_line(a: App) -> Option<ui.Rect> {
+    let w = a.side_w()
+    if a.place == 0 {
+        if a.open == 0 { return .Some(ui.Rect.new(8.0, FRIENDS_AT, w - 17.0, 42.0)) }
+        let y = a.talks_from()
+        for id in a.store.talks() { if id == a.open { return .Some(ui.Rect.new(8.0, y, w - 17.0, a.talk_h() - 2.0)) }; y += a.talk_h() }
+        return .None
+    }
+    let y = SIDE_TOP
+    for l in a.list {
+        if l is .Item { id, .. } { if id == a.open { return .Some(ui.Rect.new(8.0, y, w - 17.0, 32.0)) } }
+        y += a.line_h(l)
+    }
+    .None
+}
+
+priv fn vein_rest(r: ui.Rect) -> Reach2 { Reach2 { top: r.y + 1.0, head: r.y + std.num.min(VEIN_DEEP, r.h - 4.5) } }
+
+/// How far it has come after so many seconds.
+priv fn Vein.reach(v: Vein, secs: f32) -> Reach2 {
+    let .Some(r) = v.line else { return Reach2 {} }
+    let end = vein_rest(r)
+    let t = ui.clamp01(secs / std.num.max(v.span, 0.01))
+    match v.how {
+        .Rest => end
+        .Gather => { let e = 1.0 - (1.0 - t) * (1.0 - t); Reach2 { top: end.top, head: end.top + 4.0 + (end.head - end.top - 4.0) * e, full: 0.25 + 0.75 * e } }
+        .Run => {
+            // Slow while it still holds on, then with its weight, and gently into its place.
+            let go = ramp_up(0.0, 1.0, std.f32.pow(t, 1.15))
+            let head = v.from.head + (end.head - v.from.head) * go
+            let late = ramp_up(0.0, 1.0, ui.clamp01((t - 0.22) / 0.78))
+            let top = std.num.max(v.from.top + (end.top - v.from.top) * late, head - VEIN_LONG)
+            Reach2 { top: std.num.min(top, head - 8.0), head, full: 1.0 }
+        }
+    }
+}
+
+/// The bends of a vein: thin where it comes from, heavy at its foot, and never away from the edge.
+priv fn bends(r: Reach2, k: f32, up: f32) -> Vec<Joint> {
+    let l = r.head - r.top
+    let m = r.full
+    [
+        Joint { x: 2.3 * k, y: (r.top + 1.6 - up) * k, r: 1.15 * m * k }
+        Joint { x: 2.4 * k, y: (r.top + l * 0.28 - up) * k, r: 2.0 * m * k }
+        Joint { x: 2.6 * k, y: (r.top + l * 0.56 - up) * k, r: 2.25 * m * k }
+        Joint { x: 2.9 * k, y: (r.top + l * 0.76 - up) * k, r: 3.0 * m * k }
+        Joint { x: 4.2 * k, y: (r.head - 2.2 - up) * k, r: 5.0 * m * k }
+        Joint { x: 4.4 * k, y: (r.head - up) * k, r: 5.4 * m * k }
+    ]
+}
+
+/// Paints it as it is at this moment, in as small a picture as holds it.
+priv fn paint_vein(g: Gem, r: Reach2, crumbs: f32, tall: f32, mut out: Sheen) {
+    let top = std.f32.floor((r.head + 8.0 - tall) * g.k)
+    let up = top / g.k
+    let runs: Vec<Vec<Joint>> = [bends(r, g.k, up)]
+    // What it leaves behind on its way draws together and is gone.
+    if crumbs > 0.0 {
+        for (far, thick) in [(7.0f32, 0.95f32), (16.0, 0.7)] {
+            let y = (r.top - far - up) * g.k
+            runs.push([Joint { x: 2.0 * g.k, y, r: thick * crumbs * g.k }, Joint { x: 2.0 * g.k, y: y + 0.8 * g.k, r: thick * crumbs * g.k }])
+        }
+    }
+    g.paint_runs(runs, .None, .Some(0.0), 0, top.to_i64(), std.f32.ceil(VEIN_W * g.k).to_u64(), std.f32.ceil(tall * g.k).to_u64(), mut out)
+    out.x = 8.0
+    out.y = up
+}
+
+/// Looks whether the open line is another one, and moves the blood on. Tells whether there is something new to draw.
+pub fn App.vein_turn(mut a: App) -> bool {
+    let line = if a.prefs.folded { Option<ui.Rect>.None } else { a.chosen_line() }
+    let secs = (a.tick - std.num.min(a.vein.since, a.tick)).to_f32() / 1.0e9
+    let other = a.vein.place != a.place || a.vein.open != a.open
+    let _ = a.settle_gem()
+    let fresh = a.vein.now.w == 0 || a.gem.other(a.vein.now)
+    if other {
+        let was = a.vein.reach(secs)
+        let had = a.vein.line is .Some(_) && a.vein.place == a.place && a.vein.now.w > 0
+        a.vein.place = a.place
+        a.vein.open = a.open
+        a.vein.line = line
+        a.vein.how = .Rest
+        a.vein.dries = false
+        let .Some(r) = line else { a.vein.now.w = 0; return true }
+        a.vein.since = a.tick
+        if had && !a.prefs.calm && a.focused {
+            let end = vein_rest(r)
+            if end.head > was.head + 4.0 {
+                a.vein.how = .Run
+                a.vein.from = was
+                a.vein.span = std.num.min(0.20 + (end.head - was.head) * 0.0006, VEIN_MOST)
+            } else if end.head < was.head - 4.0 {
+                a.vein.how = .Gather
+                a.vein.span = VEIN_TIME
+                a.vein.old = was
+                a.vein.old_since = a.tick
+                a.vein.dries = true
+            }
+        }
+        a.paint_veins()
+        return true
+    }
+    if a.vein.moves() {
+        // The line moved in its list meanwhile: it is just there.
+        if line != a.vein.line { a.vein.line = line; a.vein.how = .Rest; a.vein.dries = false }
+        if secs >= a.vein.span { a.vein.how = .Rest }
+        a.paint_veins()
+        return true
+    }
+    if fresh || line != a.vein.line {
+        a.vein.line = line
+        if line is .None { let had = a.vein.now.w > 0; a.vein.now.w = 0; return had }
+        a.paint_veins()
+        return true
+    }
+    false
+}
+
+priv fn App.paint_veins(mut a: App) {
+    let secs = (a.tick - std.num.min(a.vein.since, a.tick)).to_f32() / 1.0e9
+    if a.vein.line is .None { return }
+    let t = secs / std.num.max(a.vein.span, 0.01)
+    let r = a.vein.reach(secs)
+    let runs = a.vein.how is .Run
+    paint_vein(a.gem, r, if runs { ramp_up(0.08, 0.25, t) * (1.0 - ramp_up(0.6, 0.95, t)) } else { 0.0 }, if runs { VEIN_LONG + 28.0 } else { std.num.max(r.head - r.top, 28.0) + 11.0 }, mut a.vein.now)
+    if a.vein.dries {
+        let d = ui.clamp01((a.tick - a.vein.old_since).to_f32() / 1.0e9 / VEIN_TIME)
+        if d >= 1.0 { a.vein.dries = false; a.vein.gone.w = 0; return }
+        let was = a.vein.old
+        // It draws together towards its foot and gets thin.
+        paint_vein(a.gem, Reach2 { top: was.top + (was.head - was.top) * 0.7 * d, head: was.head, full: (1.0 - d) * (1.0 - d * 0.4) }, 0.0, std.num.max(was.head - was.top, 28.0) + 11.0, mut a.vein.gone)
+    }
+}
+
+/// On the lines of the list. `room` is where the list begins in the window.
+pub fn draw_vein(a: App, mut v: ui.View<Msg>, room: f32) {
+    let up = a.slides[Pane.Side.ix()]
+    if a.vein.dries { lay_sheen(mut v, a, "dry", 0, a.vein.gone, a.vein.gone.x, a.gem.on_pixel(room + a.vein.gone.y - up) - room + up) }
+    if a.vein.line is .Some(_) { lay_sheen(mut v, a, "vein", 0, a.vein.now, a.vein.now.x, a.gem.on_pixel(room + a.vein.now.y - up) - room + up) }
+}
+
+test "it runs down, never up, is quick over a long way, and a second click does not wait" {
+    let v = Vein { line: .Some(ui.Rect.new(8.0, 900.0, 260.0, 32.0)), how: .Run, from: Reach2 { top: 1.0, head: 27.0 }, span: VEIN_MOST }
+    let last: f32 = 0.0
+    for i in 0u64..41 {
+        let r = v.reach(i.to_f32() * 0.01)
+        assert r.head >= last && r.head - r.top >= 7.9 && r.head - r.top <= VEIN_LONG + 0.01
+        last = r.head
+    }
+    assert (last - 927.5).abs() < 0.01
+    let a = App { signed: true, place: 1, open: 11, w: 1240.0, h: 800.0, tick: 1_000_000_000, list: [Line.Item { id: 11, deep: false }, .Item { id: 12, deep: false }, .Item { id: 13, deep: false }] }
+    let _ = a.vein_turn()
+    assert a.vein.how is .Rest && a.vein.now.w > 0 && !a.vein_turn()
+    a.open = 13
+    assert a.vein_turn() && a.vein.how is .Run
+    a.tick += 100_000_000
+    assert a.vein_turn()
+    let there = a.vein.reach(0.1).head
+    // Up again before it has arrived: what is on its way dries where it is.
+    a.open = 11
+    assert a.vein_turn() && a.vein.how is .Gather && a.vein.dries && (a.vein.old.head - there).abs() < 0.01
+    a.tick += 500_000_000
+    assert a.vein_turn() && !a.vein.moves() && !a.vein_turn()
+    // Calm shows only where it ends.
+    a.prefs.calm = true
+    a.open = 13
+    assert a.vein_turn() && !a.vein.moves() && !a.vein_turn()
+}

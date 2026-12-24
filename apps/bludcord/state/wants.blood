@@ -77,7 +77,7 @@ priv fn gather(a: App, mut n: Needs) {
     let y = a.rail_first() - a.slides[Pane.Rail.ix()]
     for k in a.rail {
         if y > -60.0 && y < a.h { match k { .Guild { id, .. } => n.server(a, id), .Folder { id, .. } => for f in a.store.folders { if f.id == id { for i in 0..std.num.min(f.guilds.len(), 4) { n.server(a, f.guilds[i]) } } } } }
-        y += 54.0
+        y += a.rung()
     }
     // Beside the rail: conversations or channels.
     y = -a.slides[Pane.Side.ix()]
@@ -86,10 +86,9 @@ priv fn gather(a: App, mut n: Needs) {
         for id in a.store.talks() { if y > 0.0 - a.talk_h() && y < a.h { n.channel(a, id) }; y += a.talk_h() }
     } else {
         n.text(a.store.guild_name(a.place))
-        if a.banner() is .Some(p) { n.pics.push(p.clone()); y += a.side_lead() - HEAD }
         for l in a.list {
-            if y > -40.0 && y < a.h { match l { .Item { id, .. } => n.text(a.store.title(id)), .Group { id, .. } => n.text(a.store.title(id)), .Voice { user } => n.user(a, user) } }
-            y += line_h(l)
+            if y > -40.0 && y < a.h { match l { .Item { id, .. } => n.text(a.store.title(id)), .Group { id, .. } => n.text(a.store.title(id)), .Voice { user } => n.user(a, user), .Plans { .. } => {} } }
+            y += a.line_h(l)
         }
     }
     if a.open != 0 {
@@ -100,7 +99,7 @@ priv fn gather(a: App, mut n: Needs) {
             y = -a.slides[Pane.Side2.ix()]
             for s in a.store.roll.seats {
                 if y > -50.0 && y < a.h { match s { .One { user } => n.user(a, user), .Head { role, .. } => if a.store.guilds.get_view(a.guild()) is .Some(k) { if k.role(role) is .Some(r) { n.text(r.name) } }, .Gap => {} } }
-                y += seat_h(s)
+                y += a.seat_h(s)
             }
             if a.guild() == 0 { if a.store.channels.get_view(a.open) is .Some(c) { for p in c.people { n.user(a, p) } } }
         }

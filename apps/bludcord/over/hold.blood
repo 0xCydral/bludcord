@@ -25,7 +25,7 @@ pub fn App.tools_at(a: App) -> Option<ui.Rect> {
         if a.laid.get_view(m.id) is .Some(k) { y += k.top.room(a.cast()) }
         let w = a.tool_count(m).to_f32() * 32.0 + 6.0
         if a.office() { if a.laid.get_view(m.id) is .Some(k) { for p in k.sheet.plates { if p.fill is .Said | .Mine { return .Some(ui.Rect.new(std.num.max(std.num.min(std.num.max(p.x + p.w, p.x + w + 60.0), a.log_w - 20.0) - w, 20.0), std.num.max(r.y + p.y - 24.0, 4.0), w, 36.0)) } } } }
-        return .Some(ui.Rect.new(a.page_x() + a.page_w() - w - 20.0, std.num.max(y - if k_first(a, m) { 6.0 } else { 18.0 }, 4.0), w, 36.0))
+        return .Some(ui.Rect.new(a.log_w - w - 20.0, std.num.max(y - if k_first(a, m) { 6.0 } else { 18.0 }, 4.0), w, 36.0))
     }
     .None
 }
@@ -52,7 +52,6 @@ pub fn App.words_at(a: App, x: f32, y: f32) -> bool {
         if y < r.y || y >= r.y + r.h { continue }
         let .Some(m) = a.row_message(r) else { return false }
         let .Some(k) = a.laid.get_view(m.id) else { return false }
-        let x = x - a.page_x()
         for w in k.sheet.words { if w.body && x >= w.x - 3.0 && x <= w.x + w.w + 3.0 && y - r.y >= w.y && y - r.y <= w.y + w.h { return true } }
         return false
     }

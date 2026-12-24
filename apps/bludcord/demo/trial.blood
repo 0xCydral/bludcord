@@ -8,9 +8,11 @@ pub enum Trial { None, Hard, Busy, Empty, Waiting, Offline, Ringing,
     /// of it: the window went, no room for the stream, no answer from Discord.
     Crowd, Lone, Slow, Portal, Gone, Full, Deaf,
     /// The account pays for something.
-    Basic, Nitro }
+    Basic, Nitro,
+    /// The evening at the shore (`tide.blood`).
+    Tide }
 
-pub fn Trial.of(name: str) -> Trial { match name { "hard" => .Hard, "busy" => .Busy, "empty" => .Empty, "waiting" => .Waiting, "offline" => .Offline, "ringing" => .Ringing, "crowd" => .Crowd, "lone" => .Lone, "slow" => .Slow, "portal" => .Portal, "gone" => .Gone, "full" => .Full, "deaf" => .Deaf, "basic" => .Basic, "nitro" => .Nitro, _ => .None } }
+pub fn Trial.of(name: str) -> Trial { match name { "hard" => .Hard, "busy" => .Busy, "empty" => .Empty, "waiting" => .Waiting, "offline" => .Offline, "ringing" => .Ringing, "crowd" => .Crowd, "lone" => .Lone, "slow" => .Slow, "portal" => .Portal, "gone" => .Gone, "full" => .Full, "deaf" => .Deaf, "basic" => .Basic, "nitro" => .Nitro, "tide" => .Tide, _ => .None } }
 
 const BARE: u64 = 7_100_001
 const WIDE: str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
@@ -32,6 +34,7 @@ priv fn hard_people() -> Vec<User> {
 
 /// The account as it starts, made so.
 pub fn Trial.start(t: Trial, now: i64) -> Event {
+    if t is .Tide { return tide_start(now) }
     let whole = demo_start(now)
     let .Start(s) = whole else { return whole }
     if t is .Empty {
@@ -135,6 +138,7 @@ priv fn hard_said(who: User, at: i64, ago: i64, text: str) -> Message { Message 
 
 /// Who sits beside the messages then.
 pub fn Trial.seats(t: Trial) -> Event {
+    if t is .Tide { return tide_seats() }
     if !(t is .Hard) { return demo_seats() }
     let u = hard_people()
     let seats: Vec<Seat> = [.Head { role: 501, count: 2 }, .One { user: u[1].id }, .One { user: u[2].id }, .Head { role: 502, count: 9999 }]
@@ -147,6 +151,7 @@ pub fn Trial.seats(t: Trial) -> Event {
 /// Answers in the demo's place where it would be too kind.
 pub fn Trial.answer(t: Trial, j: Job, now: i64) -> Option<Vec<News>> {
     let .Page { channel, page, asked } = j.tag else { return .None }
+    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if channel == ENGINE && page is .Latest { tide_talk(now) } else { [] } })]) }
     if t is .Empty { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
     if t is .Busy && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: busy_page(now) })]) }
     if t is .Hard && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: hard_page(now) })]) }
@@ -155,7 +160,7 @@ pub fn Trial.answer(t: Trial, j: Job, now: i64) -> Option<Vec<News>> {
 }
 
 test "each trial is an account that starts" {
-    for name in ["hard", "busy", "empty", "waiting", "offline", "ringing", ""] {
+    for name in ["hard", "busy", "empty", "waiting", "offline", "ringing", "tide", ""] {
         let t = Trial.of(name)
         let s = Store.new()
         let _ = s.apply(t.start(1_767_323_045_678), 1_767_323_045_678)

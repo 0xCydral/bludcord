@@ -191,7 +191,6 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.find = ""
     a.close_chain()
     a.side_drafts.clear()
-    a.ooze.fed = false
     a.find_hints.clear()
     a.find_at = .None
     a.friend_name = ""
@@ -421,7 +420,6 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
         }
         .Pet(what) => a.pet.touch(what)
-        .Drip(on) => a.ooze.feed(on)
         .Home => a.go(0)
         .Guild { id } => a.go(id)
         .Open { id } => a.enter(id)
@@ -555,7 +553,6 @@ pub fn App.hide_to_tray(mut a: App) {
     a.hidden = true
     a.focused = false
     a.left_at = a.now
-    a.ooze.last = 0
     if !a.prefs.keep_told {
         a.prefs.keep_told = true
         a.wish(.Save)
@@ -870,7 +867,6 @@ priv fn App.row_under(a: App, y: f32) -> Option<(u64, f32)> {
 /// The place in a message's words nearest to a point.
 priv fn App.caret_under(a: App, id: u64, x: f32, y: f32) -> Option<Caret> needs { Meter } {
     let .Some(k) = a.laid.get_view(id) else { return .None }
-    let x = x - a.page_x()
     let best: Option<u64> = .None
     let far: f32 = 1.0e9
     for i in 0..k.sheet.words.len() {
@@ -1006,7 +1002,7 @@ pub fn App.box_input(mut a: App, ev: ui.InputEvent) -> bool needs { Meter } {
 
 priv fn App.box_offset(a: App, x: f32, y: f32) -> u64 needs { Meter } {
     let first = a.first_line()
-    let n = first + (std.num.max(y - 12.0, 0.0) / LINE).to_u64()
+    let n = first + (std.num.max(y - a.box_edge() * 0.5, 0.0) / LINE).to_u64()
     let r = a.lines[std.num.min(n, a.lines.len() - 1)]
     // The lines may be those of a text that something is being composed into, so their ends need not
     // fall between two characters of this one.
@@ -1335,7 +1331,7 @@ priv fn App.menu_plus(mut a: App) {
     if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
     if all.len() == 1 { a.deed(all[0].deed); return }
     let tall = all.len().to_f32() * 34.0 + 12.0
-    a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, 8.0 + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
+    a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
     a.plus = files
 }
 
@@ -1402,6 +1398,7 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
             all.push(Item { label: "Join with an invitation", icon: .Join, deed: .Fill(.Join) })
         }
         .Loud(id) => all = a.loud_items(id, true)
+        .Told(id) => { let g = if a.store.channels.get_view(id) is .Some(c) { c.guild } else { 0 }; all = a.quiet_items(g, id) }
         .Guild(id) => {
             all.push(Item { label: "Mark as read", icon: .Check, deed: .ReadGuild { guild: id } })
             for q in a.quiet_items(id, 0) { all.push(q.clone()) }

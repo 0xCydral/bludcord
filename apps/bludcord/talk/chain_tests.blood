@@ -210,17 +210,3 @@ test "only the server of Blood links them and reads bare code as Blood" {
         }
     }
 }
-
-test "the banner scrolls away with the channels, and a low window does without" {
-    provide { Meter.Fixed } {
-        let a = in_vein()
-        a.arrange()
-        assert a.side_top() == 0.0 && a.side_lead() == BANNER_H
-        if a.banner() is .Some(p) { if p is .Net { url, .. } { assert url.contains("/banners/$HOME_OF_BLOOD/b5.png?size=") } } else { assert false }
-        a.h = 400.0
-        assert a.banner() is .None && a.side_top() == HEAD && a.side_lead() == 0.0
-        a.h = 800.0
-        a.place = 7_000_002
-        assert a.banner() is .None
-    }
-}

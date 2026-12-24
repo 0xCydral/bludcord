@@ -461,10 +461,9 @@ priv fn draw_sight(a: App, s: Skin, mut v: ui.View<Msg>, k: Sight, i: u64, r: ui
             let t = cut(mut v, k.called(), 14.0, ui.FACE_MEDIUM, r.w - 24.0)
             tell_line(mut v, a, t, 0.0, high * 0.5 + 6.0, r.w, 24.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: hue(0xb9afaa), mid: true })
         }
-        // What is given stands in blood.
-        let deep = if s.office { 0.0 } else { v.spring("given", if chosen { cap + 9.0 } else { 0.0 }, if chosen { RISING } else { ui.motion.SETTLE }) }
-        rise(mut v, a, s, r.w, r.h, deep, i << 22)
-        let wet = deep > cap * 0.6
+        // What is given stands on red.
+        if chosen && !s.office { plate(mut v, 0.0, high, r.w, cap, 0.0, s.love) }
+        let wet = chosen && !s.office
         let right = r.w - 12.0
         if chosen { icon(mut v, "yes", 0, .Check, right - 18.0, high + (cap - 18.0) * 0.5, 18.0, if s.office { s.iris } else { s.on_wet }); right -= 26.0 }
         if live { right -= sign_word(mut v, "LIVE", right, high + cap * 0.5, if wet { s.on_wet } else { s.iris }, if wet { s.wet } else { s.back }) + 8.0 }

@@ -223,6 +223,8 @@ pub enum Line {
     Item { id: u64, deep: bool }
     /// Someone in the voice channel above.
     Voice { user: u64 }
+    /// The server's events, over its channels.
+    Plans { count: u64 }
 }
 
 priv fn rank(k: ChannelKind) -> i64 { if k is .Voice | .Stage { 1 } else { 0 } }
@@ -708,6 +710,7 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
             }
             s.epoch += 1
         }
+        .Planned { guild, more } => { s.guilds.modify(guild) { mut g => if more { g.plans += 1 } else { g.plans = g.plans.saturating_sub(1) } } }
         .GuildGone { id } => {
             for c in s.inside.get_cloned(id) ?? [] { s.drop_channel(c) }
             s.inside.remove(id); s.guilds.remove(id); s.members.remove(id)

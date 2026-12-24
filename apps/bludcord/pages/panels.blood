@@ -6,9 +6,9 @@ pub fn draw_panel(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     let k = a.panel_now()
     if k is .None { return }
     let pw = a.panel_w()
-    let top = HEAD
+    let top = a.head()
     put_in(mut v, "panel", 0, w - pw, top, pw, h - top, ui.Style { bg: .Some(if s.office { mix(s.ground, s.back, 0.45) } else { s.back }), clip_children: true }, { move ev => wheel(.Side2, move ev) }) { mut v =>
-        if s.office { plate(mut v, 0.0, 0.0, 1.0, h, 0.0, s.line) }
+        plate(mut v, 0.0, 0.0, 1.0, h, 0.0, s.line)
         match k {
             .People => { roll(a, mut v, .Side2, pw, h - top) { mut v => draw_people(a, s, mut v, pw, h - top) }; slider(a, s, mut v, .Side2, pw, 4.0, h - top - 8.0) }
             .Chain => draw_chain(a, s, mut v, pw, h - top)
@@ -19,15 +19,15 @@ pub fn draw_panel(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     let up = a.slides[Pane.Side2.ix()]
-    let y: f32 = 8.0
+    let y: f32 = if s.office { 8.0 } else { 0.0 }
     let g = a.guild()
     if g == 0 {
         // A group: everyone in it.
         let who: Vec<u64> = [a.store.me.id]
         if a.store.channels.get_view(a.open) is .Some(c) { for p in c.people { who.push(p) } }
-        if s.office { say(mut v, "People (${who.len()})", 18.0, y + 8.0, w, 24.0, Pen { size: 13.0, color: s.faint }) } else { group_head(a, s, mut v, "PEOPLE", who.len(), y + 8.0, w) }
-        y += 36.0
-        for id in who { person(a, s, mut v, id, y, w); y += 44.0 }
+        if s.office { say(mut v, "People (${who.len()})", 18.0, y + 8.0, w, 24.0, Pen { size: 13.0, color: s.faint }) } else { group_head(a, s, mut v, "PEOPLE", who.len(), y + 16.0, w) }
+        y += a.seat_h(.Head { role: 0, count: 0 })
+        for id in who { person(a, s, mut v, id, y, w); y += a.seat_h(.One { user: 0 }) }
         return
     }
     let rows = a.store.roll.seats
@@ -37,18 +37,18 @@ priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
     for i in 0..rows.len() {
         let r = rows[i].clone()
-        let k = seat_h(r)
+        let k = a.seat_h(r)
         if y + k > up && y < up + h {
             match r {
                 .Head { role, count } => {
                     let name = if role == 0 { "Online" } else if role == 1 { "Offline" } else if a.store.guilds.get_view(g) is .Some(x) { if x.role(role) is .Some(y) { y.name.clone() } else { "Role" } } else { "Role" }
                     if s.office { let shown = cut(mut v, name, 13.0, 0, w - 80.0); tell_line(mut v, a, "$shown ($count)", 16.0, y + 10.0, w, 24.0, Pen { size: 13.0, color: s.faint }); y += k; continue }
-                    group_head(a, s, mut v, std.text.upper(name), count, y + 10.0, w)
+                    group_head(a, s, mut v, std.text.upper(name), count, y + 16.0, w)
                 }
                 .One { user } => person(a, s, mut v, user, y, w)
                 .Gap => {
-                    plate(mut v, 16.0, y + 5.0, 32.0, 32.0, 16.0, s.fade(s.raise, 0.5))
-                    plate(mut v, 58.0, y + 15.0, 70.0 + ((i * 41) % 60).to_f32(), 11.0, 5.5, s.fade(s.raise, 0.5))
+                    plate(mut v, 16.0, y + 5.0, 32.0, 32.0, 16.0, s.fade(s.raise, 0.7))
+                    plate(mut v, 60.0, y + 15.0, 70.0 + ((i * 41) % 60).to_f32(), 11.0, 5.5, s.fade(s.raise, 0.5))
                 }
             }
         }
@@ -58,14 +58,51 @@ priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// The name over some of the people, and behind it how many they are.
 priv fn group_head(a: App, s: Skin, mut v: ui.View<Msg>, name: str, count: u64, y: f32, w: f32) {
-    let shown = cut(mut v, name, 16.0, FACE_TALL, w - 90.0)
-    let nw = width_of(mut v, shown, 16.0, FACE_TALL)
-    tell_line(mut v, a, shown, 16.0, y, w, 24.0, Pen { size: 16.0, face: FACE_TALL, color: s.dim })
+    let shown = cut(mut v, name, 15.0, FACE_CAP, w - 90.0)
+    let nw = width_of(mut v, shown, 15.0, FACE_CAP)
+    tell_line(mut v, a, shown, 16.0, y, w, 24.0, Pen { size: 15.0, face: FACE_CAP, color: s.faint })
     // Discord does not always tell how many there are.
-    if count > 0 { say(mut v, "$count", 16.0 + nw + 8.0, y + 1.0, 60.0, 24.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint }) }
+    if count > 0 { say(mut v, "$count", 16.0 + nw + 7.0, y, 60.0, 24.0, Pen { size: 15.0, face: FACE_NOTE, color: s.faint }) }
 }
 
 priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
+    if s.office { office_person(a, s, mut v, id, y, w); return }
+    let g = a.guild()
+    let p = a.store.presence(id)
+    let mine = id == a.store.me.id
+    let st = if mine { Status.of(a.store.status) } else { p.status }
+    // Who is not there is paler, but no harder to read: the picture steps back, and the name loses its colour.
+    let gone = !mine && p.status is .Offline | .Hidden
+    let over = on(mut v, "person", id)
+    tap_in(mut v, "person", id, 8.0, y, w - 16.0, 42.0, soft(s, 0.0), .Card { user: id, x: a.w - w - 320.0, y: y + a.head() }, { move ev => menu_reply(a, .Side2, .User(id), move ev) }) { mut v =>
+        let u = a.store.user(id)
+        face(mut v, a, s, "f", 0, u, 8.0, 5.0, 32.0, AVATAR)
+        if gone { plate(mut v, 8.0, 5.0, 32.0, 32.0, 0.0, fade(s.back, 0.42)) }
+        if !(st is .Offline | .Hidden) { status_dot(mut v, s, "dot", 0, st, 30.0, 27.0, 16.0, if over { mix(s.back, s.text, 0.05) } else { s.back }) }
+        let c = a.store.color_in(g, id)
+        let tagged = tag_room(mut v, u.tag)
+        let bot: f32 = if u.bot { width_of(mut v, "bot", 13.0, FACE_NOTE) + 10.0 } else { 0.0 }
+        let left: f32 = 52.0
+        let room = w - 16.0 - left - 6.0 - tagged - if u.bot { bot + 6.0 } else { 0.0 }
+        let heavy: u8 = if gone { 0 } else { ui.FACE_SEMIBOLD }
+        let name = cut(mut v, a.store.name_in(g, id), 16.0, heavy, room)
+        let ink = if gone { if over { s.text } else { mix(s.faint, s.dim, 0.7) } } else if c != 0 { s.named(c) } else { s.hi }
+        let two = p.doing != "" && !gone
+        let ny: f32 = if two { 1.5 } else { 0.0 }
+        let nh: f32 = if two { 22.0 } else { 42.0 }
+        tell_line(mut v, a, name, left, ny, room + 6.0, nh, Pen { size: 16.0, face: heavy, color: ink })
+        let after = left + width_of(mut v, name, 16.0, heavy)
+        if tagged > 0.0 { draw_tag(a, s, mut v, u.tag, after, ny, nh) }
+        if u.bot {
+            let bx = after + tagged + 6.0
+            outline(mut v, bx, ny + nh * 0.5 - 8.0, bot, 16.0, s.edge())
+            say(mut v, "bot", bx, ny + nh * 0.5 - 8.0, bot, 16.0, Pen { size: 13.0, face: FACE_NOTE, color: s.dim, mid: true })
+        }
+        if two { let t = cut(mut v, p.doing, 13.0, 0, w - 16.0 - left - 6.0); tell_line(mut v, a, t, left, 22.0, w - 16.0 - left, 18.0, Pen { size: 13.0, color: s.faint }) }
+    }
+}
+
+priv fn office_person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
     let g = a.guild()
     let p = a.store.presence(id)
     let gone = p.status is .Offline | .Hidden
@@ -73,7 +110,7 @@ priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
     let base = if s.office { mix(s.ground, s.back, 0.45) } else { s.back }
     let mine = id == a.store.me.id
     let st = if mine { Status.of(a.store.status) } else { p.status }
-    tap_in(mut v, "person", id, 8.0, y, w - 16.0, 42.0, ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.08)), opacity: if s.office && gone && !over && !mine { 0.45 } else { 1.0 } }, .Card { user: id, x: a.w - w - 320.0, y: y + HEAD }, { move ev => menu_reply(a, .Side2, .User(id), move ev) }) { mut v =>
+    tap_in(mut v, "person", id, 8.0, y, w - 16.0, 42.0, ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.08)), opacity: if s.office && gone && !over && !mine { 0.45 } else { 1.0 } }, .Card { user: id, x: a.w - w - 320.0, y: y + a.head() }, { move ev => menu_reply(a, .Side2, .User(id), move ev) }) { mut v =>
         let u = a.store.user(id)
         face(mut v, a, s, "f", 0, u, 8.0, 5.0, 32.0, AVATAR)
         // Who is not there is paler, but no harder to read: the picture steps back, and the name loses its colour.
@@ -150,8 +187,8 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
 pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     if a.store.bot { nothing(a, s, mut v, w, h, "Signed in as a bot", "Pick a server on the left"); return }
     fold_knob(a, s, mut v, .Friends)
-    if s.office { say(mut v, "Friends", 50.0, 0.0, 100.0, HEAD, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 50.0, 0.0, 110.0, HEAD, Pen { size: 28.0, face: FACE_TALL, color: s.text }) }
-    plate(mut v, 0.0, HEAD - 1.0, w, 1.0, 0.0, s.line)
+    if s.office { say(mut v, "Friends", 50.0, 0.0, 100.0, a.head(), Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 50.0, 0.0, 110.0, a.head(), Pen { size: 28.0, face: FACE_TALL, color: s.text }) }
+    plate(mut v, 0.0, a.head() - 1.0, w, 1.0, 0.0, s.line)
     let x: f32 = if s.office { 142.0 } else { 156.0 }
     let tabs: [(Tab, str); 4] = [(.Online, "Online"), (.All, "All"), (.Waiting, "Waiting"), (.Blocked, "Blocked")]
     for i in 0..4 {
@@ -164,9 +201,9 @@ pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         x += k + 6.0
     }
-    line_field(mut v, s, "add", .Plus, "Add a friend by their username", a.friend_name, 18.0, HEAD + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
-    word_button(mut v, a, s, "ask", 0, "Ask", w - 102.0, HEAD + 16.0, 84.0, 42.0, if a.friend_name == "" { s.card } else { s.iris }, if a.friend_name == "" { s.faint } else { s.back }, .FriendGo)
-    let top = HEAD + 76.0
+    line_field(mut v, s, "add", .Plus, "Add a friend by their username", a.friend_name, 18.0, a.head() + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
+    word_button(mut v, a, s, "ask", 0, "Ask", w - 102.0, a.head() + 16.0, 84.0, 42.0, if a.friend_name == "" { s.card } else { s.iris }, if a.friend_name == "" { s.faint } else { s.back }, .FriendGo)
+    let top = a.head() + 76.0
     let who = a.friends()
     if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => "None of your friends are here right now", .All => "No friends added yet", .Waiting => "No requests are waiting", .Blocked => "No one is blocked" }, ""); return }
     let clip = v.style(ui.Style { clip_children: true })
@@ -217,7 +254,7 @@ pub fn draw_forum(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     if may { draw_compose(a, s, mut v, h) }
     if a.posts.len() == 0 { nothing(a, s, mut v, w, h, "No open posts", if may { "Write the first one" } else { "" }); return }
     let room = a.forum_h()
-    let hold = v.open_stack_at("forum", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: HEAD } })
+    let hold = v.open_stack_at("forum", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: a.head() } })
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
         let up = a.slides[Pane.Forum.ix()]

@@ -45,6 +45,8 @@ pub enum Ink {
     Bright
     /// The user's own name, called.
     Called
+    /// Names and titles: what the eye goes to first.
+    Name
 }
 
 @derive(Copy, Eq, Show)
@@ -52,7 +54,7 @@ pub enum Fill {
     Code
     /// A pool of blood, for a word in capitals.
     Stamp
-    /// A line of blood with drops that hang from it.
+    /// The line over what is new. One that is less than a point high goes without its drops: there are words below them.
     Bleed
     /// What a poll's answer has not got.
     Rest
@@ -60,6 +62,11 @@ pub enum Fill {
     Bit
     Chip
     ChipMine
+    /// Under a reaction, and under one's own.
+    Under
+    UnderMine
+    /// The thin line around a card.
+    Edge
     Card
     Quote
     Bar(u32)
@@ -326,8 +333,11 @@ pub enum Cast { Beside, Page, Bubbles }
 /// How large what people say is set, and how high its lines are.
 pub const BODY: f32 = 15.5
 pub const LINE: f32 = 23.0
-pub fn Scene.body(g: Scene) -> f32 { match g.cast { .Page => BODY, _ => 14.5 } }
-pub fn Scene.line(g: Scene) -> f32 { match g.cast { .Page => LINE, _ => 21.0 } }
+/// The words of a page are a little larger than those of the box, and set closer.
+pub const PAGE_BODY: f32 = 16.0
+pub const PAGE_LINE: f32 = 22.0
+pub fn Scene.body(g: Scene) -> f32 { match g.cast { .Page => PAGE_BODY, _ => 14.5 } }
+pub fn Scene.line(g: Scene) -> f32 { match g.cast { .Page => PAGE_LINE, _ => 21.0 } }
 
 priv fn face_of(l: Look, base: u8) -> u8 {
     if l.code { return ui.FACE_MONO }
@@ -375,7 +385,7 @@ pub fn set_mark(s: Store, g: Scene, mut c: Widths, blocks: Vec<Block>, left: f32
                 from = x + std.num.max(14.0, w) + 7.0
             }
             .Code { lang } => {
-                let code = code_sheet(mut c, b.spans, lang, g.guild == HOME_OF_BLOOD, right - from, size - 1.5)
+                let code = code_sheet(mut c, b.spans, lang, g.guild == HOME_OF_BLOOD, if g.cast is .Page { std.num.min(right - from, CODE_MOST) } else { right - from }, if g.cast is .Page { 14.0 } else { size - 1.5 })
                 let tall = code.h
                 t.sheet.lay(move code, from, t.y + 3.0)
                 t.y += tall + 9.0
@@ -403,12 +413,12 @@ pub fn set_mark(s: Store, g: Scene, mut c: Widths, blocks: Vec<Block>, left: f32
 
 /// A mention or the like: words on a tinted plate that can be clicked.
 priv fn Setter.chip(mut t: Setter, mut c: Widths, text: str, k: Hand, fill: Fill, move act: Act) needs { Meter } {
-    let side: f32 = if t.flat { 0.0 } else { 4.0 }
+    let side: f32 = if t.flat { 0.0 } else { 5.0 }
     let label = c.fit(text, k.size, k.face, t.right - t.left - 8.0)
     let w = c.of(label, k.size, k.face) + side * 2.0
     t.room(w)
     let x = t.x
-    let h = k.size + 6.0
+    let h = std.num.min(k.size + 4.0, t.lh)
     t.sheet.plates.push(Plate { x, y: t.y + (t.lh - h) * 0.5, w, h, radius: 5.0, fill, veil: k.veil })
     t.x += side
     t.line = t.sheet.words.len()
@@ -438,7 +448,7 @@ priv fn Setter.span(mut t: Setter, mut c: Widths, s: Store, g: Scene, sp: Span, 
     match sp.bit {
         .Text(text) => {
             if l.code {
-                let mono = Hand { size: base.size - 1.0, ..k }
+                let mono = Hand { size: base.size - if g.cast is .Page { 2.0 } else { 1.0 }, ink: if g.cast is .Page { .Name } else { k.ink }, ..k }
                 let from = t.sheet.words.len()
                 t.room(c.of(std.text.trim(text), mono.size, mono.face) + 10.0)
                 t.x += 5.0
@@ -461,7 +471,7 @@ priv fn Setter.span(mut t: Setter, mut c: Widths, s: Store, g: Scene, sp: Span, 
             } else { t.text(mut c, text, k) }
         }
         .Link { text, url } => t.linked(mut c, text, Hand { ink: .Link, ..k }, url)
-        .User { id } => t.chip(mut c, "@${s.name_in(g.guild, id)}", Hand { ink: if id == s.me.id { .Called } else { .Mention }, face: ui.FACE_MEDIUM, ..k }, if id == s.me.id { .Call } else { .Mention }, .Who { user: id })
+        .User { id } => t.chip(mut c, "@${s.name_in(g.guild, id)}", Hand { ink: if id == s.me.id { .Called } else { .Mention }, face: if g.cast is .Page { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, ..k }, if id == s.me.id { .Call } else { .Mention }, .Who { user: id })
         .Role { id } => {
             let name = "deleted role"
             let hue: u32 = 0
@@ -494,6 +504,9 @@ priv fn Setter.span(mut t: Setter, mut c: Widths, s: Store, g: Scene, sp: Span, 
 }
 
 // ---- code ----
+
+/// Code stands in a box no wider than this.
+const CODE_MOST: f32 = 780.0
 
 /// What only Blood has.
 const BLOOD_WORDS: str = " needs fails priv provide service test assert loop catch bench comptime inline derive "
