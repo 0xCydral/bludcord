@@ -24,6 +24,12 @@ const WHAT_IT_SAID: u64 = 500_000
 /// Discord that came with it are written down too.
 const TOKEN_SETTLE: u64 = 300_000_000
 
+/// A code lives two minutes, and after a captcha Discord often no longer takes it. The page is loaded anew then, for
+/// another code in the same window, where what was solved still counts.
+const NEW_CODES: u64 = 3
+const PHONE_AGAIN: str = "Discord dropped that code. Scan the new one in the window."
+const PHONE_REFUSED: str = "Discord takes no code now. Use e-mail and password in that window."
+
 /// How long a browser may take to answer on the pipe before it is taken as unable to be steered.
 const STARTUP_PATIENCE: u64 = 20_000_000_000
 
@@ -197,6 +203,9 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, knocks: std.
     let guise: Option<Guise> = .None
     let notes = try { std.sys.Fs.read_text(log)? } catch { _ => "" }
     let refused = ""
+    // Whether that was about a code of the page that the phone scanned.
+    let by_phone = false
+    let codes: u64 = 0
     let captchas: u64 = 0
     let rest: Vec<u8> = []
     let room: Vec<u8> = Vec.filled(65_536, 0)
@@ -277,7 +286,7 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, knocks: std.
                     notes = "$notes${(std.sys.Clock.now() - born) / 1_000_000_000} s  $path  $status\n"
                     std.sys.Fs.write_atomic(log, std.bytes.of_str(notes)) catch { _ => {} }
                     // Only a refusal is read: anything else may hold the token.
-                    if status >= 400 { refused = id.clone() }
+                    if status >= 400 { refused = id.clone(); by_phone = path.contains("/remote-auth/") }
                 }
                 .Whole(id) => if id == refused {
                     refused = ""
@@ -291,7 +300,14 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, knocks: std.
                     if text.contains("captcha_key") { captchas += 1 }
                     notes = "$notes      $why\n"
                     std.sys.Fs.write_atomic(log, std.bytes.of_str(notes)) catch { _ => {} }
-                    tell(news, .Door(.Said(why)))
+                    let dropped = by_phone && !text.contains("captcha_key")
+                    if dropped && codes < NEW_CODES {
+                        codes += 1
+                        count += 1
+                        // When the window is gone, the next look at it says so.
+                        let _ = order(c, "{\"id\":$count,\"sessionId\":${quoted(page)},\"method\":\"Page.reload\"}")
+                        tell(news, .Door(.Said(PHONE_AGAIN)))
+                    } else { tell(news, .Door(.Said(if dropped { PHONE_REFUSED } else { why }))) }
                 }
                 .Nothing => {}
             }

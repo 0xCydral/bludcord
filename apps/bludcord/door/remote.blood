@@ -15,6 +15,11 @@ pub fn door_worker(site: Site, home: Home, knocks: std.sync.Channel<Knock>, news
             let seed: Vec<u8> = std.sys.Random.bytes(48) catch { _ => Vec.filled(48, 7) }
             let face = face_for(load_guise(home), seed)
             let end = if want is .Page { visit_page(site, home, knocks, news) } else { invite(site, face, knocks, news) }
+            // Nothing here gets around a check for people. Discord's own page shows it, so that is opened at once.
+            if end is .Captcha {
+                tell(news, .Door(.Page("Discord wants a captcha first. Solve it in the window that opens.")))
+                end = visit_page(site, home, knocks, news)
+            }
             // A code lives a few minutes; whoever still looks at the page asks for the next one.
             if end is .Late { if want is .Page { continue }; tell(news, .Door(.Late)) }
             if end is .Failed(why) { tell(news, .Door(.Ended(why))) }
@@ -29,7 +34,7 @@ fn wants_out(knocks: std.sync.Channel<Knock>) -> bool {
     false
 }
 
-enum Visit { Done, Left, Late, Failed(str) }
+enum Visit { Done, Left, Late, Captcha, Failed(str) }
 
 const NO_ANSWER: str = "Discord did not answer. Try again in a moment."
 
@@ -49,7 +54,7 @@ priv fn invite(site: Site, face: Face, knocks: std.sync.Channel<Knock>, news: st
     if ticket == "" { return end }
     match exchange(site, face, key, ticket) {
         .Ok(token) => { tell(news, .Door(.Token(token))); .Done }
-        .Err(why) => .Failed(why)
+        .Err(end) => end
     }
 }
 
@@ -118,20 +123,19 @@ priv fn opened(key: Rsa, text: str) -> Option<Vec<u8>> {
     key.open(raw)
 }
 
-priv fn exchange(site: Site, face: Face, key: Rsa, ticket: str) -> Result<str, str> needs { http.Client } {
+priv fn exchange(site: Site, face: Face, key: Rsa, ticket: str) -> Result<str, Visit> needs { http.Client } {
     let resp = try {
         let r = http.ClientRequest.post("${site.api}/v9/users/@me/remote-auth/login")
         for (k, v) in face.asking("", .Post) { r = (move r).with_header(k, v)? }
         r = (move r).with_json_body("{\"ticket\":${quoted(ticket)}}")
         http.Client.execute(r)?
-    } catch { _ => return .Err(NO_ANSWER) }
+    } catch { _ => return .Err(.Failed(NO_ANSWER)) }
     let text = std.text.from_utf8_lossy(resp.body)
-    let doc = std.json.Doc.parse(text) catch { _ => return .Err(NO_ANSWER) }
+    let doc = std.json.Doc.parse(text) catch { _ => return .Err(.Failed(NO_ANSWER)) }
     let n = doc.root()
     if resp.status != 200 {
-        // Nothing here gets around a check for people; it has to be done with Discord's own app.
-        return .Err(if jget(n, "captcha_key") is .Some(_) { "Discord wants a captcha solved first, which only its own page can show. Sign in with your browser." } else { "Discord did not let the phone's sign-in through" })
+        return .Err(if jget(n, "captcha_key") is .Some(_) { .Captcha } else { .Failed("Discord did not let the phone's sign-in through") })
     }
-    let .Some(token) = opened(key, jstr(n, "encrypted_token")) else { return .Err("Discord's answer could not be read") }
+    let .Some(token) = opened(key, jstr(n, "encrypted_token")) else { return .Err(.Failed("Discord's answer could not be read")) }
     .Ok(std.text.from_utf8_lossy(token))
 }

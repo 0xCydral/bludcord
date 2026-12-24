@@ -62,6 +62,7 @@ pub fn App.hear(mut a: App, move n: News) {
             .Late => if a.coded() { a.door = .Closed }
             .Token(t) => if !a.signed { a.door = .Closed; a.sign_in(t, true) }
             .Said(what) => if a.door is .Page(_) { a.door = .Page(what.clone()) }
+            .Page(why) => if a.coded() { a.door = .Page(why.clone()) }
             .Ended(why) => if a.door is .Page(_) { a.door = .Closed; a.door_why = why.clone() } else if a.coded() { a.door = .Failed(why.clone()) }
         }
         .Renewed { old, new } => if a.signed && a.token == old { a.token = new.clone(); a.wish(.Renew(new)) }

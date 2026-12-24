@@ -180,7 +180,7 @@ class Run:
                 drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK",
                          "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
                 # Only the page runs need a browser; the others are shown that there is none.
-                page = name in ("page", "left", "quits")
+                page = name in ("page", "left", "quits", "captcha")
                 if not page:
                     drop |= {"PROGRAMFILES", "PROGRAMFILES(X86)"}
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
@@ -451,6 +451,13 @@ def main():
             wait 3000
             shot 3.png
         """, controls=[(10.8, {"do": "scan"})])
+
+    def captcha():
+        out["captcha"] = Run("captcha", """
+            wait 6500
+            wait 16000
+            shot 1.png
+        """, controls=[(5.0, {"do": "captcha"})])
 
     def page():
         out["page"] = Run("page", """
@@ -846,7 +853,7 @@ def main():
                                                   "channels": [{"id": "5001", "type": 0, "name": "compiler", "position": 0, "permission_overwrites": [], "last_message_id": None}],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, quits, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain)]
+    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1028,6 +1035,14 @@ def main():
         qnotes = open(f"{q.home}/cache/bludcord/sign-in.txt").read() if os.path.exists(f"{q.home}/cache/bludcord/sign-in.txt") else ""
         check("left: says the browser window was closed", "browser window was closed before anyone signed in" in qnotes.lower(), qnotes)
         check("left: leaves no browser and no profile behind", not browsers("left") and not os.path.exists(f"{q.home}/cache/bludcord/sign-in"), browsers("left"))
+
+    if "captcha" in out and CHROME:
+        p = out["captcha"]
+        cnotes = open(f"{p.home}/cache/bludcord/sign-in.txt", encoding="utf-8").read() if os.path.exists(f"{p.home}/cache/bludcord/sign-in.txt") else ""
+        check("captcha: Discord's page opens by itself after the phone", len([l for l in p.lines if "page" in l]) == 2, [l for l in p.lines if "page" in l])
+        check("captcha: a dropped code is followed by another, and that signs in", [l["d"]["token"] for l in p.lines if l.get("gateway") == 2] == ["test-token"], cnotes)
+        check("captcha: writes down why, and no secret", "captcha" in cnotes and "no v\u00e1lido" in cnotes and "secret" not in cnotes and "test-token" not in cnotes, cnotes)
+        check("captcha: leaves no browser and no profile behind", not browsers("captcha") and not os.path.exists(f"{p.home}/cache/bludcord/sign-in"), browsers("captcha"))
 
     if "quits" in out and CHROME:
         p = out["quits"]

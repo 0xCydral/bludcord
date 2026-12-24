@@ -22,6 +22,8 @@ What people who use bludcord will notice, newest first.
 
 - With the browser: one that leaves at once, because it has an update waiting or because bludcord was started as an
   administrator, no longer ends it. It is started again, and then the next browser there is.
+- With the phone: when Discord wants a captcha, its page opens by itself, and when it drops the code after that, the page shows
+  a new one in the same window.
 
 **Calls**
 

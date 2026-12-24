@@ -30,6 +30,25 @@ test "a code is asked for once somebody looks, and anew when it ran out" {
     }
 }
 
+test "a captcha after the phone leads on to Discord's page" {
+    provide { Meter.Fixed } {
+        let a = App { focused: true }
+        let _ = a.door_turn()
+        a.hear(.Door(.Code("one")))
+        a.hear(.Door(.Seen("Ana")))
+        a.wishes.clear()
+        a.hear(.Door(.Page("a captcha")))
+        assert a.door is .Page(_) && !a.door_turn() && knocked(a).len() == 0
+        a.hear(.Door(.Said("another code")))
+        a.hear(.Door(.Token("one")))
+        assert a.signed && a.token == "one"
+        // Whoever went back meanwhile is not taken there.
+        let b = App {}
+        b.hear(.Door(.Page("a captcha")))
+        assert b.door is .Closed
+    }
+}
+
 test "the browser and a token put the code away first" {
     provide { Meter.Fixed } {
         let a = App {}
