@@ -799,11 +799,12 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
             for (i, sx, y, _, h) in k.view { if k.rows[i].label.starts_with(name) { return .Some((left + sx + 30.0, a.shelf_top() + y - a.slides[Pane.Shelf.ix()] + h * 0.5)) } }
         }
         .Emoji { .. } => return a.emoji_spot(name)
-        .None => for r in a.rows {
+        .Inbox => return a.inbox_spot(name)
+        .None => { if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
             let .Some(m) = a.row_message(r) else { continue }
             let .Some(k) = a.laid.get_view(m.id) else { continue }
             for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.main_x() + w.x + 5.0, a.lip() + a.log_top() + r.y + w.y + w.h * 0.5)) } }
-        }
+        } }
         _ => {}
     }
     .None

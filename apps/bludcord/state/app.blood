@@ -57,10 +57,10 @@ pub enum Rung { Guild { id: u64, inside: bool }, Folder { id: u64, open: bool } 
 
 /// The lists that scroll by themselves, each with its place.
 @derive(Copy, Eq, Show)
-pub enum Pane { Rail, Side, Side2, Forum, Emoji, Friends, Quick, Settings, Form, Shelf, Log }
+pub enum Pane { Rail, Side, Side2, Forum, Emoji, Friends, Quick, Settings, Form, Shelf, Log, Inbox }
 
-pub const PANES: u64 = 11
-pub fn Pane.ix(p: Pane) -> u64 { match p { .Rail => 0, .Side => 1, .Side2 => 2, .Forum => 3, .Emoji => 4, .Friends => 5, .Quick => 6, .Settings => 7, .Form => 8, .Shelf => 9, .Log => 10 } }
+pub const PANES: u64 = 12
+pub fn Pane.ix(p: Pane) -> u64 { match p { .Rail => 0, .Side => 1, .Side2 => 2, .Forum => 3, .Emoji => 4, .Friends => 5, .Quick => 6, .Settings => 7, .Form => 8, .Shelf => 9, .Log => 10, .Inbox => 11 } }
 
 @derive(Copy, Eq, Show)
 pub enum Aim { Compose, React { channel: u64, message: u64 } }
@@ -175,6 +175,8 @@ pub enum Over {
     Wide
     /// What to show the others in the call (`App.show`).
     Screens
+    /// Who called, and what is unread.
+    Inbox
 }
 
 pub enum Msg {
@@ -653,8 +655,8 @@ pub struct App {
     pub emoji_locks: Vec<Lock> = []
     /// Where each group starts, its name, and whether it is locked.
     pub emoji_heads: Vec<(u64, str, bool)> = []
-    pub slides: [f32; 11] = [0.0; 11]
-    pub slide_most: [f32; 11] = [0.0; 11]
+    pub slides: [f32; 12] = [0.0; 12]
+    pub slide_most: [f32; 12] = [0.0; 12]
     pub list: Vec<Line> = []
     pub tab: Tab = .Online
     pub friend_name: str = ""
@@ -679,6 +681,8 @@ pub struct App {
     pub left: LeftOff = LeftOff {}
     pub left_on: bool = false
     left_asking: bool = false
+    /// The first new message was in sight, or all was marked as read.
+    pub left_done: bool = false
     /// Messages that came while the list stood above the bottom, and the newest at the bottom then.
     pub came: u64 = 0
     away: u64 = 0
@@ -797,7 +801,7 @@ pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.si
 /// How wide the list of channels is.
 pub fn App.side_w(a: App) -> f32 { if a.office() { std.num.min(std.num.max(std.f32.floor(a.w * 0.26), SIDE_LEAST), 320.0) } else if a.w < 1_000.0 { SIDE_LEAST } else { SIDE } }
 /// Where the list beside the rail begins, and how much room it has.
-pub fn App.side_top(a: App) -> f32 { a.head() }
+pub fn App.side_top(a: App) -> f32 { a.head() + a.banner_h() }
 pub fn App.side_room(a: App) -> f32 { a.side_h() }
 
 /// How tall the bar over everything is.
@@ -847,6 +851,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
     if !a.office() { let n = if a.store.guilds.get_view(a.place) is .Some(g) { g.plans } else { 0 }; if n > 0 { let _ = a.list.insert(0, .Plans { count: n }) catch { _ => {} } } }
     a.arrange_log()
+    a.arrange_bars()
     a.arrange_chain()
     a.arrange_hits()
     // Until Discord hands out its list, and if it never does, the people known so far.
@@ -1141,11 +1146,12 @@ priv fn App.arrange_slides(mut a: App) {
     } else { a.limit(.Side2, right, a.h - a.lip() - a.head() - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
     a.limit(.Forum, a.posts.len().to_f32() * 84.0 + 40.0, a.forum_h())
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.h - a.head() - 132.0)
+    a.arrange_inbox()
     a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
     a.limit(.Emoji, emoji_height(a), a.emoji_room())
 }
 
-priv fn App.limit(mut a: App, p: Pane, all: f32, room: f32) {
+pub fn App.limit(mut a: App, p: Pane, all: f32, room: f32) {
     let i = p.ix()
     a.slide_most[i] = std.num.max(all - room, 0.0)
     a.slides[i] = std.num.min(a.slides[i], a.slide_most[i])

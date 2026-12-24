@@ -181,13 +181,13 @@ pub fn App.ack_bulk(mut a: App, targets: Vec<(u64, u64)>) {
 pub fn App.inbox_do(mut a: App, what: InboxDo) {
     if a.store.bot { a.store.inbox.on = false; return }
     match what {
-        .Open => { a.store.inbox.on = true; a.store.inbox.tab = 0; if !a.store.inbox.loaded { a.inbox_mentions(false) } }
-        .Mentions => { a.store.inbox.on = true; a.store.inbox.tab = 0; if !a.store.inbox.loaded { a.inbox_mentions(false) } }
-        .Unreads => { a.store.inbox.on = true; a.store.inbox.tab = 1; a.store.inbox.looking = 0 }
+        .Open => { a.over = .Inbox; a.under = false; a.slides[Pane.Inbox.ix()] = 0.0; a.store.inbox.on = true; a.store.inbox.tab = 0; if !a.store.inbox.loaded { a.inbox_mentions(false) } }
+        .Mentions => { a.over = .Inbox; a.slides[Pane.Inbox.ix()] = 0.0; a.store.inbox.on = true; a.store.inbox.tab = 0; if !a.store.inbox.loaded { a.inbox_mentions(false) } }
+        .Unreads => { a.over = .Inbox; a.slides[Pane.Inbox.ix()] = 0.0; a.store.inbox.on = true; a.store.inbox.tab = 1; a.store.inbox.looking = 0 }
         .More => a.inbox_mentions(true)
-        .Close => a.store.inbox.on = false
+        .Close => { a.store.inbox.on = false; if a.over is .Inbox { a.over = .None; a.wish(.FocusBox) } }
         .Dismiss(id) => a.dismiss_mention(id)
-        .Goto(id) => { let _ = a.goto_mention(id) }
+        .Goto(id) => { if a.over is .Inbox { a.over = .None }; a.store.inbox.on = false; let _ = a.goto_mention(id); a.wish(.FocusBox) }
         .Look(channel) => a.inbox_look(channel)
         .ReadOne(channel) => a.read_channels([channel])
         .ReadGuild(g) => {

@@ -62,9 +62,6 @@ priv fn App.corner_spot(a: App, n: u8, w: f32, h: f32) -> (f32, f32) {
     (if n % 2 == 1 { a.main_x() + 16.0 } else { a.main_x() + a.log_w - w - 18.0 }, if n >= 2 { std.num.max(foot - h, top) } else { top })
 }
 
-/// The room that a bar over the messages takes at their top.
-priv fn App.bar_room(a: App) -> f32 { let _ = a; 0.0 }
-
 pub fn App.arrange_corner(mut a: App) {
     // Whoever was in the call again, or in another one, sees it the next time.
     if a.in_call(a.open) || a.call.state is .Off { a.corner = Corner {} }

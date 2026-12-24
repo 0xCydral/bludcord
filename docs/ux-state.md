@@ -163,6 +163,11 @@ left off, uploads and favourites.
 - The thumb buttons and Alt+Left/Right send `Msg.Back`/`Msg.Forward` from everywhere: `draw` hears what nothing else took.
   Over an open panel `Back` closes that.
 
+- Bars: `App.new_bar()` is what the bar over new messages shows; `a.left_done` puts it away once the first of them was in sight or
+  all was marked as read. `App.foot_bar()` tells when the one at the foot stands (`pages/bars.blood`).
+- `Over.Inbox` shows `a.store.inbox`; `App.letters()` is its list, line by line (`over/inbox.blood`).
+- `App.banner_h()` is the room of the open server's banner, 0 in Teams, without one, or in a window lower than 620.
+
 ## Trying it by script
 
 `tools/end_to_end.py` uses `do …` script lines (`state/script.blood`) to reach what has no button

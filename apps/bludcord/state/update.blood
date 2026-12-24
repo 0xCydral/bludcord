@@ -655,6 +655,7 @@ pub fn App.close_top(mut a: App) {
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if a.lens.wide && !(a.over is .Wide) { a.over = .Wide; return }
     a.lens.wide = false
+    a.store.inbox.on = false
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
     if a.lens_back() { return }
     if a.hints.len() > 0 { if a.edit.hint() is .Some(h) { a.hint_off = "${h.1}" }; a.hints.clear(); return }

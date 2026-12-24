@@ -28,6 +28,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
             .Wide => draw_wide(a, s, mut v)
             .Screens => draw_screens(a, s, mut v)
             .Settings => draw_settings(a, s, mut v)
+            .Inbox => draw_inbox(a, s, mut v)
             .Ask { title, text, yes, then } => draw_ask(a, s, mut v, title, text, yes, then)
             .Form => draw_form(a, s, mut v)
             .Shelf => draw_shelf(a, s, mut v)

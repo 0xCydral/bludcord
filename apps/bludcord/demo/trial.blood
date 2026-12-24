@@ -150,6 +150,12 @@ pub fn Trial.seats(t: Trial) -> Event {
 
 /// Answers in the demo's place where it would be too kind.
 pub fn Trial.answer(t: Trial, j: Job, now: i64, zone: i64) -> Option<Vec<News>> {
+    if t is .Tide { match j.tag {
+        .Mentions { before } => return .Some([.Reply(.Mentions { before, messages: tide_calls(now, zone) })])
+        .Preview { channel } => return .Some([.Reply(.Preview { channel, messages: tide_peek(channel, now) })])
+        .DismissMention { id } => return .Some([.Reply(.MentionGone { id })])
+        _ => {}
+    } }
     let .Page { channel, page, asked } = j.tag else { return .None }
     if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if channel == ENGINE && page is .Latest { tide_talk(now, zone) } else { [] } })]) }
     if t is .Empty { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }

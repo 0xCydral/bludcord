@@ -62,6 +62,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .Fold)
     v.key(.Char { ch: 'm' }, ui.Mods { cmd: true, shift: true }, .InCall(.Mic))
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .InCall(.Ears))
+    v.key(.Char { ch: 'i' }, ui.Mods { cmd: true }, .Inbox(if a.over is .Inbox { .Close } else { .Open }))
     v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
     v.key(.Char { ch: '/' }, ui.Mods { cmd: true }, .Page(.Keys))
     v.key(.Char { ch: '/' }, ui.Mods { cmd: true, shift: true }, .Page(.Keys))
@@ -321,6 +322,7 @@ priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
     v.on_input({ move ev => wheel(.Side, move ev) })
     v.end(move hold)
     if s.office { office_side_head(a, s, mut v); return }
+    draw_banner(a, s, mut v)
     let w = a.side_w() - 1.0
     let high = a.head()
     let shown = cut(mut v, s.head(name), 22.0, FACE_TALL, w - 58.0)
@@ -583,16 +585,21 @@ priv fn draw_main(a: App, s: Skin, mut v: ui.View<Msg>) {
     put(mut v, "main", 0, a.main_x(), lip, w, h, ui.Style { bg: .Some(s.ground), clip_children: true }) { mut v =>
         if s.office { plate(mut v, 0.0, 0.0, 1.0, h, 0.0, s.line) }
         if !a.store.ready { draw_wait(a, s, mut v, w, h); return }
-        if a.open == 0 { if a.place == 0 { draw_friends(a, s, mut v, w, h) } else { nothing(a, s, mut v, w, h, "No channel here that you may read", "") }; return }
-        draw_head(a, s, mut v, w)
-        if a.is_forum() { draw_forum(a, s, mut v, w, h); return }
-        draw_stage(a, s, mut v)
-        if !(a.stage_big && a.stage_h > 0.0 && a.in_call(a.open)) {
-            draw_log(a, s, mut v)
-            draw_compose(a, s, mut v, h)
-        }
-        draw_panel(a, s, mut v, w, h)
+        draw_page(a, s, mut v, w, h)
+        if !s.office { draw_inbox_knob(a, s, mut v, w - 50.0, 6.0) }
     }
+}
+
+priv fn draw_page(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    if a.open == 0 { if a.place == 0 { draw_friends(a, s, mut v, w, h) } else { nothing(a, s, mut v, w, h, "No channel here that you may read", "") }; return }
+    draw_head(a, s, mut v, w)
+    if a.is_forum() { draw_forum(a, s, mut v, w, h); return }
+    draw_stage(a, s, mut v)
+    if !(a.stage_big && a.stage_h > 0.0 && a.in_call(a.open)) {
+        draw_log(a, s, mut v)
+        draw_compose(a, s, mut v, h)
+    }
+    draw_panel(a, s, mut v, w, h)
 }
 
 /// The face and a line, where there is nothing else.
@@ -628,7 +635,7 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         x = 52.0
     } else { fold_knob(a, s, mut v, channel_icon(a, a.open)) }
     // From the right: the way to search, then what can be opened beside the messages.
-    let right = w - 16.0
+    let right = w - if a.store.bot { 16.0 } else { 56.0 }
     let finds = !a.store.bot && !a.is_forum()
     if finds && w > 900.0 {
         let k: f32 = 240.0

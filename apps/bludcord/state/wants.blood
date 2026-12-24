@@ -79,6 +79,15 @@ priv fn gather(a: App, mut n: Needs) {
         if y > -60.0 && y < a.h { match k { .Guild { id, .. } => n.server(a, id), .Folder { id, .. } => for f in a.store.folders { if f.id == id { for i in 0..std.num.min(f.guilds.len(), 4) { n.server(a, f.guilds[i]) } } } } }
         y += a.rung()
     }
+    if a.over is .Inbox {
+        for l in a.letters() { match l {
+            .Call(i) => { let m = a.store.inbox.mentions[i].clone(); if avatar_pic(m.author, AVATAR, n.g) is .Some(p) { n.pics.push(p.clone()) }; n.text(m.text); n.text(a.store.title(m.channel)) }
+            .Guild(id) => { n.server(a, id); n.text(a.store.guild_name(id)) }
+            .Room(id) => n.text(a.store.title(id))
+            .Said { channel, n: k } => { let ms = a.inbox_preview(channel); if k < ms.len() { n.text(ms[k].text) } }
+            _ => {}
+        } }
+    }
     // Beside the rail: conversations or channels.
     y = -a.slides[Pane.Side.ix()]
     if a.place == 0 {
@@ -86,6 +95,7 @@ priv fn gather(a: App, mut n: Needs) {
         for id in a.store.talks() { if y > 0.0 - a.talk_h() && y < a.h { n.channel(a, id) }; y += a.talk_h() }
     } else {
         n.text(a.store.guild_name(a.place))
+        if a.banner_pic() is .Some(p) { n.pics.push(p) }
         for l in a.list {
             if y > -40.0 && y < a.h { match l { .Item { id, .. } => n.text(a.store.title(id)), .Group { id, .. } => n.text(a.store.title(id)), .Voice { user } => n.user(a, user), .Plans { .. } => {} } }
             y += a.line_h(l)

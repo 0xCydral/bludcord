@@ -45,7 +45,7 @@ const MOST_FILMS: u64 = 25
 /// Where the messages begin.
 pub fn App.log_top(a: App) -> f32 { a.head() + a.stage_h }
 /// How much room the list of channels has.
-pub fn App.side_h(a: App) -> f32 { a.h - a.head() - if a.office() { if a.call.state is .Off { 0.0 } else { CARD + 6.0 } } else { ME_H + if a.call.state is .Off { 0.0 } else { VOICE_H } } }
+pub fn App.side_h(a: App) -> f32 { a.h - a.side_top() - if a.office() { if a.call.state is .Off { 0.0 } else { CARD + 6.0 } } else { ME_H + if a.call.state is .Off { 0.0 } else { VOICE_H } } }
 
 /// How `n` pictures of 16 to 9 fill a room best: how many beside each other, and how large.
 pub fn best_grid(n: u64, w: f32, h: f32) -> (u64, f32, f32) {

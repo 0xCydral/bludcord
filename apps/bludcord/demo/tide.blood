@@ -46,7 +46,7 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
             if what == "" { continue }
             n += 1
             let id = if what == "engine room" { ENGINE } else { n }
-            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..room(id, TIDE, kind, what, i.to_i64(), parent) })
+            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, slow: if what == "recipes" { 30 } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..room(id, TIDE, kind, what, i.to_i64(), parent) })
             if state > 0 { reads.push((id, Read { last: 1, pings: if state == 3 { 2 } else { 0 } })) }
             if what == "maps" { rooms.push(Channel { count: 7, ..room(8_300_090, TIDE, .Thread, "north is wrong", 0, id) }) }
         }
@@ -62,7 +62,7 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
     }
     let voice = Voice { user: 0, guild: TIDE, channel: ENGINE }
     let shore = Arrival {
-        guild: Guild { id: TIDE, name: "low tide", icon: "tide-26", owner: 1, plans: 1, members: 31, roles: [
+        guild: Guild { id: TIDE, name: "low tide", icon: "tide-26", banner: "tide-shore", owner: 1, plans: 1, members: 31, roles: [
             Role { id: TIDE, name: "@everyone", perms: everyone }, Role { id: 601, name: "Keepers", color: 0xE2B75C, position: 9, hoist: true }
             Role { id: 602, name: "Crew", position: 6, hoist: true }, Role { id: 603, name: "Watch", color: 0x7FBDB5, position: 5 }
         ] }
@@ -118,6 +118,24 @@ pub fn tide_talk(now: i64, zone: i64) -> Vec<Message> {
     [first, answer, code, link, move last]
 }
 
+/// Who called the user of late, newest first.
+pub fn tide_calls(now: i64, zone: i64) -> Vec<Message> {
+    let shots: u64 = 8_300_103
+    let said = [("Sable", "@You the one with the fog is going on the wall. Do you still have it without the frame counter?", 26i64), ("Maren", "@You you left your lamp at the pier again, I put it into the engine room.", 190i64)]
+    let out: Vec<Message> = [tide_talk(now, zone)[3].clone()]
+    for (who, text, ago) in said { for u in tide_people() { if u.global == who { let at = now - ago * 60_000; out.push(Message { id: id_at(at), channel: shots, guild: TIDE, author: u.clone(), text: text.clone(), at }) } } }
+    out
+}
+
+/// The last words of a channel, for whoever only peeks.
+pub fn tide_peek(channel: u64, now: i64) -> Vec<Message> {
+    let out: Vec<Message> = []
+    for (who, text, ago) in [("Edda", "the bridge texture is back where it was", 34i64), ("Bruno", "it was never gone, you were under the bridge", 33i64), ("Edda", "that explains the fish", 31i64)] {
+        for u in tide_people() { if u.global == who { let at = now - ago * 60_000; out.push(Message { id: id_at(at), channel, guild: TIDE, author: u.clone(), text: text.clone(), at }) } }
+    }
+    out
+}
+
 /// How loud the one who speaks is: words with pauses between them.
 pub fn tide_voice(secs: f32) -> f32 {
     let words = std.num.max(std.f32.sin(secs * 2.1) + 0.45 * std.f32.sin(secs * 5.3 + 1.0), 0.0) / 1.45
@@ -149,6 +167,7 @@ pub fn tide_said_back(text: str) -> Vec<Event> {
 
 /// One of its pictures by its address; `.None` where the folder is missing or it is another address.
 pub fn tide_picture(url: str, w: u32, h: u32) -> Option<Film> needs { desk.Native, std.sys.Fs } {
+    if url.contains("/banners/") && url.contains("/tide-shore") { return tide_picture("demo:tide/dawn", w, h) }
     let face = url.find("/tide-") ?? url.len()
     let sheet = face < url.len()
     if !sheet && !url.starts_with("demo:tide/") { return .None }

@@ -6,7 +6,7 @@ pub enum Icon {
     Hash, Speaker, Thread, Forum, News, Stage, Lock, Chat, People, Friends, Pin, Search, Bell, BellOff
     Reply, Edit, Trash, Smile, Copy, Link, Plus, Cross, Send, Clip, Gif, Down, Right, Up, Left, Check
     Gear, Moon, Dot, Crown, Play, File, Download, Dots, Join, Leave, Star, Eye, Warn, Phone, Door, Mic, MicOff, DeafOff, Live
-    Shield, Sticker, Clock, Home, Folder, Bot, Camera, CameraOff, Screen, Stop, Pause, Poll, Ear, HangUp, Call, Slash, Forward, Expand, Wave, Compass, Signal, Out, Note, Date, Keys, Info, Quiet
+    Shield, Sticker, Clock, Home, Folder, Bot, Camera, CameraOff, Screen, Stop, Pause, Poll, Ear, HangUp, Call, Slash, Forward, Expand, Wave, Compass, Signal, Out, Note, Date, Keys, Info, Quiet, Inbox
 }
 
 /// M moves, L draws a line, Q and C curves, A an arc (centre, radius, from and to in degrees),
@@ -14,6 +14,7 @@ pub enum Icon {
 priv fn path_of(i: Icon) -> str {
     match i {
         .Keys => "M 2.5 6.5 L 21.5 6.5 L 21.5 17.5 L 2.5 17.5 L 2.5 6.5 D 6.5 10 1 D 10.2 10 1 D 13.8 10 1 D 17.5 10 1 M 7.5 14 L 16.5 14"
+        .Inbox => "M 3.6 13.4 L 3.6 19 L 20.4 19 L 20.4 13.4 L 17 5 L 7 5 L 3.6 13.4 L 8.6 13.4 L 10 15.8 L 14 15.8 L 15.4 13.4 L 20.4 13.4"
         .Info => "O 12 12 8.5 M 12 11 L 12 16.4 D 12 7.9 1.2"
         .Quiet => "M 3.6 9.6 L 3.6 14.4 L 7.2 14.4 L 12 18.6 L 12 5.4 L 7.2 9.6 L 3.6 9.6 M 15.6 9.6 L 20.4 14.4 M 20.4 9.6 L 15.6 14.4"
         .Hash => "M 9 3.6 L 7.2 20.4 M 16.8 3.6 L 15 20.4 M 4.2 9 L 21 9 M 3 15 L 19.8 15"

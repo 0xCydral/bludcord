@@ -20,6 +20,16 @@ What people who use bludcord will notice, newest first.
 - Night, Moon and Dawn have the new layout and keep their colours. Teams is as it was.
 - Nothing is drawn while nobody can see the window: put away, or behind a game. An idle window draws nothing either.
 
+**Reading**
+
+- A bar over the messages says how many are new and since when. A click goes to the first of them; at its end you mark them as read.
+  Farther up, a bar at the foot says what came meanwhile and leads back.
+- The inbox at the top right (Ctrl+I) has who mentioned you and what is unread in all servers, with a look at the last words of a
+  channel. Mark one channel, one server or everything as read.
+- Back and forward work everywhere, with the buttons at the thumb or Alt+Left and Alt+Right.
+- Slow mode counts down under the box for writing.
+- A server's banner stands above its channels again, where the window is high enough.
+
 **Settings**
 
 - They have pages now: Look, Habits, Notifications, Voice and video, Keys, About. What you change holds at once.

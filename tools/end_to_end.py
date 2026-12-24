@@ -892,15 +892,25 @@ def main():
             wait 1000
             key ctrl+i
             wait 900
-            do inbox unreads
+            pick Unread
             wait 200
             do inbox look 2001
             wait 700
-            do inbox goto 0
+            pick Mentions
+            wait 200
+            pick Mention 0
             wait 600
-            do inbox readall
-            wait 600
-            do inbox dismiss 0
+            key ctrl+i
+            wait 300
+            pick Unread
+            wait 200
+            shot inbox-unread.png
+            pick Mark all as read
+            wait 500
+            pick Mentions
+            wait 200
+            shot inbox-mentions.png
+            pick Put away 0
             wait 600
         """, token="test-token", controls=[(3.0, {"say": "elsewhere <@1000001>", "in": "2002", "with": {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me"}]}}), (2.0, {"say": "first <@1000001>", "with": {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me"}]}}),
                                            (4.1, {"say": "second <@1000001>", "with": {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me"}]}})])
@@ -911,7 +921,8 @@ def main():
             wait 1600
             click 40 105
             wait 1600
-            do left jump
+            shot unread-bar.png
+            pick Jump to new
             wait 1200
             key esc
             wait 900

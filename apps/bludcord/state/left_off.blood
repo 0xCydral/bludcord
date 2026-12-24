@@ -45,6 +45,7 @@ pub fn App.left_off_title(a: App) -> str {
 pub fn App.begin_left_off(mut a: App, channel: u64) {
     a.left = LeftOff {}
     a.left_on = false
+    a.left_done = false
     a.left_asking = false
     a.came = 0
     a.away = 0
@@ -162,6 +163,7 @@ pub fn App.mark_here_read(mut a: App) {
     if a.open == 0 { return }
     let last = if a.store.channels.get_view(a.open) is .Some(c) { c.last } else { 0 }
     a.left_on = false
+    a.left_done = true
     if last == 0 { return }
     if a.store.mark_read(a.open) { a.ack(a.open, last) }
 }

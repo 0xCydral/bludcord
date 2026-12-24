@@ -39,19 +39,8 @@ pub fn draw_log(a: App, s: Skin, mut v: ui.View<Msg>) {
         }
         if a.hover != 0 && a.grab is .None { draw_bar(a, s, mut v) }
         if a.on_react.message != 0 && a.grab is .None { draw_reactors(a, s, mut v) }
-        if !a.at_bottom() || !(l.tail || a.cold) {
-            let news = a.store.unread(a.open)
-            let label = if news { "New messages" } else { "Jump to the newest" }
-            let w = width_of(mut v, label, 14.0, ui.FACE_SEMIBOLD) + 50.0
-            let wet = news && !s.office
-            tap(mut v, "down", 0, a.log_w - w - 22.0, a.log_h - 48.0, w, 36.0, if wet { ui.Style {} } else { ui.Style { bg: .Some(if news { s.iris } else { s.raise }), hover_bg: .Some(mix(if news { s.iris } else { s.raise }, s.text, 0.15)), radius: 12.0, shadow_blur: 20.0, shadow_dy: 5.0, shadow_alpha: 0.45 } }, .Bottom) { mut v =>
-                if wet { pool(mut v, a, s, 0.0, 0.0, w, 36.0) }
-                let c = if wet { s.on_wet } else if news { s.back } else { s.text }
-                icon(mut v, "i", 0, .Down, 11.0, 9.0, 18.0, c)
-                say(mut v, label, 35.0, 0.0, w - 34.0, 36.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: c })
-            }
-        }
         slider(a, s, mut v, .Log, a.log_w, 4.0, a.log_h - 8.0)
+        draw_bars(a, s, mut v)
     }
     v.on_input({ move ev => log_reply(a, move ev) })
     v.end(move hold)
@@ -411,9 +400,9 @@ priv fn draw_typists(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     let who = a.store.typists(a.open, a.now)
     let y = h - FOOT - if s.office { 5.0 } else { 0.0 }
     let left = a.box_x() + if s.office { a.box_in() } else { 0.0 }
+    draw_slow(a, s, mut v, y)
     if who.len() == 0 {
         if a.link is .Down(_) { say(mut v, "Not connected, trying again…", left, y, 320.0, FOOT, Pen { size: 13.0, color: s.gold }) }
-        else if a.store.channels.get_view(a.open) is .Some(c) { if c.slow > 0 { say(mut v, "Slow mode: one message every ${span_of(c.slow)}", left, y, 360.0, FOOT, Pen { size: 13.0, color: s.faint }) } }
         return
     }
     let g = a.guild()

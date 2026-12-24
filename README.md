@@ -138,6 +138,7 @@ else speaks meanwhile. The bell says whether they are pinged. Escape closes the 
 | Ctrl+G, Ctrl+S, Ctrl+E | GIFs, stickers, emoji; what you looked for in one goes along to the next |
 | Shift+click | in there: take one and keep it open for more; Enter then sends |
 | Alt+Left, Alt+Right | back and forward, as the two buttons at the thumb of a mouse do |
+| Ctrl+I | the inbox: mentions and what is unread; in the box, with something marked, italic |
 | Ctrl+/ | all of these, in the settings |
 | Ctrl+L | put the list of channels away, or back |
 | Alt+Up, Alt+Down | next channel; with Shift, the next unread one |
