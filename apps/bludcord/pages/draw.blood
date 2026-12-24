@@ -253,7 +253,7 @@ priv fn server(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, id: u64, na
     tap_in(mut v, "server", n, 13.0, y, ICO, ICO, ui.Style { radius: 14.0, shadow_blur: 6.0, shadow_dy: 4.0, shadow_alpha: 0.7, bg: .Some(if art == "" { mix(s.ground, s.person(id), if s.dark { 0.58 } else { 0.3 }) } else { s.raise }), opacity: if up { 1.0 } else { 0.4 } }, .Guild { id }, { move ev => menu_reply(a, .Rail, .Guild(id), move ev) }) { mut v =>
         let shown = if art != "" { picture(mut v, a, "art", 0, server_pic(a, id, art), 0.0, 0.0, ICO, ICO, 14.0) } else { false }
         if !shown { say(mut v, initials(name), 0.0, 0.0, ICO, ICO, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.hi, mid: true }) }
-        glass(mut v, s, ICO, ICO, 14.0, 0.30, 0.08)
+        glint(mut v, s, ICO, ICO, 14.0)
     }
     if pings > 0 { rail_badge(a, s, mut v, n, y, pings) }
     over
@@ -269,7 +269,7 @@ priv fn folder(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, f: Folder, 
     let tint = if f.color != 0 { hue(f.color) } else { s.dim }
     if !open { pip(s, mut v, n, y, here, over, news) } else { plate(mut v, 8.0, y - 5.0, 56.0, 56.0, 0.0, s.fade(s.text, 0.10)) }
     tap_in(mut v, "folder", n, 13.0, y, ICO, ICO, ui.Style { radius: 14.0, shadow_blur: 5.0, shadow_dy: 3.0, shadow_alpha: 0.6, bg: .Some(mix(s.card, tint, if over { 0.30 } else { 0.18 })) }, .Folder { id: f.id }, { move ev => menu_reply(a, .Rail, .Folder(f.id), move ev) }) { mut v =>
-        glass(mut v, s, ICO, ICO, 14.0, 0.18, 0.05)
+        glint(mut v, s, ICO, ICO, 14.0)
         if open { icon(mut v, "i", 0, .Folder, 12.0, 12.0, 22.0, mix(tint, s.hi, 0.35)); return }
         for i in 0..std.num.min(f.guilds.len(), 4) {
             let x = 6.0 + (i % 2).to_f32() * 18.0

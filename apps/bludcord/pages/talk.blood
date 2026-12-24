@@ -167,7 +167,7 @@ pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale:
             }
         }
         if p.what is .Pic(_) {
-            if p.w > 90.0 && p.radius > 0.0 && !p.flush { put(mut v, "glass", i, p.x, p.y, p.w, p.h, ui.Style { blocks_input: false }) { mut v => glass(mut v, s, p.w, p.h, p.radius, 0.12, 0.09) } }
+            if p.w > 90.0 && p.radius > 0.0 && !p.flush { put(mut v, "glass", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, border_w: s.hair, border: .Some(fade(hue(0xffffff), if s.office { 0.0 } else { light(0.11).a })), blocks_input: false }) { mut _ => } }
             let film = a.film_of(p)
             if film != "" { draw_clip(a, mut v, i, film, false, p.film != "", p.x, p.y, p.w, p.h, p.radius) }
         }
