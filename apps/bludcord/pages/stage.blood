@@ -285,10 +285,11 @@ priv fn App.hushed_by(a: App, user: u64, here: bool) -> Option<Icon> {
     if if me { a.prefs.ears.muted } else { k.muted } { .Some(.MicOff) } else { .None }
 }
 
-priv fn App.called(a: App, t: Tile) -> str {
+priv fn App.called(a: App, mut v: ui.View<Msg>, t: Tile, size: f32, face: u8, room: f32) -> str {
     let me = t.user == a.store.me.id
     let name = if me { "You" } else { a.store.name_in(a.guild(), t.user) }
-    if t.what is .Screen { if me { "Your screen" } else { "$name’s screen" } } else { name }
+    if t.what is .Screen && me { if a.show.live is .Some(k) { return sight_line(mut v, "You show ", k, size, face, room) } }
+    cut(mut v, if t.what is .Screen { if me { "Your screen" } else { "$name’s screen" } } else { name }, size, face, room)
 }
 
 priv fn App.speaks(a: App, t: Tile, here: bool) -> bool { here && !(t.what is .Screen) && a.call.talking.contains(t.user) }
@@ -326,7 +327,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
         let size: f32 = if tight { 13.0 } else { 14.0 }
         let left = SEAT_H + if tight { 7.0 } else { 10.0 }
         let who = a.store.name_in(a.guild(), t.user)
-        let name = cut(mut v, if screen && here && !me { if tight { "Watch $who" } else { who } } else { a.called(t) }, size, ui.FACE_MEDIUM, right - left)
+        let name = if screen && here && !me { cut(mut v, if tight { "Watch $who" } else { who }, size, ui.FACE_MEDIUM, right - left) } else { a.called(mut v, t, size, ui.FACE_MEDIUM, right - left) }
         tell_line(mut v, a, name, left, 0.0, right - left + 4.0, SEAT_H, Pen { size, face: ui.FACE_MEDIUM, color: if wet { s.on_wet } else { s.text } })
     }
 }
@@ -359,7 +360,7 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, tal
         if t.h > 150.0 { icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 66.0, 30.0, fade(bone, 0.8)) }
         if t.h > 150.0 { let line = cut(mut v, if me { "You are showing your screen" } else if on { "One moment" } else { "Shows their screen" }, 14.0, 0, t.w - 24.0); say(mut v, line, 0.0, mid - 30.0, t.w, 22.0, Pen { size: 14.0, color: bone, mid: true }) }
         let label = if me { "Stop showing" } else if on { "Fetching…" } else { "Watch" }
-        if here { word_button(mut v, a, s, "watch", 0, label, t.w * 0.5 - 60.0, if t.h > 150.0 { mid + 2.0 } else { (t.h - foot - 32.0) * 0.5 + 4.0 }, 120.0, if t.h > 150.0 { 36.0 } else { 32.0 }, if me { s.love } else if on { s.raise } else { s.iris }, if on && !me { s.text } else { s.back }, .InCall(if me { .Screen } else if on { .Unwatch(t.user) } else { .Watch(t.user) })) }
+        if here { word_button(mut v, a, s, "watch", 0, label, t.w * 0.5 - 60.0, if t.h > 150.0 { mid + 2.0 } else { (t.h - foot - 32.0) * 0.5 + 4.0 }, 120.0, if t.h > 150.0 { 36.0 } else { 32.0 }, if me { s.love } else if on { s.raise } else { s.iris }, if on && !me { s.text } else { s.back }, if me { .Showing(.Stop) } else { .InCall(if on { .Unwatch(t.user) } else { .Watch(t.user) }) }) }
     } else if !screen && !shown {
         let k = face_size(t.w, t.h)
         large_face(mut v, a, s, u, std.f32.floor((t.w - k) * 0.5), std.f32.floor((t.h - k) * 0.5 - foot * 0.25), k, face_step(t.w, t.h))
@@ -372,7 +373,7 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, tal
     let sign = if screen { Option<Icon>.None } else { a.hushed_by(t.user, here) }
     let signs: f32 = if sign is .Some(_) { size + 9.0 } else { 0.0 }
     let left: f32 = if large { 16.0 } else { 10.0 }
-    let text = cut(mut v, a.called(t), size, ui.FACE_SEMIBOLD, t.w - left * 2.0 - signs)
+    let text = a.called(mut v, t, size, ui.FACE_SEMIBOLD, t.w - left * 2.0 - signs)
     // Over what moves nobody knows how bright it is.
     if shown && deep < foot { plate(mut v, 0.0, t.h - foot, left * 2.0 + signs + width_of(mut v, text, size, ui.FACE_SEMIBOLD), foot, 0.0, fade(hue(0x080606), 0.93)) }
     if sign is .Some(k) { icon(mut v, "m", 0, k, left, t.h - foot * 0.5 - size * 0.5 - 1.0, size + 2.0, ink) }
@@ -382,7 +383,7 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, tal
         lens_note(mut v, a, t.user, screen, t.w, t.h)
         let x = t.w - 40.0
         if screen {
-            tap(mut v, "shut", 0, x, 6.0, 34.0, 34.0, film_button(), .InCall(if me { .Screen } else { .Unwatch(t.user) })) { mut v => icon(mut v, "i", 0, .Cross, 8.0, 8.0, 18.0, bone) }
+            tap(mut v, "shut", 0, x, 6.0, 34.0, 34.0, film_button(), if me { .Showing(.Stop) } else { .InCall(.Unwatch(t.user)) }) { mut v => icon(mut v, "i", 0, .Cross, 8.0, 8.0, 18.0, bone) }
             if on(mut v, "shut", 0) { tip(mut v, s, if me { "Stop showing" } else { "Stop watching" }, std.num.max(t.w - 60.0, 60.0), 46.0) }
             x -= 38.0
         }
@@ -425,7 +426,7 @@ priv fn draw_buttons(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
         (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, if e.muted { "Speak  $CTRL Shift M" } else { "Mute  $CTRL Shift M" }, .Mic)
         (if e.deaf { .DeafOff } else { .Ear }, e.deaf, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, .Ears)
         (if a.call.camera { .Camera } else { .CameraOff }, false, if a.call.camera { "Camera off" } else { "Camera on" }, .Camera)
-        (.Screen, false, if showing { "Stop showing" } else { "Show the screen" }, .Screen)
+        (.Screen, false, if showing { "Stop, or show something else" } else { "Share your screen" }, .Screen)
         (.Expand, false, if a.stage_big { "With the messages" } else { "The whole page" }, .Big)
     ]
     if stage { all.push((.Stage, false, if !k.barred { "Back to listening" } else if a.store.can(a.open, MUTE_OTHERS) { "Take the word" } else if k.asks != 0 { "Never mind" } else { "Ask for the word" }, .Hand)) }

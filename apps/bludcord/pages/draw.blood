@@ -66,6 +66,13 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
             v.key(.Enter, ui.Mods {}, if a.shelf.most > 0 && a.shelf.query == "" && a.shelf.picked.len() > 0 { .TakeShelf } else { .ShelfGo })
         }
         .Wide => lens_keys(mut v)
+        .Screens => {
+            v.key(.Left, ui.Mods {}, .Showing(.Move { dx: -1, dy: 0 }))
+            v.key(.Right, ui.Mods {}, .Showing(.Move { dx: 1, dy: 0 }))
+            v.key(.Up, ui.Mods {}, .Showing(.Move { dx: 0, dy: -1 }))
+            v.key(.Down, ui.Mods {}, .Showing(.Move { dx: 0, dy: 1 }))
+            v.key(.Enter, ui.Mods {}, .Showing(.Go))
+        }
         .Film => {
             v.key(.Space, ui.Mods {}, .Film(.Toggle))
             v.key(.Left, ui.Mods {}, .Film(.Step(-5.0)))

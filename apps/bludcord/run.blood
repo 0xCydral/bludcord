@@ -147,6 +147,7 @@ priv fn App.beat(a: App) -> i64 {
     if lively && a.focused { return FRAME * 2 }
     if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
     if a.ooze.moving && a.focused { return FRAME * a.ooze.pace() }
+    if a.show_waits() { return 500_000_000 }
     if a.lens_beat() is .Some(ns) { return std.num.min(ns, 500_000_000) }
     if a.react_due != 0 { return 60_000_000 }
     if (a.box_on || a.chain.desk.on) && a.focused && a.caret_blinks() { return 265_000_000 }
@@ -417,7 +418,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
         for w in std.mem.replace(mut a.wishes, []) {
             fresh = true
             match w {
-                .Say(text) => if demo { for e in move demo_said(text, a.store.me.id) { let _ = k.news.try_send(.Event(move e)) }; let _ = desk.Native.wake() } else { let _ = k.orders.try_send(.Say(text.clone())) }
+                .Say(text) => if demo { for e in move trial.said(text, a.store.me.id) ?? demo_said(text, a.store.me.id) { let _ = k.news.try_send(.Event(move e)) }; let _ = desk.Native.wake() } else { let _ = k.orders.try_send(.Say(text.clone())) }
                 .Ask(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now) } else { let _ = k.jobs.try_send(j.clone()) }
                 .Mail(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now) } else { let _ = k.mail.try_send(j.clone()) }
                 .Want(p) => { let _ = k.asks.try_send(p.clone()) }
@@ -451,7 +452,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 .FocusBox => a.wants_box = true
                 .FocusField => a.wants_field = 4
                 .Title(text) => { let _ = r.with_window(FAR) { mut win => let _ = win.set_title(text) } }
-                .Av(line) => if demo { for n in demo_av(line, a.store.me.id) { let _ = k.news.try_send(.Av(n.clone())) }; let _ = desk.Native.wake() } else {
+                .Av(line) => if demo { for n in trial.av(line) ?? demo_av(line, a.store.me.id) { let _ = k.news.try_send(.Av(n.clone())) }; let _ = desk.Native.wake() } else {
                     if av is .None {
                         av = desk.Child.start([helper.clone()], .Input)
                         if av is .Some(c) { let _ = k.av.try_send(c) } else { let _ = k.news.try_send(.Av(.Gone)); let _ = desk.Native.wake() }

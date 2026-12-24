@@ -1,0 +1,243 @@
+/// Going live: what is told to whom, and when; and how the pictures stand.
+namespace bludcord
+
+const SELF: u64 = 50
+
+/// In a call of a private chat, where anybody may show something.
+priv fn in_a_call() -> App {
+    let a = App { w: 1240.0, h: 800.0, scale: 1.0, now: 1_000_000, open: 300, signed: true, demo: true, helper: .Up, call: Call { state: .Up, channel: 300 } }
+    a.store.me = User { id: SELF, name: "me" }
+    a.store.nitro = 2
+    a.store.channels.insert(300, Channel { id: 300, kind: .Dm, people: [51] })
+    a
+}
+
+priv fn orders(a: App, what: str) -> u64 { let n: u64 = 0; for w in a.wishes { if w is .Av(line) { if line.contains(what) { n += 1 } } }; n }
+priv fn sayings(a: App, what: str) -> u64 { let n: u64 = 0; for w in a.wishes { if w is .Say(line) { if line.contains(what) { n += 1 } } }; n }
+
+priv fn stream_stands(mut a: App) {
+    a.call_news(.Stream { key: "call:300:$SELF", server: 900, channel: 300, viewers: [] })
+    a.call_news(.StreamAt { key: "call:300:$SELF", endpoint: "s.example", token: "t" })
+    let _ = a.heard_av(.Call { id: "s$SELF", state: "up", secure: true, why: "", code: 0 })
+}
+
+test "Discord hears nothing before the person goes live" {
+    let a = in_a_call()
+    a.call_do(.Screen)
+    assert a.over is .Screens && orders(a, "\"screens\",\"on\":true") == 1 && sayings(a, "\"op\":18") == 0
+    // Without a choice there is nothing to go live with.
+    a.sights_came(false, demo_sights(.None))
+    a.show_do(.Go)
+    assert !a.can_go() && sayings(a, "\"op\":18") == 0 && a.shares.len() == 0
+    a.show_do(.Take("w:101"))
+    a.show_do(.Go)
+    assert sayings(a, "\"op\":18") == 1 && orders(a, "\"do\":\"screen\"") == 0
+    stream_stands(mut a)
+    assert orders(a, "\"source\":\"w:101\",\"w\":1920,\"h\":1080,\"fps\":30,\"sound\":true") == 1 && a.over is .Screens
+    assert a.heard_av(.Sharing { id: "s$SELF", what: "screen", is: true, why: "" })
+    assert a.over is .None && a.toasts.len() == 0
+    a.arrange_screens()
+    assert orders(a, "\"screens\",\"on\":false") == 1 && !a.show.on
+    let .Some(k) = a.show.live else { assert false; return }
+    assert k.id == "w:101" && k.called() == "Firefox"
+}
+
+test "closing the panel before that leaves no trace" {
+    let a = in_a_call()
+    a.call_do(.Screen)
+    a.sights_came(false, demo_sights(.None))
+    a.show_do(.Take("m:1"))
+    a.over = .None
+    a.arrange_screens()
+    assert a.wishes.all { w => !(w is .Say(_)) } && a.shares.len() == 0 && !a.show.on
+    // On its way it is taken back.
+    a.call_do(.Screen)
+    a.sights_came(false, demo_sights(.None))
+    a.show_do(.Take("m:1"))
+    a.show_do(.Go)
+    a.over = .None
+    a.arrange_screens()
+    assert sayings(a, "\"op\":19") == 1 && a.shares.len() == 0
+}
+
+test "what goes wrong is said on the panel, and nothing empty stays on air" {
+    for way in 0u64..4 {
+        let a = in_a_call()
+        a.call_do(.Screen)
+        a.sights_came(false, demo_sights(.None))
+        a.show_do(.Take("w:100"))
+        a.show_do(.Go)
+        match way {
+            0 => a.call_news(.StreamGone { key: "call:300:$SELF", why: "stream_full" })
+            1 => { a.now += 10_001; a.show_turn() }
+            2 => { stream_stands(mut a); let _ = a.heard_av(.Sharing { id: "s$SELF", what: "screen", is: false, why: "That window is not there any more." }) }
+            _ => { stream_stands(mut a); a.now += 10_001; a.show_turn() }
+        }
+        assert a.over is .Screens && a.show.wrong != "" && a.show.going == 0 && a.shares.len() == 0 && a.show.live is .None
+        // And it can be tried again at once.
+        assert a.can_go()
+    }
+}
+
+test "while live something else can be shown, and the stream goes on" {
+    let a = in_a_call()
+    a.call_do(.Screen)
+    a.sights_came(false, demo_sights(.None))
+    a.show_do(.Take("w:100"))
+    a.show_do(.Go)
+    stream_stands(mut a)
+    let _ = a.heard_av(.Sharing { id: "s$SELF", what: "screen", is: true, why: "" })
+    a.arrange_screens()
+    a.call_do(.Screen)
+    a.sights_came(false, demo_sights(.None))
+    assert a.over is .Screens && a.show.live is .Some(_) && a.shares.len() == 1 && a.show.chosen == "w:100"
+    a.show_do(.Take("m:2"))
+    a.show_do(.Go)
+    assert orders(a, "\"source\":\"m:2\"") == 1 && sayings(a, "\"op\":18") == 1 && sayings(a, "\"op\":19") == 0
+    // The first picture of it is out.
+    a.now += 1_300
+    a.show_turn()
+    assert a.over is .Screens && a.heard_av(.Sharing { id: "s$SELF", what: "screen", is: true, why: "" })
+    assert a.over is .None && a.shares.len() == 1
+    let .Some(k) = a.show.live else { assert false; return }
+    assert k.id == "m:2"
+    a.show_do(.Stop)
+    assert sayings(a, "\"op\":19") == 1 && a.shares.len() == 0 && a.show.live is .None
+}
+
+test "the list keeps its order, and says when the chosen one went" {
+    let a = in_a_call()
+    a.call_do(.Screen)
+    let k = { Sight { window: true } }
+    a.sights_came(false, [Sight { id: "m:1" }, Sight { id: "w:1", ..k.clone() }, Sight { id: "w:2", ..k.clone() }])
+    a.show_do(.Take("w:2"))
+    a.sights_came(false, [Sight { id: "m:1" }, Sight { id: "m:2" }, Sight { id: "w:3", ..k.clone() }, Sight { id: "w:2", ..k.clone() }, Sight { id: "w:1", ..k.clone() }])
+    assert [s.id.clone() for s in a.show.all] == ["m:1", "m:2", "w:1", "w:2", "w:3"] && a.show.chosen == "w:2" && a.show.wrong == ""
+    a.sights_came(false, [Sight { id: "m:1" }])
+    assert a.show.chosen == "" && a.show.wrong != "" && !a.can_go()
+    a.sights_came(false, [])
+    assert a.show.heard && a.show.all.len() == 0
+}
+
+test "arrows go through them as they stand" {
+    let (view, tall) = sights_laid(3, 21, 1064.0)
+    assert view.len() == 24 && tall > 1000.0
+    for r in view { assert r.x >= 0.0 && r.x + r.w <= 1064.5 }
+    assert sight_beside(view, .None, 1, 0) == .Some(0) && sight_beside(view, .Some(0), 1, 0) == .Some(1)
+    // From the last screen down to the window nearest below it, and back.
+    assert sight_beside(view, .Some(0), 0, 1) == .Some(3)
+    assert sight_beside(view, .Some(2), 0, 1) == .Some(6)
+    assert sight_beside(view, .Some(3), 0, -1) == .Some(0)
+    assert sight_beside(view, .Some(0), 0, -1) == .Some(0) && sight_beside(view, .Some(23), 1, 0) == .Some(23)
+    assert sight_beside([], .None, 1, 0) is .None
+}
+
+test "a title is told without its program's name" {
+    assert plain_title("drone-box - Schematic Editor", "Schematic Editor") == "drone-box"
+    assert plain_title("Calculator", "Calculator") == "" && plain_title("a - b", "c") == "a - b" && plain_title("page — Firefox", "Firefox") == "page"
+    assert halves("abcdefghij", 5) == "abc…ij" && halves("abc", 9) == "abc" && halves("añañaña", 4).contains("…")
+}
+
+test "the choice of fineness survives a round trip" {
+    let p = Prefs {}
+    p.ears = Ears { fine: 0, smooth: 60, swift: true, along: false }
+    let q = prefs_of(prefs_json(p)).ears
+    assert q.fine == 0 && q.smooth == 60 && q.swift && !q.along
+    let old = prefs_of("{\"ears\":{\"input\":\"x\"}}").ears
+    assert old.fine == 1080 && old.smooth == 30 && !old.swift && old.along
+    assert fine_size(0) == (0, 0) && fine_size(1440) == (2560, 1440) && fine_size(1080) == (1920, 1080)
+}
+
+test "what the helper lists is read" {
+    let line = "{\"on\":\"screens\",\"asks\":false,\"items\":[{\"id\":\"m:1\",\"kind\":\"screen\",\"name\":\"Screen 1\",\"app\":\"\",\"w\":2560,\"h\":1440},{\"id\":\"w:7\",\"kind\":\"window\",\"name\":\"a\",\"app\":\"B\",\"w\":10,\"h\":20}]}"
+    let .Some(.Sights { asks, all }) = av_news(line) else { assert false; return }
+    assert !asks && all.len() == 2 && !all[0].window && all[1].window && all[1].id == "w:7" && all[1].app == "B" && all[0].w == 2560
+    assert av_news("{\"on\":\"screens\",\"asks\":true,\"items\":[]}") is .Some(.Sights { asks: true, .. })
+}
+
+/// Live with a window, and the panel open again.
+priv fn live_again(mut a: App) {
+    a.call_do(.Screen)
+    a.sights_came(false, demo_sights(.None))
+    a.show_do(.Take("w:100"))
+    a.show_do(.Go)
+    stream_stands(mut a)
+    let _ = a.heard_av(.Sharing { id: "s$SELF", what: "screen", is: true, why: "" })
+    a.arrange_screens()
+    a.call_do(.Screen)
+    a.sights_came(false, demo_sights(.None))
+}
+
+test "a change is taken as done after a while when the helper says nothing, and ends when it says no" {
+    let a = in_a_call()
+    live_again(mut a)
+    a.show_do(.Take("m:2"))
+    a.show_do(.Go)
+    a.now += 2_900
+    a.show_turn()
+    assert a.over is .Screens
+    a.now += 200
+    a.show_turn()
+    assert a.over is .None && a.shares.len() == 1
+    let b = in_a_call()
+    live_again(mut b)
+    b.show_do(.Take("m:2"))
+    b.show_do(.Go)
+    assert b.heard_av(.Sharing { id: "s$SELF", what: "screen", is: false, why: "That window is not there any more." })
+    assert b.over is .Screens && b.show.wrong != "" && b.shares.len() == 0
+}
+
+test "the helper is told what the account may, and the wish stays as it was" {
+    let a = in_a_call()
+    a.store.nitro = 0
+    a.prefs.ears.fine = 0
+    a.prefs.ears.smooth = 60
+    live_again(mut a)
+    assert orders(a, "\"source\":\"w:100\",\"w\":1280,\"h\":720,\"fps\":30") == 1
+    // What is locked says why, and changes nothing.
+    a.show_do(.Fine(1440))
+    assert a.show.locked == "1440p needs Nitro" && a.given() == (720, 30)
+    a.show_do(.Smooth(60))
+    assert a.show.locked == "60 frames need Nitro Basic" && a.prefs.ears.fine == 0 && a.prefs.ears.smooth == 60
+    a.show_do(.Go)
+    assert a.show.locked == "" && orders(a, "\"w\":1280,\"h\":720,\"fps\":30") == 2
+    a.store.nitro = 2
+    assert a.given() == (0, 60)
+}
+
+test "one that excludes the other brings it down, and the last one chosen holds" {
+    let a = in_a_call()
+    a.store.nitro = 3
+    a.show_do(.Smooth(60))
+    assert a.given() == (720, 60) && a.prefs.ears.fine == 1080
+    a.show_do(.Fine(1080))
+    assert a.given() == (1080, 30) && a.prefs.ears.smooth == 60
+}
+
+test "a server that loses its boosts brings down what is on air" {
+    let a = in_a_call()
+    a.store.nitro = 0
+    a.store.guilds.insert(9, Guild { id: 9, tier: 2, owner: SELF })
+    live_again(mut a)
+    a.over = .None
+    a.arrange_screens()
+    a.call.guild = 9
+    a.send_sight()
+    a.show_turn()
+    assert orders(a, "\"w\":1920,\"h\":1080") == 1 && orders(a, "\"w\":1280,\"h\":720") == 1
+    a.store.guilds.modify(9) { mut g => g.tier = 0 }
+    a.show_turn()
+    a.show_turn()
+    assert orders(a, "\"source\":\"w:100\",\"w\":1280,\"h\":720") == 2 && a.show.live is .Some(_)
+}
+
+test "windows of one program are told apart by their titles" {
+    let a = in_a_call()
+    a.call_do(.Screen)
+    a.sights_came(false, demo_sights(.None))
+    for k in a.show.all { assert (k.more != "") == (k.app == "Files") }
+    a.show_do(.Take("w:106"))
+    a.show_do(.Go)
+    let .Some(k) = a.show.next else { assert false; return }
+    assert k.more.ends_with("short spring")
+}

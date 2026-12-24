@@ -417,6 +417,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
             a.lens_turn()
+            a.show_turn()
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
         }
         .Pet(what) => a.pet.touch(what)
@@ -438,6 +439,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .InCall(what) => a.call_do(what)
         .Film(what) => a.film_do(what)
         .Lens(what) => a.lens_do(what)
+        .Showing(what) => a.show_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
         .Do(d) => {
             // The picture is looked at again after what was done with it.
