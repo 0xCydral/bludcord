@@ -545,6 +545,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         }
         .Quit => quit = true
     }
+    // What stood before the picture over the whole window is gone: it is there again.
+    if a.lens.wide && a.over is .None { a.over = .Wide }
     quit
 }
 
@@ -567,6 +569,8 @@ pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.cl
 pub fn App.close_top(mut a: App) {
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
+    if a.lens.wide && !(a.over is .Wide) { a.over = .Wide; return }
+    a.lens.wide = false
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
     if a.lens_back() { return }
     if a.hints.len() > 0 { if a.edit.hint() is .Some(h) { a.hint_off = "${h.1}" }; a.hints.clear(); return }

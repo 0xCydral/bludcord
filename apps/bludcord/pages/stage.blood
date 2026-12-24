@@ -133,7 +133,7 @@ pub fn App.arrange_stage(mut a: App, room: f32, whole: f32) {
         } else {
             if a.lens.alone { a.stage_big = a.lens.was_big }
             a.lens = Lens {}
-            if a.over is .Wide { a.over = .None }
+            if a.over is .Wide | .Menu { .. } { a.over = .None }
         }
     }
     if !here {
@@ -197,7 +197,7 @@ pub fn App.arrange_looks(mut a: App) {
             // In steps, so that a window being drawn larger does not ask for something new each time.
             let screen = t.what is .Screen
             let mine = a.lens.user == t.user && a.lens.screen == screen
-            let wide = mine && a.over is .Wide
+            let wide = mine && a.lens.wide
             let first = ((t.w * a.scale / 160.0).to_u64() + 1) * 160
             // Until it is known how large it is sent, it is taken for a picture of 16 to 9.
             let (w, h) = if a.sent_size(film_name(t.user, screen)) is .None { (first.to_u32(), (first * 9 / 16).to_u32()) }
@@ -304,7 +304,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
     let film = here && (t.what is .Camera || screen && a.share_of(t.user) is .Some(_))
     let deed: Msg = if film { .Lens(.Alone { user: t.user, screen }) } else if screen && here && !me { .InCall(.Watch(t.user)) } else { .Card { user: t.user, x: a.main_x() + t.x + 12.0, y: a.head() + t.y + 20.0 } }
     tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { radius: 6.0, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.08)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if talks { s.foam } else { ui.Color.clear() }), clip_children: true }, deed, { move ev => menu_reply(a, .Log, .User(t.user), move ev) }) { mut v =>
-        if screen { icon(mut v, "scr", 0, .Screen, 10.0, 10.0, 20.0, s.dim) } else { face(mut v, a, s, "f", 0, a.store.user(t.user), 0.0, 0.0, SEAT_H, AVATAR) }
+        if screen { if !s.office { plate(mut v, 0.0, 0.0, SEAT_H, SEAT_H, 0.0, mix(s.raise, s.text, 0.06)) }; icon(mut v, "scr", 0, .Screen, 10.0, 10.0, 20.0, s.dim) } else { face(mut v, a, s, "f", 0, a.store.user(t.user), 0.0, 0.0, SEAT_H, AVATAR) }
         // In a line there is no room for more than a red edge under who speaks.
         if talks && !s.office { plate(mut v, 0.0, t.h - 3.0, t.w, 3.0, 0.0, s.love) }
         if bare { return }
@@ -512,20 +512,19 @@ pub fn draw_ringing(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 /// Where the box for writing would be.
 pub fn draw_recorder(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
-    put(mut v, "spoken", 0, a.box_x(), y + a.box_h - 45.0, w, 45.0, ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(if s.office { s.fade(s.love, 0.5) } else { s.raise }), clip_children: true }) { mut v =>
-        if !s.office && !a.heave.image.is_none() && a.heave.w > 0 { put(mut v, "heave", 0, 0.0, 0.0, w, HEAVE_H, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w, h: HEAVE_H }, a.heave.image) } }
+    put(mut v, "spoken", 0, a.box_x(), y + a.box_h - 45.0, w, 45.0, ui.Style { radius: 13.0, bg: .Some(if s.office { s.card } else { s.back }), border_w: 1.0, border: .Some(if s.office { s.fade(s.love, 0.5) } else { s.edge() }), clip_children: true }) { mut v =>
         if !a.rec.on { say(mut v, "One moment…", 18.0, 0.0, w, 45.0, Pen { size: 14.5, color: s.dim }); return }
         knob(mut v, s, "no", .Trash, 6.0, 4.0, 36.0, false, "Throw it away  Esc", .Spoken { send: false })
-        put(mut v, "clock", 0, 48.0, 10.0, 64.0, 25.0, ui.Style { radius: 4.0, bg: .Some(if s.office { ui.Color.clear() } else { fade(s.rail, 0.7) }) }) { mut v => say(mut v, length_of(std.num.max(a.now - a.rec.since, 0).to_u64()), 0.0, 0.0, 64.0, 25.0, Pen { size: 14.0, face: FACE_NOTE, color: if s.office { s.text } else { s.on_wet }, mid: true }) }
-        let room = w - 130.0 - 62.0
-        let n = if s.office { (room / 5.0).to_u64() } else { 0 }
+        if !s.office { plate(mut v, 52.0, 18.0, 9.0, 9.0, 0.0, s.love) }
+        say(mut v, length_of(std.num.max(a.now - a.rec.since, 0).to_u64()), 66.0, 10.0, 52.0, 25.0, Pen { size: 14.0, face: FACE_NOTE, color: s.text })
+        let n = ((w - 130.0 - 62.0) / 5.0).to_u64()
         let have = a.rec.loud.len()
         for i in 0..n {
             // The newest is at the right.
             let back = n - i
             let k = if back <= have { a.rec.loud[have - back] } else { 0.0 }
             let h = 3.0 + ui.clamp01(k) * 27.0
-            plate(mut v, 126.0 + i.to_f32() * 5.0, 22.5 - h * 0.5, 3.0, h, 1.5, if back <= have { s.love } else { s.raise })
+            plate(mut v, 126.0 + i.to_f32() * 5.0, std.f32.floor(22.5 - h * 0.5), 3.0, h, 1.5, if back <= have { if s.office { s.love } else { s.text } } else { s.raise })
         }
         tap(mut v, "yes", 0, w - 43.0, 4.5, 36.0, 36.0, ui.Style { radius: 11.0, bg: .Some(s.iris), hover_bg: .Some(mix(s.iris, if s.office { s.text } else { s.back }, 0.16)) }, .Spoken { send: true }) { mut v => icon(mut v, "i", 0, .Send, 8.5, 8.0, 20.0, s.back) }
     }

@@ -308,3 +308,5 @@ fn Shade.at(s: Shade, x: f32, y: f32, z: f32, ux: f32, uy: f32) -> V3 {
     if glint > 0.0 { c = blend(c, V3 { x: 1.0, y: 0.98, z: 0.97 }, glint * 0.95) }
     c
 }
+
+priv fn softly(from: f32, to: f32, x: f32) -> f32 { let t = ui.clamp01((x - from) / (to - from)); t * t * (3.0 - 2.0 * t) }

@@ -475,8 +475,8 @@ pub fn draw_chain(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Whose conversation it is. A face that is pale takes part too, but is left out; a click changes that.
 priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
-    say(mut v, s.head("Chain"), 16.0, 3.0, 80.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(22.0), face: FACE_TALL, color: s.text })
-    let x: f32 = 76.0
+    say(mut v, s.head("Chain"), 16.0, 3.0, 100.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(22.0), face: FACE_TALL, color: s.text })
+    let x = 16.0 + width_of(mut v, s.head("Chain"), s.head_size(22.0), FACE_TALL) + if s.office { 10.0 } else { 14.0 }
     let root = a.find_message(a.chain.from).author.id
     let left: u64 = 0
     for p in a.chain.who { if !a.chain.with.contains(p.0) { left += 1 } }

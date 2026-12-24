@@ -318,3 +318,7 @@ test "a surface stands as high as it is told, and higher at the walls" {
     gem_of(0, 1.0).paint_tide(t, 0, 0, 273, 32, mut p)
     assert p.rgba[(2 * 273 + 136) * 4 + 3] == 0 && p.rgba[(30 * 273 + 136) * 4 + 3] == 255
 }
+
+/// From an amount of light to what a picture has for it, up to 255.
+priv fn stored(v: f32) -> f32 { (if v <= 0.0031308 { v * 12.92 } else { 1.055 * std.f32.pow(v, 1.0 / 2.4) - 0.055 }) * 255.0 }
+priv fn seen_as(c: ui.Color) -> [f32; 3] { [stored(c.r), stored(c.g), stored(c.b)] }

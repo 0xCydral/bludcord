@@ -141,10 +141,8 @@ priv fn App.beat(a: App) -> i64 {
     // Beside the clock nothing is drawn and the liquid stands still.
     if a.hidden || !a.seen { return 10_000_000_000 }
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
-    if !a.signed && a.focused && a.gore.lively() { return FRAME }
     if a.vein.moves() || a.newline.moves() || a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return if a.focused { FRAME * 2 } else { FRAME * 4 } }
-    if !a.signed && !a.prefs.calm && a.focused { return FRAME * 2 }
     // Three marks that go on by a step.
     if a.store.typists(a.open, a.now).len() > 0 && a.focused { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
     if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
@@ -300,20 +298,6 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 trim_at = a.tick + 1_000_000_000
             }
             if a.door_turn() { fresh = true }
-            if !a.signed {
-                let wide: u32 = 0
-                let _ = r.with_window(FAR) { mut win => wide = win.pixel_size().w }
-                if a.gore_turn(wide.to_f32() / std.num.max(a.w, 1.0)) { fresh = true }
-                let _ = r.with_window(FAR) { mut win =>
-                    for t in mut a.gore.tiles { if t.fresh { t.fresh = false; t.image = win.replace_image(t.image, t.rgba, t.w, t.h) } }
-                    for id in a.gore.gone { win.release_image(id) }
-                    a.gore.gone.clear()
-                }
-            } else if a.gore.w > 0 {
-                let _ = r.with_window(FAR) { mut win => for t in a.gore.tiles { if !t.image.is_none() { win.release_image(t.image) } } }
-                a.gore = Gore {}
-                trim_at = a.tick + 1_000_000_000
-            }
             if trial is .Tide && a.call.began > a.now - 6_000_000 { a.call.began -= 6_120_000 }
             if trial is .Tide && a.call.state is .Up { a.call.be_loud(at_shore("Maren"), tide_voice((a.tick % 900_000_000_000).to_f32() / 1.0e9)) }
             if a.signed && !a.office() && a.seen {
@@ -330,7 +314,6 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                     if a.hatch.fresh { a.hatch.fresh = false; a.hatch.image = win.replace_image(a.hatch.image, a.hatch.rgba, a.hatch.w, a.hatch.h); a.hatch.rgba = [] }
                     for i in 0..a.swells.len() { if a.swells[i].on.fresh { a.swells[i].on.fresh = false; a.swells[i].on.image = win.replace_image(a.swells[i].on.image, a.swells[i].on.rgba, a.swells[i].on.w, a.swells[i].on.h) } }
                 }
-                if a.heave_turn(a.log_w - a.box_x() * 2.0) { fresh = true; let _ = r.with_window(FAR) { mut win => a.heave.image = win.replace_image(a.heave.image, a.heave.rgba, a.heave.w, a.heave.h) } }
             }
         }
         let _ = desk.Native.woken()

@@ -507,7 +507,7 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
         let me = a.store.me.clone()
         let under = if on(mut v, "self", 0) { mix(s.back, s.text, 0.05) } else { s.back }
         tap(mut v, "self", 0, 4.0, 5.0, w - 112.0, 44.0, soft(s, 0.0), .Card { user: me.id, x: RAIL + 8.0, y: a.h - 440.0 }) { mut v =>
-            face(mut v, a, s, "f", 0, me, 4.0, 6.0, 32.0, AVATAR)
+            if me.id == 0 { plate(mut v, 4.0, 6.0, 32.0, 32.0, 0.0, s.raise) } else { face(mut v, a, s, "f", 0, me, 4.0, 6.0, 32.0, AVATAR) }
             status_dot(mut v, s, "dot", 0, Status.of(a.store.status), 26.0, 28.0, 16.0, under)
             let room = w - 112.0 - 48.0
             let name = cut(mut v, me.shown(), 16.0, ui.FACE_SEMIBOLD, room)

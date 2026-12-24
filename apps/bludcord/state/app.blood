@@ -446,12 +446,8 @@ pub struct App {
     pub swells: Vec<Swell> = []
     /// The ground behind a call.
     pub hatch: Sheen = Sheen {}
-    /// The surface while someone speaks into the box.
-    pub heave: Heave = Heave {}
     /// When things were last put in their places.
     pub arranged: u64 = 0
-    /// The title over the door, and the blood on it.
-    pub gore: Gore = Gore {}
     pub react_due: i64 = 0
     pub reactors: Map<str, Reactors> = Map.new()
     /// The channels in which someone has called since the program was opened.
@@ -1132,6 +1128,7 @@ pub fn App.go(mut a: App, place: u64) {
 
 pub fn App.enter(mut a: App, channel: u64) {
     a.over = .None
+    a.lens.wide = false
     a.under = false
     a.close_chain()
     if channel != a.open {

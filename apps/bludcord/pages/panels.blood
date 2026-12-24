@@ -187,9 +187,9 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
 pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     if a.store.bot { nothing(a, s, mut v, w, h, "Signed in as a bot", "Pick a server on the left"); return }
     fold_knob(a, s, mut v, .Friends)
-    if s.office { say(mut v, "Friends", 50.0, 0.0, 100.0, a.head(), Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 50.0, 0.0, 110.0, a.head(), Pen { size: 28.0, face: FACE_TALL, color: s.text }) }
+    if s.office { say(mut v, "Friends", 50.0, 0.0, 100.0, a.head(), Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 46.0, 0.0, 130.0, a.head() - 1.0, Pen { size: 22.0, face: FACE_TALL, color: s.hi }) }
     plate(mut v, 0.0, a.head() - 1.0, w, 1.0, 0.0, s.line)
-    let x: f32 = if s.office { 142.0 } else { 156.0 }
+    let x: f32 = if s.office { 142.0 } else { 46.0 + width_of(mut v, "FRIENDS", 22.0, FACE_TALL) + 14.0 }
     let tabs: [(Tab, str); 4] = [(.Online, "Online"), (.All, "All"), (.Waiting, "Waiting"), (.Blocked, "Blocked")]
     for i in 0..4 {
         let (t, name) = tabs[i]

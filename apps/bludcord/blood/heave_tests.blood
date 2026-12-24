@@ -1,9 +1,0 @@
-/// The surface of what is said.
-namespace bludcord
-
-test "the surface follows the voice, and lies flat before and after it" {
-    let loud: Vec<f32> = [0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0]
-    assert heave_at(loud, 0.0) < 0.2 && heave_at(loud, HEAVE_STEP * 3.5) > 0.9 && heave_at(loud, HEAVE_STEP * 40.0) == 0.0
-    let was = heave_at(loud, 0.0)
-    for i in 1..200 { let now = heave_at(loud, i.to_f32()); assert now >= 0.0 && now <= 1.0 && (now - was).abs() < 0.1; was = now }
-}

@@ -497,6 +497,6 @@ pub fn word_button(mut v: ui.View<Msg>, a: App, s: Skin, key: str, ix: u64, labe
     let st = if wet { ui.Style { pressed_opacity: .Some(0.8) } } else { ui.Style { bg: .Some(fill), hover_bg: .Some(mix(fill, to, if bright { 0.14 } else { 0.12 })), pressed_bg: .Some(mix(fill, to, 0.26)) } }
     tap(mut v, key, ix, x, y, w, h, st, move msg) { mut v =>
         if wet { pool(mut v, a, s, 0.0, 0.0, w, h); if over { plate(mut v, 12.0, h - 8.0, w - 24.0, 1.0, 0.0, s.fade(s.on_wet, 0.7)) } }
-        say(mut v, label, 0.0, 0.0, w, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if wet { s.on_wet } else { color }, mid: true })
+        say(mut v, label, 0.0, 0.0, w, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if wet { s.on_wet } else if over && s.blood && color == s.rose { s.hi } else { color }, mid: true })
     }
 }
