@@ -96,9 +96,8 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
   and timeouts, emoji, stickers, events, the server's settings, the audit log
 - your profile, status and name per server; notification levels and mutes
 - chains: "Open chain" in the menu of a message puts only that conversation beside the chat (see below)
-- a server's banner over its channels; in Blood's own server (known by its number, not its name) blood
-  runs from the red letters in it, further the more channels are unread; it drips when something happens, dries and starts elsewhere, and faster while the
-  mouse is there; `#123` leads to that issue, and code is coloured as Blood when it does not say what it is
+- in Blood's own server (known by its number, not its name) `#123` leads to that issue, and code is coloured as Blood when it
+  does not say what it is
 - Markdown, code with colours, embeds, Discord's own and the usual emoji
 - what is meant for you, a mention or an answer to you, stands on red
 - notifications, four looks after [blood-lang.org](https://blood-lang.org) and one after Microsoft Teams, with its own
@@ -206,7 +205,7 @@ sight, and in `~/.cache/bludcord` 200 MB of pictures no older than 30 days.
 
 ## Letters
 
-`assets/fonts/` has cuts of Open Mono Kinky (SIL Open Font License, `OFL.txt` in it) and belongs beside `bludcord` as `fonts/`. Without it, or with
+`assets/fonts/` has four cuts of Open Mono Kinky, made by `tools/fonts.py` (SIL Open Font License, `OFL.txt` in it), and belongs beside `bludcord` as `fonts/`. Without it, or with
 **Its own letters** switched off, the system's fonts are used from the next start on.
 
 `assets/fonts/text/` is what messages, names and lists are set in: IBM Plex Sans, cut down to Latin, Greek and Cyrillic and
