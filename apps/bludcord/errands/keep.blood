@@ -13,7 +13,7 @@ pub fn Home.find() -> Home needs { std.sys.Env, std.sys.Fs, desk.Native } {
     // A test must not get at the token of the one who runs it.
     let near = std.sys.Env.var_non_empty("BLUDCORD_TEST_SERVER") is .Some(_)
     let only = std.sys.Env.var_non_empty("BLUDCORD_TEST_BROWSER") ?? ""
-    let browsers: Vec<str> = if near && only != "" { [only] } else { desk.browsers() }
+    let browsers: Vec<str> = if near && only != "" { only.split("|") } else { desk.browsers() }
     Home { near, config: "${std.sys.config_dir() ?? "."}/bludcord", cache: "${std.sys.cache_dir() ?? "."}/bludcord", saves: desk.downloads_dir(), browsers, default_browser: desk.browser_default(), offscreen: std.sys.Env.var_non_empty("BLUDCORD_TEST_OFFSCREEN") is .Some(_) }
 }
 

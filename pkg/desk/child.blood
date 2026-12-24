@@ -85,11 +85,12 @@ pub fn browser_title(path: str) -> str {
     path.clone()
 }
 
-/// Whether this program can steer that browser: the Chromium family, not Firefox.
+/// Whether this program can steer that browser: the Chromium family, not Firefox. Opera is one of them, but what it is
+/// started by is not always what stays, so it is tried only after all others.
 pub fn browser_steerable(path: str) -> bool {
     let low = std.text.ascii_lower_str(path)
     low.ends_with("chrome.exe") || low.ends_with("msedge.exe") || low.ends_with("brave.exe")
-        || low.ends_with("vivaldi.exe") || low.ends_with("chromium.exe") || low.ends_with("opera.exe")
+        || low.ends_with("vivaldi.exe") || low.ends_with("chromium.exe")
 }
 
 /// The sentence a person sees when their default browser cannot be steered and another was opened.
@@ -135,6 +136,7 @@ pub fn browsers() -> Vec<str> needs { std.sys.Env, std.sys.Fs, Native } {
                     }
                 }
             }
+            if std.text.ascii_lower_str(def).ends_with("opera.exe") && (std.sys.Fs.exists(def) catch { _ => false }) { out.push(def.clone()) }
             out
         }
         _ => ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave", "brave-browser", "vivaldi-stable", "microsoft-edge-stable", "helium"]

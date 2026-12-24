@@ -24,6 +24,9 @@ What people who use bludcord will notice, newest first.
   can be steered (Chrome, Chromium, Brave, Vivaldi, Edge or Opera), otherwise in another that is there, with a sentence
   saying why. The private browser profile refuses account sign-in and sync from its first start; a profile left by a
   crash is removed at the next start; errors say what happened and name the QR code and token as other ways.
+- A browser that leaves at once, because it has an update waiting or because bludcord was started as an administrator, no longer
+  ends signing in: it is started again, and then the next browser there is. When Discord drops the phone's code after a captcha,
+  the page asks for a new one by itself.
 - Windows: calls with camera, screen sharing (with its sound) and end-to-end encryption, the soundboard, voice messages,
   and films and sounds in the window, through `bludcord-av.exe` beside `bludcord.exe`. It needs Windows 10 1903 or newer,
   x86-64 and AVX2. It is cross-built on Linux with llvm-mingw; its tests run by a machine, and it has not been used by a

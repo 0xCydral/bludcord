@@ -180,7 +180,7 @@ class Run:
                 drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK",
                          "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
                 # Only the page runs need a browser; the others are shown that there is none.
-                page = name in ("page", "left")
+                page = name in ("page", "left", "quits")
                 if not page:
                     drop |= {"PROGRAMFILES", "PROGRAMFILES(X86)"}
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
@@ -190,6 +190,9 @@ class Run:
                 env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1")
                 if page:
                     env["BLUDCORD_TEST_OFFSCREEN"] = "1"
+                if name == "quits" and CHROME:
+                    # A program that leaves at once, as a browser does that starts itself anew.
+                    env["BLUDCORD_TEST_BROWSER"] = os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe") + "|" + CHROME
             else:
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
                 # What would show up on the desktop only writes down that it was called.
@@ -201,6 +204,11 @@ class Run:
                                     ("google-chrome-stable", f"'{CHROME}' --headless=new \"$@\" 4>&1 | tee -a '{self.home}/heard' >&4" if CHROME else "exit 1")):
                     open(f"{tools}/{name_}", "w").write(f"#!/bin/sh\nfor x in {name_} \"$@\"; do printf '%s|' \"$x\"; done >> '{self.home}/called'\necho >> '{self.home}/called'\n{more}\n")
                     os.chmod(f"{tools}/{name_}", 0o755)
+                if name == "quits" and CHROME:
+                    # The first time it leaves at once, as a browser does that has an update waiting.
+                    at = f"{tools}/google-chrome-stable"
+                    real = open(at).read().replace("#!/bin/sh\n", f"#!/bin/sh\nif [ ! -e '{self.home}/left once' ]; then touch '{self.home}/left once'; exit 0; fi\n", 1)
+                    open(at, "w").write(real)
                 env.pop("XDG_RUNTIME_DIR", None)
                 run_dir = os.path.join(self.home, "run")
                 if name in ("pictures", "voice"):
@@ -463,6 +471,14 @@ def main():
             click 40 105
             wait 1300
             shot 4.png
+        """)
+
+    def quits():
+        out["quits"] = Run("quits", """
+            wait 800
+            click 620 379
+            wait 14000
+            shot 1.png
         """)
 
     def left():
@@ -914,7 +930,7 @@ def main():
             shot 3.png
         """, token="test-token", again="wait 1500\nshot 4.png")
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail, shift, fresh)]
+    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, quits, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail, shift, fresh)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1100,6 +1116,14 @@ def main():
         qnotes = open(f"{q.home}/cache/bludcord/sign-in.txt").read() if os.path.exists(f"{q.home}/cache/bludcord/sign-in.txt") else ""
         check("left: says the browser window was closed", "browser window was closed before anyone signed in" in qnotes.lower(), qnotes)
         check("left: leaves no browser and no profile behind", not browsers("left") and not os.path.exists(f"{q.home}/cache/bludcord/sign-in"), browsers("left"))
+
+    if "quits" in out and CHROME:
+        p = out["quits"]
+        ids = [l["d"]["token"] for l in p.lines if l.get("gateway") == 2]
+        qnotes = open(f"{p.home}/cache/bludcord/sign-in.txt").read() if os.path.exists(f"{p.home}/cache/bludcord/sign-in.txt") else ""
+        check("quits: signs in although the browser left at first", ids == ["test-token"], (ids, qnotes))
+        check("quits: writes down which one left", qnotes.count("showed no page") == (2 if WINDOWS else 1) and "test-token" not in qnotes, qnotes)
+        check("quits: leaves no browser and no profile behind", not browsers("quits") and not os.path.exists(f"{p.home}/cache/bludcord/sign-in"), browsers("quits"))
 
     if "bot" in out:
         b = out["bot"]
