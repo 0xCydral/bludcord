@@ -694,6 +694,44 @@ def main():
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}}),
             (2.8, {"say": "are you there", "in": "3001"})])
 
+    def shift():
+        # In a server of one's own a channel goes under another category, where the rights are others, and takes them over. Then the
+        # category goes over the first; and the channel is opened, with its emoji in black.
+        out["shift"] = Run("shift", """
+            wait 3200
+            click 36 105
+            wait 1200
+            shot 1.png
+            down 150 153
+            move 152 170
+            move 160 260
+            wait 300
+            shot 2.png
+            up 160 260
+            wait 700
+            shot 3.png
+            key enter
+            wait 1000
+            shot 4.png
+            down 120 188
+            move 122 170
+            move 124 110
+            wait 300
+            shot 5.png
+            up 124 110
+            wait 900
+            shot 6.png
+            click 150 183
+            wait 700
+            shot 7.png
+        """, token="test-token", controls=[
+            (2.2, {"event": "GUILD_CREATE", "d": {"id": "6000", "name": "Own Hall", "icon": None, "owner_id": "1000001", "member_count": 1,
+                                                  "roles": [{"id": "6000", "name": "@everyone", "permissions": str(1 << 10 | 1 << 11 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False}],
+                                                  "channels": [{"id": i, "type": t, "name": n, "position": p, "parent_id": u, "permission_overwrites": o, "last_message_id": None} for i, t, n, p, u, o in (
+                                                      ("6001", 0, "corner", 0, None, []), ("6010", 4, "Rooms", 0, None, []), ("6011", 0, "\U0001F600-smile", 1, "6010", []), ("6012", 0, "plain", 2, "6010", []),
+                                                      ("6020", 4, "Quiet", 1, None, [{"id": "6000", "type": 0, "allow": "0", "deny": "1024"}]), ("6021", 0, "attic", 3, "6020", []))],
+                                                  "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
+
     def fresh():
         # A newer bludcord is out: the word of it stands over the messages until its page is opened, and the settings keep it.
         out["fresh"] = Run("fresh", """
@@ -707,7 +745,7 @@ def main():
             shot 3.png
         """, token="test-token", again="wait 1500\nshot 4.png")
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail, fresh)]
+    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail, shift, fresh)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -925,6 +963,20 @@ def main():
         # The server that came last stood first.
         check("rail: a server that is pulled under the next is put there at Discord, once", len(put) == 1 and 0 <= at(put[0], 2000) < at(put[0], 6000), put)
         check("rail: a click on the face opens the conversation, which is read then", any("/channels/3001/messages/" in l["path"] and l["path"].endswith("/ack") for l in c.lines if l.get("rest") == "POST"), [l for l in c.lines if l.get("rest") == "POST"])
+
+    if "shift" in out:
+        c = out["shift"]
+        from calls import pixels
+        sent = [l["body"] for l in c.rest("PATCH", "/guilds/6000/channels")]
+        check("shift: a channel that is pulled under another category goes there, and takes over the rights only once that is said",
+              sent[:2] == [[{"id": "6011", "position": 4, "parent_id": "6020"}], [{"id": "6011", "position": 4, "parent_id": "6020", "lock_permissions": True}]], sent)
+        check("shift: a category moves as a whole", sent[2:] == [[{"id": "6020", "position": 0}, {"id": "6010", "position": 1}]], sent)
+        # The smile is yellow until its channel is the open one.
+        yellow = []
+        for n in (6, 7):
+            w, h, at = pixels(f"{shots}/shift-{n}.png")
+            yellow.append(sum(1 for x in range(80, 300) for y in range(170, 196) for r, g, b in [at(x, y)[:3]] if r > 180 and g > 130 and b < 120))
+        check("shift: the emoji of the open channel is as black as its name", yellow[0] > 40 and yellow[1] == 0, yellow)
 
     if "fresh" in out:
         c = out["fresh"]

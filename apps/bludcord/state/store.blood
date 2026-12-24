@@ -225,9 +225,10 @@ pub enum Line {
     Voice { user: u64 }
 }
 
-priv fn rank(k: ChannelKind) -> i64 { if k is .Voice | .Stage { 1 } else { 0 } }
+/// Calls stand under what is written, in every category.
+pub fn rank(k: ChannelKind) -> i64 { if k is .Voice | .Stage { 1 } else { 0 } }
 
-priv fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
+pub fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
     let keyed: Vec<(i64, i64, u64)> = []
     for id in ids { if s.channels.get_view(id) is .Some(c) { keyed.push((rank(c.kind), c.position, id)) } }
     keyed.sort_by_key { k => (k.0, k.1, k.2) }
@@ -239,6 +240,7 @@ priv fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
 pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line> {
     let out: Vec<Line> = []
     let .Some(all) = s.inside.get_view(guild) else { return out }
+    let manages = s.may(guild, MANAGE_CHANNELS)
     let loose: Vec<u64> = []
     let groups: Vec<u64> = []
     let under: Map<u64, Vec<u64>> = Map.new()
@@ -254,7 +256,8 @@ pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line>
     for id in s.sorted(move loose) { s.add_lines(mut out, id, threads, false, open) }
     for g in s.sorted(move groups) {
         let kids = s.sorted(under.get_cloned(g) ?? [])
-        if kids.len() == 0 { continue }
+        // An empty one is only of use to those who can put something in it.
+        if kids.len() == 0 && !(manages && s.can(g, MANAGE_CHANNELS)) { continue }
         let closed = shut.contains(g)
         out.push(.Group { id: g, shut: closed })
         for id in kids { s.add_lines(mut out, id, threads, closed, open) }

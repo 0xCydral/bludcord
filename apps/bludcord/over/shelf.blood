@@ -107,7 +107,7 @@ pub const SHELF_ROOM: f32 = 430.0
 pub const SLIP: f32 = 48.0
 
 priv fn row(icon: Icon, label: str, note: str, deed: Deed) -> Slip { Slip { icon, label: label.clone(), note: note.clone(), deed: .Some(deed.clone()) } }
-priv fn call(verb: Verb, path: str, body: str, what: str, said: str) -> Deed { .Call(Errand { verb, path: path.clone(), body: body.clone(), what: what.clone(), said: said.clone(), again: true }) }
+pub fn call(verb: Verb, path: str, body: str, what: str, said: str) -> Deed { .Call(Errand { verb, path: path.clone(), body: body.clone(), what: what.clone(), said: said.clone(), again: true }) }
 /// Asks first.
 pub fn sure(title: str, text: str, yes: str, then: Deed) -> Deed { .Sure { title: title.clone(), text: text.clone(), yes: yes.clone(), then: [then.clone()] } }
 

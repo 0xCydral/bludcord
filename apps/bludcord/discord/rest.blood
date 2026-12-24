@@ -49,6 +49,8 @@ pub enum Fix {
     Quiet { id: u64, quiet: Quiet }
     /// How the servers were put before; back to it if nobody changed them since.
     Folders { was: Vec<Folder>, now: Vec<Folder> }
+    /// The same for a server's channels.
+    Rooms { was: Vec<Stand>, now: Vec<Stand> }
 }
 
 pub struct Job {

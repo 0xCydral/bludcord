@@ -6,6 +6,9 @@ What people who use bludcord will notice, newest first.
 
 - Servers and folders can be dragged in the bar at the left: between others, onto a server to make a folder, into a folder and
   out of it. Escape, or letting go beside the bar, leaves all as it was.
+- Channels and categories can be dragged too, in servers where you may change them. A channel that comes into a category with
+  other rights keeps its own, unless you say that it should take over those.
+- Whoever may change a server's channels sees its empty categories.
 - The emoji in the name of the open channel or conversation is black like the name.
 - Unread private and group conversations show up with their faces above the servers.
 - Hidden words (spoilers) are drawn as bars that open with a click; before, there was only a gap. The preview of a hidden link is hidden too.

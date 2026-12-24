@@ -1,15 +1,19 @@
-/// The rail's servers and folders taken hold of with the mouse and put elsewhere.
+/// The rail's servers and folders taken hold of with the mouse and put elsewhere. The same hold serves channels (`shift.blood`).
 namespace bludcord
 
 /// How far the mouse goes until a press is no longer a click.
 const TUG: f32 = 6.0
 
-/// What is held in the rail. `off` is how far down in it the mouse took hold, `far` whether it has left its place.
+/// Something of the rail, or a channel or category.
+@derive(Copy, Eq, Show)
+pub enum Held { Rail(Rung), Room(u64) }
+
+/// What is held. `off` is how far down in it the mouse took hold, `far` whether it has left its place.
 @derive(Copy)
-pub struct Carry { pub what: Rung, pub from: (f32, f32), pub x: f32, pub y: f32, pub off: f32, pub far: bool = false }
+pub struct Carry { pub what: Held, pub from: (f32, f32), pub x: f32, pub y: f32, pub off: f32, pub far: bool = false }
 
 @derive(Copy)
-pub enum Lift { Take { what: Rung, x: f32, y: f32, off: f32 }, Move { x: f32, y: f32 }, Down, Away }
+pub enum Lift { Take { what: Held, x: f32, y: f32, off: f32 }, Move { x: f32, y: f32 }, Down, Away }
 
 /// Where something can be put, by its place among the rungs.
 @derive(Copy, Eq, Show)
@@ -102,45 +106,53 @@ priv fn place_of(all: Vec<Folder>, guild: u64) -> u64 {
 pub fn App.berth(a: App) -> Berth {
     let .Some(c) = a.carry else { return .Nowhere }
     // Beside the rail it is let go of without anything coming of it.
+    let .Rail(rung) = c.what else { return .Nowhere }
     if !c.far || c.x > RAIL + 60.0 { return .Nowhere }
-    berth_at(a.rail, c.what, c.y - a.rail_first() + a.slides[Pane.Rail.ix()] + 4.0)
+    berth_at(a.rail, rung, c.y - a.rail_first() + a.slides[Pane.Rail.ix()] + 4.0)
 }
 
 // ---- the mouse ----
 
-/// The left button takes hold; the right one opens the menu, and the wheel scrolls.
-pub fn rung_reply(a: App, what: Rung, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+/// What the left button does with something that can be held.
+pub fn hold_reply(a: App, what: Held, ev: ui.InputEvent) -> Option<Msg> {
     let x = ev.rect.x + ev.x
     let y = ev.rect.y + ev.y - a.barred
     match ev.kind {
-        .Down { button, .. } if button is .Left => return .Send(.Carry(.Take { what, x, y, off: ev.y }))
-        .Move => return if a.carry is .Some(_) { .Send(.Carry(.Move { x, y })) } else { .Pass }
-        .Up { .. } => return if a.carry is .Some(_) { .Send(.Carry(.Down)) } else { .Pass }
-        .Cancel => return if a.carry is .Some(_) { .Send(.Carry(.Away)) } else { .Pass }
-        _ => {}
+        .Down { button, .. } if button is .Left => .Some(.Carry(.Take { what, x, y, off: ev.y }))
+        .Move if a.carry is .Some(_) => .Some(.Carry(.Move { x, y }))
+        .Up { .. } if a.carry is .Some(_) => .Some(.Carry(.Down))
+        .Cancel if a.carry is .Some(_) => .Some(.Carry(.Away))
+        _ => .None
     }
+}
+
+/// The left button takes hold; the right one opens the menu, and the wheel scrolls.
+pub fn rung_reply(a: App, what: Rung, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    if hold_reply(a, .Rail(what), ev) is .Some(m) { return .Send(m) }
     menu_reply(a, .Rail, match what { .Guild { id, .. } => .Guild(id), .Folder { id, .. } => .Folder(id) }, move ev)
 }
 
 pub fn App.carry_on(mut a: App, what: Lift) {
     match what {
-        .Take { what: rung, x, y, off } => a.carry = .Some(Carry { what: rung, from: (x, y), x, y, off })
+        .Take { what: held, x, y, off } => a.carry = .Some(Carry { what: held, from: (x, y), x, y, off })
         .Move { x, y } => if a.carry is .Some(c) {
             // The order of a bot's servers is kept nowhere.
-            let far = c.far || !a.store.bot && ((x - c.from.0).abs() > TUG || (y - c.from.1).abs() > TUG)
+            let far = c.far || !(a.store.bot && c.what is .Rail(_)) && ((x - c.from.0).abs() > TUG || (y - c.from.1).abs() > TUG)
             a.carry = .Some(Carry { x, y, far, ..c })
         }
         .Away => a.carry = .None
         .Down => {
             let .Some(c) = a.carry else { return }
+            if c.what is .Room(id) { let to = a.nook(); a.carry = .None; a.drop_room(id, c.far, to); return }
+            let .Rail(held) = c.what else { return }
             let to = a.berth()
             a.carry = .None
             if !c.far {
-                match c.what { .Guild { id, .. } => a.go(id), .Folder { id, .. } => a.open_folder(id) }
+                match held { .Guild { id, .. } => a.go(id), .Folder { id, .. } => a.open_folder(id) }
                 return
             }
             let was = a.store.rail_folders()
-            let now = put_there(was, a.rail, c.what, to, fresh_folder(was, a.now))
+            let now = put_there(was, a.rail, held, to, fresh_folder(was, a.now))
             if now != was { a.set_folders(now) }
             if a.open != 0 { a.wish(.FocusBox) }
         }
@@ -159,6 +171,7 @@ pub fn fresh_folder(all: Vec<Folder>, now: i64) -> u64 {
 /// Held at an end of the rail, it scrolls on by itself.
 pub fn App.carry_scroll(mut a: App) {
     let .Some(c) = a.carry else { return }
+    if c.far && c.what is .Room(_) { a.room_scroll(c); return }
     if !c.far || c.x > RAIL + 60.0 { return }
     if c.y < 46.0 { a.slides[Pane.Rail.ix()] -= (46.0 - std.num.max(c.y, 0.0)) * 0.22 }
     if c.y > a.h - 54.0 { a.slides[Pane.Rail.ix()] += (std.num.min(c.y, a.h) - a.h + 54.0) * 0.22 }
@@ -168,7 +181,7 @@ pub fn App.carry_scroll(mut a: App) {
 // ---- how it looks ----
 
 /// Whether this one is on its way, and stays pale where it was.
-pub fn App.carried(a: App, what: Rung) -> bool { if a.carry is .Some(c) { c.far && same_rung(c.what, what) } else { false } }
+pub fn App.carried(a: App, what: Rung) -> bool { if a.carry is .Some(c) { if c.what is .Rail(held) { c.far && same_rung(held, what) } else { false } } else { false } }
 
 /// Inside the rail: a line where it would go, or a frame around what it would go into.
 pub fn draw_berth(a: App, s: Skin, mut v: ui.View<Msg>) {
@@ -189,22 +202,24 @@ pub fn draw_berth(a: App, s: Skin, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn App.carry_is_one(a: App) -> bool { if a.carry is .Some(c) { c.what is .Guild { .. } } else { false } }
+priv fn App.carry_is_one(a: App) -> bool { if a.carry is .Some(c) { c.what is .Rail(.Guild { .. }) } else { false } }
 
 /// Over everything: what is held, at the mouse, and what letting go would do where the line does not say it.
 pub fn draw_carried(a: App, s: Skin, mut v: ui.View<Msg>) {
     let .Some(c) = a.carry else { return }
     if !c.far { return }
+    if c.what is .Room(id) { draw_room_carried(a, s, mut v, c, id); return }
+    let .Rail(held) = c.what else { return }
     let name = ""
     let art: Option<Pic> = .None
-    if c.what is .Guild { id, .. } {
+    if held is .Guild { id, .. } {
         name = a.store.guild_name(id)
         if a.store.guilds.get_view(id) is .Some(g) { if g.icon != "" { art = .Some(server_pic(a, id, g.icon)) } }
     }
     // Beside the mouse, so that it does not lie on the line that says where it goes.
     let y = std.num.max(c.y - 23.0, 0.0)
     put(mut v, "carried", 0, std.num.max(c.x + 8.0, 0.0), y, 46.0, 46.0, ui.Style { radius: 12.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.mark()), clip_children: true, overlay: true, blocks_input: false, shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.35 }) { mut v =>
-        if c.what is .Folder { .. } { icon(mut v, "i", 0, .Folder, 12.0, 12.0, 22.0, s.text); return }
+        if held is .Folder { .. } { icon(mut v, "i", 0, .Folder, 12.0, 12.0, 22.0, s.text); return }
         let shown = if art is .Some(p) { picture(mut v, a, "art", 0, p, 0.0, 0.0, 46.0, 46.0, 12.0) } else { false }
         if !shown { say(mut v, initials(name), 0.0, 0.0, 46.0, 46.0, Pen { size: 20.0, face: FACE_TALL, color: s.text, mid: true }) }
     }

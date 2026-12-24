@@ -342,6 +342,7 @@ pub fn App.mend(mut a: App, fix: Fix) {
         .Vote { channel, id, was } => for (answer, on) in was { a.store.vote(channel, id, answer, true, on) }
         .Quiet { id, quiet } => { a.store.quiet.insert(id, quiet) }
         .Folders { was, now } => if a.store.rail_folders() == now { a.store.sort_rail(was) }
+        .Rooms { was, now } => if [a.store.stand(p.id) for p in now] == now { a.store.put_stands(was) }
     }
 }
 
@@ -403,7 +404,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Home => a.go(0)
         .Guild { id } => a.go(id)
         .Open { id } => a.enter(id)
-        .Shut { id } => { if a.prefs.shut.contains(id) { a.prefs.shut.retain { x => x != id } } else { a.prefs.shut.push(id) }; a.wish(.Save) }
+        .Shut { id } => a.shut_group(id)
         .Log(ev) => a.log_input(ev)
         .Box(ev) => { if ev.kind is .Focus { a.chain.last = false }; if a.hint_side { a.hints.clear(); a.hint_side = false }; quit = a.box_input(ev) }
         .Side(what) => quit = a.side_do(move what)
@@ -1579,6 +1580,12 @@ priv fn App.quieten(mut a: App, g: u64, channel: u64, what: str, change: |mut Qu
 /// Opens a folder of the rail, or shuts it.
 pub fn App.open_folder(mut a: App, id: u64) {
     if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }
+    a.wish(.Save)
+}
+
+/// Shuts a category of channels, or opens it.
+pub fn App.shut_group(mut a: App, id: u64) {
+    if a.prefs.shut.contains(id) { a.prefs.shut.retain { x => x != id } } else { a.prefs.shut.push(id) }
     a.wish(.Save)
 }
 
