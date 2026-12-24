@@ -58,7 +58,7 @@ pub fn App.corner_at(a: App) -> (f32, f32, f32, f32) {
 priv fn App.corner_spot(a: App, n: u8, w: f32, h: f32) -> (f32, f32) {
     let reading = a.open != 0 && !a.is_forum()
     let top = a.lip() + a.head() + 14.0 + a.bar_room()
-    let foot = if reading { a.lip() + a.log_top() + a.log_h - 14.0 } else { a.h - 18.0 }
+    let foot = if reading { a.lip() + a.log_top() + a.log_h - 14.0 } else { a.h - 26.0 }
     (if n % 2 == 1 { a.main_x() + 16.0 } else { a.main_x() + a.log_w - w - 18.0 }, if n >= 2 { std.num.max(foot - h, top) } else { top })
 }
 
@@ -117,10 +117,11 @@ pub fn draw_corner(a: App, s: Skin, mut v: ui.View<Msg>) {
     let st = v.style(cornered(v.look, ui.Style { cursor: .Some(if held { .Default } else { .Pointer }), ..s.float() }))
     let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: st })
     v.on_click(.Corner(.Go))
-    plate(mut v, 1.0, 1.0, w - 2.0, ph - 1.0, 0.0, hue(0x050505))
-    if !moving_picture(mut v, a, film_name(user, screen), 1.0, 1.0, w - 2.0, ph - 1.0, 0.0) { face(mut v, a, s, "f", 0, a.store.user(user), w * 0.5 - 32.0, ph * 0.5 - 32.0, 64.0, AVATAR) }
+    plate(mut v, 0.0, 0.0, w, ph, 0.0, hue(0x050505))
+    if !moving_picture(mut v, a, film_name(user, screen), 0.0, 0.0, w, ph, 0.0) { face(mut v, a, s, "f", 0, a.store.user(user), w * 0.5 - 32.0, ph * 0.5 - 32.0, 64.0, AVATAR) }
     let name = cut(mut v, "${a.store.name_in(a.call.guild, user)}${if screen { "'s screen" } else { "" }}", 13.0, FACE_NOTE, w - 40.0)
     name_plate(mut v, a, s, "name", name, .None, 7.0, ph - 29.0, 22.0, 6.0)
+    glass(mut v, s, w, h, 14.0, 0.28, 0.10)
     let up = a.call.state is .Up
     icon(mut v, "how", 0, .Signal, 11.0, ph + 11.0, 18.0, if up { s.foam } else { s.gold })
     let title = cut(mut v, if up { a.store.title(a.call.channel) } else { "trying again…" }, 14.0, ui.FACE_MEDIUM, w - 160.0)

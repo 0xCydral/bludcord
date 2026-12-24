@@ -1,9 +1,6 @@
-/// Blood as a material: round, lit from the upper left, with a fine raster in it as in print. It is painted here for the
-/// three places that have it: the vein at what is open (`vein.blood`), the line over what is new (`fresh.blood`), and
-/// what rises for the one who speaks (`swell.blood`).
-///
-/// All of it is counted in pixels of the display. The raster belongs to the place and not to the shape: it stands still while the
-/// blood moves over it, and its dots are whole pixels apart at every scale, so nothing flickers.
+/// Blood as a material: smooth, deep and glossy, lit from above. Runs and the level under who speaks are painted here, for the
+/// line over what is new (`fresh.blood`) and for `swell.blood`; whole shapes in `wet.blood`. All of it is counted in pixels of the
+/// display.
 namespace bludcord
 
 /// A bend of a run, with how thick it is there.
@@ -21,39 +18,26 @@ pub struct Gem {
     pub q: u64 = 1
     /// The colours from the deepest shade to the light on it, three to a step.
     pub inks: Vec<f32> = []
-    /// The raster: how far apart its dots are, how much of the light each fine step keeps, and the same for whole pixels.
-    pub px: u64 = 1
-    pub py: u64 = 1
-    pub fine: Vec<f32> = []
-    pub whole: Vec<f32> = []
 }
 
 const INKS: u64 = 256
-const INK_AT: [f32; 6] = [0.0, 0.22, 0.42, 0.62, 0.82, 1.0]
+const INK_AT: [f32; 7] = [0.0, 0.20, 0.42, 0.62, 0.80, 0.92, 1.0]
 /// The program's own; other looks have theirs from what blood is in them.
-const INK_OWN: [u32; 6] = [0x22040a, 0x640d1d, 0xab1a31, 0xd9293f, 0xf47a80, 0xfff1ea]
+const INK_OWN: [u32; 7] = [0x1c0208, 0x4d0917, 0x8f1229, 0xc51d3a, 0xea3f58, 0xff9aa2, 0xfff4f0]
 
-/// Where the light comes from, half way between that and the eye, and what comes back from the far side.
-const SUN: [f32; 3] = [-0.5011, -0.6414, 0.5813]
-const GLINT: [f32; 3] = [-0.2818, -0.3607, 0.8891]
-const FAR_SIDE: [f32; 3] = [0.52, 0.82, 0.24]
-
-@inline fn ramp_up(a: f32, b: f32, x: f32) -> f32 { let t = ui.clamp01((x - a) / (b - a)); t * t * (3.0 - 2.0 * t) }
-
-/// The raster at a place, from 0 to 1: a dot every 3, rows 2 apart, every other row half a dot to the side.
-fn raster(x: f32, y: f32) -> f32 { (2.0 * std.f32.cos(2.0 * PI * x / 3.0) * std.f32.cos(PI * y / 2.0) + std.f32.cos(PI * y) + 1.5) / 4.5 }
+@inline pub fn ramp_up(a: f32, b: f32, x: f32) -> f32 { let t = ui.clamp01((x - a) / (b - a)); t * t * (3.0 - 2.0 * t) }
 
 pub fn gem_of(skin: u8, scale: f32) -> Gem {
     let k = std.num.clamp(scale, 1.0, 3.0)
-    let g = Gem { skin, k, q: if k < 1.4 { 3 } else { 2 }, px: std.num.max((3.0 * k + 0.5).to_u64(), 3), py: std.num.max((2.0 * k + 0.5).to_u64(), 2) }
+    let g = Gem { skin, k, q: if k < 1.4 { 3 } else { 2 } }
     let s = skin_of(skin)
     let stops: Vec<[f32; 3]> = []
     let own = seen_as(s.wet)
-    for i in 0..6 {
+    for i in 0..7 {
         let c = [((INK_OWN[i] >> 16) & 255).to_f32(), ((INK_OWN[i] >> 8) & 255).to_f32(), (INK_OWN[i] & 255).to_f32()]
         if !s.blood {
-            let dark: [f32; 6] = [0.16, 0.46, 0.76, 1.0, 1.0, 1.0]
-            let pale: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.45, 0.93]
+            let dark: [f32; 7] = [0.16, 0.42, 0.72, 0.94, 1.0, 1.0, 1.0]
+            let pale: [f32; 7] = [0.0, 0.0, 0.0, 0.0, 0.16, 0.5, 0.95]
             for n in 0..3 { let v = own[n] * dark[i]; c[n] = v + (255.0 - v) * pale[i] }
         }
         stops.push(c)
@@ -61,21 +45,9 @@ pub fn gem_of(skin: u8, scale: f32) -> Gem {
     for i in 0..INKS {
         let v = i.to_f32() / (INKS - 1).to_f32()
         let n: u64 = 0
-        while n < 4 && v > INK_AT[n + 1] { n += 1 }
+        while n < 5 && v > INK_AT[n + 1] { n += 1 }
         let t = (v - INK_AT[n]) / (INK_AT[n + 1] - INK_AT[n])
         for c in 0..3 { g.inks.push(stops[n][c] + (stops[n + 1][c] - stops[n][c]) * t) }
-    }
-    let across = g.px * g.q
-    let down = g.py * 2 * g.q
-    g.fine = Vec.filled(across * down, 0.0f32)
-    g.whole = Vec.filled(g.px * g.py * 2, 0.0f32)
-    for y in 0..down {
-        for x in 0..across {
-            let at = raster((x.to_f32() + 0.5) / across.to_f32() * 3.0, (y.to_f32() + 0.5) / down.to_f32() * 4.0)
-            let keep = 0.80 + 0.36 * ramp_up(0.12, 0.72, at)
-            g.fine[y * across + x] = keep
-            g.whole[y / g.q * g.px + x / g.q] += keep / (g.q * g.q).to_f32()
-        }
     }
     g
 }
@@ -94,18 +66,8 @@ pub fn Gem.other(g: Gem, p: Sheen) -> bool { p.skin != g.skin || p.k != g.k }
 /// A length in points on whole pixels.
 pub fn Gem.on_pixel(g: Gem, v: f32) -> f32 { std.f32.floor(v * g.k + 0.5) / g.k }
 
-/// How bright a place is whose skin leans towards (nx, ny, nz), and how much of that is the light itself.
 @inline
-fn lit_skin(nx: f32, ny: f32, nz: f32, hard: f32, gloss: f32, deep: f32) -> (f32, f32) {
-    let l = 1.0 / std.f32.sqrt(nx * nx + ny * ny + nz * nz)
-    let day = std.num.max((nx * SUN[0] + ny * SUN[1] + nz * SUN[2]) * l, 0.0)
-    let half = std.num.max((nx * GLINT[0] + ny * GLINT[1] + nz * GLINT[2]) * l, 0.0)
-    let back = std.num.max((nx * FAR_SIDE[0] + ny * FAR_SIDE[1] + nz * FAR_SIDE[2]) * l, 0.0)
-    (0.13 + 0.56 * std.f32.pow(day, 1.6) + 0.20 * back * back * back - deep, std.f32.pow(half, hard) * gloss)
-}
-
-@inline
-fn Gem.ink(g: Gem, v: f32) -> u64 { (ui.clamp01(v) * (INKS - 1).to_f32() + 0.5).to_u64() * 3 }
+pub fn Gem.ink(g: Gem, v: f32) -> u64 { (ui.clamp01(v) * (INKS - 1).to_f32() + 0.5).to_u64() * 3 }
 
 // ---- runs ----
 
@@ -128,9 +90,8 @@ fn from_run(all: Vec<Joint>, x: f32, y: f32) -> f32 {
 /// A thread that lies across, half `thick` at each place, with its middle at `y`.
 pub struct Wire { pub y: f32, pub thick: Vec<f32> }
 
-/// Paints runs, and the thread they hang from, into a picture whose corner is the pixel (`left`, `top`) of the place it is in.
-/// Nothing goes further left than `wall`.
-pub fn Gem.paint_runs(g: Gem, runs: Vec<Vec<Joint>>, wire: Option<Wire>, wall: Option<f32>, left: i64, top: i64, w: u64, h: u64, mut out: Sheen) {
+/// Paints runs, and the thread they hang from, into a picture.
+pub fn Gem.paint_runs(g: Gem, runs: Vec<Vec<Joint>>, wire: Option<Wire>, w: u64, h: u64, mut out: Sheen) {
     if out.w != w || out.h != h || out.rgba.len() != w * h * 4 { out.w = w; out.h = h; out.rgba = Vec.filled(w * h * 4, 0u8) } else { for i in 0..out.rgba.len() { out.rgba[i] = 0 } }
     out.fresh = true
     out.skin = g.skin
@@ -178,7 +139,6 @@ pub fn Gem.paint_runs(g: Gem, runs: Vec<Vec<Joint>>, wire: Option<Wire>, wall: O
             }
         }
     }
-    if wall is .Some(edge) { for y in 0..fh { for x in 0..fw { let at = y * fw + x; away[at] = std.num.max(away[at], edge - (x.to_f32() + 0.5) / fine) } } }
     // The skin rises from the edge and is soon flat; what is fine in it is smoothed away.
     let depth = 3.2 * k
     let skin: Vec<f32> = Vec.filled(fw * fh, 0.0f32)
@@ -188,10 +148,6 @@ pub fn Gem.paint_runs(g: Gem, runs: Vec<Vec<Joint>>, wire: Option<Wire>, wall: O
         for y in 0..fh { for x in 0..fw { let at = y * fw + x; spare[at] = 0.25 * (skin[if x > 0 { at - 1 } else { at }] + 2.0 * skin[at] + skin[if x + 1 < fw { at + 1 } else { at }]) } }
         for y in 0..fh { for x in 0..fw { let at = y * fw + x; skin[at] = 0.25 * (spare[if y > 0 { at - fw } else { at }] + 2.0 * spare[at] + spare[if y + 1 < fh { at + fw } else { at }]) } }
     }
-    let across = g.px * n
-    let down = g.py * 2 * n
-    let ox = left.rem_floor(g.px.to_i64()).to_u64() * n
-    let oy = top.rem_floor((g.py * 2).to_i64()).to_u64() * n
     for y in 0..h {
         for x in 0..w {
             let sum: f32 = 0.0
@@ -207,8 +163,7 @@ pub fn Gem.paint_runs(g: Gem, runs: Vec<Vec<Joint>>, wire: Option<Wire>, wall: O
                     if cover <= 0.0 { continue }
                     let gx = (skin[if fx + 1 < fw { at + 1 } else { at }] - skin[if fx > 0 { at - 1 } else { at }]) * 0.5 * fine
                     let gy = (skin[if fy + 1 < fh { at + fw } else { at }] - skin[if fy > 0 { at - fw } else { at }]) * 0.5 * fine
-                    let (v, shine) = lit_skin(0.0 - gx, 0.0 - gy, 0.5, 20.0, 1.0, 0.0)
-                    let ink = g.ink(v * g.fine[(fy + oy) % down * across + (fx + ox) % across] * (1.0 - 0.6 * shine) + 1.05 * shine)
+                    let ink = g.ink(wet_light(0.0 - gx, 0.0 - gy, 0.6, 0.52, 0.0, 34.0, 1.0))
                     r += g.inks[ink] * cover
                     gr += g.inks[ink + 1] * cover
                     b += g.inks[ink + 2] * cover
@@ -238,26 +193,18 @@ pub fn Tide.at(t: Tide, x: f32) -> f32 {
 }
 
 /// Paints it into a picture that stands on the floor of its box. Lengths of `t` are points.
-pub fn Gem.paint_tide(g: Gem, t: Tide, left: i64, top: i64, w: u64, h: u64, mut out: Sheen) {
+pub fn Gem.paint_tide(g: Gem, t: Tide, w: u64, h: u64, mut out: Sheen) {
     if out.w != w || out.h != h || out.rgba.len() != w * h * 4 { out.w = w; out.h = h; out.rgba = Vec.filled(w * h * 4, 0u8) }
     out.fresh = true
     out.skin = g.skin
     out.k = g.k
     let k = g.k
-    let depth: f32 = 4.2
-    let down = g.py * 2
-    let ox = left.rem_floor(g.px.to_i64()).to_u64()
-    let oy = top.rem_floor(down.to_i64()).to_u64()
-    let lamp = t.wide * 0.235
-    // Deeper than that the skin is flat, and only how deep it is counts.
-    let (flat, flat_shine) = lit_skin(0.0, 0.0, 0.62, 34.0, 1.1, 0.0)
+    let depth: f32 = 9.0
+    let tall = h.to_f32() / k
     for x in 0..w {
         let at = (x.to_f32() + 0.5) / k
         let high = t.at(at)
         let slope = t.at(at + 0.5) - t.at(at - 0.5)
-        let from_lamp = (at - lamp) / (t.wide * 0.085)
-        let gate = std.f32.exp(0.0 - from_lamp * from_lamp) + 0.10
-        let far = std.num.max(6.0, t.level)
         for y in 0..h {
             let o = (y * w + x) * 4
             let below = high - (h.to_f32() - y.to_f32() - 0.5) / k
@@ -265,17 +212,9 @@ pub fn Gem.paint_tide(g: Gem, t: Tide, left: i64, top: i64, w: u64, h: u64, mut 
             out.rgba[o + 3] = (cover * 255.0 + 0.5).to_u8()
             if cover <= 0.0 { continue }
             let inside = std.num.max(below * 0.96, 0.0)
-            let deep = 0.17 * ramp_up(2.0, far, below)
-            let v = flat - deep
-            let shine = flat_shine * gate
-            if inside < 14.0 {
-                let lean = std.f32.exp(0.0 - inside / (depth * 0.55)) / 0.55 * ramp_up(-0.5, 0.6, inside * k)
-                // The surface goes up where `slope` does, so the skin leans against it.
-                let (lv, ls) = lit_skin(0.0 - lean * slope * 0.96, 0.0 - lean * 0.96, 0.62, 34.0, 1.1, deep)
-                v = lv
-                shine = ls * gate
-            }
-            let ink = g.ink(v * g.whole[(y + oy) % down * g.px + (x + ox) % g.px] * (1.0 - 0.6 * shine) + 1.05 * shine)
+            // The skin rises from the edge and is soon flat; the softness of it takes the edge off the first steps.
+            let lean = std.f32.exp(0.0 - inside / (depth * 0.6)) / 0.6 * ramp_up(-2.0, 3.4, inside)
+            let ink = g.ink(wet_light(0.0 - lean * slope * 0.96, 0.0 - lean * 0.96, 0.75, 0.40, 0.10 * ramp_up(0.0, tall, tall - high + below), 60.0, 1.0))
             out.rgba[o] = (g.inks[ink] + 0.5).to_u8()
             out.rgba[o + 1] = (g.inks[ink + 1] + 0.5).to_u8()
             out.rgba[o + 2] = (g.inks[ink + 2] + 0.5).to_u8()
@@ -291,31 +230,19 @@ pub fn lay_sheen(mut v: ui.View<Msg>, a: App, key: str, ix: u64, p: Sheen, x: f3
     put(mut v, key, ix, x, y, w, h, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w, h }, p.image) }
 }
 
-test "the raster is whole pixels apart at every scale" {
-    for (k, px, py) in [(1.0f32, 3u64, 2u64), (1.25, 4, 3), (1.5, 5, 3), (2.0, 6, 4)] {
-        let g = gem_of(0, k)
-        assert g.px == px && g.py == py && g.whole.len() == px * py * 2 && g.fine.len() == px * py * 2 * g.q * g.q
-        for v in g.whole { assert v > 0.79 && v < 1.17 }
-    }
-}
-
-test "it is red where it is thick, clear where there is none, and does not move its raster" {
+test "it is red where it is thick, and clear where there is none" {
     let g = gem_of(0, 1.0)
     let one = Sheen {}
-    let two = Sheen {}
-    g.paint_runs([[Joint { x: 6.0, y: 4.0, r: 1.5 }, Joint { x: 6.0, y: 20.0, r: 4.0 }]], .None, .None, 0, 0, 14, 30, mut one)
+    g.paint_runs([[Joint { x: 6.0, y: 4.0, r: 1.5 }, Joint { x: 6.0, y: 20.0, r: 4.0 }]], .None, 14, 30, mut one)
     let mid: u64 = (18 * 14 + 6) * 4
     assert one.rgba[3] == 0 && one.rgba[mid + 3] == 255 && one.rgba[mid] > one.rgba[mid + 1] * 2
-    // The same drop, two rows of dots further down in a picture that begins as much higher.
-    g.paint_runs([[Joint { x: 6.0, y: 8.0, r: 1.5 }, Joint { x: 6.0, y: 24.0, r: 4.0 }]], .None, .None, 0, -4, 14, 34, mut two)
-    for i in 0u64..(14 * 26 * 4) { assert one.rgba[i] == two.rgba[i + 4 * 14 * 4] }
 }
 
 test "a surface stands as high as it is told, and higher at the walls" {
     let t = Tide { wide: 273.0, level: 20.0, amp: 2.0, phase: 0.4, long: 1.0 }
     assert t.at(0.0) > 20.5 && (t.at(136.0) - 20.0).abs() < 2.5
     let p = Sheen {}
-    gem_of(0, 1.0).paint_tide(t, 0, 0, 273, 32, mut p)
+    gem_of(0, 1.0).paint_tide(t, 273, 32, mut p)
     assert p.rgba[(2 * 273 + 136) * 4 + 3] == 0 && p.rgba[(30 * 273 + 136) * 4 + 3] == 255
 }
 

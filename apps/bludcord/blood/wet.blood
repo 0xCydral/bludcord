@@ -1,0 +1,289 @@
+/// Blood that is smooth and deep: shapes told by how far a place is from their edge, blown up to a skin and lit from above. The
+/// pool under the open channel (`vein.blood`), the button that hangs up, the beads with counts and the light around who speaks are
+/// painted here, once for each look and scale.
+namespace bludcord
+
+/// How a shape is blown up and lit. `depth` is how high its skin rises, `soft` how smooth it is, `base` how much light it has by
+/// itself, `dark` how much of that its foot loses over `tall` points, `tight` how small the glint is.
+@derive(Copy)
+pub struct Blow { pub depth: f32 = 7.0, pub soft: f32 = 1.7, pub gloss: f32 = 1.0, pub base: f32 = 0.5, pub dark: f32 = 0.1, pub tight: f32 = 60.0, pub tall: f32 = 34.0, pub glow: f32 = 0.0, pub glow_dy: f32 = 0.0, pub glow_soft: f32 = 6.0 }
+
+/// The light: where it is, half way between it and the eye, and what comes out below.
+const LAMP: [f32; 3] = [-0.3757, -0.7711, 0.5141]
+const HALFWAY: [f32; 3] = [-0.2159, -0.4432, 0.8700]
+const BELOW: [f32; 3] = [0.30, 0.93, 0.20]
+
+/// How bright the skin is that leans towards (nx, ny, nz).
+@inline
+pub fn wet_light(nx: f32, ny: f32, nz: f32, base: f32, dark: f32, tight: f32, gloss: f32) -> f32 {
+    let l = 1.0 / std.f32.sqrt(nx * nx + ny * ny + nz * nz)
+    let day = ui.clamp01((nx * LAMP[0] + ny * LAMP[1] + nz * LAMP[2]) * l)
+    let half = ui.clamp01((nx * HALFWAY[0] + ny * HALFWAY[1] + nz * HALFWAY[2]) * l)
+    let rim = ui.clamp01((nx * BELOW[0] + ny * BELOW[1] + nz * BELOW[2]) * l)
+    let rim2 = rim * rim
+    base * 0.45 + 0.50 * day + 0.30 * rim2 * rim2 - dark + if half > 0.8 { 0.85 * gloss * std.f32.pow(half, tight) } else { 0.0 }
+}
+
+/// Smooths a field of numbers by about `s` steps each way.
+fn soften(mut v: Vec<f32>, w: u64, h: u64, s: f32) {
+    if s < 0.3 || w == 0 || h == 0 { return }
+    // Three boxes after each other are as good as a bell.
+    let r = std.num.max((std.f32.sqrt(s * s * 4.0 + 1.0) * 0.5).to_u64(), 1)
+    let spare: Vec<f32> = Vec.filled(std.num.max(w, h), 0.0f32)
+    let part = 1.0 / (r * 2 + 1).to_f32()
+    for _ in 0u64..3 {
+        for y in 0..h {
+            let row = y * w
+            let sum: f32 = v[row] * (r + 1).to_f32()
+            for i in 0..r { sum += v[row + std.num.min(i, w - 1)] }
+            for x in 0..w { sum += v[row + std.num.min(x + r, w - 1)] - v[row + x.saturating_sub(r + 1)]; spare[x] = sum * part }
+            // The first step took one from outside; it is put right by starting with one more of the edge.
+            for x in 0..w { v[row + x] = spare[x] }
+        }
+        for x in 0..w {
+            let sum: f32 = v[x] * (r + 1).to_f32()
+            for i in 0..r { sum += v[std.num.min(i, h - 1) * w + x] }
+            for y in 0..h { sum += v[std.num.min(y + r, h - 1) * w + x] - v[y.saturating_sub(r + 1) * w + x]; spare[y] = sum * part }
+            for y in 0..h { v[y * w + x] = spare[y] }
+        }
+    }
+}
+
+/// Paints a shape into a picture `w` by `h` points large whose corner is at (`left`, `top`) of the place `shape` counts in.
+@inline
+pub fn Gem.paint_wet(g: Gem, left: f32, top: f32, w: f32, h: f32, b: Blow, mut out: Sheen, shape: |f32, f32| -> f32) {
+    let k = g.k
+    let pw = std.f32.ceil(w * k).to_u64()
+    let ph = std.f32.ceil(h * k).to_u64()
+    if out.w != pw || out.h != ph || out.rgba.len() != pw * ph * 4 { out.w = pw; out.h = ph; out.rgba = Vec.filled(pw * ph * 4, 0u8) }
+    out.fresh = true
+    out.skin = g.skin
+    out.k = k
+    let away: Vec<f32> = Vec.filled(pw * ph, 0.0f32)
+    let skin: Vec<f32> = Vec.filled(pw * ph, 0.0f32)
+    let halo: Vec<f32> = if b.glow > 0.0 { Vec.filled(pw * ph, 0.0f32) } else { [] }
+    for y in 0..ph {
+        let py = top + (y.to_f32() + 0.5) / k
+        for x in 0..pw {
+            let d = shape(left + (x.to_f32() + 0.5) / k, py)
+            let at = y * pw + x
+            away[at] = d
+            if d < 0.0 { skin[at] = b.depth * (1.0 - std.f32.exp(d / (b.depth * 0.6))) }
+            if b.glow > 0.0 { halo[at] = ui.clamp01(0.5 - d * k) }
+        }
+    }
+    soften(mut skin, pw, ph, b.soft * k)
+    if b.glow > 0.0 { soften(mut halo, pw, ph, b.glow_soft * k) }
+    let drop = (b.glow_dy * k + 0.5).to_u64()
+    let (r0, g0, b0) = { let i = g.ink(0.62); (g.inks[i], g.inks[i + 1], g.inks[i + 2]) }
+    for y in 0..ph {
+        let sink = b.dark * ramp_up(0.0, b.tall, top + (y.to_f32() + 0.5) / k)
+        for x in 0..pw {
+            let at = y * pw + x
+            let o = at * 4
+            let cover = ui.clamp01(0.5 - away[at] * k)
+            // Light that is laid over black counts for less than its share.
+            let under = if b.glow > 0.0 && y >= drop { let a = halo[at - drop * pw] * b.glow; a * a } else { 0.0 }
+            let all = cover + under * (1.0 - cover)
+            out.rgba[o + 3] = (all * 255.0 + 0.5).to_u8()
+            if all <= 0.002 { continue }
+            let (cr, cg, cb) = (r0, g0, b0)
+            if cover > 0.0 {
+                let gx = (skin[if x + 1 < pw { at + 1 } else { at }] - skin[if x > 0 { at - 1 } else { at }]) * 0.5 * k
+                let gy = (skin[if y + 1 < ph { at + pw } else { at }] - skin[if y > 0 { at - pw } else { at }]) * 0.5 * k
+                let i = g.ink(wet_light(0.0 - gx, 0.0 - gy, 0.75, b.base, sink, b.tight, b.gloss))
+                let t = cover / all
+                cr = r0 + (g.inks[i] - r0) * t
+                cg = g0 + (g.inks[i + 1] - g0) * t
+                cb = b0 + (g.inks[i + 2] - b0) * t
+            }
+            out.rgba[o] = (cr + 0.5).to_u8()
+            out.rgba[o + 1] = (cg + 0.5).to_u8()
+            out.rgba[o + 2] = (cb + 0.5).to_u8()
+        }
+    }
+}
+
+// ---- shapes ----
+
+/// How far a place is from a box with round corners.
+@inline
+pub fn far_box(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> f32 {
+    let qx = (x - (x0 + x1) * 0.5).abs() - (x1 - x0) * 0.5 + r
+    let qy = (y - (y0 + y1) * 0.5).abs() - (y1 - y0) * 0.5 + r
+    let ox = std.num.max(qx, 0.0)
+    let oy = std.num.max(qy, 0.0)
+    std.f32.sqrt(ox * ox + oy * oy) + std.num.min(std.num.max(qx, qy), 0.0) - r
+}
+
+/// Two shapes that join like liquid where they are near each other.
+@inline
+pub fn flow_into(a: f32, b: f32, k: f32) -> f32 { let h = std.num.max(k - (a - b).abs(), 0.0) / k; std.num.min(a, b) - h * h * k * 0.25 }
+
+// ---- what is painted once ----
+
+/// The button that hangs up, the beads for one, two and three signs, and the light around who speaks.
+pub struct Wets { pub home: Wet = Wet {}, pub breath: Sheen = Sheen {}, pub bye: Sheen = Sheen {}, pub one: Sheen = Sheen {}, pub two: Sheen = Sheen {}, pub more: Sheen = Sheen {}, pub halo: Sheen = Sheen {} }
+
+pub const BYE_W: f32 = 64.0
+pub const BYE_H: f32 = 46.0
+const BYE_PAD: f32 = 20.0
+pub const BEAD: f32 = 20.0
+const BEAD_PAD: f32 = 6.0
+/// How far the light around a place reaches, and how round the place is.
+pub const HALO: f32 = 44.0
+const HALO_IN: f32 = 24.0
+
+pub fn bead_w(signs: u64) -> f32 { if signs <= 1 { 20.0 } else if signs == 2 { 27.0 } else { 36.0 } }
+
+/// Paints them for the look and scale of now. Tells whether it did.
+pub fn App.settle_wets(mut a: App) -> bool {
+    if a.office() { return false }
+    let _ = a.settle_gem()
+    if !a.gem.other(a.wets.bye) { return false }
+    let g = a.gem
+    g.paint_wet(0.0 - BYE_PAD, 0.0 - BYE_PAD, BYE_W + BYE_PAD * 2.0, BYE_H + BYE_PAD * 2.0, Blow { depth: 9.0, soft: 2.4, base: 0.62, dark: 0.12, tall: BYE_H, glow: 0.62, glow_dy: 4.0, glow_soft: 6.0 }, mut a.wets.bye) { x, y =>
+        let e = 0.5 * std.f32.sin(x / 7.0) + 0.4 * std.f32.sin(x / 3.9 + 2.0)
+        far_box(x, y, 1.5, 1.5 + 0.3 * e, BYE_W - 1.5, BYE_H - 1.5 + 0.5 * e, 15.0)
+    }
+    let b = Blow { depth: 6.0, soft: 1.2, base: 0.72, dark: 0.08, tight: 90.0, tall: BEAD }
+    for i in 0u64..3 {
+        let w = bead_w(i + 1)
+        let p = Sheen {}
+        g.paint_wet(0.0 - BEAD_PAD, 0.0 - BEAD_PAD, w + BEAD_PAD * 2.0, BEAD + BEAD_PAD * 2.0, b, mut p) { x, y => far_box(x, y, 0.6, 0.6, w - 0.6, BEAD - 0.6, 9.4) }
+        // The picture on the card is kept, only what is in it changes.
+        if i == 0 { p.image = a.wets.one.image; a.wets.one = move p } else if i == 1 { p.image = a.wets.two.image; a.wets.two = move p } else { p.image = a.wets.more.image; a.wets.more = move p }
+    }
+    a.paint_halo()
+    a.paint_breath()
+    a.paint_home()
+    true
+}
+
+/// Light that comes from behind a place, as a frame of which the middle is stretched.
+priv fn App.paint_halo(mut a: App) {
+    let k = a.gem.k
+    let side = (HALO + HALO_IN) * 2.0
+    let n = std.f32.ceil(side * k).to_u64()
+    let v: Vec<f32> = Vec.filled(n * n, 0.0f32)
+    for y in 0..n { for x in 0..n { v[y * n + x] = ui.clamp01(0.5 - far_box((x.to_f32() + 0.5) / k, (y.to_f32() + 0.5) / k, HALO, HALO, side - HALO, side - HALO, 14.0) * k) } }
+    soften(mut v, n, n, 15.0 * k)
+    let i = a.gem.ink(0.68)
+    a.wets.halo.w = n
+    a.wets.halo.h = n
+    a.wets.halo.skin = a.gem.skin
+    a.wets.halo.k = k
+    a.wets.halo.fresh = true
+    a.wets.halo.rgba = Vec.with_capacity(n * n * 4)
+    for t in v { for c in 0..3 { a.wets.halo.rgba.push(a.gem.inks[i + c].to_u8()) }; let e = t * 0.52; a.wets.halo.rgba.push((e * e * 255.0 + 0.5).to_u8()) }
+}
+
+/// The light around a place that is `w` by `h` at (`x`, `y`).
+pub fn draw_halo(a: App, mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h: f32) {
+    let p = a.wets.halo
+    if p.image.is_none() { return }
+    let side = (HALO + HALO_IN) * 2.0
+    let cut = HALO + HALO_IN
+    let part: f32 = 0.5
+    put(mut v, key, ix, x - HALO, y - HALO, w + HALO * 2.0, h + HALO * 2.0, ui.Style { blocks_input: false }) { mut v =>
+        let xs: [(f32, f32, f32, f32); 3] = [(0.0, cut, 0.0, part), (cut, w - HALO_IN * 2.0, part, 0.0), (w + HALO * 2.0 - cut, cut, part, part)]
+        let ys: [(f32, f32, f32, f32); 3] = [(0.0, cut, 0.0, part), (cut, h - HALO_IN * 2.0, part, 0.0), (h + HALO * 2.0 - cut, cut, part, part)]
+        for i in 0u64..3 { for j in 0u64..3 {
+            if i == 1 && j == 1 || xs[i].1 <= 0.0 || ys[j].1 <= 0.0 { continue }
+            put(mut v, "p", i * 3 + j, xs[i].0, ys[j].0, xs[i].1, ys[j].1, ui.Style { blocks_input: false }) { mut v => v.image_part("p", ui.Size { w: xs[i].1, h: ys[j].1 }, p.image, ui.Rect.new(xs[i].2, ys[j].2, std.num.max(xs[i].3, 0.5 / side), std.num.max(ys[j].3, 0.5 / side))) }
+        } }
+    }
+}
+
+/// A breath of colour on the ground at the upper left, where the servers are: painted small and laid large, as there is no edge in it.
+const BREATH_W: f32 = 1080.0
+const BREATH_H: f32 = 660.0
+const BREATH_CELL: f32 = 6.0
+
+priv fn App.paint_breath(mut a: App) {
+    let s = skin_of(a.prefs.skin)
+    let base = seen_as(s.back)
+    let full = seen_as(if s.blood { hue(0x2a0b13) } else { mix(s.back, s.love, 0.10) })
+    let half = seen_as(if s.blood { hue(0x12080b) } else { mix(s.back, s.love, 0.03) })
+    let w = (BREATH_W / BREATH_CELL).to_u64()
+    let h = (BREATH_H / BREATH_CELL).to_u64()
+    a.wets.breath.w = w
+    a.wets.breath.h = h
+    a.wets.breath.fresh = true
+    a.wets.breath.rgba = Vec.with_capacity(w * h * 4)
+    for y in 0..h { for x in 0..w {
+        let dx = ((x.to_f32() + 0.5) * BREATH_CELL - 180.0) / 900.0
+        let dy = ((y.to_f32() + 0.5) * BREATH_CELL - 40.0) / 620.0
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        let t = ui.clamp01(d / 0.42)
+        let over = 1.0 - ui.clamp01((d - 0.42) / 0.30)
+        for c in 0..3 { let v = full[c] + (half[c] - full[c]) * t; a.wets.breath.rgba.push(std.num.clamp(base[c] + (v - base[c]) * over + rough(x, y * 3 + c), 0.0, 255.0).to_u8()) }
+        a.wets.breath.rgba.push(255)
+    } }
+}
+
+pub fn draw_breath(a: App, mut v: ui.View<Msg>) {
+    if a.wets.breath.image.is_none() { return }
+    put(mut v, "breath", 0, 0.0, 0.0, BREATH_W, BREATH_H, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w: BREATH_W, h: BREATH_H }, a.wets.breath.image) }
+}
+
+/// The drop itself, small, as the way home.
+priv fn App.paint_home(mut a: App) {
+    let s = skin_of(a.prefs.skin)
+    let p = Pet {}
+    // As in the program's sign: its tip to the lower left, its face upright.
+    p.stand(25.0, 200.0, 13.0, 0.0)
+    p.d.turn = 3.927
+    p.d.x = 24.6
+    p.d.y = 21.6
+    p.d.shape(1000.0)
+    p.coat = Coat {}
+    p.coat.drape(p.d)
+    let look = Poise { fx: 24.6, fy: 20.8, fr: 16.5, tilt: 0.0, yaw: 0.0, pitch: 0.0, floor: 1000.0, above: 40.0, breath: 0.0, eyes: .Open, open: 1.0, ..p.look(s.love, eyes_of(s)) }
+    a.wets.home.paint(p.coat, look, ui.Rect.new(0.0, 0.0, 46.0, 46.0), std.num.clamp(a.scale, 1.0, 3.0))
+}
+
+pub fn draw_home(a: App, mut v: ui.View<Msg>) {
+    let w = a.wets.home
+    if w.image.is_none() { return }
+    put(mut v, "wet", 0, w.at.x, w.at.y, w.at.w, w.at.h, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w: w.at.w, h: w.at.h }, w.image) }
+}
+
+/// The button that hangs up; it gives way a little while it is pressed.
+pub fn draw_bye(a: App, mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, pressed: bool) {
+    let p = a.wets.bye
+    if p.image.is_none() { return }
+    let k = if pressed { 0.96 } else { 1.0 }
+    let sx = w / BYE_W * k
+    let sy = h / BYE_H * k
+    let pw = (BYE_W + BYE_PAD * 2.0) * sx
+    let ph = (BYE_H + BYE_PAD * 2.0) * sy
+    put(mut v, "wet", 0, x + w * 0.5 - pw * 0.5, y + h * 0.5 - ph * 0.5, pw, ph, ui.Style { opacity: if pressed { 0.9 } else { 1.0 }, blocks_input: false }) { mut v => v.image("p", ui.Size { w: pw, h: ph }, p.image) }
+}
+
+/// The bead under a count of so many signs, `w` wide.
+pub fn draw_bead(a: App, mut v: ui.View<Msg>, signs: u64, x: f32, y: f32) {
+    let p = if signs <= 1 { a.wets.one.image } else if signs == 2 { a.wets.two.image } else { a.wets.more.image }
+    if p.is_none() { return }
+    let w = bead_w(signs) + BEAD_PAD * 2.0
+    let h = BEAD + BEAD_PAD * 2.0
+    // Where there is no room above it, only what is clear of it is left away.
+    let off = std.num.clamp(BEAD_PAD - y, 0.0, BEAD_PAD)
+    put(mut v, "bead", spot_key(x, y), x - BEAD_PAD, y - BEAD_PAD + off, w, h - off, ui.Style { blocks_input: false }) { mut v => v.image_part("p", ui.Size { w, h: h - off }, p, ui.Rect.new(0.0, off / h, 1.0, 1.0 - off / h)) }
+}
+
+test "a wet shape is full inside, clear outside, brightest near its upper edge" {
+    let g = gem_of(0, 1.0)
+    let p = Sheen {}
+    g.paint_wet(0.0, 0.0, 60.0, 40.0, Blow { tall: 40.0 }, mut p) { x, y => far_box(x, y, 8.0, 8.0, 52.0, 32.0, 9.0) }
+    let mid: u64 = (20 * 60 + 30) * 4
+    let edge: u64 = (10 * 60 + 24) * 4
+    assert p.rgba[3] == 0 && p.rgba[mid + 3] == 255 && p.rgba[mid] > p.rgba[mid + 1] * 2 && p.rgba[edge + 1] > p.rgba[mid + 1]
+}
+
+test "smoothing keeps the sum in the middle and spreads an edge" {
+    let v: Vec<f32> = Vec.filled(40 * 3, 0.0f32)
+    for y in 0..3 { for x in 20..40 { v[y * 40 + x] = 1.0 } }
+    soften(mut v, 40, 3, 3.0)
+    assert v[40 + 2] < 0.02 && v[40 + 37] > 0.98 && (v[40 + 19] + v[40 + 20] - 1.0).abs() < 0.03 && v[40 + 16] > 0.02
+}

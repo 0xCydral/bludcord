@@ -95,12 +95,21 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     let from = k.top.room(a.cast())
     // Of someone's first words the room above them is not lit along.
     let high = if s.office { from } else if k.top.first && m.is_talk() { from + 6.0 } else { from }
+    // Whoever is called finds the message by its ground, which comes from the left.
+    if !s.office && m.is_talk() && m.author.id != a.store.me.id && a.guild() != 0 && a.store.addressed(m) {
+        let w = a.log_w - 20.0
+        let ink = if s.blood { hue(0x4a121f) } else { mix(s.ground, s.love, 0.32) }
+        let near = std.f32.floor(w * 0.45)
+        let full: f32 = if s.blood { 0.38 } else { 0.8 }
+        put(mut v, "called", 0, 10.0, from, near, h - from, ui.Style { radii: .Some(ui.CornerRadii.new(12.0, 0.0, 0.0, 12.0)), gradient: .Some(ui.Gradient { from: fade(ink, full), to: fade(ink, full * 0.22), vertical: false }), blocks_input: false }) { mut _ => }
+        put(mut v, "called", 1, 10.0 + near, from, near, h - from, ui.Style { gradient: .Some(ui.Gradient { from: fade(ink, full * 0.22), to: fade(ink, 0.0), vertical: false }), blocks_input: false }) { mut _ => }
+    }
     if a.flash == m.id && a.now < a.flash_until { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.iris, 0.16)) }
     else if m.id == a.reply_to || m.id == a.editing { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.iris, 0.11)) }
     else if lit && !s.office { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.text, 0.075)) }
     if m.is_talk() && s.office {
         if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.zone), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
-    } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 1.0, gutter(.Page) - 14.0, PAGE_LINE, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true }) }
+    } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 1.0, gutter(.Page) - 20.0, PAGE_LINE, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true }) }
     if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
     draw_sheet(a, s, mut v, k.sheet, m.id, m.delivery is .Sending)
     if a.tune.id != "" && a.tune.message == m.id { draw_tune(a, s, mut v, k.sheet) }
@@ -117,16 +126,22 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
 /// A laid message: plates, words, pictures and what can be clicked.
 pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale: bool) {
     for p in k.plates {
-        if p.fill is .Stamp || p.fill is .Call && !s.office && a.revealed(id, p.veil) { pool(mut v, a, s, p.x, p.y, p.w, p.h); continue }
+        if p.fill is .Stamp || p.fill is .Call && !s.office && a.revealed(id, p.veil) {
+            if p.fill is .Call { put(mut v, "me", spot_key(p.x, p.y), p.x, p.y, p.w, p.h, ui.Style { radius: 6.0, bg: .Some(s.fade(s.love, 0.40)), border_w: v.hair, border: .Some(s.fade(s.rose, 0.5)), blocks_input: false }) { mut _ => } } else { pool(mut v, a, s, p.x, p.y, p.w, p.h) }
+            continue
+        }
         if p.fill is .Bleed { let base = if a.panel is .Chain { 0.0 } else { a.row_top(id) }; if s.office { plate(mut v, p.x, p.y, p.w, 1.0, 0.0, s.iris) } else { draw_fresh(a, s, mut v, p.x, p.y, p.w, base) }; continue }
         if p.fill is .ShareMine && !s.office { tube(mut v, a, s, p.x, p.y, p.w, p.h); continue }
         if p.fill is .Veil { if !a.revealed(id, p.veil) { plate(mut v, p.x, p.y, p.w, p.h, p.radius, s.fill(p.fill)) }; continue }
         if a.revealed(id, p.veil) {
             // White on white needs an edge.
             if s.office && p.fill is .Chip | .ChipMine { plate(mut v, p.x, p.y, p.w, p.h, p.radius, if p.fill is .Chip { hue(0xd8d8d8) } else { s.iris }); plate(mut v, p.x + 1.0, p.y + 1.0, p.w - 2.0, p.h - 2.0, p.radius - 1.0, s.fill(p.fill)); continue }
+            let make: Option<Make> = if s.office { .None } else { match p.fill { .Card => .Some(.Card), .Code => .Some(.Well), .Chip => .Some(.Chip), .ChipMine => .Some(.ChipMine), _ => .None } }
+            if make is .Some(m) {
+                put(mut v, "made", spot_key(p.x, p.y), p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, blocks_input: false, hover_bg: .None, pressed_bg: .None, ..s.make(m) }) { mut v => coat_as(mut v, s, m, p.w, p.h, p.radius) }
+                continue
+            }
             plate(mut v, p.x, p.y, p.w, p.h, p.radius, s.fill(p.fill))
-            // On one black a card is only its edge.
-            if s.blood && p.fill is .Card | .Code { outline(mut v, p.x, p.y, p.w, p.h, s.line) }
         }
     }
     for w in k.words {
@@ -144,12 +159,16 @@ pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale:
         match p.what {
             .Disc => put(mut v, "disc", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.w * 0.5, bg: .Some(fade(hue(0x08070d), 0.6)) }) { mut _ => }
             .Icon(n) => icon(mut v, "mark", i, n, p.x, p.y, p.w, s.ink(p.ink))
+            _ if p.flush && !s.office => if p.what is .Pic(x) {
+                put(mut v, "pic", i, p.x, p.y, p.w, p.h, ui.Style { radii: .Some(ui.CornerRadii.new(0.0, p.radius, p.radius, 0.0)), clip_children: true, blocks_input: false }) { mut v => let _ = picture(mut v, a, "p", 0, x, 0.0, 0.0, p.w, p.h, 0.0) }
+            }
             .Pic(x) => if !picture(mut v, a, "pic", i, x, p.x, p.y, p.w, p.h, p.radius) && p.w > 60.0 {
                 let gone = if a.pics.get_view(x.key()) is .Some(q) { q.failed } else { false }
                 put(mut v, "pic", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(s.fade(s.raise, 0.5)) }) { mut v => if gone { icon(mut v, "gone", 0, .Warn, p.w * 0.5 - 11.0, p.h * 0.5 - 11.0, 22.0, s.faint) } }
             }
         }
         if p.what is .Pic(_) {
+            if p.w > 90.0 && p.radius > 0.0 && !p.flush { put(mut v, "glass", i, p.x, p.y, p.w, p.h, ui.Style { blocks_input: false }) { mut v => glass(mut v, s, p.w, p.h, p.radius, 0.12, 0.09) } }
             let film = a.film_of(p)
             if film != "" { draw_clip(a, mut v, i, film, false, p.film != "", p.x, p.y, p.w, p.h, p.radius) }
         }
@@ -209,7 +228,8 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = at.w
     let at_x = at.x
     let at_y = at.y
-    put(mut v, "tools", 0, at_x, at_y, w, 36.0, ui.Style { bg: .Some(s.card), radius: 11.0, border_w: 1.0, border: .Some(s.raise), shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.45 }) { mut v =>
+    put(mut v, "tools", 0, at_x, at_y, w, 36.0, if s.office { ui.Style { bg: .Some(s.card), radius: 11.0, border_w: 1.0, border: .Some(s.raise), shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.45 } } else { ui.Style { shadow_blur: 10.0, shadow_dy: 5.0, ..s.make(.Sheet) } }) { mut v =>
+        coat(mut v, s, .Sheet, w, 36.0)
         let x: f32 = 3.0
         if react { knob(mut v, s, "react", .Smile, x, 2.0, 32.0, false, "", .ReactBar { id }); x += 32.0 }
         if write { knob(mut v, s, "reply", .Reply, x, 2.0, 32.0, false, "", .Do(.Reply { id })); x += 32.0 }
@@ -223,7 +243,7 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 /// Where the box for writing begins, and in it the words.
 pub fn App.box_x(a: App) -> f32 { if !a.office() { 16.0 } else if a.log_w < 640.0 { 20.0 } else { 76.0 } }
-pub fn App.box_in(a: App) -> f32 { if a.office() { 13.0 } else { 57.0 } }
+pub fn App.box_in(a: App) -> f32 { if a.office() { 13.0 } else { 51.0 } }
 
 pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     let w = a.log_w - a.box_x() * 2.0
@@ -231,7 +251,8 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     draw_typists(a, s, mut v, h)
     let c = a.store.channels.get_cloned(a.open) ?? Channel { id: 0 }
     if !a.store.can_send(a.open) {
-        put(mut v, "closed", 0, a.box_x(), h - FOOT - a.low() - 46.0, w, 46.0, ui.Style { radius: 13.0, bg: .Some(s.card) }) { mut v =>
+        put(mut v, "closed", 0, a.box_x(), h - FOOT - (if s.office { a.low() } else { 0.0 }) - 46.0, w, 46.0, if s.office { ui.Style { radius: 13.0, bg: .Some(s.card) } } else { s.make(.Bar) }) { mut v =>
+            coat(mut v, s, .Bar, w, 46.0)
             icon(mut v, "i", 0, .Lock, 15.0, 14.0, 18.0, s.faint)
             say(mut v, if c.archived || c.locked { "This thread is closed" } else if c.kind is .News { "Only some may write in this channel" } else { "You may read here, but not write" }, 42.0, 0.0, w - 50.0, 46.0, Pen { size: 14.5, color: s.dim })
         }
@@ -240,13 +261,14 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     if a.rec.on || a.rec.path != "" { draw_recorder(a, s, mut v, y, w); return }
     if a.hints.len() > 0 && !a.hint_side { draw_hints(a, s, mut v, a.box_x(), y, w) }
     let extra = a.compose_more()
-    put(mut v, "compose", 0, a.box_x(), y, w, a.box_h + extra, if s.office { ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(0xc7c7c7)), clip_children: true } } else { ui.Style { bg: .Some(s.ground), border_w: 1.0, border: .Some(if a.box_on { mix(s.edge(), s.faint, 0.45) } else { s.edge() }) } }) { mut v =>
+    put(mut v, "compose", 0, a.box_x(), y, w, a.box_h + extra, if s.office { ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(0xc7c7c7)), clip_children: true } } else { s.make(.Bar) }) { mut v =>
+        coat(mut v, s, .Bar, w, a.box_h + extra)
         let top: f32 = 0.0
         if a.reply_to != 0 || a.editing != 0 { draw_answer(a, s, mut v, w); top += 34.0 }
         if a.files_room() > 0.0 { draw_going(a, s, mut v, top, w); if a.files.len() > 0 { draw_cards(a, s, mut v, top + a.going().len().to_f32() * 40.0, w) }; top += a.files_room() }
         let low = top + a.box_h - 41.0
         if s.office { knob(mut v, s, "attach", .Plus, w - 90.0, low, 36.0, false, "", .Plus) }
-        else { let over = on(mut v, "attach", 0); tap(mut v, "attach", 0, 7.0, low, 36.0, 36.0, soft(s, 0.0), .Plus) { mut v => icon(mut v, "i", 0, .Plus, 8.0, 8.0, 20.0, if over { s.hi } else { s.dim }) } }
+        else { let over = on(mut v, "attach", 0); tap(mut v, "attach", 0, 6.0, low, 36.0, 36.0, soft(s, 0.0), .Plus) { mut v => icon(mut v, "i", 0, .Plus, 8.0, 8.0, 20.0, if over { s.hi } else { s.dim }) } }
         if s.office {
             plate(mut v, w - 49.0, low + 8.0, 1.0, 20.0, 0.0, hue(0xd1d1d1))
             if a.box_on { plate(mut v, 0.0, a.box_h + extra - 2.0, w, 2.0, 0.0, s.iris) }
@@ -270,7 +292,7 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
 pub fn App.send_x(a: App, w: f32) -> f32 { w - 8.0 - (a.tools().len() + 1).to_f32() * TOOL_STEP }
 
 /// Where the plus is, from the messages' left edge.
-pub fn App.plus_x(a: App) -> f32 { if a.office() { a.log_w - a.box_x() - 90.0 } else { a.box_x() + 7.0 } }
+pub fn App.plus_x(a: App) -> f32 { if a.office() { a.log_w - a.box_x() - 90.0 } else { a.box_x() + 6.0 } }
 
 /// A box for writing: the one under the messages, or with `side` the one beside them.
 pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row>, stands: Vec<(str, str)>, lit: bool, side: bool, x: f32, y: f32, w: f32, h: f32, said: str) {
@@ -308,7 +330,7 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
             draw_line(a, s, mut v, stands, part(text, from, to), ly, w)
             if i == line_of && lit && a.focused && a.caret_shows() {
                 let cx = width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), COMPOSE, 0)
-                plate(mut v, cx, ly + 1.5, 2.0, LINE - 3.0, 1.0, if s.blood { s.love } else { s.rose })
+                plate(mut v, cx, ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose)
             }
         }
     }
@@ -370,11 +392,11 @@ priv fn draw_answer(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         let short = cut(mut v, shown, 13.5, ui.FACE_SEMIBOLD, w - 240.0)
         tell_line(mut v, a, short, 40.0 + hw, 0.0, w - 200.0, 34.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.text })
         if m.author.id != a.store.me.id {
-            tap(mut v, "ping", 0, w - 84.0, 3.0, 40.0, 28.0, ui.Style { radius: 8.0, bg: .Some(if a.reply_ping { s.fade(s.iris, 0.2) } else { s.fade(s.text, 0.05) }), hover_bg: .Some(s.fade(s.iris, 0.3)) }, .TogglePing) { mut v => icon(mut v, "i", 0, if a.reply_ping { .Bell } else { .BellOff }, 12.0, 6.0, 16.0, if a.reply_ping { s.iris } else { s.faint }) }
+            tap(mut v, "ping", 0, w - 84.0, 3.0, 40.0, 28.0, if s.office { ui.Style { radius: 8.0, bg: .Some(if a.reply_ping { s.fade(s.iris, 0.2) } else { s.fade(s.text, 0.05) }), hover_bg: .Some(s.fade(s.iris, 0.3)) } } else { s.make(if a.reply_ping { .Lit } else { .Button }) }, .TogglePing) { mut v => coat(mut v, s, if a.reply_ping { .Lit } else { .Button }, 40.0, 28.0); icon(mut v, "i", 0, if a.reply_ping { .Bell } else { .BellOff }, 12.0, 6.0, 16.0, if a.reply_ping { s.iris } else { s.faint }) }
         }
     }
     knob(mut v, s, "nevermind", .Cross, w - 40.0, 3.0, 28.0, false, "", .Unreply)
-    plate(mut v, 0.0, 33.0, w, 1.0, 0.0, s.line)
+    plate(mut v, if s.office { 0.0 } else { 14.0 }, 33.0, if s.office { w } else { w - 28.0 }, 1.0, 0.0, if s.office { s.line } else { s.fade(s.text, 0.12) })
 }
 
 /// The files that go along; `side` for those of the box beside the messages.
@@ -385,7 +407,8 @@ pub fn draw_files(a: App, s: Skin, mut v: ui.View<Msg>, files: Vec<str>, veils: 
         let name = cut(mut v, file_name(files[i]), 13.5, ui.FACE_MEDIUM, 150.0)
         let k = width_of(mut v, name, 13.5, ui.FACE_MEDIUM) + 62.0
         if x + k > w - 10.0 { say(mut v, "+${files.len() - i}", x, y + 9.0, 40.0, 34.0, Pen { size: 13.0, face: ui.FACE_BOLD, color: s.dim }); break }
-        put(mut v, "file", i, x, y + 9.0, k, 34.0, ui.Style { radius: 9.0, bg: .Some(s.raise) }) { mut v =>
+        put(mut v, "file", i, x, y + 9.0, k, 34.0, if s.office { ui.Style { radius: 9.0, bg: .Some(s.raise) } } else { s.make(.Chip) }) { mut v =>
+            coat(mut v, s, .Chip, k, 34.0)
             let veiled = veils.contains(files[i])
             tap(mut v, "veil", 0, 3.0, 3.0, 28.0, 28.0, soft(s, 8.0), if side { .Side(.Veil(i)) } else { .Veil { n: i } }) { mut v => icon(mut v, "i", 0, if veiled { .Lock } else if picture_name(files[i]) { .Eye } else { .File }, 6.0, 5.0, 18.0, if veiled { s.gold } else { s.foam }) }
             if on(mut v, "veil", 0) { tip(mut v, s, if veiled { "Goes covered" } else { "Cover it" }, 30.0, -30.0) }
@@ -410,7 +433,7 @@ priv fn draw_typists(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     if !s.office {
         // Three marks that light up one after the other, a step at a time: no more than a few pictures a second.
         let now = (a.tick / 260_000_000) % 4
-        for i in 0u64..3 { let on = a.prefs.calm || now == i || now == i + 1; plate(mut v, left + i.to_f32() * 7.0, y + 11.0, 4.0, 4.0, 0.0, fade(s.hi, if on { 1.0 } else { 0.3 })) }
+        for i in 0u64..3 { let on = a.prefs.calm || now == i || now == i + 1; plate(mut v, left + i.to_f32() * 7.0, y + 11.0, 4.0, 4.0, 2.0, fade(s.hi, if on { 1.0 } else { 0.3 })) }
         let g = a.guild()
         let bold = if who.len() == 1 { a.store.name_in(g, who[0]) } else if who.len() == 2 { "${a.store.name_in(g, who[0])}, ${a.store.name_in(g, who[1])}" } else { "${who.len()} people" }
         let name = cut(mut v, bold, 14.0, ui.FACE_SEMIBOLD, a.log_w - 140.0)
@@ -434,7 +457,8 @@ pub fn span_of(n: u64) -> str { if n < 60 { "$n s" } else if n < 3600 { "${n / 6
 /// Names, channels or emoji that fit what is being written.
 pub fn draw_hints(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, bottom: f32, w: f32) {
     let h = a.hints.len().to_f32() * 38.0 + 12.0
-    put(mut v, "hints", 0, x, bottom - h - 8.0, w, h, ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.raise), shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: 0.5 }) { mut v =>
+    put(mut v, "hints", 0, x, bottom - h - 8.0, w, h, if s.office { ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.raise), shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: 0.5 } } else { s.make(.Sheet) }) { mut v =>
+        coat(mut v, s, .Sheet, w, h)
         for i in 0..a.hints.len() {
             let k = a.hints[i].clone()
             tap(mut v, "hint", i, 6.0, 6.0 + i.to_f32() * 38.0, w - 12.0, 38.0, ui.Style { radius: 9.0, bg: .Some(if i == a.hint_at { s.fade(s.text, 0.14) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.text, if i == a.hint_at { 0.16 } else { 0.1 })) }, .Suggest { n: i }) { mut v =>

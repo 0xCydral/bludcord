@@ -30,6 +30,9 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
     if w.len() == 0 { return false }
     match w[0] {
         "back" => { let _ = a.back(); true }
+        // Into the call of the open channel, and what is shown there.
+        "call" => { let id = a.open; a.join(id); true }
+        "watch" => { for u in a.callers(a.call.channel) { let live = if a.store.voices.get_view(u) is .Some(v) { v.live } else { false }; if live { a.watch_screen(u) } }; true }
         "stars" => { a.show_stars(w.len() > 1 && w[1] == "on"); true }
         "try" => if a.demo && w.len() > 1 { a.try_out(w[1]); true } else { false }
         "forward" => { let _ = a.forward(); true }

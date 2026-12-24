@@ -297,7 +297,7 @@ priv fn lens_reply(a: App, user: u64, screen: bool, move ev: ui.InputEvent) -> u
 pub fn lens_box(mut v: ui.View<Msg>, a: App, name: str, ix: u64, user: u64, screen: bool, x: f32, y: f32, w: f32, h: f32, bg: ui.Color, body: |mut ui.View<Msg>| -> ()) {
     let under = a.lens.user == user && a.lens.screen == screen
     let cursor: ui.PointerCursor = if under && a.lens.near > 0.0 { .Move } else if under && a.lens.alone || a.lens.wide { .Default } else { .Pointer }
-    put_in(mut v, name, ix, x, y, w, h, ui.Style { radius: 12.0, bg: .Some(bg), clip_children: true, cursor: .Some(cursor) }, { move ev => lens_reply(a, user, screen, move ev) }) { mut v => body(mut v) }
+    put_in(mut v, name, ix, x, y, w, h, ui.Style { radius: if a.lens.wide { 0.0 } else if a.office() { 12.0 } else { 14.0 }, bg: .Some(bg), clip_children: true, cursor: .Some(cursor) }, { move ev => lens_reply(a, user, screen, move ev) }) { mut v => body(mut v) }
 }
 
 /// The picture itself, whole or the part that is looked at. False when there is none yet.
@@ -328,7 +328,7 @@ pub fn lens_note(mut v: ui.View<Msg>, a: App, user: u64, screen: bool, w: f32, h
     let p = a.frame_for(user, screen, w, h)
     let text = "${(p.nearness(a.lens.near) * 100.0 + 0.5).to_u64()} %"
     let nw: f32 = 84.0
-    tap(mut v, "near", 0, std.f32.floor((w - nw) * 0.5), std.num.max(h - 92.0, 8.0), nw, 34.0, ui.Style { radius: 6.0, bg: .Some(hue(BONE)), hover_bg: .Some(hue(0xd3ccc6)) }, .Lens(.Fit)) { mut v => say(mut v, text, 0.0, 0.0, nw, 34.0, Pen { size: 15.0, face: FACE_NOTE, color: hue(0x0c0a0a), mid: true }) }
+    tap(mut v, "near", 0, std.f32.floor((w - nw) * 0.5), std.num.max(h - 92.0, 8.0), nw, 34.0, ui.Style { radius: 10.0, bg: .Some(hue(BONE)), hover_bg: .Some(hue(0xd3ccc6)) }, .Lens(.Fit)) { mut v => say(mut v, text, 0.0, 0.0, nw, 34.0, Pen { size: 15.0, face: FACE_NOTE, color: hue(0x0c0a0a), mid: true }) }
 }
 
 /// Opens how loud a shared screen is.
@@ -352,7 +352,7 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
 }
 
 /// The ground of a button that lies on a moving picture.
-pub fn film_button() -> ui.Style { ui.Style { radius: 8.0, bg: .Some(fade(hue(0x080606), 0.93)), hover_bg: .Some(hue(0x080606)), border_w: 1.0, border: .Some(fade(hue(BONE), 0.28)) } }
+pub fn film_button() -> ui.Style { ui.Style { radius: 9.0, bg: .Some(fade(hue(0x080606), 0.93)), hover_bg: .Some(hue(0x080606)), border_w: 1.0, border: .Some(fade(hue(BONE), 0.28)) } }
 
 const HD: Frame = Frame { rw: 1920.0, rh: 1080.0, w: 960.0, h: 600.0, scale: 1.0 }
 

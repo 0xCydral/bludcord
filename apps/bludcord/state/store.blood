@@ -347,7 +347,7 @@ pub fn Store.mark_read(mut s: Store, channel: u64) -> bool {
     true
 }
 
-priv fn Store.addressed(s: Store, m: Message) -> bool {
+pub fn Store.addressed(s: Store, m: Message) -> bool {
     let .Some(c) = s.channels.get_view(m.channel) else { return false }
     if c.guild == 0 { return !s.is_muted(m.channel) }
     for u in m.mentions { if u.id == s.me.id { return true } }

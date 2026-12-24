@@ -323,18 +323,28 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             if a.door_turn() { fresh = true }
             if trial is .Tide && a.call.began > a.now - 6_000_000 { a.call.began -= 6_120_000 }
             if trial is .Tide && a.call.state is .Up { a.call.be_loud(at_shore("Maren"), tide_voice((a.tick % 900_000_000_000).to_f32() / 1.0e9)) }
+            if !a.office() && a.seen && a.settle_wets() {
+                wet = true
+                let _ = r.with_window(FAR) { mut win =>
+                    if a.wets.bye.fresh { a.wets.bye.fresh = false; a.wets.bye.image = win.replace_image(a.wets.bye.image, a.wets.bye.rgba, a.wets.bye.w, a.wets.bye.h); a.wets.bye.rgba = [] }
+                    if a.wets.one.fresh { a.wets.one.fresh = false; a.wets.one.image = win.replace_image(a.wets.one.image, a.wets.one.rgba, a.wets.one.w, a.wets.one.h); a.wets.one.rgba = [] }
+                    if a.wets.two.fresh { a.wets.two.fresh = false; a.wets.two.image = win.replace_image(a.wets.two.image, a.wets.two.rgba, a.wets.two.w, a.wets.two.h); a.wets.two.rgba = [] }
+                    if a.wets.more.fresh { a.wets.more.fresh = false; a.wets.more.image = win.replace_image(a.wets.more.image, a.wets.more.rgba, a.wets.more.w, a.wets.more.h); a.wets.more.rgba = [] }
+                    if a.wets.halo.fresh { a.wets.halo.fresh = false; a.wets.halo.image = win.replace_image(a.wets.halo.image, a.wets.halo.rgba, a.wets.halo.w, a.wets.halo.h); a.wets.halo.rgba = [] }
+                    if a.wets.breath.fresh { a.wets.breath.fresh = false; a.wets.breath.image = win.replace_image(a.wets.breath.image, a.wets.breath.rgba, a.wets.breath.w, a.wets.breath.h); a.wets.breath.rgba = [] }
+                    a.wets.home.image = win.replace_image(a.wets.home.image, a.wets.home.rgba, a.wets.home.w, a.wets.home.h)
+                    a.wets.home.rgba = []
+                }
+            }
             if a.signed && !a.office() && a.seen {
                 if a.vein_turn() { wet = true }
                 if a.fresh_turn() { wet = true }
                 if a.swell_turn() { wet = true }
-                if a.settle_hatch() { wet = true }
                 let _ = r.with_window(FAR) { mut win =>
                     if a.vein.now.fresh { a.vein.now.fresh = false; a.vein.now.image = win.replace_image(a.vein.now.image, a.vein.now.rgba, a.vein.now.w, a.vein.now.h) }
-                    if a.vein.gone.fresh { a.vein.gone.fresh = false; a.vein.gone.image = win.replace_image(a.vein.gone.image, a.vein.gone.rgba, a.vein.gone.w, a.vein.gone.h) }
                     if a.newline.thread.fresh { a.newline.thread.fresh = false; a.newline.thread.image = win.replace_image(a.newline.thread.image, a.newline.thread.rgba, a.newline.thread.w, a.newline.thread.h) }
                     if a.newline.drops.fresh { a.newline.drops.fresh = false; a.newline.drops.image = win.replace_image(a.newline.drops.image, a.newline.drops.rgba, a.newline.drops.w, a.newline.drops.h) }
                     if a.newline.tip.fresh { a.newline.tip.fresh = false; a.newline.tip.image = win.replace_image(a.newline.tip.image, a.newline.tip.rgba, a.newline.tip.w, a.newline.tip.h) }
-                    if a.hatch.fresh { a.hatch.fresh = false; a.hatch.image = win.replace_image(a.hatch.image, a.hatch.rgba, a.hatch.w, a.hatch.h); a.hatch.rgba = [] }
                     for i in 0..a.swells.len() { if a.swells[i].on.fresh { a.swells[i].on.fresh = false; a.swells[i].on.image = win.replace_image(a.swells[i].on.image, a.swells[i].on.rgba, a.swells[i].on.w, a.swells[i].on.h) } }
                 }
             }
@@ -408,6 +418,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                                     a.canvases[i].w = f.frames[0].w
                                     a.canvases[i].h = f.frames[0].h
                                 }
+                                if a.glow_due(key) { a.take_glow(key, f.frames[0].rgba, f.frames[0].w.to_u64(), f.frames[0].h.to_u64()); let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }; fresh = true }
                             }
                         }
                         // One that nobody can see waits, and with it the helper.
@@ -430,6 +441,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                                 if a.canvases[i].w.to_u64() * a.canvases[i].h.to_u64() > w * h * 3 { trim_at = a.tick + 1_000_000_000 }
                                 a.canvases[i].w = w.to_u32()
                                 a.canvases[i].h = h.to_u32()
+                                if a.glow_due(key) { let first = a.glow_of != key; a.take_glow(key, paper, w, h); let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }; if first { fresh = true } }
                                 break
                             }
                             if av is .Some(c) { let _ = c.say(std.bytes.of_str("{\"do\":\"seen\",\"key\":${quoted(key)}}\n")) }

@@ -512,10 +512,14 @@ pub struct App {
     /// The material of blood in this look, and the three places that have it: where one is, what is new, and who speaks.
     pub gem: Gem = Gem {}
     pub vein: Vein = Vein {}
+    pub wets: Wets = Wets {}
     pub newline: NewLine = NewLine {}
     pub swells: Vec<Swell> = []
     /// The ground behind a call.
-    pub hatch: Sheen = Sheen {}
+    /// The light of the stream on the wall of the call, which picture it is of, and when it is taken anew.
+    pub glow: Sheen = Sheen {}
+    pub glow_of: str = ""
+    pub glow_at: u64 = 0
     /// When things were last put in their places.
     pub arranged: u64 = 0
     pub react_due: i64 = 0
@@ -747,7 +751,7 @@ pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.
 pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(c) { c.guild } else { 0 } }
 
 /// The height left for a forum's posts above the box for a new one.
-pub fn App.forum_h(a: App) -> f32 { if a.store.can_send(a.open) { a.log_h } else { a.h - a.head() - a.lip() } }
+pub fn App.forum_h(a: App) -> f32 { if a.store.can_send(a.open) { a.log_h } else { a.page_h() - a.head() } }
 
 pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Forum } else { false } }
 
@@ -767,8 +771,8 @@ pub fn App.panel_now(a: App) -> Panel {
 // ---- the window's parts ----
 
 pub const RAIL: f32 = 72.0
-/// How high the user's own panel at the foot of the list is.
-pub const ME_H: f32 = 56.0
+/// How high the user's own panel at the foot of the list is, with the ground below it.
+pub const ME_H: f32 = 66.0
 pub const SIDE: f32 = 280.0
 /// The same in a narrow window, and in Teams' look at least.
 const SIDE_LEAST: f32 = 244.0
@@ -782,9 +786,11 @@ pub const FRIENDS_AT: f32 = 8.0
 
 /// How high the line with the name of what is open is; how far the page is below the window's edge, and the box for writing above
 /// it; and how far apart the servers are.
-pub fn App.head(a: App) -> f32 { if a.office() { 52.0 } else { 48.0 } }
-pub fn App.lip(a: App) -> f32 { if a.office() { 8.0 } else { 0.0 } }
-pub fn App.low(a: App) -> f32 { if a.office() { 8.0 } else { 0.0 } }
+pub fn App.head(a: App) -> f32 { if a.office() { 52.0 } else { 56.0 } }
+pub fn App.lip(a: App) -> f32 { let _ = a; 8.0 }
+pub fn App.low(a: App) -> f32 { let _ = a; 8.0 }
+/// How high the page is. In Teams' look it reaches down to the edge of the window.
+pub fn App.page_h(a: App) -> f32 { a.h - a.lip() - if a.office() { 0.0 } else { a.low() } }
 pub fn App.rung(a: App) -> f32 { if a.office() { 54.0 } else { 56.0 } }
 
 pub fn App.panel_w(a: App) -> f32 {
@@ -800,14 +806,18 @@ pub fn App.called_in(a: App, guild: u64) -> bool {
 pub fn App.cast(a: App) -> Cast { if a.office() { .Bubbles } else { .Page } }
 
 /// How wide what was found is shown.
-pub fn App.hit_w(a: App) -> f32 { if a.panel is .Chain { a.panel_w() - 4.0 } else { std.num.min(a.panel_w() - 24.0, 620.0) } }
+pub fn App.hit_w(a: App) -> f32 { if a.panel is .Chain { a.beside_w() - 4.0 } else { std.num.min(a.beside_w() - 24.0, 620.0) } }
 
 /// Whether messages and something beside them do not both fit; then the people stay away, and
 /// what was found covers the messages.
 priv fn App.is_narrow(a: App) -> bool { a.main_w() < 660.0 }
 
 /// Whether there is room for the channel list beside the messages.
-pub fn App.main_w(a: App) -> f32 { std.num.max(a.w - a.main_x(), 260.0) }
+pub fn App.main_w(a: App) -> f32 { std.num.max(a.w - a.main_x() - if a.office() { 0.0 } else { 8.0 }, 260.0) }
+/// Where in the page what is beside the messages stands, and how wide it is: with ground around it.
+pub fn App.beside_x(a: App) -> f32 { a.main_w() - a.panel_w() + if !a.office() && a.panel_w() >= a.main_w() { 8.0 } else { 0.0 } }
+pub fn App.beside_w(a: App) -> f32 { a.panel_w() - if a.office() { 0.0 } else if a.panel_w() >= a.main_w() { 16.0 } else { 8.0 } }
+pub fn App.beside_h(a: App) -> f32 { a.page_h() - a.head() - if a.office() { 0.0 } else { 8.0 } }
 
 /// Where the part for messages starts.
 pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.side_w() } }
@@ -815,17 +825,17 @@ pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.si
 /// How wide the list of channels is.
 pub fn App.side_w(a: App) -> f32 { if a.office() { std.num.min(std.num.max(std.f32.floor(a.w * 0.26), SIDE_LEAST), 320.0) } else if a.w < 1_000.0 { SIDE_LEAST } else { SIDE } }
 /// Where the list beside the rail begins, and how much room it has.
-pub fn App.side_top(a: App) -> f32 { a.head() + a.banner_h() }
+pub fn App.side_top(a: App) -> f32 { if a.office() { a.head() } else { a.lip() + a.banner_h() } }
 pub fn App.side_room(a: App) -> f32 { a.side_h() }
 
 /// How tall the bar over everything is.
 /// How far down in the rail the first server is.
-pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 79.0 } }
+pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 76.0 } }
 pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = BODY
 /// What the box for writing is higher than its lines.
-pub fn App.box_edge(a: App) -> f32 { if a.office() { 25.0 } else { 23.0 } }
+pub fn App.box_edge(a: App) -> f32 { 25.0 }
 
 pub fn App.box_w(a: App) -> f32 { a.log_w - a.box_x() * 2.0 - a.box_in() - a.tools_w() }
 
@@ -844,7 +854,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.lines = rows_of(mut a.widths, shown_text(a.edit), COMPOSE, std.num.max(a.box_w(), 60.0))
     a.box_h = std.num.min(a.lines.len(), 12).to_f32() * LINE + a.box_edge()
     let extra = a.compose_more()
-    a.arrange_stage(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() * 2.0 - a.head())
+    a.arrange_stage(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() - a.low() - a.head())
     a.log_h = std.num.max(a.h - a.lip() - a.log_top() - a.box_h - extra - FOOT - a.low(), 40.0)
     a.caret_spot = .None
     if !a.signed { return }
@@ -960,7 +970,7 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.slide_most[Pane.Log.ix()] = 0.0
     if n == 0 { return }
     let hs = l.hs.clone()
-    let all: f32 = if a.office() { 14.0 } else { 12.0 }
+    let all: f32 = if a.office() { 14.0 } else { 8.0 }
     for h in hs { all += h }
     let hold = a.holds.get_cloned(a.open) ?? Hold {}
     // The height of the whole list's top edge.
@@ -1157,9 +1167,9 @@ priv fn App.arrange_slides(mut a: App) {
         a.chain.tall = right
         a.limit(.Side2, right, a.chain_room())
         if a.chain.stick { a.slides[i] = a.slide_most[i] }
-    } else { a.limit(.Side2, right, a.h - a.lip() - a.head() - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
+    } else { a.limit(.Side2, right, a.beside_h() - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
     a.limit(.Forum, a.posts.len().to_f32() * 84.0 + 40.0, a.forum_h())
-    a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.h - a.head() - 132.0)
+    a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.page_h() - a.head() - 132.0)
     a.arrange_inbox()
     a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
     a.limit(.Emoji, emoji_height(a), a.emoji_room())
@@ -1195,7 +1205,7 @@ pub const FOUND_H: f32 = 22.0
 pub const HIT_FOOT: f32 = 30.0
 pub fn App.line_h(a: App, l: Line) -> f32 {
     let office = a.office()
-    match l { .Group { .. } => if office { 34.0 } else { 40.0 }, .Item { deep, .. } => if deep && office { 30.0 } else { 34.0 }, .Voice { .. } => if office { 28.0 } else { 32.0 }, .Plans { .. } => 34.0 }
+    match l { .Group { .. } => if office { 34.0 } else { 38.0 }, .Item { deep, .. } => if deep && office { 30.0 } else { 34.0 }, .Voice { .. } => if office { 28.0 } else { 32.0 }, .Plans { .. } => 34.0 }
 }
 pub fn App.seat_h(a: App, s: Seat) -> f32 { match s { .Head { .. } => if a.office() { 36.0 } else { 43.0 }, _ => if a.office() { 44.0 } else { 42.0 } } }
 

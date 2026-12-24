@@ -153,15 +153,15 @@ pub fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
         let k = std.num.min(w - 32.0, 460.0)
         let cx = x + (w - k) * 0.5
         let y = std.f32.floor(a.h * 0.42) - 70.0
-        put(mut v, "card", 0, cx, y, k, 148.0, ui.Style { bg: .Some(s.card), radius: 8.0 }) { mut v =>
-            dashes(mut v, 0.0, 0.0, k, 148.0, if yes { s.hi } else { s.edge() })
+        put(mut v, "card", 0, cx, y, k, 148.0, s.make(.Sheet)) { mut v =>
+            coat(mut v, s, .Sheet, k, 148.0)
             icon(mut v, "i", 0, if yes { .File } else { .Lock }, k * 0.5 - 16.0, 22.0, 32.0, if yes { s.hi } else { s.dim })
-            let t = cut(mut v, s.head(title), s.head_size(25.0), FACE_TALL, k - 30.0)
-            tell_line(mut v, a, t, 0.0, 62.0, k, 32.0, Pen { size: s.head_size(25.0), face: FACE_TALL, color: s.text, mid: true })
+            let t = cut(mut v, title.clone(), s.title(25.0), ui.FACE_BOLD, k - 30.0)
+            tell_line(mut v, a, t, 0.0, 62.0, k, 32.0, Pen { size: s.title(25.0), face: ui.FACE_BOLD, color: s.text, mid: true })
             let lines = wrap_plain(mut v, note, 13.5, k - 40.0, 2)
             for i in 0..lines.len() { say(mut v, lines[i], 0.0, 98.0 + i.to_f32() * 19.0, k, 19.0, Pen { size: 13.5, color: s.dim, mid: true }) }
         }
-        if yes && !form && !side { let by = a.lip() + a.log_top() + a.log_h; let bw = a.log_w - a.box_x() * 2.0; let bh = a.box_h + a.compose_more(); put(mut v, "box", 0, a.main_x() + a.box_x(), by, bw, bh, ui.Style {}) { mut v => outline(mut v, 0.0, 0.0, bw, bh, s.hi) } }
+        if yes && !form && !side { let by = a.lip() + a.log_top() + a.log_h; let bw = a.log_w - a.box_x() * 2.0; let bh = a.box_h + a.compose_more(); put(mut v, "box", 0, a.main_x() + a.box_x(), by, bw, bh, ui.Style {}) { mut v => outline_round(mut v, 0.0, 0.0, bw, bh, if s.office { 4.0 } else { 14.0 }, 2.0, s.hi) } }
     }
 }
 

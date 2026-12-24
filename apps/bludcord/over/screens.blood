@@ -351,7 +351,7 @@ pub fn draw_screens(a: App, s: Skin, mut v: ui.View<Msg>) {
     let live = a.show.live is .Some(_)
     floating(mut v, s, "screens", std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.5), w, h, 0.0, { move ev => wheel(.Settings, move ev) }) { mut v =>
         let right = w - SHOW_PAD - 26.0
-        say(mut v, s.head(if live { "You are live" } else { "Share your screen" }), SHOW_PAD, 18.0, right - 200.0, 34.0, Pen { size: s.head_size(28.0), face: FACE_TALL, color: s.text })
+        say(mut v, if live { "You are live" } else { "Share your screen" }, SHOW_PAD, 18.0, right - 200.0, 34.0, Pen { size: s.title(28.0), face: ui.FACE_BOLD, color: s.text })
         knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "", .Close)
         let space = w - SHOW_PAD * 2.0 - if live { 170.0 } else { 0.0 }
         let short = if a.show.live is .Some(k) {
@@ -405,7 +405,9 @@ priv fn draw_show_foot(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, liv
 
 priv fn segment(mut v: ui.View<Msg>, s: Skin, name: str, ix: u64, label: str, x: f32, y: f32, w: f32, lit: bool, open: bool, move msg: Msg) {
     let bg = if lit { s.iris } else if open { s.raise } else { mix(s.raise, s.card, 0.6) }
-    tap(mut v, name, ix, x, y, w, 32.0, ui.Style { radius: 4.0, bg: .Some(bg), hover_bg: .Some(mix(bg, if lit { s.back } else { s.text }, 0.12)) }, move msg) { mut v =>
+    let make: Make = if lit { .Lead } else { .Button }
+    tap(mut v, name, ix, x, y, w, 32.0, if s.office { ui.Style { radius: 4.0, bg: .Some(bg), hover_bg: .Some(mix(bg, if lit { s.back } else { s.text }, 0.12)) } } else if open || lit { s.make(make) } else { ui.Style { radius: 10.0, bg: .Some(bg) } }, move msg) { mut v =>
+        if open || lit { coat(mut v, s, make, w, 32.0) }
         say(mut v, label, 0.0, 0.0, w, 32.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: if lit { s.back } else if open { s.text } else { mix(s.dim, bg, 0.3) }, mid: true })
     }
 }
@@ -427,7 +429,7 @@ priv fn draw_sights(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
         }
         // The places are there before what stands in them.
         let (view, _) = sights_laid(1, 4, w - SHOW_PAD * 2.0)
-        for r in view { plate(mut v, SHOW_PAD + r.x, r.y, r.w, r.h, 4.0, mix(s.card, s.raise, 0.5)) }
+        for r in view { plate(mut v, SHOW_PAD + r.x, r.y, r.w, r.h, if s.office { 4.0 } else { 12.0 }, mix(s.card, s.raise, 0.5)) }
         say(mut v, "Looking at what is open…", SHOW_PAD, 0.0, w, 24.0, Pen { size: 14.0, color: s.dim })
         return
     }
@@ -438,7 +440,7 @@ priv fn draw_sights(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
         for i in 0..n {
             let r = k.view[i]
             // A name over the first of each kind.
-            if i == 0 || k.all[i].window && !k.all[i - 1].window { say(mut v, s.head(if k.all[i].window { "Windows" } else { "Screens" }), SHOW_PAD, r.y - SHOW_TITLE, 300.0, 26.0, Pen { size: s.head_size(16.0), face: FACE_TALL, color: s.dim }) }
+            if i == 0 || k.all[i].window && !k.all[i - 1].window { say(mut v, if k.all[i].window { "Windows" } else { "Screens" }, SHOW_PAD, r.y - SHOW_TITLE, 300.0, 26.0, Pen { size: s.title(16.0), face: ui.FACE_BOLD, color: s.dim }) }
             if r.y + r.h > up - 20.0 && r.y < up + room + 20.0 { draw_sight(a, s, mut v, k.all[i], i, r) }
         }
     }
@@ -452,7 +454,7 @@ priv fn draw_sight(a: App, s: Skin, mut v: ui.View<Msg>, k: Sight, i: u64, r: ui
     let high = r.h - cap
     let ground = if s.office { s.ground } else { s.raise }
     let faded = a.show.going != 0 && !chosen
-    tap(mut v, "sight", i, SHOW_PAD + r.x, r.y, r.w, r.h, ui.Style { radius: 6.0, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.1)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if chosen { s.iris } else { ui.Color.clear() }), opacity: if faded { 0.45 } else { 1.0 }, clip_children: true }, .Showing(.Take(k.id.clone()))) { mut v =>
+    tap(mut v, "sight", i, SHOW_PAD + r.x, r.y, r.w, r.h, ui.Style { radius: if s.office { 6.0 } else { 12.0 }, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.1)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if chosen { s.iris } else { ui.Color.clear() }), opacity: if faded { 0.45 } else { 1.0 }, clip_children: true }, .Showing(.Take(k.id.clone()))) { mut v =>
         plate(mut v, 0.0, 0.0, r.w, high, 0.0, hue(0x050404))
         let there = moving_picture(mut v, a, "$PICK_NAME${k.id}", 0.0, 0.0, r.w, high, 0.0) || a.demo && picture(mut v, a, "made", 0, sight_pic(k, a.scene()), 0.0, 0.0, r.w, high, 0.0)
         if !there {

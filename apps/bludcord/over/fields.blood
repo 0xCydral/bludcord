@@ -174,8 +174,8 @@ pub fn draw_form(a: App, s: Skin, mut v: ui.View<Msg>) {
     let head: f32 = if f.note != "" { 82.0 } else { 62.0 }
     let h = head + room + 68.0
     floating(mut v, s, "form", (a.w - FORM_W) * 0.5, std.num.max((a.h - h) * 0.42, 14.0), FORM_W, h, 18.0, { move ev => wheel(.Form, move ev) }) { mut v =>
-        let title = cut(mut v, s.head(f.title), s.head_size(27.0), FACE_TALL, a.field_w() - 30.0)
-        tell_line(mut v, a, title, FORM_PAD, 15.0, a.field_w(), 30.0, Pen { size: s.head_size(27.0), face: FACE_TALL, color: s.text })
+        let title = cut(mut v, f.title.clone(), s.title(27.0), ui.FACE_BOLD, a.field_w() - 30.0)
+        tell_line(mut v, a, title, FORM_PAD, 15.0, a.field_w(), 30.0, Pen { size: s.title(27.0), face: ui.FACE_BOLD, color: s.text })
         if f.note != "" { let t = cut(mut v, f.note, 14.0, 0, a.field_w()); tell_line(mut v, a, t, FORM_PAD, 45.0, a.field_w(), 20.0, Pen { size: 14.0, color: s.dim }) }
         knob(mut v, s, "shut", .Cross, FORM_W - 46.0, 13.0, 34.0, false, "", .Close)
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: head } })
@@ -258,7 +258,7 @@ pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
             }
         }
         .Note => for k in 0..e.lines.len() { tell_line(mut v, a, part(e.label, e.lines[k].from, e.lines[k].to), x, y + k.to_f32() * 20.0, a.field_w() + 6.0, 20.0, Pen { size: 14.0, color: s.dim }) }
-        .Head => { say(mut v, std.text.upper(e.label), x, y + if y > 10.0 { 20.0 } else { 6.0 }, a.field_w(), 22.0, Pen { size: 16.0, face: FACE_TALL, color: s.dim }) }
+        .Head => { say(mut v, e.label, x, y + if y > 10.0 { 20.0 } else { 6.0 }, a.field_w(), 22.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim }) }
         _ => {}
     }
 }
@@ -370,8 +370,8 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
     let h = top + room + foot
     let at = Pane.Shelf.ix()
     floating(mut v, s, "shelf", (a.w - SHELF_W) * 0.5, std.num.max((a.h - h) * 0.42, 14.0), SHELF_W, h, 18.0, { move ev => wheel(.Shelf, move ev) }) { mut v =>
-        let title = cut(mut v, s.head(k.title), s.head_size(27.0), FACE_TALL, SHELF_W - 90.0)
-        tell_line(mut v, a, title, 22.0, 14.0, SHELF_W - 80.0, 30.0, Pen { size: s.head_size(27.0), face: FACE_TALL, color: s.text })
+        let title = cut(mut v, k.title.clone(), s.title(27.0), ui.FACE_BOLD, SHELF_W - 90.0)
+        tell_line(mut v, a, title, 22.0, 14.0, SHELF_W - 80.0, 30.0, Pen { size: s.title(27.0), face: ui.FACE_BOLD, color: s.text })
         if k.note != "" { let t = cut(mut v, k.note, 14.0, 0, SHELF_W - 60.0); tell_line(mut v, a, t, 22.0, 42.0, SHELF_W - 60.0, 18.0, Pen { size: 14.0, color: s.dim }) }
         knob(mut v, s, "shut", .Cross, SHELF_W - 46.0, 12.0, 34.0, false, "", .Close)
         line_field(mut v, s, "query", .Search, k.hint, k.query, 16.0, top - 50.0, SHELF_W - 32.0, 40.0, { move t => Msg.Shelf(move t) })
@@ -382,7 +382,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
             roll(a, mut v, .Shelf, SHELF_W, room) { mut v => for j in 0..k.view.len() {
                 let (i, x, y, w, sh) = k.view[j]
                 if y + sh < a.slides[at] || y > a.slides[at] + room { continue }
-                if k.rows[i].head { let t = cut(mut v, std.text.upper(k.rows[i].label), 16.0, FACE_TALL, w - 20.0); tell_line(mut v, a, t, x + 8.0, y + 6.0, w, 24.0, Pen { size: 16.0, face: FACE_TALL, color: s.dim }) }
+                if k.rows[i].head { let t = cut(mut v, k.rows[i].label, 13.5, ui.FACE_SEMIBOLD, w - 20.0); tell_line(mut v, a, t, x + 8.0, y + 6.0, w, 24.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim }) }
                 else if k.tiles { draw_tile(a, s, mut v, i, x, y, w, sh, j == k.at) } else { draw_slip(a, s, mut v, i, x, y, w, sh, j == k.at) }
             }; for j in 0..k.view.len() { let (i, x, y, w, sh) = k.view[j]; if k.tiles && !k.rows[i].head { draw_tile_tip(a, s, mut v, i, x, y, w, sh) } } }
             slider(a, s, mut v, .Shelf, SHELF_W, 4.0, room - 8.0)
@@ -394,7 +394,8 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
             let bx: f32 = 16.0
             for i in 0..k.also.len() {
                 let w = width_of(mut v, k.also[i].label, 14.0, ui.FACE_SEMIBOLD) + 46.0
-                tap(mut v, "also", i, bx, by, w, 36.0, ui.Style { radius: 11.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.12)) }, .Do(k.also[i].deed.clone())) { mut v =>
+                tap(mut v, "also", i, bx, by, w, 36.0, if s.office { ui.Style { radius: 11.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.12)) } } else { s.make(.Button) }, .Do(k.also[i].deed.clone())) { mut v =>
+                    coat(mut v, s, .Button, w, 36.0)
                     icon(mut v, "i", 0, k.also[i].icon, 10.0, 9.0, 18.0, s.dim)
                     tell_line(mut v, a, k.also[i].label, 34.0, 0.0, w, 36.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text })
                 }

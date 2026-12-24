@@ -76,8 +76,8 @@ pub fn App.fresh_turn(mut a: App) -> bool {
         let g = a.gem
         let w = std.f32.ceil(wide * g.k).to_u64()
         let thick: Vec<f32> = [thread_at(x.to_f32() / g.k) * ramp_up(-0.5, 26.0, x.to_f32() / g.k) * g.k for x in 0..w]
-        g.paint_runs([], .Some(Wire { y: THREAD_AT * g.k, thick }), .None, 0, 0, w, std.f32.ceil(THREAD_H * g.k).to_u64(), mut a.newline.thread)
-        g.paint_runs([[Joint { x: 5.0 * g.k, y: 6.2 * g.k, r: 2.1 * g.k }, Joint { x: 6.6 * g.k, y: 6.2 * g.k, r: 2.0 * g.k }, Joint { x: 11.0 * g.k, y: 6.0 * g.k, r: 0.9 * g.k }]], .None, .None, 0, 0, (12.0 * g.k).to_u64(), (12.0 * g.k).to_u64(), mut a.newline.tip)
+        g.paint_runs([], .Some(Wire { y: THREAD_AT * g.k, thick }), w, std.f32.ceil(THREAD_H * g.k).to_u64(), mut a.newline.thread)
+        g.paint_runs([[Joint { x: 5.0 * g.k, y: 6.2 * g.k, r: 2.1 * g.k }, Joint { x: 6.6 * g.k, y: 6.2 * g.k, r: 2.0 * g.k }, Joint { x: 11.0 * g.k, y: 6.0 * g.k, r: 0.9 * g.k }]], .None, (12.0 * g.k).to_u64(), (12.0 * g.k).to_u64(), mut a.newline.tip)
     }
     if (secs > DRAWN || stale) && !bare { a.paint_drops(secs) }
     if secs >= HUNG { a.newline.done = true }
@@ -110,7 +110,7 @@ priv fn App.paint_drops(mut a: App, secs: f32) {
         for i in 0..3 { let far = (at - DROPS_W + DROPS[i].0) / DROPS[i].5; t += swells[i] * std.f32.exp(0.0 - far * far) }
         thick.push(t * k)
     }
-    g.paint_runs(runs, .Some(Wire { y: THREAD_AT * k, thick }), .None, (from * k + 0.5).to_i64(), 0, w, std.f32.ceil(DROPS_H * k).to_u64(), mut a.newline.drops)
+    g.paint_runs(runs, .Some(Wire { y: THREAD_AT * k, thick }), w, std.f32.ceil(DROPS_H * k).to_u64(), mut a.newline.drops)
 }
 
 /// Draws it where its message has room for it: `y` is the middle of the thread, `base` where the row begins in the window.

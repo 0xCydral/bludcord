@@ -51,10 +51,10 @@ pub fn App.letters(a: App) -> Vec<Letter> {
 /// Where it stands: `(x, y, w, h)`.
 pub fn App.inbox_at(a: App) -> (f32, f32, f32, f32) {
     let w = std.num.min(460.0, a.w - 24.0)
-    let y = if a.office() { 4.0 } else { a.head() + 4.0 }
+    let y = if a.office() { 4.0 } else { a.lip() + a.head() }
     let all: f32 = INBOX_TOP + 10.0
     for l in a.letters() { all += l.high() }
-    (a.w - w - 12.0, y, w, std.num.min(std.num.max(all, 220.0), std.num.min(a.h - y - 16.0, 720.0)))
+    (a.w - w - 16.0, y, w, std.num.min(std.num.max(all, 220.0), std.num.min(a.h - y - 16.0, 720.0)))
 }
 
 pub fn App.arrange_inbox(mut a: App) {
@@ -76,7 +76,8 @@ pub fn draw_inbox_knob(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32) {
     if a.store.bot { return }
     let lit = a.over is .Inbox
     let near = on(mut v, "inbox", 0)
-    tap(mut v, "inbox", 0, x, y, 36.0, 36.0, s.ghost(), .Inbox(if lit { .Close } else { .Open })) { mut v =>
+    tap(mut v, "inbox", 0, x, y, 36.0, 36.0, if lit && !s.office { s.make(.Lit) } else { s.ghost() }, .Inbox(if lit { .Close } else { .Open })) { mut v =>
+        if lit { coat(mut v, s, .Lit, 36.0, 36.0) }
         icon(mut v, "i", 0, .Inbox, 7.0, 7.0, 22.0, if lit || near { if s.office { s.iris } else { s.hi } } else { s.dim })
         if a.called_out() { plate(mut v, 22.0, 4.0, 12.0, 12.0, 6.0, if s.office { hue(0xe2edf4) } else { s.ground }); plate(mut v, 24.0, 6.0, 8.0, 8.0, 4.0, s.hi) }
     }
@@ -88,21 +89,21 @@ pub fn draw_inbox(a: App, s: Skin, mut v: ui.View<Msg>) {
     let b = a.store.inbox
     let all = a.letters()
     floating(mut v, s, "inbox", x, y, w, h, 8.0, { move ev => wheel(.Inbox, move ev) }) { mut v =>
-        say(mut v, s.head("Inbox"), 18.0, 10.0, 200.0, 36.0, Pen { size: s.head_size(25.0), face: FACE_TALL, color: s.text })
+        say(mut v, "Inbox", 18.0, 10.0, 200.0, 36.0, Pen { size: s.title(25.0), face: ui.FACE_BOLD, color: s.text })
         knob(mut v, s, "shut", .Cross, w - 44.0, 10.0, 34.0, false, "", .Close)
         let tx: f32 = 6.0
         for i in 0u8..2 {
             let name = if i == 0 { "Mentions" } else { "Unread" }
             let lit = b.tab == i
             let k = width_of(mut v, name, 14.5, ui.FACE_SEMIBOLD) + 24.0
-            tap(mut v, "tab", i.to_u64(), tx, 54.0, k, 32.0, ui.Style {}, .Inbox(if i == 0 { .Mentions } else { .Unreads })) { mut v =>
-                if lit { stroke(mut v, 12.0, 29.0, k - 24.0, s.iris) }
-                say(mut v, name, 0.0, 0.0, k, 28.0, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
+            tap(mut v, "tab", i.to_u64(), tx, 54.0, k, 32.0, s.tab(lit), .Inbox(if i == 0 { .Mentions } else { .Unreads })) { mut v =>
+                s.tab_on(mut v, lit, k, 32.0, 29.0)
+                say(mut v, name, 0.0, 0.0, k, if s.office { 28.0 } else { 32.0 }, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
             }
             tx += k
         }
         if b.tab == 1 && all.len() > 0 { word_button(mut v, a, s, "all", 0, "Mark all as read", w - 152.0, 54.0, 138.0, 30.0, s.raise, s.text, .Inbox(.ReadAll)) }
-        plate(mut v, 1.0, INBOX_TOP - 9.0, w - 2.0, 1.0, 0.0, s.line)
+        if s.office { plate(mut v, 1.0, INBOX_TOP - 9.0, w - 2.0, 1.0, 0.0, s.line) }
         let room = h - INBOX_TOP - 6.0
         if all.len() == 0 {
             let (big, small) = if b.tab == 1 { ("Everything is read", "Muted channels are left out") } else { ("Nobody called you", "Mentions of the last seven days are kept here") }

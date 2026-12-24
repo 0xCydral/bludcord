@@ -436,12 +436,12 @@ const SIDE_PAD: f32 = 12.0
 /// What has its own line above the messages: that there is more.
 pub fn App.chain_more(a: App) -> f32 { if a.chain.busy || a.chain.missing != 0 { 30.0 } else { 0.0 } }
 
-pub fn App.side_box_w(a: App) -> f32 { a.panel_w() - SIDE_PAD * 2.0 - 14.0 - 76.0 }
+pub fn App.side_box_w(a: App) -> f32 { a.beside_w() - SIDE_PAD * 2.0 - 14.0 - 76.0 }
 
 priv fn App.field_h(a: App) -> f32 { if a.store.can_send(a.open) { a.chain.box_h + ANSWER_H + if a.chain.desk.files.len() > 0 { 50.0 } else { 0.0 } } else { 46.0 } }
 
 /// The height its messages have.
-pub fn App.chain_room(a: App) -> f32 { std.num.max(a.h - a.lip() - a.head() - CHAIN_TOP - a.field_h() - FOOT - 16.0, 40.0) }
+pub fn App.chain_room(a: App) -> f32 { std.num.max(a.beside_h() - CHAIN_TOP - a.field_h() - FOOT - 16.0, 40.0) }
 
 /// Where the caret stands there, in the window.
 pub fn App.side_caret(mut a: App) -> Option<(f32, f32)> needs { Meter } {
@@ -453,8 +453,8 @@ pub fn App.side_caret(mut a: App) -> Option<(f32, f32)> needs { Meter } {
     let r = a.chain.desk.lines[row]
     let before = part(text, std.num.min(r.from, text.len()), std.num.min(std.num.max(caret, r.from), text.len()))
     let first = top_line(a.chain.desk.lines, a.chain.desk.edit.at)
-    let x = a.main_x() + a.main_w() - a.panel_w() + SIDE_PAD + 14.0 + a.widths.of(before, COMPOSE, 0)
-    let y = a.h - FOOT - 8.0 - a.chain.box_h + a.box_edge() * 0.5 + (row - std.num.min(first, row)).to_f32() * LINE
+    let x = a.main_x() + a.beside_x() + SIDE_PAD + 14.0 + a.widths.of(before, COMPOSE, 0)
+    let y = a.lip() + a.head() + a.beside_h() - FOOT - 8.0 - a.chain.box_h + a.box_edge() * 0.5 + (row - std.num.min(first, row)).to_f32() * LINE
     .Some((x, y))
 }
 
@@ -477,8 +477,8 @@ pub fn draw_chain(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Whose conversation it is. A face that is pale takes part too, but is left out; a click changes that.
 priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
-    say(mut v, s.head("Chain"), 16.0, 3.0, 100.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(22.0), face: FACE_TALL, color: s.text })
-    let x = 16.0 + width_of(mut v, s.head("Chain"), s.head_size(22.0), FACE_TALL) + if s.office { 10.0 } else { 14.0 }
+    say(mut v, "Chain", 16.0, 3.0, 100.0, CHAIN_TOP - 3.0, Pen { size: s.title(22.0), face: ui.FACE_BOLD, color: s.text })
+    let x = 16.0 + width_of(mut v, "Chain", s.title(22.0), ui.FACE_BOLD) + if s.office { 10.0 } else { 14.0 }
     let root = a.find_message(a.chain.from).author.id
     let left: u64 = 0
     for p in a.chain.who { if !a.chain.with.contains(p.0) { left += 1 } }
@@ -508,12 +508,13 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         }
     }
     if ww > 0.0 {
-        tap(mut v, "all", 0, w - 46.0 - ww, 11.0, ww, 28.0, ui.Style { bg: .Some(s.fade(if a.chain.all { s.iris } else { s.text }, if a.chain.all { 0.2 } else { 0.06 })), hover_bg: .Some(s.fade(s.iris, 0.3)) }, .Side(.All)) { mut v =>
+        tap(mut v, "all", 0, w - 46.0 - ww, 11.0, ww, 28.0, if s.office { ui.Style { bg: .Some(s.fade(if a.chain.all { s.iris } else { s.text }, if a.chain.all { 0.2 } else { 0.06 })), hover_bg: .Some(s.fade(s.iris, 0.3)) } } else { s.make(if a.chain.all { .Lit } else { .Button }) }, .Side(.All)) { mut v =>
+            coat(mut v, s, if a.chain.all { .Lit } else { .Button }, ww, 28.0)
             say(mut v, word, 0.0, 0.0, ww, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
         }
     }
     knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "", .Panel(.Chain))
-    plate(mut v, 0.0, CHAIN_TOP - 1.0, w, 1.0, 0.0, s.line)
+    plate(mut v, 0.0, CHAIN_TOP - 1.0, w, 1.0, 0.0, if s.office { s.line } else { s.fade(s.text, 0.12) })
 }
 
 priv fn knot_reply(a: App, id: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
@@ -550,11 +551,12 @@ priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
 priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
     let fw = w - SIDE_PAD * 2.0
     if !a.store.can_send(a.open) {
-        put(mut v, "sideshut", 0, SIDE_PAD, y, fw, 46.0, ui.Style { bg: .Some(s.card) }) { mut v => icon(mut v, "i", 0, .Lock, 14.0, 14.0, 18.0, s.faint); say(mut v, "You may read here, but not write", 40.0, 0.0, fw, 46.0, Pen { size: 14.0, color: s.dim }) }
+        put(mut v, "sideshut", 0, SIDE_PAD, y, fw, 46.0, if s.office { ui.Style { bg: .Some(s.card) } } else { s.make(.Bar) }) { mut v => coat(mut v, s, .Bar, fw, 46.0); icon(mut v, "i", 0, .Lock, 14.0, 14.0, 18.0, s.faint); say(mut v, "You may read here, but not write", 40.0, 0.0, fw, 46.0, Pen { size: 14.0, color: s.dim }) }
         return
     }
     let d = a.chain.desk.on
-    put(mut v, "sidefield", 0, SIDE_PAD, y, fw, a.field_h(), ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(if d { mix(s.card, s.iris, 0.34) } else { s.raise }) }) { mut v =>
+    put(mut v, "sidefield", 0, SIDE_PAD, y, fw, a.field_h(), if s.office { ui.Style { bg: .Some(s.card), border_w: 1.0, border: .Some(if d { mix(s.card, s.iris, 0.34) } else { s.raise }) } } else { s.make(.Bar) }) { mut v =>
+        coat(mut v, s, .Bar, fw, a.field_h())
         let to = a.chain_target()
         let m = a.find_message(to)
         let own = m.author.id == a.store.me.id

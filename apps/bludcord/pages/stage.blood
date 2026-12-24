@@ -45,7 +45,7 @@ const MOST_FILMS: u64 = 25
 /// Where the messages begin.
 pub fn App.log_top(a: App) -> f32 { a.head() + a.stage_h }
 /// How much room the list of channels has.
-pub fn App.side_h(a: App) -> f32 { a.h - a.side_top() - if a.office() { if a.call.state is .Off { 0.0 } else { CARD + 6.0 } } else { ME_H + if a.call.state is .Off { 0.0 } else { VOICE_H } } }
+pub fn App.side_h(a: App) -> f32 { a.h - a.side_top() - if a.office() { if a.call.state is .Off { 0.0 } else { CARD + 6.0 } } else { ME_H + 6.0 + if a.call.state is .Off { 0.0 } else { VOICE_H } } }
 
 /// How `n` pictures of 16 to 9 fill a room best: how many beside each other, and how large.
 pub fn best_grid(n: u64, w: f32, h: f32) -> (u64, f32, f32) {
@@ -312,7 +312,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
     let t = a.tiles[i]
     let ground = if s.office { s.ground } else { s.raise }
     if t.more > 0 {
-        tap(mut v, "more", 0, t.x, t.y, t.w, t.h, ui.Style { radius: 6.0, bg: .Some(if s.office { s.card } else { ground }), hover_bg: .Some(mix(ground, s.text, 0.1)) }, if here { .InCall(.Big) } else { .Frame }) { mut v => say(mut v, "+${t.more}", 0.0, 0.0, t.w, t.h, Pen { size: 13.0, face: FACE_SIGN, color: s.text, mid: true }) }
+        tap(mut v, "more", 0, t.x, t.y, t.w, t.h, ui.Style { radius: if s.office { 6.0 } else { 10.0 }, bg: .Some(if s.office { s.card } else { ground }), hover_bg: .Some(mix(ground, s.text, 0.1)) }, if here { .InCall(.Big) } else { .Frame }) { mut v => say(mut v, "+${t.more}", 0.0, 0.0, t.w, t.h, Pen { size: 13.0, face: FACE_SIGN, color: s.text, mid: true }) }
         return
     }
     let me = t.user == a.store.me.id
@@ -322,10 +322,11 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
     // What moves already, but had to make way, comes back with a click.
     let film = here && (t.what is .Camera || screen && a.share_of(t.user) is .Some(_))
     let deed: Msg = if film { .Lens(.Alone { user: t.user, screen }) } else if screen && here && !me { .InCall(.Watch(t.user)) } else { .Card { user: t.user, x: a.main_x() + t.x + 12.0, y: a.head() + t.y + 20.0 } }
-    tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { radius: 6.0, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.08)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if talks { s.foam } else { ui.Color.clear() }), clip_children: true }, deed, { move ev => menu_reply(a, .Log, .User(t.user), move ev) }) { mut v =>
-        if screen { if !s.office { plate(mut v, 0.0, 0.0, SEAT_H, SEAT_H, 0.0, mix(s.raise, s.text, 0.06)) }; icon(mut v, "scr", 0, .Screen, 10.0, 10.0, 20.0, s.dim) } else { face(mut v, a, s, "f", 0, a.store.user(t.user), 0.0, 0.0, SEAT_H, AVATAR) }
-        // In a line there is no room for more than a red edge under who speaks.
-        if talks && !s.office { plate(mut v, 0.0, t.h - 3.0, t.w, 3.0, 0.0, s.love) }
+    tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { radius: if s.office { 6.0 } else { 10.0 }, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.08)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if talks { s.foam } else { ui.Color.clear() }), clip_children: true }, deed, { move ev => menu_reply(a, .Log, .User(t.user), move ev) }) { mut v =>
+        if screen { if !s.office { plate(mut v, 0.0, 0.0, SEAT_H, SEAT_H, 0.0, mix(s.raise, s.text, 0.06)) }; icon(mut v, "scr", 0, .Screen, 10.0, 10.0, 20.0, s.dim) } else { face(mut v, a, s, "f", 0, a.store.user(t.user), if s.office { 0.0 } else { 5.0 }, if s.office { 0.0 } else { 5.0 }, if s.office { SEAT_H } else { SEAT_H - 10.0 }, AVATAR) }
+        glass(mut v, s, t.w, t.h, 10.0, 0.16, 0.05)
+        // In a line there is no room for more than a red edge around who speaks.
+        if talks && !s.office { outline_round(mut v, 0.0, 0.0, t.w, t.h, 10.0, 2.0, s.rose) }
         if bare { return }
         let right = t.w - 8.0
         // Where there is little room for a name, everything else goes to the picture.
@@ -511,16 +512,16 @@ pub fn draw_ringing(a: App, s: Skin, mut v: ui.View<Msg>) {
         let people: u64 = if a.store.channels.get_view(id) is .Some(c) { c.people.len() } else { 0 }
         let one: u64 = if a.store.channels.get_view(id) is .Some(c) { if c.people.len() > 0 { c.people[0] } else { id } } else { id }
         let x = std.f32.floor((a.w - RING_W) * 0.5)
-        put(mut v, "ring", id, x, 72.0 + i.to_f32() * (RING_H + 10.0), RING_W, RING_H, ui.Style { bg: .Some(s.raise), radius: 8.0, overlay: true, fade_enter: true, shadow_blur: 48.0, shadow_dy: 16.0, shadow_alpha: 0.7, border_w: if s.office { 1.0 } else { 0.0 }, border: .Some(s.fade(s.foam, 0.5)) }) { mut v =>
-            large_face(mut v, a, s, if one == id { User { id } } else { a.store.user(one) }, 0.0, 0.0, RING_H, 128.0)
-            // It wants an answer.
-            if !s.office { plate(mut v, 0.0, 0.0, RING_W, 2.0, 0.0, s.love) }
-            let left = RING_H + 18.0
+        put(mut v, "ring", id, x, 72.0 + i.to_f32() * (RING_H + 10.0), RING_W, RING_H, if s.office { ui.Style { bg: .Some(s.raise), radius: 8.0, overlay: true, fade_enter: true, shadow_blur: 48.0, shadow_dy: 16.0, shadow_alpha: 0.7, border_w: 1.0, border: .Some(s.fade(s.foam, 0.5)) } } else { s.notice() }) { mut v =>
+            coat(mut v, s, .Sheet, RING_W, RING_H)
+            let in_by: f32 = if s.office { 0.0 } else { 16.0 }
+            large_face(mut v, a, s, if one == id { User { id } } else { a.store.user(one) }, in_by, in_by, RING_H - in_by * 2.0, 128.0)
+            let left = RING_H + if s.office { 18.0 } else { 4.0 }
             let shown = cut(mut v, a.store.title(id), 18.0, ui.FACE_BOLD, RING_W - left - 146.0)
             tell_line(mut v, a, shown, left, 34.0, RING_W - left - 140.0, 26.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text })
             say(mut v, if people > 1 { "calls all of you" } else { "is calling" }, left, 60.0, RING_W - left - 140.0, 22.0, Pen { size: 14.5, color: s.dim })
             tap(mut v, "no", 0, RING_W - 138.0, 38.0, 56.0, KEY_H, hot_style(s, 4.0), .InCall(.Refuse(id))) { mut v => hot(mut v, a, s, 56.0, KEY_H); icon(mut v, "i", 0, .HangUp, 16.0, 10.0, 24.0, s.on_wet) }
-            tap(mut v, "yes", 0, RING_W - 74.0, 38.0, 56.0, KEY_H, ui.Style { radius: 4.0, bg: .Some(if s.office { s.foam } else { s.iris }), hover_bg: .Some(mix(if s.office { s.foam } else { s.iris }, s.back, 0.16)) }, .InCall(.Join(id))) { mut v => icon(mut v, "i", 0, .Call, 16.0, 10.0, 24.0, s.back) }
+            tap(mut v, "yes", 0, RING_W - 74.0, 38.0, 56.0, KEY_H, if s.office { ui.Style { radius: 4.0, bg: .Some(s.foam), hover_bg: .Some(mix(s.foam, s.back, 0.16)) } } else { s.make(.Lead) }, .InCall(.Join(id))) { mut v => coat(mut v, s, .Lead, 56.0, KEY_H); icon(mut v, "i", 0, .Call, 16.0, 10.0, 24.0, s.back) }
             if on(mut v, "no", 0) { tip(mut v, s, "Not now", RING_W - 110.0, 86.0) }
             if on(mut v, "yes", 0) { tip(mut v, s, "Answer", RING_W - 46.0, 86.0) }
         }
@@ -531,10 +532,11 @@ pub fn draw_ringing(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 /// Where the box for writing would be.
 pub fn draw_recorder(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
-    put(mut v, "spoken", 0, a.box_x(), y + a.box_h - 45.0, w, 45.0, ui.Style { radius: 13.0, bg: .Some(if s.office { s.card } else { s.back }), border_w: 1.0, border: .Some(if s.office { s.fade(s.love, 0.5) } else { s.edge() }), clip_children: true }) { mut v =>
+    put(mut v, "spoken", 0, a.box_x(), y + a.box_h - 45.0, w, 45.0, if s.office { ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.fade(s.love, 0.5)), clip_children: true } } else { s.make(.Bar) }) { mut v =>
+        coat(mut v, s, .Bar, w, 45.0)
         if !a.rec.on { say(mut v, "One moment…", 18.0, 0.0, w, 45.0, Pen { size: 14.5, color: s.dim }); return }
         knob(mut v, s, "no", .Trash, 6.0, 4.0, 36.0, false, "Throw it away  Esc", .Spoken { send: false })
-        if !s.office { plate(mut v, 52.0, 18.0, 9.0, 9.0, 0.0, s.love) }
+        if !s.office { plate(mut v, 52.0, 18.0, 9.0, 9.0, 4.5, s.love) }
         say(mut v, length_of(std.num.max(a.now - a.rec.since, 0).to_u64()), 66.0, 10.0, 52.0, 25.0, Pen { size: 14.0, face: FACE_NOTE, color: s.text })
         let n = ((w - 130.0 - 62.0) / 5.0).to_u64()
         let have = a.rec.loud.len()

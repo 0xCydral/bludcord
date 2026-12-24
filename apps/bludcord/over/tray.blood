@@ -207,7 +207,7 @@ pub fn draw_tools(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, low: f32) {
             let over = on(mut v, key, 0)
             let ink = if over || tray is .Some(_) && tray == now { s.hi } else { s.dim }
             let gif = sign is .Gif
-            tap(mut v, key, 0, x, low, 36.0, 36.0, soft(s, 0.0), move msg) { mut v => if gif { say(mut v, "GIF", 0.0, 0.0, 36.0, 36.0, Pen { size: 15.0, face: FACE_TALL, color: ink, mid: true }) } else { icon(mut v, "i", 0, sign, 7.0, 7.0, 22.0, ink) } }
+            tap(mut v, key, 0, x, low, 36.0, 36.0, soft(s, 0.0), move msg) { mut v => if gif { say(mut v, "GIF", 0.0, 0.0, 36.0, 36.0, Pen { size: 13.0, face: ui.FACE_BOLD, color: ink, mid: true }) } else { icon(mut v, "i", 0, sign, 7.0, 7.0, 22.0, ink) } }
             if over && now is .None { tip(mut v, s, name, std.num.min(x + 18.0, w - 60.0), low - 32.0) }
         }
         return
@@ -243,6 +243,7 @@ priv fn sheet(mut v: ui.View<Msg>, s: Skin, a: App, key: str, hear: |move ui.Inp
     let st = v.style(ui.Style { fade_enter: false, ..sheet_style(s, 16.0) })
     let g = v.open_stack("in", ui.Box { w: .Fixed { pt: SHELF_W }, h: .Fixed { pt: h }, style: st })
     v.on_click(.Frame)
+    coat(mut v, s, .Sheet, SHELF_W, h)
     body(mut v)
     v.end(move g)
     v.on_input({ move ev => hear(move ev) })
@@ -256,9 +257,9 @@ priv fn draw_tabs(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
         let (t, name) = all[i].clone()
         let lit = t == now
         // The open one only takes the click, so that it does not close by mistake.
-        tap(mut v, "tab", i, 12.0 + i.to_f32() * step, 9.0, step - 4.0, 34.0, ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if lit { ui.Color.clear() } else { s.fade(s.text, 0.07) }) }, if lit { .Frame } else { .Tray(t) }) { mut v =>
+        tap(mut v, "tab", i, 12.0 + i.to_f32() * step, 9.0, step - 4.0, 34.0, if s.office { ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if lit { ui.Color.clear() } else { s.fade(s.text, 0.07) }) } } else { s.tab(lit) }, if lit { .Frame } else { .Tray(t) }) { mut v =>
+            if lit { if s.office { stroke(mut v, step * 0.5 - 34.0, 30.0, 64.0, s.iris) } else { coat(mut v, s, .Lit, step - 4.0, 34.0) } }
             say(mut v, name, 0.0, 0.0, step - 4.0, 34.0, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
-            if lit { stroke(mut v, step * 0.5 - 34.0, 30.0, 64.0, s.iris) }
         }
     }
 }
@@ -295,8 +296,8 @@ pub fn draw_tray_shelf(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
 /// The name over a group, with a lock before those that cannot be used.
 priv fn draw_group_name(a: App, s: Skin, mut v: ui.View<Msg>, name: str, locked: bool, x: f32, y: f32, w: f32) {
     let left = if locked { icon(mut v, "headlock", spot_key(x, y), .Lock, x - 1.0, y + 10.0, 13.0, s.faint); 17.0 } else { 0.0 }
-    let t = cut(mut v, std.text.upper(name), 16.0, FACE_TALL, w - 40.0 - left)
-    tell_line(mut v, a, t, x + left, y + 4.0, w - 20.0 - left, 26.0, Pen { size: 16.0, face: FACE_TALL, color: s.dim })
+    let t = cut(mut v, name, 13.0, ui.FACE_SEMIBOLD, w - 40.0 - left)
+    tell_line(mut v, a, t, x + left, y + 4.0, w - 20.0 - left, 26.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.dim })
 }
 
 priv fn cell_reply(n: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
@@ -380,7 +381,7 @@ pub fn App.jumps(a: App) -> Vec<u64> {
 
 /// The way to each group of the emoji, by its first one.
 priv fn draw_groups(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
-    plate(mut v, 0.0, y, w, 1.0, 0.0, s.raise)
+    if s.office { plate(mut v, 0.0, y, w, 1.0, 0.0, s.raise) } else { sheet_foot(mut v, s, w, y + GROUPS_H, GROUPS_H) }
     let all = a.jumps()
     let n = all.len()
     if n < 2 { say(mut v, "Shift keeps this open for more than one", 15.0, y, w - 30.0, GROUPS_H, Pen { size: 13.0, color: s.dim }); return }

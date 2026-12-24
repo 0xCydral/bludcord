@@ -1,21 +1,16 @@
-/// Red that lies flat: a count, a word on a plate, a button that ends something. There is little of it, and it is small. What
-/// is wet is in `gem.blood`.
+/// Red that lies flat: a word on a plate, a button that ends something. There is little of it, and it is small. What is wet is in
+/// `wet.blood`.
 namespace bludcord
 
 /// What is written on it is in `Skin.on_wet`.
 pub fn pool(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, w: f32, h: f32) {
     let _ = a
-    plate(mut v, x, y, w, h, if s.office { if h < 20.0 { h * 0.5 } else { 4.0 } } else { 0.0 }, s.love)
-}
-
-/// A line down an edge, `h` long; `x` is its middle.
-pub fn run_down(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, h: f32) {
-    let _ = a
-    plate(mut v, x - 1.0, y, 2.0, h, 1.0, s.love)
+    if s.office { plate(mut v, x, y, w, h, if h < 20.0 { h * 0.5 } else { 4.0 }, s.love); return }
+    put(mut v, "red", spot_key(x, y), x, y, w, h, ui.Style { blocks_input: false, ..s.make(.Stamp) }) { mut v => coat(mut v, s, .Stamp, w, h) }
 }
 
 /// How far a share goes: exactly `share` of its width.
 pub fn tube(mut v: ui.View<Msg>, a: App, s: Skin, x: f32, y: f32, w: f32, h: f32) {
     let _ = a
-    plate(mut v, x, y, std.num.max(w, 1.0), h, 0.0, s.iris)
+    plate(mut v, x, y, std.num.max(w, 1.0), h, h * 0.5, s.iris)
 }

@@ -233,11 +233,12 @@ pub fn draw_carry(a: App, s: Skin, mut v: ui.View<Msg>) {
             let to = a.call_under(c.x, c.y)
             if to is .Some(id) {
                 let top = a.side_top() - a.slides[Pane.Side.ix()] + SIDE_TOP
-                for l in a.list { if l is .Item { id: k, .. } { if k == id { put(mut v, "to", 0, RAIL + 8.0, top, a.side_w() - 17.0, 32.0, ui.Style { blocks_input: false, overlay: true }) { mut v => outline(mut v, 0.0, 0.0, a.side_w() - 17.0, 32.0, s.hi) } } }; top += a.line_h(l) }
+                for l in a.list { if l is .Item { id: k, .. } { if k == id { put(mut v, "to", 0, RAIL + 8.0, top, a.side_w() - 16.0, 34.0, ui.Style { blocks_input: false, overlay: true }) { mut v => outline(mut v, 0.0, 0.0, a.side_w() - 16.0, 34.0, s.hi) } } }; top += a.line_h(l) }
             }
             let name = cut(mut v, a.store.name_in(a.place, user), 14.0, FACE_NOTE, 160.0)
             let w = width_of(mut v, name, 14.0, FACE_NOTE) + 46.0
             put(mut v, "load", 0, c.x + 10.0, c.y - 8.0, w, 32.0, ui.Style { opacity: if to is .Some(_) { 1.0 } else { 0.75 }, ..s.held() }) { mut v =>
+                coat(mut v, s, .Sheet, w, 32.0)
                 face(mut v, a, s, "f", 0, a.store.user(user), 4.0, 4.0, 24.0, AVATAR)
                 tell_line(mut v, a, name, 36.0, 0.0, w, 32.0, Pen { size: 14.0, face: FACE_NOTE, color: s.text })
             }
@@ -251,7 +252,7 @@ pub fn draw_carry(a: App, s: Skin, mut v: ui.View<Msg>) {
                     if a.rail[i] != p.0 { continue }
                     let y = a.rail_first() + i.to_f32() * a.rung() - a.slides[Pane.Rail.ix()]
                     put(mut v, "to", 0, 0.0, y - 8.0, RAIL, a.rung() + 8.0, ui.Style { blocks_input: false, overlay: true }) { mut v =>
-                        if onto { for k in 0u64..2 { outline(mut v, 10.0 + k.to_f32(), 4.0 + k.to_f32(), 52.0 - k.to_f32() * 2.0, 52.0 - k.to_f32() * 2.0, s.hi) } }
+                        if onto { outline_round(mut v, 9.0, 4.0, 54.0, 54.0, if s.office { 0.0 } else { 18.0 }, 2.0, s.hi) }
                         else { let at = if p.1 { a.rung() } else { 0.0 }; plate(mut v, 10.0, at, 52.0, 4.0, 2.0, if s.office { s.iris } else { s.hi }) }
                     }
                 }
@@ -259,7 +260,7 @@ pub fn draw_carry(a: App, s: Skin, mut v: ui.View<Msg>) {
             put(mut v, "load", 0, c.x - 16.0, c.y - 16.0, 44.0, 44.0, ui.Style { opacity: 0.85, ..s.held() }) { mut v =>
                 if c.load is .Guild(id) {
                     let art = if a.store.guilds.get_view(id) is .Some(g) { g.icon.clone() } else { "" }
-                    let shown = if art != "" { picture(mut v, a, "art", 0, server_pic(a, id, art), 0.0, 0.0, 44.0, 44.0, 0.0) } else { false }
+                    let shown = if art != "" { picture(mut v, a, "art", 0, server_pic(a, id, art), 0.0, 0.0, 44.0, 44.0, 14.0) } else { false }
                     if !shown { say(mut v, initials(a.store.guild_name(id)), 0.0, 0.0, 44.0, 44.0, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
                 } else { icon(mut v, "i", 0, .Folder, 11.0, 11.0, 22.0, s.text) }
             }

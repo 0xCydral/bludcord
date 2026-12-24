@@ -1,9 +1,9 @@
-/// Who speaks: blood stands up at the floor of their place and moves with their voice, at most a quarter of it high, and sinks
+/// Who speaks: blood stands up at the floor of their place and moves with their voice, at most as high as their picture ends, and sinks
 /// away when they stop. In silence there is none of it, and nothing is painted.
 namespace bludcord
 
 /// How much of the height of a place it takes at most, with its waves and the walls it climbs.
-const SWELL_MOST: f32 = 0.235
+const SWELL_MOST: f32 = 0.28
 /// A film over a picture that moves is no higher than this.
 const SWELL_FILM: f32 = 9.0
 /// Who is only said to speak is taken to be so loud.
@@ -87,13 +87,13 @@ pub fn App.swell_turn(mut a: App) -> bool {
         news = true
         if a.swells[i].level < 0.35 && !talks { a.swells[i].level = 0.0; continue }
         let k = a.gem.k
-        let high = if film { SWELL_FILM + 6.0 } else { t.h * 0.25 + 2.0 }
+        let high = if film { SWELL_FILM + 6.0 } else { t.h * 0.32 + 2.0 }
         let l = a.swells[i].level
         let long = std.num.clamp(t.w / 273.0, 1.0, 3.0)
-        let tide = Tide { wide: t.w, level: l, amp: l * 0.11, phase: a.swells[i].phase, long }
+        let tide = Tide { wide: t.w, level: l, amp: l * 0.13, phase: a.swells[i].phase, long }
         let ph = std.f32.ceil(high * k).to_u64()
         let gem = a.gem
-        gem.paint_tide(tide, (t.x * k).to_i64(), ((t.y + t.h) * k).to_i64() - ph.to_i64(), std.f32.ceil(t.w * k).to_u64(), ph, mut a.swells[i].on)
+        gem.paint_tide(tide, std.f32.ceil(t.w * k).to_u64(), ph, mut a.swells[i].on)
     }
     // Whoever is silent again, or gone, takes theirs along.
     let gone: Vec<ui.ImageId> = []
@@ -132,10 +132,10 @@ test "it takes fewer steps where drawing cannot keep up, and all of them again a
     assert a.swells.len() == 0 && !a.swell_few
 }
 
-test "it follows the voice, never past a quarter, and goes away in silence" {
+test "it follows the voice, never over a face, and goes away in silence" {
     for h in [90.0f32, 130.0, 420.0] { for l in [0.0f32, 0.3, 1.0, 7.0] {
         let t = Tide { wide: h * 2.0, level: swell_for(l, h, false), amp: swell_for(l, h, false) * 0.11, phase: 1.0, long: 1.0 }
-        for x in 8u64..80 { assert t.at(x.to_f32()) <= h * 0.25 && t.at(x.to_f32()) > 0.0 }
+        for x in 8u64..80 { assert t.at(x.to_f32()) <= h * 0.32 && t.at(x.to_f32()) > 0.0 }
         assert swell_for(l, h, true) <= SWELL_FILM
     } }
     let a = App { signed: true, open: 9, tick: 1_000_000_000, call: Call { state: .Up, channel: 9 }, tiles: [Tile { user: 7, w: 273.0, h: 130.0 }] }
@@ -144,7 +144,7 @@ test "it follows the voice, never past a quarter, and goes away in silence" {
     a.call.louds = [(7, 1.0)]
     for _ in 0u64..40 { a.tick += 33_000_000; let _ = a.swell_turn() }
     let loud = a.swells[0].level
-    assert loud > 20.0 && loud < 32.5
+    assert loud > 26.0 && loud < 37.0
     a.call.louds = [(7, 0.1)]
     for _ in 0u64..60 { a.tick += 33_000_000; let _ = a.swell_turn() }
     assert a.swells[0].level < loud * 0.6 && a.swells[0].level > 5.0

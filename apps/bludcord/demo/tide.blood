@@ -32,10 +32,10 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
     let reads: Vec<(u64, Read)> = []
     let n: u64 = 8_300_100
     let groups: [(str, [(str, ChannelKind, u64); 6]); 4] = [
-        ("harbour", [("announcements", .News, 0), ("general", .Text, 1), ("screenshots", .Text, 3), ("recipes", .Text, 0), ("bad-ideas", .Text, 1), ("off-topic", .Text, 0)])
-        ("workshop", [("mods", .Text, 0), ("maps", .Text, 1), ("bugs", .Text, 0), ("help", .Forum, 0), ("", .Text, 0), ("", .Text, 0)])
-        ("voice", [("engine room", .Voice, 0), ("quiet room", .Voice, 0), ("away", .Voice, 0), ("", .Text, 0), ("", .Text, 0), ("", .Text, 0)])
-        ("old seasons", [("winter", .Text, 0), ("the-flood", .Text, 0), ("first-boat", .Text, 0), ("clips", .Text, 0), ("", .Text, 0), ("", .Text, 0)])
+        ("Harbour", [("announcements", .News, 0), ("general", .Text, 1), ("screenshots", .Text, 3), ("recipes", .Text, 0), ("bad-ideas", .Text, 1), ("off-topic", .Text, 0)])
+        ("Workshop", [("mods", .Text, 0), ("maps", .Text, 1), ("bugs", .Text, 0), ("help", .Forum, 0), ("", .Text, 0), ("", .Text, 0)])
+        ("Voice", [("engine room", .Voice, 0), ("quiet room", .Voice, 0), ("away", .Voice, 0), ("", .Text, 0), ("", .Text, 0), ("", .Text, 0)])
+        ("Old seasons", [("winter", .Text, 0), ("the-flood", .Text, 0), ("first-boat", .Text, 0), ("clips", .Text, 0), ("", .Text, 0), ("", .Text, 0)])
     ]
     for g in 0..groups.len() {
         let (name, inside) = groups[g].clone()
@@ -51,7 +51,7 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
             if what == "maps" { rooms.push(Channel { count: 7, ..room(8_300_090, TIDE, .Thread, "north is wrong", 0, id) }) }
         }
     }
-    rooms.push(room(8_300_009, TIDE, .Category, "archive", 9, 0))
+    rooms.push(room(8_300_009, TIDE, .Category, "Archive", 9, 0))
     rooms.push(room(8_300_091, TIDE, .Text, "year-one", 0, 8_300_009))
     reads.push((ENGINE, Read { last: tide_talk(now, zone)[2].id }))
     let all = tide_people()
@@ -167,7 +167,7 @@ pub fn tide_said_back(text: str) -> Vec<Event> {
 
 /// One of its pictures by its address; `.None` where the folder is missing or it is another address.
 pub fn tide_picture(url: str, w: u32, h: u32) -> Option<Film> needs { desk.Native, std.sys.Fs } {
-    if url.contains("/banners/") && url.contains("/tide-shore") { return tide_picture("demo:tide/dawn", w, h) }
+    if url.contains("/banners/") && url.contains("/tide-shore") { return tide_picture("demo:tide/noon", w, h) }
     let face = url.find("/tide-") ?? url.len()
     let sheet = face < url.len()
     if !sheet && !url.starts_with("demo:tide/") { return .None }

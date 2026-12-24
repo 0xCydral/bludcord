@@ -136,7 +136,7 @@ pub struct Plate { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub radius: f
 /// `Disc` is dark, for a sign that lies on a picture.
 pub enum Mark { Pic(Pic), Icon(Icon), Disc }
 
-pub struct Shown { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub radius: f32 = 0.0, pub what: Mark, pub veil: u32 = 0, pub ink: Ink = .Dim, pub moves: bool = false, pub film: str = "" }
+pub struct Shown { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub radius: f32 = 0.0, pub what: Mark, pub veil: u32 = 0, pub ink: Ink = .Dim, pub moves: bool = false, pub film: str = "", pub flush: bool = false }
 
 @derive(Copy, Eq, Show)
 pub enum Touch { Plain, Under, Glow }
@@ -387,7 +387,7 @@ pub fn set_mark(s: Store, g: Scene, mut c: Widths, blocks: Vec<Block>, left: f32
             .Code { lang } => {
                 let code = code_sheet(mut c, b.spans, lang, g.guild == HOME_OF_BLOOD, if g.cast is .Page { std.num.min(right - from, CODE_MOST) } else { right - from }, if g.cast is .Page { 14.0 } else { size - 1.5 })
                 let tall = code.h
-                t.sheet.lay(move code, from, t.y + 3.0)
+                t.sheet.lay(move code, from, t.y + if g.cast is .Page { 5.0 } else { 3.0 })
                 t.y += tall + 9.0
                 t.line = t.sheet.words.len()
                 continue
@@ -456,7 +456,7 @@ priv fn Setter.span(mut t: Setter, mut c: Widths, s: Store, g: Scene, sp: Span, 
                 t.text(mut c, text, mono)
                 for i in from..t.sheet.words.len() {
                     let w = t.sheet.words[i].clone()
-                    t.sheet.plates.push(Plate { x: w.x - 5.0, y: w.y + (t.lh - base.size - 5.0) * 0.5, w: w.w + 10.0, h: base.size + 5.0, radius: 5.0, fill: .Bit, veil: l.veil })
+                    t.sheet.plates.push(Plate { x: w.x - 5.0, y: w.y + (t.lh - base.size - 5.0) * 0.5, w: w.w + 10.0, h: base.size + 5.0, radius: if g.cast is .Page { 6.0 } else { 5.0 }, fill: if g.cast is .Page { .Code } else { .Bit }, veil: l.veil })
                 }
                 t.x += 5.0
                 t.line = t.sheet.words.len()
@@ -517,10 +517,10 @@ priv fn code_sheet(mut c: Widths, spans: Vec<Span>, said: str, home: bool, width
     for s in spans { if s.bit is .Text(x) { text.push(x) } }
     let lang = if home && said == "" && reads_like_blood(text) { "blood" } else { said.clone() }
     // On a narrow sheet the text would run under the button that copies it.
-    let t = Setter.new(12.0, width - if width < 420.0 { 32.0 } else { 12.0 }, 10.0, size * 1.45)
+    let t = Setter.new(16.0, width - if width < 420.0 { 32.0 } else { 12.0 }, 11.0, size * 1.45)
     if lang == "" || lang == "txt" || lang == "text" || lang == "ansi" { t.text(mut c, text, Hand { size, face: ui.FACE_MONO, body: true }) } else { t.colored(mut c, text, lang, size) }
     t.close(0.0)
-    let out = Sheet { h: t.y + 10.0, plates: [Plate { x: 0.0, y: 0.0, w: width, h: t.y + 10.0, radius: 9.0, fill: .Code }] }
+    let out = Sheet { h: t.y + 11.0, plates: [Plate { x: 0.0, y: 0.0, w: width, h: t.y + 11.0, radius: 12.0, fill: .Code }] }
     let h = out.h
     out.lay(t.sheet.clone(), 0.0, 0.0)
     out.pics.push(Shown { x: width - 27.0, y: 7.0, w: 16.0, h: 16.0, what: .Icon(.Copy), ink: .Faint })

@@ -80,9 +80,8 @@ pub fn track(a: App, s: Skin, mut v: ui.View<Msg>, key: str, ix: u64, d: Dial, x
         plate(mut v, at - 7.0, mid - 7.0, 14.0, 14.0, 7.0, s.iris)
         if !near { plate(mut v, at - 4.5, mid - 4.5, 9.0, 9.0, 4.5, s.ground) }
     } else {
-        let k: f32 = if near { 5.0 } else { 4.0 }
-        plate(mut v, at - k - 2.0, mid - 8.0, k * 2.0 + 4.0, 16.0, 0.0, s.card)
-        plate(mut v, at - k, mid - 8.0, k * 2.0, 16.0, 0.0, if near { s.hi } else { s.text })
+        let k: f32 = if near { 9.0 } else { 8.0 }
+        put(mut v, "grip", 0, at - k, mid - k, k * 2.0, k * 2.0, ui.Style { radius: k, bg: .Some(if s.dark { s.hi } else { s.iris }), shadow_blur: 2.5, shadow_dy: 2.0, shadow_alpha: 0.7, blocks_input: false }) { mut _ => }
     }
     v.end(move inner)
     v.on_input({ move ev => track_reply(d, g, held, move ev) })
@@ -107,7 +106,7 @@ pub fn level_row(mut v: ui.View<Msg>, s: Skin, loud: f32, gate: u64, live: bool,
     let from = gate * n / 100
     for i in 0..n {
         let c = if live && i < to { if i >= from { s.foam } else { s.faint } } else { mix(s.raise, s.faint, if i < from { 0.05 } else { 0.25 }) }
-        plate(mut v, x + i.to_f32() * k, y, k - 3.0, h, if s.office { 1.5 } else { 0.0 }, c)
+        plate(mut v, x + i.to_f32() * k, y, k - 3.0, h, if s.office { 1.5 } else { 2.0 }, c)
     }
 }
 
