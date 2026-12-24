@@ -1,7 +1,7 @@
-// The screen: Windows' own picker chooses a window or display, and Windows.Graphics.Capture
-// hands out pictures of it.
+// The screen: Windows.Graphics.Capture hands out pictures of the source the panel chose.
 #include "../video.hpp"
 #include "win.hpp"
+#include "screens.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -21,7 +21,6 @@ extern "C" {
 #include <libavutil/frame.h>
 }
 #include <d3d11.h>
-#include <dispatcherqueue.h>
 #include <dxgi.h>
 #include <windows.graphics.capture.h>
 #include <windows.graphics.capture.interop.h>
@@ -30,23 +29,9 @@ extern "C" {
 
 namespace {
 
-// The Windows SDK 10.0.26100 declares these interfaces for the picker; the mingw headers lack them.
-// Their IIDs are from windows.graphics.capture.idl and shobjidl_core.h.
-struct WindowOwner : IUnknown {
-    virtual HRESULT STDMETHODCALLTYPE Initialize(HWND owner) = 0;
-};
-
-struct Picker : IInspectable {
-    virtual HRESULT STDMETHODCALLTYPE PickSingleItemAsync(
-        ABI::Windows::Foundation::IAsyncOperation<ABI::Windows::Graphics::Capture::GraphicsCaptureItem*>* *operation) = 0;
-};
-
-const IID kIidPicker = {0x5a1711b3, 0xad79, 0x4b4a, {0x93, 0x36, 0x13, 0x18, 0xfd, 0xde, 0x35, 0x39}};
-const IID kIidWindowOwner = {0x3e68d4bd, 0x7135, 0x4d10, {0x80, 0x18, 0x9f, 0xb6, 0xd9, 0xf3, 0x3f, 0xa1}};
-
+// Their IIDs are from windows.graphics.capture.idl.
 const IID kIidUnknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 const IID kIidAgile = {0x94ea2b94, 0xe9cc, 0x49e0, {0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90}};
-const IID kIidAsyncInfo = {0x00000036, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 const IID kIidClosable = {0x30d5a829, 0x7fa4, 0x4026, {0x83, 0xbb, 0xd7, 0x5b, 0xae, 0x4e, 0xa9, 0x9e}};
 const IID kIidCaptureItem = {0x79c3f95b, 0x31f7, 0x4ec2, {0xa4, 0x64, 0x63, 0x2e, 0xf5, 0xd3, 0x07, 0x60}};
 const IID kIidItemInterop = {0x3628e81b, 0x3cac, 0x4c60, {0xb7, 0xf4, 0x23, 0xce, 0x0e, 0x0c, 0x33, 0x56}};
@@ -61,8 +46,8 @@ const IID kIidFrameHandler = {0x51a947f7, 0x79cf, 0x5a3e, {0xa3, 0xa5, 0x12, 0x8
 const IID kIidClosedHandler = {0xe9c610c0, 0xa68c, 0x5bd9, {0x80, 0x21, 0x85, 0x89, 0x34, 0x6e, 0xee, 0xe2}};
 
 const char* const kNoShare = "This Windows can not share the screen; it takes Windows 10 version 1903 or newer.";
-const char* const kRefused = "The desktop did not share the screen.";
 const char* const kNothing = "Nothing was chosen.";
+const char* const kGone = "That window is not there any more.";
 
 using CaptureItem = ABI::Windows::Graphics::Capture::IGraphicsCaptureItem;
 using CaptureFrame = ABI::Windows::Graphics::Capture::IDirect3D11CaptureFrame;
@@ -71,10 +56,9 @@ using CaptureSession = ABI::Windows::Graphics::Capture::IGraphicsCaptureSession;
 using Direct3DDevice = ABI::Windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 using Direct3DSurface = ABI::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface;
 using DxgiAccess = Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
-using AsyncItem = ABI::Windows::Foundation::IAsyncOperation<ABI::Windows::Graphics::Capture::GraphicsCaptureItem*>;
 
 struct Win {
-    HMODULE d3d11 = nullptr, combase = nullptr, core = nullptr;
+    HMODULE d3d11 = nullptr, combase = nullptr;
     HRESULT(WINAPI* d3d11_create_device)(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL*, UINT, UINT,
         ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**) = nullptr;
     HRESULT(WINAPI* device_from_dxgi)(IDXGIDevice*, IInspectable**) = nullptr;
@@ -84,12 +68,11 @@ struct Win {
     HRESULT(WINAPI* ro_get_activation_factory)(HSTRING, REFIID, void**) = nullptr;
     HRESULT(WINAPI* create_string)(const wchar_t*, UINT32, HSTRING*) = nullptr;
     HRESULT(WINAPI* delete_string)(HSTRING) = nullptr;
-    HRESULT(WINAPI* create_dispatcher_queue)(DispatcherQueueOptions, ABI::Windows::System::IDispatcherQueueController**) = nullptr;
 
     bool good() const
     {
         return d3d11_create_device && device_from_dxgi && ro_initialize && ro_uninitialize && ro_activate_instance
-            && ro_get_activation_factory && create_string && delete_string && create_dispatcher_queue;
+            && ro_get_activation_factory && create_string && delete_string;
     }
 };
 
@@ -105,7 +88,6 @@ Win load_win()
     Win w;
     w.d3d11 = LoadLibraryW(L"d3d11.dll");
     w.combase = LoadLibraryW(L"combase.dll");
-    w.core = LoadLibraryW(L"CoreMessaging.dll");
     grab(w.d3d11, "D3D11CreateDevice", w.d3d11_create_device);
     grab(w.d3d11, "CreateDirect3D11DeviceFromDXGIDevice", w.device_from_dxgi);
     grab(w.combase, "RoInitialize", w.ro_initialize);
@@ -114,7 +96,6 @@ Win load_win()
     grab(w.combase, "RoGetActivationFactory", w.ro_get_activation_factory);
     grab(w.combase, "WindowsCreateString", w.create_string);
     grab(w.combase, "WindowsDeleteString", w.delete_string);
-    grab(w.core, "CreateDispatcherQueueController", w.create_dispatcher_queue);
     // Windows can unload GraphicsCapture.dll when the last capture object is let go while one of
     // its own threads is still leaving an event, so keep the DLL in the process.
     LoadLibraryW(L"GraphicsCapture.dll");
@@ -843,216 +824,75 @@ class Cast final : public Camera {
     std::thread thread_;
 };
 
-const wchar_t kOwnerClass[] = L"BludcordScreenOwner";
-
-HWND make_owner()
-{
-    static std::once_flag once;
-    std::call_once(once, [] {
-        WNDCLASSEXW wc{};
-        wc.cbSize = sizeof wc;
-        wc.lpfnWndProc = DefWindowProcW;
-        wc.hInstance = GetModuleHandleW(nullptr);
-        wc.lpszClassName = kOwnerClass;
-        RegisterClassExW(&wc);
-    });
-    int x = (GetSystemMetrics(SM_CXSCREEN) - 1) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - 1) / 2;
-    HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, kOwnerClass, L"", WS_POPUP, x, y, 1, 1, nullptr, nullptr,
-        GetModuleHandleW(nullptr), nullptr);
-    if (!hwnd) return nullptr;
-    SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
-    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-    SetForegroundWindow(hwnd);
-    return hwnd;
-}
-
-struct Choosing {
-    std::mutex m;
-    std::condition_variable cv;
-    bool done = false;
-    std::string why;
-    Com<CaptureItem> item;
-};
-
-void pick_thread(Choosing& out, std::atomic<bool>& give_up)
-{
-    const Win& win = api();
-    const bool ro = SUCCEEDED(win.ro_initialize(0));  // single-threaded: the picker needs an STA and a message loop
-    std::string why = kRefused;
-    Com<CaptureItem> item;
-    HWND owner = nullptr;
-    Com<ABI::Windows::System::IDispatcherQueueController> queue;
-    if (!ro) {
-        why = kRefused;
-    }
-    else {
-        owner = make_owner();
-        if (!owner) {
-            why = kRefused;
-        }
-        else {
-            DispatcherQueueOptions options{};
-            options.dwSize = sizeof options;
-            options.threadType = DQTYPE_THREAD_CURRENT;
-            options.apartmentType = DQTAT_COM_STA;
-            HRESULT hr = win.create_dispatcher_queue(options, queue.out());
-            if (FAILED(hr) || !queue) {
-                why = kRefused;
-            }
-            else {
-                HString cls(win, L"Windows.Graphics.Capture.GraphicsCapturePicker");
-                Com<IInspectable> base;
-                if (cls.value) hr = win.ro_activate_instance(cls.value, base.out());
-                else hr = E_FAIL;
-                Com<Picker> picker;
-                Com<WindowOwner> init;
-                if (SUCCEEDED(hr) && base) hr = base->QueryInterface(kIidPicker, picker.out_void());
-                if (SUCCEEDED(hr) && picker) hr = base->QueryInterface(kIidWindowOwner, init.out_void());
-                if (SUCCEEDED(hr) && init) hr = init->Initialize(owner);
-                if (SUCCEEDED(hr) && init) {
-                    // The picker is shown by another process, so let it take the foreground. When
-                    // Windows refuses (we are not the foreground process, or the foreground lock is
-                    // held), the picker opens behind the active window until the person clicks it.
-                    AllowSetForegroundWindow(ASFW_ANY);
-                    Com<AsyncItem> op;
-                    hr = picker->PickSingleItemAsync(op.out());
-                    Com<IAsyncInfo> info;
-                    if (SUCCEEDED(hr) && op) hr = op->QueryInterface(kIidAsyncInfo, info.out_void());
-                    if (SUCCEEDED(hr) && info) {
-                        AsyncStatus status = Started;
-                        for (;;) {
-                            pump();
-                            info->get_Status(&status);
-                            if (status != Started) break;
-                            if (give_up.load()) {
-                                info->Cancel();
-                                int64_t until = now_us() + 1000000;
-                                while (now_us() < until) {
-                                    pump();
-                                    info->get_Status(&status);
-                                    if (status != Started) break;
-                                    MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_ALLINPUT);
-                                }
-                                break;
-                            }
-                            MsgWaitForMultipleObjects(0, nullptr, FALSE, 15, QS_ALLINPUT);
-                        }
-                        if (status == Completed) {
-                            hr = op->GetResults(item.out());
-                            if (FAILED(hr)) {
-                                why = kRefused;
-                                item.reset();
-                            }
-                            else if (!item) {
-                                why.clear();
-                            }
-                            else {
-                                why.clear();
-                            }
-                        }
-                        else if (status == Canceled) {
-                            why.clear();
-                        }
-                        else if (status == Error) {
-                            HRESULT error = E_FAIL;
-                            info->get_ErrorCode(&error);
-                            if (error == E_ABORT || error == HRESULT_FROM_WIN32(ERROR_CANCELLED)) why.clear();
-                            else why = kRefused;
-                        }
-                        else {
-                            why.clear();  // given up before the person chose
-                        }
-                        info->Close();
-                    }
-                    else {
-                        why = kRefused;
-                    }
-                }
-                else {
-                    why = kRefused;
-                }
-            }
-        }
-    }
-    if (owner) DestroyWindow(owner);
-    queue.reset();
-    if (ro) win.ro_uninitialize();
-    {
-        std::lock_guard lock(out.m);
-        out.item = std::move(item);
-        out.why = why;
-        out.done = true;
-    }
-    out.cv.notify_all();
-}
-
-bool choose(std::string& why, const std::function<bool()>& stopped, Com<CaptureItem>& item)
-{
-    if (stopped && stopped()) {
-        why.clear();
-        return false;
-    }
-    Choosing out;
-    std::atomic<bool> give_up{false};
-    std::thread thread([&out, &give_up] { pick_thread(out, give_up); });
-    std::unique_lock lock(out.m);
-    while (!out.done) {
-        bool stop = stopped && stopped();
-        lock.unlock();
-        if (stop) give_up.store(true);
-        lock.lock();
-        if (out.done) break;
-        out.cv.wait_for(lock, std::chrono::milliseconds(10));
-    }
-    item = std::move(out.item);
-    why = out.why;
-    lock.unlock();
-    thread.join();
-    return bool(item);
-}
-
 } // namespace
 
-std::unique_ptr<Camera> open_screen(int fps, Camera::Got got, Camera::Gone gone, std::string& why, std::function<bool()> stopped)
+std::unique_ptr<Camera> open_screen(const std::string& source, int fps, Camera::Got got, Camera::Gone gone, std::string& why,
+                                    std::function<bool()>)
 {
-    HWND test_window = nullptr;
-    if (testing()) {
-        const char* value = getenv("BLUDCORD_AV_TEST_WINDOW");
-        if (!value || !*value) {
-            why = kNothing;
-            return nullptr;
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (source.empty()) {
+        why = kNothing;
+        return nullptr;
+    }
+    bool listed = false;
+    for (auto& item : screen_items())
+        if (item.id == source) {
+            listed = true;
+            break;
         }
-        char* end = nullptr;
-        unsigned long long number = strtoull(value, &end, 10);
-        if (end == value || *end || !number) {
-            why = "The screen could not be captured.";
-            return nullptr;
-        }
-        test_window = reinterpret_cast<HWND>(static_cast<uintptr_t>(number));
+    if (!listed) {
+        why = kGone;
+        return nullptr;
     }
     Apartment apartment;
     if (!has_screen(why)) return nullptr;
     const Win& win = api();
+    HString cls(win, L"Windows.Graphics.Capture.GraphicsCaptureItem");
+    Com<IGraphicsCaptureItemInterop> interop;
+    if (!cls.value || FAILED(win.ro_get_activation_factory(cls.value, kIidItemInterop, interop.out_void())) || !interop) {
+        say("screen: no item interop");
+        why = kNoShare;
+        return nullptr;
+    }
     Com<CaptureItem> item;
-    if (test_window) {
-        HString cls(win, L"Windows.Graphics.Capture.GraphicsCaptureItem");
-        Com<IGraphicsCaptureItemInterop> interop;
-        if (!cls.value || FAILED(win.ro_get_activation_factory(cls.value, kIidItemInterop, interop.out_void())) || !interop) {
-            say("screen: no item interop");
-            why = kRefused;
+    HWND watch = nullptr;
+    HRESULT hr = E_FAIL;
+    if (source.rfind("m:", 0) == 0) {
+        char* end = nullptr;
+        long number = strtol(source.c_str() + 2, &end, 10);
+        HMONITOR monitor = end == source.c_str() + 2 || *end || number < 1 ? nullptr : screen_monitor(int(number));
+        if (!monitor) {
+            why = kGone;
             return nullptr;
         }
-        HRESULT hr = interop->CreateForWindow(test_window, kIidCaptureItem, item.out_void());
+        hr = interop->CreateForMonitor(monitor, kIidCaptureItem, item.out_void());
+    }
+    else if (source.rfind("w:", 0) == 0) {
+        char* end = nullptr;
+        unsigned long long number = strtoull(source.c_str() + 2, &end, 10);
+        if (end == source.c_str() + 2 || *end || !number) {
+            why = kGone;
+            return nullptr;
+        }
+        watch = reinterpret_cast<HWND>(static_cast<uintptr_t>(number));
+        hr = interop->CreateForWindow(watch, kIidCaptureItem, item.out_void());
         if (FAILED(hr) || !item) {
             say("screen: CreateForWindow failed (0x%08lx)", static_cast<unsigned long>(hr));
-            why = "The screen could not be captured.";
+            why = kGone;
             return nullptr;
         }
     }
-    else if (!choose(why, stopped, item)) {
+    else {
+        why = kGone;
+        return nullptr;
+    }
+    if (FAILED(hr) || !item) {
+        say("screen: CreateForMonitor failed (0x%08lx)", static_cast<unsigned long>(hr));
+        why = kGone;
         return nullptr;
     }
     auto cast = std::make_unique<Cast>(std::move(got), std::move(gone), fps);
-    if (!cast->open(std::move(item), test_window, why)) return nullptr;
+    if (!cast->open(std::move(item), watch, why)) return nullptr;
+    screen_used(source);
     return cast;
 }

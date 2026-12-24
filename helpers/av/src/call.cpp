@@ -228,6 +228,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     void send_video_packet(const Out::Kept& k, bool again);
     void send_rtcp(Bytes b);
     void start_desktop_sound();
+    void stop_desktop_sound();
 
     const std::string id_;
     const bool stream_, own_;
@@ -685,10 +686,11 @@ void Call::announce_video()
         text(12, Obj().i("audio_ssrc", audio).i("video_ssrc", 0).i("rtx_ssrc", 0).raw("streams", "[]").done());
         return;
     }
-    auto& p = share_->plan();
+    Share::Plan p = share_->plan();
+    int most_w = p.w > 0 ? p.w : 3840, most_h = p.h > 0 ? p.h : 2160;
     std::string s = Obj().s("type", "video").s("rid", rid).i("ssrc", video).b("active", true).i("quality", 100).i("rtx_ssrc", rtx)
-                        .i("max_bitrate", 8000000).i("max_framerate", p.fps)
-                        .raw("max_resolution", Obj().s("type", "fixed").i("width", p.w).i("height", p.h).done()).done();
+                        .i("max_bitrate", share_top_rate(most_w, most_h, p.fps)).i("max_framerate", p.fps)
+                        .raw("max_resolution", Obj().s("type", "fixed").i("width", most_w).i("height", most_h).done()).done();
     text(12, Obj().i("audio_ssrc", audio).i("video_ssrc", video).i("rtx_ssrc", rtx).raw("streams", "[" + s + "]").done());
     share_->want(want_quality_, want_pixels_);
     share_->need_key();
@@ -1116,14 +1118,19 @@ void Call::share(Share::Plan plan, bool on)
     if (!on) {
         if (!share_ || share_->plan().what != plan.what) return;
         std::string what = share_->plan().what;
-        sound_stop_ = true;
-        if (sound_thread_.joinable()) sound_thread_.join();
+        stop_desktop_sound();
         share_.reset();
         announce_video();
         sharing(what, false);
         return;
     }
-    if (share_) share({share_->plan().what, "", 0, 0, 0, false}, false);
+    if (share_ && share_->plan().what == "screen" && plan.what == "screen") {
+        // At once, and also when nobody looks or the new source cannot be opened.
+        if (!plan.sound) stop_desktop_sound();
+        share_->change(std::move(plan));
+        return;
+    }
+    if (share_) share({share_->plan().what, "", "", 0, 0, 0, false}, false);
     auto number = ++share_number_;
     std::string what = plan.what;
     share_ = std::make_unique<Share>(plan,
@@ -1138,11 +1145,21 @@ void Call::share(Share::Plan plan, bool on)
         [this, what, number](std::string why) {
             post([this, what, number, why] {
                 if (number != share_number_ || !share_) return;
-                sound_stop_ = true;
-                if (sound_thread_.joinable()) sound_thread_.join();
+                stop_desktop_sound();
                 share_.reset();
                 announce_video();
                 sharing(what, false, why);
+            });
+        },
+        [this, what, number](std::string why) {
+            post([this, what, number, why] {
+                if (number != share_number_ || !share_) return;
+                if (why.empty()) {
+                    if (step_ == Step::Up) announce_video();
+                    sharing(what, true);
+                    if (share_->plan().sound) start_desktop_sound();
+                }
+                else sharing(what, true, why);
             });
         });
     if (mirror_w_ > 0) share_->mirror(true, "call:" + id_ + ":" + server_.user, mirror_w_, mirror_h_);
@@ -1183,6 +1200,12 @@ void Call::start_desktop_sound()
         opus_encoder_destroy(enc);
         pulse::close_desktop();
     });
+}
+
+void Call::stop_desktop_sound()
+{
+    sound_stop_ = true;
+    if (sound_thread_.joinable()) sound_thread_.join();
 }
 
 // ---- what is due
@@ -1342,8 +1365,19 @@ void share(const Json& c, bool screen)
 {
     auto call = find(c.str("id"));
     if (!call) return;
-    Share::Plan p{screen ? "screen" : "camera", c.str("device"), c.integer("w", 1280, 0, 16384), c.integer("h", 720, 0, 16384),
-                  c.integer("fps", 30, 1, 60), screen && c.flag("sound")};
+    std::string source = screen ? c.str("source") : "";
+    int w = c.integer("w", 1280, 0, 16384), h = c.integer("h", 720, 0, 16384);
+    if (screen && w <= 0) {
+        int sw = 0, sh = 0;
+        if (screen_size(source, sw, sh)) {
+            w = std::clamp(sw, 2, 3840) / 2 * 2;
+            h = std::clamp(sh, 2, 2160) / 2 * 2;
+        }
+        else {
+            w = h = 0;
+        }
+    }
+    Share::Plan p{screen ? "screen" : "camera", c.str("device"), source, w, h, c.integer("fps", 30, 1, 60), screen && c.flag("sound")};
     call->post([call = call.get(), p, on = c.flag("on")] { call->share(p, on); });
 }
 

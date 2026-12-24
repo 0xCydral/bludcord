@@ -616,7 +616,8 @@ def screen_share():
         s = server(); s.groups["900"] = 899
         a, b, c = person("1", env=({"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)} if WINDOWS else None)), person("2"), person("3")
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
-        a.do("screen", id="mine", on=True, w=w, h=h, fps=30, sound=False)
+        a.do("screen", id="mine", on=True, w=w, h=h, fps=30, sound=False,
+             **({"source": f"w:{win.hwnd}"} if WINDOWS else {}))
         ok(a.wait(on="sharing", what="screen", id="mine")["is"])
         ok(s.identified[0]["streams"][0]["type"] == "screen")
         for x in (b, c):
@@ -736,8 +737,62 @@ def screen_refused_windows():
     ok(not e["is"] and e["why"] == "Nothing was chosen.", e)
     a.close()
 
+def window_colours(h, key, left, right, timeout=6):
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            is_colour(h.colour(key, .25, .5), left, 60); is_colour(h.colour(key, .75, .5), right, 60); return
+        except Fail:
+            if time.monotonic() > end: raise
+            time.sleep(0.05)
+
+def choosing():
+    """The panel's list: two windows of our own with names, sizes and colours; closing one; off leaves nothing."""
+    from window import TestWindow, GREEN as WGREEN, YELLOW as WYELLOW
+    a = TestWindow(title="bludcord-av test one", x=80, y=80)
+    b = TestWindow(left=WGREEN, right=WYELLOW, title="bludcord-av test two", x=520, y=80)
+    try:
+        h = Helper(BINARY, FOLDER, env={"BLUDCORD_AV_TEST_WINDOW": f"{a.hwnd},{b.hwnd}"})
+        try:
+            h.mark()
+            h.do("screens", on=True, w=200, h=200)
+            e = h.wait(on="screens", timeout=5)
+            ok(e["asks"] is False, e)
+            items = {x["id"]: x for x in e["items"]}
+            ka, kb = f"w:{a.hwnd}", f"w:{b.hwnd}"
+            ok(set(items) == {ka, kb}, items)
+            for key, title in ((ka, "bludcord-av test one"), (kb, "bludcord-av test two")):
+                it = items[key]
+                ok(it["kind"] == "window" and it["name"] == title, it)
+                ok(it["app"] and not it["app"].lower().endswith(".exe"), it)
+                ok(it["w"] == 400 and it["h"] == 300, it)
+            films = {}
+            for key, left, right in ((ka, RED, BLUE), (kb, (0, 255, 0), (255, 255, 0))):
+                films[key] = h.wait(on="film", key="pick:" + key, timeout=5)["path"]
+                fr = h.wait(on="frame", key="pick:" + key, timeout=6)
+                ok(0 < fr["w"] <= 200 and 0 < fr["h"] <= 200 and fr["w"] % 2 == 0 and fr["h"] % 2 == 0, fr)
+                ok((fr["w"], fr["h"]) == (200, 150), fr)
+                window_colours(h, "pick:" + key, left, right)
+            h.mark()
+            a.close()
+            e = h.wait(on="screens", timeout=5)
+            ok([x["id"] for x in e["items"]] == [kb], e)
+            h.wait(on="dark", key="pick:" + ka, timeout=5)
+            h.wait(on="frame", key="pick:" + kb, timeout=5)
+            h.mark()
+            h.do("screens", on=False)
+            h.wait(on="dark", key="pick:" + kb, timeout=5)
+            h.none(2.5, on="frame")
+            h.none(0.2, on="screens")
+            h.forget_films()
+            for path in films.values(): ok(not mapping_exists(path), "shared memory left behind", path)
+        finally:
+            h.close()
+    finally:
+        a.close(); b.close()
+
 def window_share():
-    """A window of the test's own, shared into a call with screen: the colours arrive, closing it ends sharing."""
+    """A window of the test's own, shared into a call by source: the colours arrive, closing it ends sharing."""
     from window import TestWindow
     win = TestWindow()
     try:
@@ -745,7 +800,7 @@ def window_share():
         a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)})
         s.groups["900"] = 899
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
-        a.do("screen", id="mine", on=True, w=400, h=300, fps=30, sound=False)
+        a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=30, sound=False)
         ok(a.wait(on="sharing", what="screen", id="mine", **{"is": True})["is"])
         join(b, s, room="900", kind="stream", id="theirs", group="899")
         b.wait(on="video", user="1", w=400, h=300)
@@ -758,6 +813,138 @@ def window_share():
         a.close(); b.close()
     finally:
         win.close()
+
+def window_change():
+    """Sharing another source while live: the other side sees its colours and new size, and the video never ends."""
+    from window import TestWindow, GREEN as WGREEN, YELLOW as WYELLOW
+    first = TestWindow(title="bludcord-av change one", x=80, y=80)
+    second = TestWindow(width=640, height=360, left=WGREEN, right=WYELLOW, title="bludcord-av change two", x=520, y=80)
+    try:
+        s = server(); s.groups["900"] = 899
+        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}"}); b = person("2")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, source=f"w:{first.hwnd}", w=400, h=300, fps=30, sound=False)
+        ok(a.wait(on="sharing", what="screen", id="mine", **{"is": True})["is"])
+        join(b, s, room="900", kind="stream", id="theirs", group="899")
+        b.wait(on="video", user="1", w=400, h=300)
+        b.do("look", id="theirs", user="1", on=True, w=640, h=360)
+        b.wait(on="frame", w=400, h=300)
+        sees(b, "call:theirs:1")
+        a.mark(); b.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{second.hwnd}", w=640, h=360, fps=30, sound=False)
+        sh = a.wait(on="sharing", what="screen", id="mine", timeout=5)
+        ok(sh["is"] is True and sh["why"] == "", sh)
+        b.wait(on="video", user="1", w=640, h=360, timeout=5)
+        b.wait(on="frame", w=640, h=360, timeout=5)
+        window_colours(b, "call:theirs:1", (0, 255, 0), (255, 255, 0), timeout=5)
+        # A source that is not there leaves the old source running and says why with is true.
+        a.mark(); b.mark()
+        a.do("screen", id="mine", on=True, source="w:4294967295", w=640, h=360, fps=30, sound=False)
+        sh = a.wait(on="sharing", what="screen", id="mine", timeout=5)
+        ok(sh["is"] is True and sh["why"] == "That window is not there any more.", sh)
+        b.wait(on="frame", key="call:theirs:1", timeout=3)
+        window_colours(b, "call:theirs:1", (0, 255, 0), (255, 255, 0), timeout=4)
+        ok(not a.all(on="sharing", **{"is": False}), "sharing ended", a.all(on="sharing"))
+        ok(not b.all(on="dark", key="call:theirs:1"), "video ended")
+        ok(not b.all(on="video", user="1", **{"is": False}), "video ended")
+        ok(not a.all(on="call", state="ended") and not b.all(on="call", state="ended"), "call ended")
+        b.mark(); time.sleep(0.6); ok(len(b.all(on="frame", key="call:theirs:1")) >= 1, "stopped after the change")
+        a.do("screen", id="mine", on=False)
+        a.wait(on="sharing", what="screen", **{"is": False})
+        b.wait(on="dark")
+        a.close(); b.close()
+    finally:
+        first.close(); second.close()
+
+def window_still():
+    """Back and forth between two windows in which nothing moves: each time the one picture there is arrives."""
+    from window import TestWindow, GREEN as WGREEN, YELLOW as WYELLOW
+    first = TestWindow(title="bludcord-av still one", x=80, y=80)
+    second = TestWindow(left=WGREEN, right=WYELLOW, title="bludcord-av still two", x=520, y=80)
+    try:
+        s = server(); s.groups["900"] = 899
+        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}"}); b = person("2")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, source=f"w:{first.hwnd}", w=400, h=300, fps=30, sound=False)
+        a.wait(on="sharing", what="screen", id="mine", **{"is": True})
+        join(b, s, room="900", kind="stream", id="theirs", group="899")
+        b.wait(on="video", user="1")
+        b.do("look", id="theirs", user="1", on=True, w=400, h=300)
+        b.wait(on="frame"); window_colours(b, "call:theirs:1", RED, BLUE)
+        late = []
+        for turn in range(12):
+            win, left, right = ((second, (0, 255, 0), (255, 255, 0)), (first, RED, BLUE))[turn % 2]
+            a.mark(); start = time.monotonic()
+            a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=30, sound=False)
+            try:
+                a.wait(on="sharing", what="screen", id="mine", timeout=4)
+                window_colours(b, "call:theirs:1", left, right, timeout=4)
+            except Fail: late.append((turn, round(time.monotonic() - start, 1)))
+        ok(not late, "the new window was not seen", late)
+        a.close(); b.close()
+    finally:
+        first.close(); second.close()
+
+def window_bad_source():
+    """A source that is not there, or not in the list, is refused; no source is nothing chosen."""
+    from window import TestWindow
+    listed = TestWindow(x=80, y=80)
+    other = TestWindow(x=520, y=80)
+    try:
+        s = server(); s.groups["900"] = 899
+        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": str(listed.hwnd)})
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{other.hwnd}", w=400, h=300, fps=30, sound=False)
+        e = a.wait(on="sharing", what="screen")
+        ok(not e["is"] and e["why"] == "That window is not there any more.", e)
+        gone = TestWindow(x=520, y=80); gone_hwnd = gone.hwnd; gone.close()
+        a.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{gone_hwnd}", w=400, h=300, fps=30, sound=False)
+        e = a.wait(on="sharing", what="screen")
+        ok(not e["is"] and e["why"] == "That window is not there any more.", e)
+        a.mark()
+        a.do("screen", id="mine", on=True, w=400, h=300, fps=30, sound=False)
+        e = a.wait(on="sharing", what="screen")
+        ok(not e["is"] and e["why"] == "Nothing was chosen.", e)
+        a.close()
+    finally:
+        listed.close(); other.close()
+
+def window_auto():
+    """w 0: as large as the source is, at most 3840x2160, even numbers."""
+    from window import TestWindow
+    win = TestWindow(width=401, height=301, x=80, y=80)
+    try:
+        s = server(); s.groups["900"] = 899
+        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)}); b = person("2")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=0, h=0, fps=30, sound=False)
+        ok(a.wait(on="sharing", what="screen", id="mine", **{"is": True})["is"])
+        join(b, s, room="900", kind="stream", id="theirs", group="899")
+        b.wait(on="video", user="1", w=400, h=300)
+        b.do("look", id="theirs", user="1", on=True, w=400, h=300)
+        b.wait(on="frame", w=400, h=300)
+        sees(b, "call:theirs:1")
+        a.do("screen", id="mine", on=False)
+        a.wait(on="sharing", what="screen", **{"is": False})
+        b.wait(on="dark")
+        a.close(); b.close()
+    finally:
+        win.close()
+
+@test
+def asks():
+    """On Linux the desktop's own portal asks: there is no list, only asks true."""
+    h = Helper(BINARY, FOLDER)
+    h.mark()
+    h.do("screens", on=True, w=200, h=200)
+    e = h.wait(on="screens", timeout=5)
+    ok(e["asks"] is True and e["items"] == [], e)
+    h.do("screens", on=False)
+    time.sleep(0.3)
+    ok(not h.all(on="film"), "films without a list")
+    h.close()
 
 @test
 def real_cameras():
@@ -956,9 +1143,15 @@ def main():
     if WINDOWS:
         skip.update({"sound_server": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "screen_and_its_sound": "needs Linux's desktop (portal, PipeWire and PipeWire-Pulse)",
-                     "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)"})
+                     "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)",
+                     "asks": "needs Linux's desktop (the portal asks)"})
         tests["screen_refused"] = screen_refused_windows
         tests["window_share"] = window_share
+        tests["choosing"] = choosing
+        tests["window_change"] = window_change
+        tests["window_still"] = window_still
+        tests["window_bad_source"] = window_bad_source
+        tests["window_auto"] = window_auto
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
@@ -973,7 +1166,8 @@ def main():
     default_jobs = min(4, max(2, (os.cpu_count() or 4) // 4)) if WINDOWS else 10
     room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
     heavy_room = threading.Semaphore(1) if WINDOWS else None
-    heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share"}
+    heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share",
+             "choosing", "window_change", "window_still", "window_bad_source", "window_auto"}
     def go(name):
         if name in skip:
             print(f"skip {name} ({skip[name]})", flush=True)
