@@ -171,7 +171,8 @@ Windows.
 
 `.github/workflows/build.yml` tests and builds for Linux on every push, and for macOS and Windows when asked to (Actions, Build,
 Run workflow), since in a private repository their minutes count twice and ten times. To release, set `VERSION` in `apps/bludcord/errands/wire.blood`,
-commit, and push a tag with that number:
+give “Not released yet” in `CHANGELOG.md` that number as its title, commit, and push a tag with it. The page of the
+release begins with that part of the changelog, and everybody's bludcord leads there within a day:
 
     git tag v0.1.0 && git push origin v0.1.0
 

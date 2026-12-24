@@ -229,4 +229,8 @@ jobs:
           cd out && ls -l
           [ "$(ls | wc -l)" = 3 ]
           sha256sum * > SHA256SUMS.txt
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "bludcord $version" --notes-file ../tools/release/NOTES.md *
+          # What is new stands first: bludcord leads the people who have an older one here.
+          awk -v v="$version" '/^## /{on = ($0 == "## " v); next} on' ../CHANGELOG.md > ../new.md
+          grep -q '[^[:space:]]' ../new.md || { echo "::error::CHANGELOG.md has no part for $version"; exit 1; }
+          { echo "## What is new"; cat ../new.md; echo "## Which file"; echo; cat ../tools/release/NOTES.md; } > ../page.md
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "bludcord $version" --notes-file ../page.md *
