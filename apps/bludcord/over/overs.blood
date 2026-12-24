@@ -6,7 +6,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.over is .None { return }
     // Everything behind goes darker for what wants all attention, and a click beside it closes it.
     let seen = a.looking()
-    let heavy = a.under || seen is .Some(_) || a.over is .Quick | .Film | .View { .. } | .Settings | .Ask { .. } | .Form || (a.over is .Shelf && a.tray_now() is .None)
+    let heavy = a.under || seen is .Some(_) || a.over is .Quick | .Film | .View { .. } | .Settings | .Screens | .Ask { .. } | .Form || (a.over is .Shelf && a.tray_now() is .None)
     let deep: f32 = if seen is .Some(_) || a.over is .Film { 0.88 } else { 0.55 }
     let veil = v.style(ui.Style { overlay: true, bg: .Some(if heavy { if s.office && deep < 0.8 { fade(hue(0x000000), if a.over is .Quick { 0.0 } else { 0.4 }) } else { s.fade(hue(0x08070d), deep) } } else { ui.Color.clear() }), fade_enter: heavy })
     v.stack("over", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: veil }) { mut v =>
@@ -25,6 +25,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
             .View { shots, at } => draw_view(a, s, mut v, shots, at)
             .Film => draw_film(a, s, mut v)
             .Settings => draw_settings(a, s, mut v)
+            .Screens => draw_screens(a, s, mut v)
             .Ask { title, text, yes, then } => draw_ask(a, s, mut v, title, text, yes, then)
             .Form => draw_form(a, s, mut v)
             .Shelf => draw_shelf(a, s, mut v)
@@ -263,7 +264,7 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
     let h = std.num.min(if windows { 526.0 } else { 470.0 }, a.h - if s.office { 2.0 } else { 40.0 })
     // Closer together where the window leaves no room.
     let low = windows && h < 475.0
-    let step = if low { 44.0 } else if h < (if windows { 510.0 } else { 440.0 }) { 49.0 } else { 56.0 }
+    let step = if low { 41.0 } else if h < (if windows { 510.0 } else { 440.0 }) { 49.0 } else { 56.0 }
     let looks: f32 = if low { 54.0 } else { 62.0 }
     let first = if low { 146.0 } else { 112.0 + step }
     floating(mut v, s, "settings", (a.w - w) * 0.5, (a.h - h) * 0.5, w, h, 0.0, { move ev => still(move ev) }) { mut v =>
@@ -297,20 +298,21 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             (.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3)
             (.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4)
             (.Download, "New versions", "Asks GitHub once a day", a.prefs.fresh, 5)
-            (.Clock, "Keep running when closed", "Quit it from the icon beside the clock", a.prefs.keep, 6)
+            (.Clock, "Keep running when closed", "Quit from the icon by the clock", a.prefs.keep, 6)
         ]
         let half = (w - 48.0 - 10.0) * 0.5
         for i in 0..rows.len() {
             if i == 6 && !windows { continue }
             let (ic, label, note, lit, n) = rows[i]
+            let up: f32 = if low { 6.0 } else { 0.0 }
             let t = ui.clamp01(v.spring("flag$i", if lit { 1.0 } else { 0.0 }, ui.motion.SETTLE))
             tap(mut v, "flag", i, 24.0 + (i % 2).to_f32() * (half + 10.0), first + (i / 2).to_f32() * step, half, step - 4.0, soft(s, 0.0), .Flag { n }) { mut v =>
                 plate(mut v, 0.0, step - 5.0, half, 1.0, 0.0, s.line)
-                icon(mut v, "i", 0, ic, 6.0, 16.0, 19.0, mix(s.faint, s.iris, t))
-                say(mut v, label, 34.0, 6.0, half - 80.0, 21.0, Pen { size: 13.5, face: ui.FACE_BOLD, color: s.text })
+                icon(mut v, "i", 0, ic, 6.0, 16.0 - up, 19.0, mix(s.faint, s.iris, t))
+                say(mut v, label, 34.0, 6.0 - up, half - 80.0, 21.0, Pen { size: 13.5, face: ui.FACE_BOLD, color: s.text })
                 let small = cut(mut v, note, 11.0, 0, half - 82.0)
-                say(mut v, small, 34.0, 26.0, half - 78.0, 18.0, Pen { size: 11.0, color: s.faint })
-                flick(mut v, s, half - 42.0, 17.0, 36.0, 18.0, t)
+                say(mut v, small, 34.0, 26.0 - up * 1.5, half - 78.0, 18.0, Pen { size: 11.0, color: s.faint })
+                flick(mut v, s, half - 42.0, 17.0 - up, 36.0, 18.0, t)
             }
         }
         let me = a.store.me.clone()

@@ -148,6 +148,7 @@ priv fn App.beat(a: App) -> i64 {
     if lively && a.focused { return FRAME * 2 }
     if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
     if a.ooze.moving && a.focused { return FRAME * a.ooze.pace() }
+    if a.show_waits() { return 500_000_000 }
     if a.react_due != 0 { return 60_000_000 }
     if (a.box_on || a.chain.desk.on) && a.focused { return 265_000_000 }
     // Something is asked for as soon as the typing pauses.

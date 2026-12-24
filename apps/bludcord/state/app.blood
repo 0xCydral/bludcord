@@ -153,6 +153,8 @@ pub enum Over {
     Shelf
     /// The film of `App.reel`.
     Film
+    /// What to show the others in the call (`App.show`).
+    Screens
 }
 
 pub enum Msg {
@@ -257,6 +259,7 @@ pub enum Msg {
     Narrow(str)
     InCall(CallDo)
     Film(FilmDo)
+    Showing(ShowDo)
     /// Ends a voice message, to send it or not.
     Spoken { send: bool }
 }
@@ -487,6 +490,7 @@ pub struct App {
     pub scratch: str = "/tmp"
     pub call: Call = Call {}
     pub shares: Vec<Share> = []
+    pub show: Showing = Showing {}
     /// Calls that ring here, and since when.
     pub ringing: Vec<(u64, i64)> = []
     /// Whose picture the helper was asked for, of which call, and how large.
@@ -690,6 +694,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     }
     if a.side_caret() is .Some(at) { a.caret_spot = .Some(at) }
     a.arrange_form()
+    a.arrange_screens()
     a.rail = a.rail_marks()
     a.faces = a.faces_now()
     a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
@@ -996,7 +1001,6 @@ priv fn App.arrange_slides(mut a: App) {
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.h - HEAD - 132.0)
     a.limit(.Quick, a.leads.len().to_f32() * 44.0, 396.0)
     a.limit(.Emoji, emoji_height(a), a.emoji_room())
-    a.limit(.Settings, 620.0, 520.0)
 }
 
 priv fn App.limit(mut a: App, p: Pane, all: f32, room: f32) {

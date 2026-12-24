@@ -18,7 +18,7 @@ from server import Server
 
 WINDOWS = os.name == "nt"
 if WINDOWS:
-    from window import TestWindow
+    from window import BLUE as W_BLUE, RED as W_RED, TestWindow
 
 app, shots = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 os.makedirs(shots, exist_ok=True)
@@ -80,7 +80,8 @@ class Run:
         self.name, self.checks = name, []
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name == "screens" else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "share") else None
+        self.other = TestWindow(left=W_BLUE, right=W_RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "bludcord"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
         self.heard = os.path.join(self.home, "heard.f32")
@@ -139,6 +140,10 @@ class Run:
         if self.inside and first:
             where = {"guild_id": d["guild_id"]} if d["guild_id"] else {"guild_id": None, "channel_id": d["channel_id"]}
             self.event("VOICE_SERVER_UPDATE", **where, token="tok-" + ME, endpoint=self.voice.endpoint)
+
+    def shown(self):
+        """What the others' own screen is made of: on Windows it has to be named."""
+        return f"w:{self.window.hwnd}" if self.window else ""
 
     def ana(self, room=HALL, channel=ROOM, group=None, kind="voice", id="c", own=False, who=None):
         """The other one, by way of a helper of their own."""
@@ -199,7 +204,7 @@ class Run:
                        XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"))
         env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", BLUDCORD_TOKEN="test-token", BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", TZ="Asia/Kolkata")
         if self.window:
-            env["BLUDCORD_AV_TEST_WINDOW"] = str(self.window.hwnd)
+            env["BLUDCORD_AV_TEST_WINDOW"] = ",".join(str(w.hwnd) for w in (self.window, self.other) if w)
         out = open(os.path.join(shots, self.name + ".txt"), "w")
         p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=out, stderr=out)
         self.p = p
@@ -220,8 +225,9 @@ class Run:
             h.close()
         self.discord.kill()
         self.discord.wait()
-        if self.window:
-            self.window.close()
+        for w in (self.window, self.other):
+            if w:
+                w.close()
         return self
 
 
@@ -323,7 +329,7 @@ def screens():
         r.place(ANA, self_stream=True)
         a = r.ana()
         r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
-        a.do("screen", id="mine", on=True, w=1280, h=720, fps=30, sound=False)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
         r.check("asks for the other's screen", until(lambda: r.said(20) == [{"stream_key": f"guild:{HALL}:{ROOM}:{ANA}"}], 15), r.said(20))
         r.check("and goes to it", until(lambda: ME in r.voice.rooms["900"].conns))
         r.check("lets go of it", until(lambda: r.said(19), 15) and until(lambda: ME not in r.voice.rooms["900"].conns, 3))
@@ -354,11 +360,75 @@ def screens():
         click 747 229
         wait 1200
         click 673 357
+    """ + CHOOSE + """
         wait 5000
         shot 3.png
         click 673 357
         wait 2500
         shot 4.png
+    """, told).go(during)
+
+
+# Windows has a panel for what to show, where the arrows go from one to the next; on Linux the desktop asks.
+CHOOSE = """
+        wait 2500
+        key right
+        wait 300
+        key enter
+""" if WINDOWS else ""
+
+
+def share_screen():
+    """The panel on Windows: nothing is told before one goes live, and the others see the one of two windows that was chosen."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 18:
+            r.event("STREAM_CREATE", stream_key=f"guild:{HALL}:{ROOM}:{ME}", rtc_server_id="910", rtc_channel_id=ROOM, region="here", viewer_ids=[], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=f"guild:{HALL}:{ROOM}:{ME}", guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"910": 909})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        a = r.ana()
+        panel = os.path.join(shots, "share-1.png")
+        until(lambda: os.path.exists(panel), 20)
+        r.check("tells nobody while one chooses", not r.said(18), r.said(18))
+        r.check("asks for a stream once it goes live", until(lambda: len(r.said(18)) == 1, 10), r.said(18))
+        r.check("and fills it", until(lambda: "910" in r.voice.rooms and ME in r.voice.rooms["910"].conns, 10))
+        r.ana("910", group="909", kind="stream", id="theirs", who=a)
+        a.do("look", id="theirs", user=ME, on=True, w=640, h=640)
+        def seen(): a.wait(on="frame", key=f"call:theirs:{ME}"); av.sees(a, f"call:theirs:{ME}", red=(.9, .9), blue=(.1, .9))
+        g = good(seen)
+        r.check("the others see the second window", g is True, g)
+        r.check("ends it", until(lambda: len(r.said(19)) == 1, 15), r.said(19))
+        r.check("had small moving pictures to choose from", share(panel, RED) > 0.01 and share(panel, BLUE) > 0.01)
+
+    if os.path.exists(os.path.join(shots, "share-1.png")):
+        os.remove(os.path.join(shots, "share-1.png"))
+    return Run("share", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 180
+        wait 200
+        pick Join the call
+        wait 2500
+        click 276 705
+        wait 2500
+        shot 1.png
+        wait 800
+        key right
+        key right
+        wait 300
+        shot 2.png
+        key enter
+        wait 7000
+        shot 3.png
+        click 276 705
+        wait 1500
     """, told).go(during)
 
 
@@ -436,6 +506,8 @@ def media():
 
 
 runs = {"voice": voice, "screens": screens, "ring": ring, "media": media}
+if WINDOWS:
+    runs["share"] = share_screen
 
 if __name__ == "__main__":
     av.FOLDER = work.name
