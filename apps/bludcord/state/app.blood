@@ -777,7 +777,7 @@ priv fn counts_time(m: Message) -> bool {
 priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.rows.clear()
     a.moving = false
-    a.store.relabel()
+    if a.store.relabel() { a.hit_sheets.clear() }
     let g = Scene { guild: a.guild(), cast: if a.office() { BUBBLES } else { std.num.max(a.cast, 0.0) }, ..a.scene() }
     let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
     let n = l.ids.len()

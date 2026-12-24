@@ -356,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                     sockets.append(s)
             elif m["op"] == 8 and "user_ids" in m["d"]:
                 s.event("GUILD_MEMBERS_CHUNK", {"guild_id": m["d"]["guild_id"], "chunk_index": 0, "chunk_count": 1, "not_found": [],
-                                                "members": [{"user": u, "roles": ["2100"] if u is ANA else []} for u in (ME, ANA, BEN) if u["id"] in m["d"]["user_ids"]]})
+                                                "members": [{"user": u, "nick": "Benny" if u is BEN else None, "roles": ["2100"] if u is ANA else []} for u in (ME, ANA, BEN) if u["id"] in m["d"]["user_ids"]]})
             elif m["op"] == 14:
                 g = m["d"]["guild_id"]
                 s.event("GUILD_MEMBER_LIST_UPDATE", {"guild_id": g, "id": "everyone", "member_count": 3, "online_count": 2,
@@ -571,7 +571,8 @@ class Handler(BaseHTTPRequestHandler):
                 if "around" in q:
                     i = next((i for i, m in enumerate(all_) if m["id"] == q["around"]), 0)
                     got = all_[max(i - 25, 0):i + 25]
-                return self.answer(200, got[-int(q.get("limit", 50)):][::-1])
+                # Only the gateway says which server a message is in.
+                return self.answer(200, [{k: v for k, v in m.items() if k != "guild_id"} for m in got[-int(q.get("limit", 50)):][::-1]])
             if len(p) == 3 and verb == "POST":
                 if o is None:
                     o = json.loads(raw.split(b'name="payload_json"')[1].split(b"\r\n\r\n", 1)[1].split(b"\r\n--")[0])

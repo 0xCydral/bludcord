@@ -172,7 +172,8 @@ test "one's roles in a server outlast connecting again, and with them the channe
     assert s.lines(100, [], 0) == []
 }
 
-priv fn old_by(id: u64, who: u64) -> Message { Message { id, channel: 201, guild: 100, author: User { id: who, name: "u$who", global: "User $who" }, text: "hey" } }
+/// As Discord hands it out: without a word of the server it is in.
+priv fn old_by(id: u64, who: u64) -> Message { Message { id, channel: 201, author: User { id: who, name: "u$who", global: "User $who" }, text: "hey" } }
 priv fn people_asked(a: App) -> Vec<str> {
     let out: Vec<str> = []
     for w in a.wishes { if w is .Say(t) { if t.contains("user_ids") { out.push(t.clone()) } } }
@@ -193,5 +194,25 @@ test "whoever wrote what is loaded is asked for once, and is then called as in t
         assert people_asked(a).len() == 1
         let _ = a.store.apply(ev("GUILD_MEMBERS_CHUNK", "{\"guild_id\":\"100\",\"members\":[{\"user\":{\"id\":\"7\",\"username\":\"u7\",\"global_name\":\"User 7\"},\"nick\":\"Sev\",\"roles\":[\"101\"]}]}", 1), 0)
         assert a.store.name_in(100, 7) == "Sev" && a.store.color_in(100, 7) == 0xFF0000
+        // And that is what stands beside the messages.
+        a.arrange()
+        assert called_beside(a, 5005) == "Sev" && called_beside(a, 5001) == "Annie"
+    }
+}
+
+/// Whose name stands beside a message.
+priv fn called_beside(a: App, id: u64) -> str {
+    if a.laid.get_view(id) is .Some(k) { for w in k.sheet.words { if w.text == "Sev" || w.text == "Annie" || w.text.contains("User") || w.text == "Ana" { return w.text.clone() } } }
+    ""
+}
+
+test "one's own nickname, changed while the messages are on show, stands beside them at once" {
+    provide { Meter.Fixed } {
+        let a = App { now: 1_800_000_000_000, signed: true, w: 1240.0, h: 800.0, store: ready(), place: 100, open: 201, link: .Up }
+        a.store.fill(201, .Latest, [old_by(5001, 1)], 50)
+        a.arrange()
+        let _ = a.store.apply(ev("GUILD_MEMBER_UPDATE", "{\"guild_id\":\"100\",\"user\":{\"id\":\"1\",\"username\":\"me\"},\"nick\":\"Sev\",\"roles\":[]}", 1), 0)
+        a.arrange()
+        assert called_beside(a, 5001) == "Sev"
     }
 }

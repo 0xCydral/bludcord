@@ -2,6 +2,11 @@
 
 What people who use bludcord will notice, newest first.
 
+## Not released yet
+
+- Older messages show what people are called in the server, and their colour there. 0.2.0 was meant to do that, but did so only
+  for what was written while it ran.
+
 ## 0.2.0
 
 - Servers and folders can be dragged in the bar at the left: between others, onto a server to make a folder, into a folder and
