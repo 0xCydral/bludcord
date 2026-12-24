@@ -149,15 +149,24 @@ def script(play, name, slow=SLOW, controls=()):
 class Run:
     """One run of the program with a server of its own."""
 
-    def __init__(self, name, play, token=None, controls=(), before=None, again=None, slow=SLOW):
+    def __init__(self, name, play, token=None, controls=(), before=None, again=None, slow=SLOW, make_files=None):
         """`controls` has what the server does (or a function) and when, in seconds from the start of `play`; `again` is played in
-        a second start, when Discord is out of reach."""
+        a second start, when Discord is out of reach. `make_files` makes [name, bytes] files that the file chooser returns."""
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
         os.makedirs(self.home)
         if before:
             before(self.home)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"]}.get(name, [])
+        picked = []
+        for fname, size in (make_files or []):
+            path = os.path.join(self.home, fname)
+            with open(path, "wb") as f:
+                if size <= 256:
+                    f.write(b"x" * size)
+                else:
+                    f.truncate(size)
+            picked.append(path)
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -204,6 +213,10 @@ class Run:
                                     ("google-chrome-stable", f"'{CHROME}' --headless=new \"$@\" 4>&1 | tee -a '{self.home}/heard' >&4" if CHROME else "exit 1")):
                     open(f"{tools}/{name_}", "w").write(f"#!/bin/sh\nfor x in {name_} \"$@\"; do printf '%s|' \"$x\"; done >> '{self.home}/called'\necho >> '{self.home}/called'\n{more}\n")
                     os.chmod(f"{tools}/{name_}", 0o755)
+                if picked:
+                    quoted = " ".join("'" + p.replace("'", "'\\''") + "'" for p in picked)
+                    open(f"{tools}/zenity", "w").write(f"#!/bin/sh\nprintf '%s\\n' {quoted}\n")
+                    os.chmod(f"{tools}/zenity", 0o755)
                 if name == "quits" and CHROME:
                     # The first time it leaves at once, as a browser does that has an update waiting.
                     at = f"{tools}/google-chrome-stable"
@@ -211,7 +224,7 @@ class Run:
                     open(at, "w").write(real)
                 env.pop("XDG_RUNTIME_DIR", None)
                 run_dir = os.path.join(self.home, "run")
-                if name in ("pictures", "voice"):
+                if name in ("pictures", "voice", "calls"):
                     # The helper takes made-up devices and plays from this machine only when told that it is a test.
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
                     env.update(XDG_RUNTIME_DIR=run_dir, BLUDCORD_AV_TEST="1")
@@ -853,7 +866,101 @@ def main():
                                                   "channels": [{"id": "5001", "type": 0, "name": "compiler", "position": 0, "permission_overwrites": [], "last_message_id": None}],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain)]
+    def calls():
+        # A click on a voice channel joins it; a second click only opens it; walking by keys never joins; Alt+Left goes back.
+        out["calls"] = Run("calls", """
+            wait 1800
+            click 40 105
+            wait 1000
+            key alt+up
+            wait 500
+            click 130 178
+            wait 1200
+            click 130 178
+            wait 600
+            key alt+left
+            wait 600
+            key alt+right
+            wait 500
+        """, token="test-token")
+
+    def inbox():
+        # Mentions by the gateway and from the endpoint, unread previews only when looked at, mark all, go to one, put one away.
+        out["inbox"] = Run("inbox", """
+            wait 1500
+            click 40 105
+            wait 1000
+            key ctrl+i
+            wait 900
+            do inbox unreads
+            wait 200
+            do inbox look 2001
+            wait 700
+            do inbox goto 0
+            wait 600
+            do inbox readall
+            wait 600
+            do inbox dismiss 0
+            wait 600
+        """, token="test-token", controls=[(3.0, {"say": "elsewhere <@1000001>", "in": "2002", "with": {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me"}]}}), (2.0, {"say": "first <@1000001>", "with": {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me"}]}}),
+                                           (4.1, {"say": "second <@1000001>", "with": {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me"}]}})])
+
+    def unread():
+        # Where one left off when the unread stretch is older than what is loaded: asks after the read mark, goes to the first when asked to, and Escape goes back down.
+        out["unread"] = Run("unread", """
+            wait 1600
+            click 40 105
+            wait 1600
+            do left jump
+            wait 1200
+            key esc
+            wait 900
+        """, token="test-token")
+
+    def uploads():
+        # Two files with a new name, a description, a spoiler mark and a new order; a too large one is not sent at all.
+        if WINDOWS:
+            return skip("uploads", "the files are chosen in the system's own dialog here")
+        out["uploads"] = Run("uploads", """
+            wait 1800
+            click 40 105
+            wait 1000
+            click 362 748
+            wait 250
+            pick File
+            wait 900
+            do upload name 0 cat.bin
+            do upload about 0 hello
+            do upload veil 1
+            do upload move 1 0
+            type two files
+            key enter
+            wait 1800
+        """, token="test-token", make_files=[("one.bin", 40), ("two.bin", 60)])
+        out["uploadbig"] = Run("uploadbig", """
+            wait 1800
+            click 40 105
+            wait 1000
+            click 362 748
+            wait 250
+            pick File
+            wait 900
+            type too big
+            key enter
+            wait 1200
+        """, token="test-token", make_files=[("big.bin", 25_000_000)])
+
+    def favs():
+        # Favourites read from proto 2; a change keeps unknown bytes, is refused once as stale, then read anew and sent with the newer version.
+        out["favs"] = Run("favs", """
+            wait 1800
+            click 40 105
+            wait 800
+            do fav emoji skull
+            wait 2200
+        """, token="test-token")
+
+    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, calls, inbox, unread, uploads, favs)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1060,6 +1167,7 @@ def main():
         bots = [l for l in b.lines if "rest" in l]
         check("bot: says it is a bot", bots and all(l["agents"][0].startswith("DiscordBot (bludcord") and l["props"] is None and l["cookie"] is None for l in bots) and all(l["call"][0].startswith("DiscordBot") for l in b.lines if "call" in l), bots[:1])
         check("bot: asks for nothing that bots may not", 14 not in [l.get("gateway") for l in b.lines] and not [l for l in b.lines if l.get("path", "").endswith(("/ack", "/settings", "/profile", "/search"))], [l.get("path") for l in b.lines])
+        check("bot: has no inbox and no favourites to ask for", not [l for l in b.lines if "settings-proto" in l.get("path", "") or "/mentions" in l.get("path", "")], [l.get("path") for l in b.lines if "settings-proto" in l.get("path", "") or "mentions" in l.get("path", "")])
 
     if "names" in out:
         n = out["names"]
@@ -1112,6 +1220,55 @@ def main():
         w = out["wrong"]
         check("a wrong token is tried once", [l["gateway"] for l in w.lines if "gateway" in l] == [2], w.lines[:5])
         check("removes a browser profile left by a crash at the next start", not os.path.exists(f"{w.home}/cache/bludcord/sign-in"), os.path.exists(f"{w.home}/cache/bludcord/sign-in"))
+
+    if "calls" in out:
+        c = out["calls"]
+        op4 = [l["d"]["channel_id"] for l in c.lines if l.get("gateway") == 4]
+        check("calls: a click joins the voice channel, and only once", op4 == ["2004"], (op4, [(l.get("rest"), l.get("path"), l.get("query")) for l in c.lines if "rest" in l][-12:]))
+        check("calls: the page of the voice channel opens", len(c.rest("GET", "/channels/2004/messages")) >= 1, [l.get("path") for l in c.lines if "2004" in l.get("path", "")])
+
+    if "inbox" in out:
+        c = out["inbox"]
+        asked = [l for l in c.lines if l.get("rest") == "GET" and "/users/@me/mentions" in l.get("path", "")]
+        check("inbox: asks for mentions with roles and everyone", len(asked) >= 1 and asked[0]["query"] == "limit=25&roles=true&everyone=true", asked[:2])
+        previews = [l for l in c.lines if l.get("rest") == "GET" and l.get("query") == "limit=10"]
+        check("inbox: fetches last messages only for a channel looked at", len(previews) == 1 and previews[0]["path"].endswith("/channels/2001/messages"), [(l.get("path"), l.get("query")) for l in previews])
+        acks = [l for l in c.lines if l.get("rest") == "POST" and l.get("path", "").endswith("/read-states/ack-bulk")]
+        states = [s for l in acks for s in (l.get("body") or {}).get("read_states", [])]
+        check("inbox: marks read in one batch", len(acks) == 1 and any(s.get("channel_id") == "2002" and s.get("message_id") for s in states) and all(len((l.get("body") or {}).get("read_states", [])) <= 100 for l in acks), [l.get("body") for l in acks])
+        ids = [l["mention"] for l in c.lines if "mention" in l]
+        dels = [l for l in c.lines if l.get("rest") == "DELETE" and "/users/@me/mentions/" in l.get("path", "")]
+        check("inbox: puts away the newest mention that came by the gateway", len(ids) == 3 and len(dels) == 1 and dels[0]["path"].endswith("/" + ids[-1]), (ids, [l.get("path") for l in dels]))
+
+    if "unread" in out:
+        c = out["unread"]
+        after = [l["query"] for l in c.lines if l.get("rest") == "GET" and l.get("path", "").endswith("/channels/2001/messages") and "after=" in l.get("query", "")]
+        around = [l["query"] for l in c.lines if l.get("rest") == "GET" and l.get("path", "").endswith("/channels/2001/messages") and "around=" in l.get("query", "")]
+        acks = [l for l in c.lines if l.get("path", "").endswith("/ack") and l.get("rest") == "POST"]
+        check("unread: opening far behind asks after the read mark", len([q for q in after if q.startswith("after=")]) == 1, after)
+        check("unread: the first unread is loaded around, when one wants to go there", len(around) == 1, around)
+        check("unread: opening it marks it read", len(acks) >= 1, [l.get("path") for l in c.lines if "ack" in l.get("path", "")])
+
+    if "uploads" in out:
+        c = out["uploads"]
+        sent = [l for l in c.lines if l.get("rest") == "POST" and l.get("path", "").endswith("/channels/2001/messages")]
+        body = sent[0]["body"] if len(sent) == 1 and isinstance(sent[0].get("body"), str) else ""
+        at = (body.find('filename="SPOILER_two.bin"'), body.find('filename="cat.bin"'))
+        good = (len(sent) == 1 and at[0] >= 0 and at[1] > at[0]
+                and '"attachments":[{"id":0,"filename":"SPOILER_two.bin"},{"id":1,"filename":"cat.bin","description":"hello"}]' in body)
+        check("uploads: spoiler, new name, description and order go with the files", good, body[:700])
+        b = out["uploadbig"]
+        check("uploads: a file over the limit is not sent and no request is made", len(b.rest("POST", "/channels/2001/messages")) == 0, [l.get("body") for l in b.rest("POST", "/channels/2001/messages")])
+
+    if "favs" in out:
+        c = out["favs"]
+        gets = [l for l in c.lines if l.get("rest") == "GET" and "settings-proto/2" in l.get("path", "")]
+        patches = [l for l in c.lines if l.get("rest") == "PATCH" and "settings-proto/2" in l.get("path", "")]
+        versions = [(l.get("body") or {}).get("required_data_version") for l in patches]
+        raw = [base64.b64decode((l.get("body") or {}).get("settings", "")) for l in patches]
+        kept = all(b"\x62\x07keep-me" in r for r in raw) and any(b"skull" in r for r in raw) and b"skull" in (raw[-1] if raw else b"")
+        check("favs: reads proto 2, gets told it changed, reads anew and tries once more", len(gets) >= 2 and len(patches) == 2 and versions == [7, 8], (len(gets), versions))
+        check("favs: a change keeps every unknown field byte for byte", kept, [len(r) for r in raw])
 
     print(f"\n{'all well' if not failed else str(len(failed)) + ' wrong'}" + (f"; {len(skipped)} skipped" if skipped else "") + f"; pictures in {shots}")
     return 1 if failed else 0

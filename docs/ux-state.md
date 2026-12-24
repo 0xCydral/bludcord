@@ -1,0 +1,156 @@
+# What ux-state leaves for the page
+
+Everything here is in `apps/bludcord`: state and requests only, no drawing. Tests are in
+`state/ux_tests.blood`; the made-up Discord and `tools/end_to_end.py` cover clicks, inbox, where one
+left off, uploads and favourites.
+
+## 1. A click on a voice channel
+
+- `Msg.Open { id }` now calls `App.click_channel(id)`. A guild `Voice` or `Stage` channel opens its
+  page and: joins when not in a call, changes over when in another, and only opens when already in
+  it. Without `CONNECT`, in a full call (unless `MOVE_OTHERS`), for a bot or with no helper, it
+  opens and `a.fail`s the reason (toast). A `Stage` is joined as a listener (voice state update 4
+  has `self_mute:true`; `Call.listening`). DMs and group calls stay on their button.
+- `App.why_not_join(channel) -> str` is the pure check. Keyboard walking (`step_channel`), the quick
+  switcher (`take_lead`), starting where one left and plain `App.enter` never join.
+- Cost: the click opens the page as before (its usual page load) plus one gateway op 4; a refused
+  click sends nothing.
+- `pkg/ui`: `Button` gained `Back` and `Forward`; Windows `WM_XBUTTON*`, Wayland `BTN_SIDE`/
+  `BTN_EXTRA`/`BTN_BACK`/`BTN_FORWARD` and X11 buttons 8/9 map to them (wire bits 3 and 4).
+
+## 2. Inbox
+
+- State: `a.store.inbox` (`Inbox`: `mentions: Vec<Message>` newest first, `more`, `loaded`, `busy`,
+  `before`, `on`, `tab` 0 mentions/1 unreads, `looking`, `previews: Map<u64, Vec<Message>>` oldest
+  first, `preview_busy`). Messages from the gateway with a server ping join `mentions` at once
+  (`Store.said` -> `Store.inbox_hear`); deleted ones leave (`Unsaid`).
+- Messages for the page: `Msg.Inbox(InboxDo)` with `Open`, `Mentions`, `Unreads`, `More`, `Close`,
+  `Dismiss(id)`, `Goto(id)`, `Look(channel)`, `ReadOne(channel)`, `ReadGuild(guild)`, `ReadAll`.
+- Calls: `App.inbox_unreads() -> Vec<u64>` (newest first, muted channels and muted servers left out,
+  no request); `App.inbox_preview(channel) -> Vec<Message>`; `App.inbox_look(channel)` asks for its
+  last 10 messages only then; `App.inbox_mentions(older)`; `App.dismiss_mention(id)`;
+  `App.goto_mention(id) -> bool` (opens the channel and jumps, loading around it when needed);
+  `App.read_channels(ids)` and `App.ack_bulk(targets: Vec<(channel, message)>)`.
+- Cost: `Open`/`Mentions` GET `/users/@me/mentions?limit=25&roles=true&everyone=true` (plus
+  `&before=<oldest>` for `More`); `Look` GET `/channels/{id}/messages?limit=10` once per channel;
+  `Dismiss` DELETE `/users/@me/mentions/{id}`; each read marks local state at once and POSTs
+  `/read-states/ack-bulk` with at most 100 `read_states` per call (`read_state_type:0`). A bot
+  account asks for nothing and shows no unreads.
+
+## 3. Where you left off
+
+- `App.left_off() -> Option<LeftOff>` for the open channel, as fixed when it was opened:
+  `channel`, `from` (last read id, same as `a.mark`), `first` (first unread id, 0 while unknown),
+  `count`, `more` (not all unread are loaded: show `50+`), `since` (ms of the first unread),
+  `waiting`. `LeftOff.title(l)` gives `"3 new messages"` / `"50+ new messages"`;
+  `App.left_off_title()` is the same for the open channel (empty when none).
+- As in Discord a channel opens at its newest message and is read with that. `Msg.JumpUnread` / `App.jump_left_off()` goes to `first` (loads around it when
+  not loaded; when it is not known yet, as soon as it is). `Msg.JumpNewest` /
+  `Msg.Bottom` / `App.jump_newest() -> u64` goes to the bottom, marks read and returns how many came
+  meanwhile; `App.came_meanwhile() -> u64` is that count for a bar while the list is above the
+  bottom. `Msg.MarkRead` / `App.mark_here_read()` marks the open channel read to its newest message
+  even when not loaded. Escape with nothing else open calls `jump_newest`. The bar stays where it
+  was (`a.mark` and `a.left` are kept) until another channel is opened.
+- Cost: opening an unread channel uses its usual latest page; when the unread stretch is older than
+  what loaded, one GET `?after=<from>&limit=50` (and `?around=<first>&limit=50` when the list has to
+  show it). Reading sends the usual ack POST. No request while nobody looks; the window wakes once a
+  second only for slow mode.
+
+## 4. Back and forward
+
+- `a.trail: Trail` holds `places: Vec<Place { guild, channel }>` (max 50, no doubles in a row, the
+  forward part dropped on a new place) and `at`. `App.remember(guild, channel)` is called by
+  `App.enter`; `App.trim_trail()` drops places whose guild/channel is gone (also on
+  `ChannelLost`/`GuildLost`). `Place { guild: 0, channel: 0 }` is friends; a server page is
+  `channel: 0`.
+- `Msg.Back`, `Msg.Forward`, `App.back() -> bool`, `App.forward() -> bool`,
+  `App.history(by: i64)`. Keys: Alt+Left/Right (Cmd+[ and ] on macOS) are handled in
+  `App.global_key` while the box has the keyboard. Mouse `Button.Back`/`Button.Forward` are handled
+  in `App.log_input` (message list) and `App.box_input` (writing box). Other surfaces should turn
+  their `Down { button: .Back | .Forward }` into `Msg.Back`/`Msg.Forward` (page owner's wiring).
+- Cost: no request, no new state kept; scroll positions stay the per-pane `slides` as before.
+
+## 5. Slow mode
+
+- `Store.slow_seconds(channel)` returns `Channel.slow` unless the account is a bot or has
+  `BYPASS_SLOWMODE` (1 << 52). Present Discord docs (read 2026-12-23) no longer exempt
+  `MANAGE_MESSAGES`/`MANAGE_CHANNELS`; that changed on 23 February 2026. The check is in
+  `state/slow.blood`. If the old rule is ever wanted, change that one expression.
+- `App.slow_left(channel) -> u64` whole seconds left; `App.slow_text(channel) -> str`;
+  `App.slow_note(channel)` starts the wait after one's own message (`App.post`, forum posts, voice
+  messages); `App.slow_refused(channel, seconds)` starts it from a server refusal's `retry_after`.
+  A refused send (`Reply.Slow`, HTTP 429 code 20016 from `rest.blood`'s `slow_wait_body`) marks the
+  message failed and does not retry in the worker.
+- `App.send` and `App.send_beside` call `App.slow_hold(channel)`: while time is left the text, files
+  and draft stay in the box, no job is made and a toast says `Slow mode: write again in Ns`.
+- `App.slow_shown()` is true only while the window is visible, focused and the open channel is
+  waiting; `App.beat()` returns `1_000_000_000` ns then and `10_000_000_000` when idle.
+- Cost: no extra requests while held; the only wake-up is one per second while looking at that
+  channel.
+
+## 6. Uploads
+
+- In the box: `a.file_meta: Map<str, FileMeta { name, about }>` and `a.veils` (spoiler) keyed by
+  path, order is `a.files`. `Msg.Upload(UploadDo)` with `Cancel(id)`, `Retry(id)`,
+  `Name { n, name }`, `About { n, text }`, `Spoiler(n)`, `Move { from, to }`. Calls:
+  `App.set_file_name`, `App.set_file_about` (clipped to 1024 letters), `App.toggle_spoiler`,
+  `App.move_file`, `App.sent_file_name(path, veils)` (`SPOILER_` before a renamed/covered name),
+  `App.attachments_json(files, veils)` (adds `description`), `App.files_too_big(channel) ->
+  Option<str>`, `App.upload_limit(channel)`.
+- Limits: account 20 MB free, 50 MB Basic/Classic, 1 GB Nitro; server boost level 2 lends 50 MB and
+  level 3 lends 100 MB; the larger applies in a server, account only in private. `send` refuses the
+  whole message before any job when a file is over, with the file's size and the limit in the
+  toast. Sizes are noted by `App.note_sizes(paths)` from `run.blood` when files arrive.
+- On its way: `a.uploads: Map<u64, Upload>` keyed by the message's nonce id. `Upload { id, channel,
+  files: Vec<UpFile { path, name, size, sent, spoiler, state }>, total, sent, state, why }` with
+  states `Waiting`, `Sending`, `Done`, `Failed`, `Cancelled`. `Upload.fraction()` and
+  `UpFile.fraction()` are 0..1; `App.upload_of(id) -> Option<Upload>`. `rest.blood` sends
+  `News.Upload { id, file, bytes }` as each file's bytes go into the request body, and the message
+  body carries the chosen names/descriptions/order.
+- `App.cancel_upload(id) -> bool` marks a waiting/sending upload `Cancelled`, puts every file not
+  yet `Done` back into `a.files` (with its spoiler), removes the pending note, and wishes
+  `.CancelUpload(id)` so the worker skips it; if Discord already got the message, `Reply.Sent` sees
+  the cancellation and asks to delete it instead of showing it. `App.retry_upload(id) -> bool` (open
+  channel, state `Failed`) sends the same files again once through `Retry` and removes the old
+  entry; `Reply.Failed`/`Reply.Slow` keep `why`. Nothing is sent twice.
+- Cost: one multipart POST as before; progress news per file (no extra HTTP); cancel may send one
+  DELETE if Discord already answered.
+
+## 7. Favourites
+
+- Proto 2 (`FrecencyUserSettings`: `favorite_gifs` = 2, `favorite_emojis` = 5; numbers in
+  `discord/settings_proto.blood` with the discord-protos/userdoccers source) is read once after
+  sign-in (`Fresh -> App.load_favorites`, non-bots only) and kept as `a.store.proto2` (base64) and
+  `a.store.favorites: Favorites { emojis: Vec<str>, gifs: Vec<FavGif> }`.
+- `Msg.Fav(FavDo)` with `Load`, `Emoji { id, on }`, `Gif { gif, on }`, `ToggleEmoji(id)`,
+  `ToggleGif(gif)`. `App.fav_set_emoji(id, on)` and `App.fav_set_gif(gif, on)` change the local list
+  at once and send only the changed field (`patch_emoji_text` / `patch_gifs_text`), copying every
+  other top-level field and unknown bytes as they came. The PATCH body carries
+  `required_data_version` from the proto's `versions.data_version`. On `out_of_date` the reply is
+  followed by one GET and one more PATCH; a second refusal keeps Discord's list, clears the change
+  and says so. `App.proto_got`/`App.proto_saved` handle the replies.
+- Cost: one GET at sign-in (and one more only when Discord says the proto changed meanwhile), one
+  PATCH per change (batched while one is on its way).
+
+## 8. Order
+
+- `App.set_folders(all: Vec<Folder>)` still updates the rail at once (`store.sort_rail`) and now
+  reads proto 1 first when it is not known (`GET /users/@me/settings-proto/1`), merges only
+  `guild_folders` (`folders_field` keeps `guild_positions`, unknown fields and the bytes of folders
+  that did not change), and PATCHes with `required_data_version`. `out_of_date` is read anew and
+  tried once more; two in a row restore the rail from the last proto and say so. `Folders` from the
+  gateway clears the cached proto. `Deed.Shift` and the folder form call it as before; bots change
+  only the rail.
+- Moving someone into another call: `App.can_move_to(user, channel) -> bool` (same server, target is
+  voice/stage with `CONNECT`, user is in another call, `MOVE_OTHERS` in both calls, not self, not a
+  bot) and `App.move_to_call(user, channel) -> bool` (checks, says why on refusal; on success PATCHes
+  `/guilds/{guild}/members/{user}` with `{"channel_id":"..."}` and says "Moved to …").
+  `Msg.MovePerson { user, channel }`; the "Move to another call" shelf now lists only calls
+  `can_move_to` allows. Cost: one PATCH.
+
+## Trying it by script
+
+`tools/end_to_end.py` uses `do …` script lines (`state/script.blood`) to reach what has no button
+yet: `do inbox mentions|unreads|look N|goto N|dismiss N|readall`, `do fav emoji ID`, `do fav gif
+URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|newest|read`. Keys
+`alt+left`/`alt+right` and `key esc` exercise the trail and the unread bar without a special door.

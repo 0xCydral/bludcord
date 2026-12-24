@@ -115,7 +115,8 @@ against Discord's own**. Windows has not been tried against Discord either. If o
 `BLUDCORD_AV_LOG=1 bludcord` says why in the terminal.
 
 Good to know: looking for GIFs loads their previews from the services Discord uses (Tenor, Klipy), which see your
-address. A click on a voice channel only opens it; you are in the call after **Join**. There is no push-to-talk.
+address. A click on a voice channel joins it, as in Discord: a second click opens its page, a call you may not join
+or that is full only opens and says why, and a stage is joined as a listener. There is no push-to-talk.
 
 ## Chains
 

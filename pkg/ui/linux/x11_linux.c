@@ -1229,6 +1229,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
                 if (bp->detail >= 1 && bp->detail <= 3) {
                     // X counts left, middle, right.
                     push_button(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, bp->detail == 1 ? 0u : (bp->detail == 3 ? 1u : 2u), bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
+                } else if (bp->detail == 8 || bp->detail == 9) {
+                    // X counts the thumb buttons 8 (back) and 9 (forward).
+                    push_button(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, bp->detail == 8 ? 3u : 4u, bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
                 } else if (type == XCB_BUTTON_PRESS && (bp->detail == 4 || bp->detail == 5)) {
                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .b = (bp->detail == 4 ? 24 : -24) * 16, .t_ns = mono_ns() });
                 }

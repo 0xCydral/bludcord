@@ -469,7 +469,7 @@ priv fn App.tag_slips(a: App, channel: u64) -> Vec<Slip> {
 priv fn App.move_slips(a: App, g: u64, user: u64) -> Vec<Slip> {
     let out: Vec<Slip> = []
     for id in a.store.inside.get_cloned(g) ?? [] {
-        if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Voice | .Stage && a.store.can(id, VIEW) { out.push(Slip { label: c.name.clone(), icon: .Speaker, deed: .Some(.Call(Errand { verb: .Patch, path: "/guilds/$g/members/$user", body: "{\"channel_id\":\"$id\"}", what: "They could not be moved" })) }) } }
+        if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Voice | .Stage && a.can_move_to(user, id) { out.push(Slip { label: c.name.clone(), icon: .Speaker, deed: .Some(.Call(Errand { verb: .Patch, path: "/guilds/$g/members/$user", body: "{\"channel_id\":\"$id\"}", what: "They could not be moved" })) }) } }
     }
     out
 }

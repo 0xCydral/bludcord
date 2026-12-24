@@ -141,3 +141,15 @@ test "the sound form has the keys only on Windows, and keeps them when saved" {
         assert keys.len() == 0 && !f.has("speak") && !f.has("push_tail")
     }
 }
+
+test "the microphone closes in time also while the window is beside the clock" {
+    let a = App { hidden: true, now: 1_000 }
+    a.talk_on = true
+    a.talk_until = 1_200
+    assert a.beat() == 201_000_000
+    a.now = 1_300
+    assert a.beat() == 1_000_000
+    // Held down there is no end to wait for.
+    a.talk_until = 0
+    assert a.beat() == 10_000_000_000
+}

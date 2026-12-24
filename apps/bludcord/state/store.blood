@@ -62,6 +62,12 @@ pub struct Store {
     pub logs: Map<u64, Log> = Map.new()
     pub typing: Vec<Typist> = []
     pub roll: Roll = Roll {}
+    /// Mentions and unread channels over all servers.
+    pub inbox: Inbox = Inbox {}
+    /// Favourite GIFs and emoji, and the settings protos as Discord last sent them.
+    pub favorites: Favorites = Favorites {}
+    pub proto1: str = ""
+    pub proto2: str = ""
     /// Counts changes to servers, their roles and channels, which any layout may show.
     pub epoch: u64 = 0
     /// People whose name, colour or picture changed since the messages were last marked for it.
@@ -611,6 +617,10 @@ priv fn Store.begin(mut s: Store, b: Start) {
     // Loaded messages may have gaps now; they are asked for again when shown.
     s.logs.for_each_mut { _, mut l => l.tail = false; l.busy = false }
     s.roll = Roll {}
+    s.inbox = Inbox {}
+    s.favorites = Favorites {}
+    s.proto1 = b.proto.clone()
+    s.proto2 = ""
     s.me = b.me.clone()
     s.nitro = std.num.min(b.nitro, 9).to_u8()
     s.bot = bot
@@ -634,6 +644,10 @@ priv fn Store.begin(mut s: Store, b: Start) {
 
 /// Takes what was kept from the last time. Discord's own word replaces all of it.
 pub fn Store.recall(mut s: Store, p: Past) {
+    s.inbox = Inbox {}
+    s.favorites = Favorites {}
+    s.proto1 = ""
+    s.proto2 = ""
     s.me = p.me.clone()
     s.nitro = p.nitro
     if p.status != "" { s.status = p.status.clone() }
@@ -717,7 +731,7 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
         .GuildDown { id } => { s.guilds.modify(id) { mut g => g.up = false }; s.epoch += 1 }
         .Emojis { guild, emojis, bound } => { s.guilds.modify(guild) { mut g => g.emojis = emojis.clone(); g.bound = [(b.0, b.1.clone()) for b in bound] } }
         .Stickers { guild, stickers } => { s.guilds.modify(guild) { mut g => g.stickers = stickers.clone() } }
-        .Folders(all) => s.sort_rail(all)
+        .Folders(all) => { s.sort_rail(all); s.proto1 = "" }
         .InThread { channel, on } => { s.channels.modify(channel) { mut c => c.joined = on } }
         // For the window, not for what is kept.
         .Answered { .. } | .Modal(_) | .Offers { .. } | .CallAt { .. } | .Seated { .. } | .Stream { .. } | .StreamAt { .. } | .StreamGone { .. } | .Played { .. } => {}
@@ -747,7 +761,7 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
         .Unsaid { channel, ids } => {
             for id in ids { s.gone.push(id) }
             if s.gone.len() > MOST_GONE { s.gone.drop_front(s.gone.len() - MOST_GONE) }
-            if ids.len() > 0 { s.forget(channel, ids) }
+            if ids.len() > 0 { s.forget(channel, ids); s.inbox_forget(ids) }
         }
         .Reacted { channel, message, user, emoji, add } => s.react(channel, message, emoji, user == s.me.id, add)
         .ReactsGone { channel, message, emoji } => {
@@ -835,6 +849,8 @@ priv fn Store.said(mut s: Store, message: Message, member: Option<Member>, now: 
     let mine = m.author.id == s.me.id
     let ping = !mine && s.addressed(m)
     let channel = m.channel
+    // A mention in a server joins the inbox by itself.
+    if ping && guild != 0 { s.inbox_hear(m.clone()) }
     let again = s.told.contains(m.id)
     if !again { s.told.push(m.id); if s.told.len() > MOST_TOLD { s.told.drop_front(MOST_TOLD / 2) } }
     let prior = if s.channels.get_view(channel) is .Some(c) { c.last } else { 0 }

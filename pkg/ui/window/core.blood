@@ -52,9 +52,9 @@ pub const WHEEL_PHASE_MASK: u32 = 0x00070000u32
 pub const WHEEL_MOMENTUM_MASK: u32 = 0x00380000u32
 pub const WHEEL_PRECISE: u32 = 0x00400000u32
 
-/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..17; `0` = Left, `1` = Right, `2` = Middle).
+/// `EV_DOWN` / `EV_UP` `mods` packing (bits 16..18; `0` = Left, `1` = Right, `2` = Middle, `3` = Back, `4` = Forward).
 pub const BUTTON_SHIFT: u32 = 16u32
-pub const BUTTON_MASK: u32 = 0x00030000u32
+pub const BUTTON_MASK: u32 = 0x00070000u32
 
 /// Decodes the pointer button from `EV_DOWN` / `EV_UP` `HostEvent.mods`.
 @budget(max_heap_allocs: 0)
@@ -62,6 +62,8 @@ pub fn button_from_mods(bits: u32) -> ui.Button {
     match (bits & BUTTON_MASK) >> BUTTON_SHIFT {
         1u32 => ui.Button.Right
         2u32 => ui.Button.Middle
+        3u32 => ui.Button.Back
+        4u32 => ui.Button.Forward
         _ => ui.Button.Left
     }
 }

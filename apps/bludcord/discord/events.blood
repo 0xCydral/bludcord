@@ -31,6 +31,8 @@ pub struct Start {
     pub text: str = ""
     pub session: str = ""
     pub resume: str = ""
+    /// The settings proto 1 (base64), when READY carried it.
+    pub proto: str = ""
 }
 
 /// One change to the member list on the right.
@@ -166,7 +168,9 @@ pub fn start_of(n: std.json.DocNode) -> Start {
         if jget(r, "user") is .Some(u) { s.people.push(user_of(u)) }
     }
     jeach(n, "presences") { p => s.seen.push(seen_of(p)) }
-    let taste = taste_of(jstr(n, "user_settings_proto"))
+    let raw = jstr(n, "user_settings_proto")
+    s.proto = raw.clone()
+    let taste = taste_of(raw)
     s.folders = taste.folders.clone()
     s.status = taste.status.clone()
     s.text = taste.text.clone()

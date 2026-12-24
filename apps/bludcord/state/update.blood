@@ -92,6 +92,7 @@ pub fn App.hear(mut a: App, move n: News) {
             if aside { a.leave_side() }
             a.wish(.FocusBox)
         }
+        .Upload { id, file, bytes } => a.upload_progress(id, file, bytes)
     }
 }
 
@@ -211,6 +212,27 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.posting = false
     a.hits_busy = false
     a.grab = .None
+    a.left = LeftOff {}
+    a.left_on = false
+    a.left_asking = false
+    a.came = 0
+    a.away = 0
+    a.trail = Trail {}
+    a.trail_skip = false
+    a.slow_until.clear()
+    a.file_meta.clear()
+    a.file_sizes.clear()
+    a.uploads.clear()
+    a.upload_cancelled.clear()
+    a.folders_want = .None
+    a.folders_rev = 0
+    a.folders_sent = 0
+    a.fav_emo_dirty = false
+    a.fav_gif_dirty = false
+    a.fav_emo_sent = false
+    a.fav_gif_sent = false
+    a.proto_busy.clear()
+    a.proto_tries.clear()
     a.edit = Edit {}
     a.token = ""
     a.signed = false
@@ -227,6 +249,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
             a.link = .Up
             a.laid.clear()
             a.roll_old = true
+            if !a.store.bot { a.load_favorites() }
             let cold = std.mem.replace(mut a.cold, false)
             if a.open == 0 {
                 a.place = if a.prefs.place == 0 || a.store.guilds.contains(a.prefs.place) { a.prefs.place } else { 0 }
@@ -234,15 +257,19 @@ priv fn App.effect(mut a: App, move x: Effect) {
                 if last != 0 && a.store.channels.contains(last) { a.enter(last) } else { let p = a.place; a.place = 0; if p != 0 { a.go(p) } }
             } else if !a.store.channels.contains(a.open) { a.enter(0) } else {
                 // What came since the window was last open is marked off, as on entering.
-                if cold && a.store.unread(a.open) { if a.store.reads.get_view(a.open) is .Some(r) { a.mark = r.last } }
+                if cold && a.store.unread(a.open) {
+                    if a.store.reads.get_view(a.open) is .Some(r) { a.mark = r.last }
+                    a.begin_left_off(a.open)
+                }
                 // What was missed while away is fetched again.
                 a.load(a.open, .Latest)
                 a.watch()
             }
         }
         .Heard { message, ping, loud } => {
+            if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
             if message.channel == a.open && a.focused && a.at_bottom() {
-                if a.store.mark_read(a.open) { a.ack(a.open, message.id) }
+                if a.store.mark_read(a.open) { a.left_on = false; a.ack(a.open, message.id) }
                 return
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
@@ -266,8 +293,8 @@ priv fn App.effect(mut a: App, move x: Effect) {
             let text = flat_text(a.store, message.guild, message.text)
             a.wish(.Notify { title: "$from$where", body: if text == "" { "sent a picture or a file" } else { text } })
         }
-        .ChannelLost { id } => if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } }
-        .GuildLost { id } => if id == a.place { a.place = 0; a.open = 0; a.enter(0) }
+        .ChannelLost { id } => { a.trim_trail(); if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
+        .GuildLost { id } => { a.trim_trail(); if id == a.place { a.place = 0; a.open = 0; a.enter(0) } }
     }
 }
 
@@ -279,7 +306,10 @@ priv fn App.answer(mut a: App, move r: Reply) {
             if channel != a.open { return }
             let near = a.near()
             match page {
-                .Latest => a.read_here()
+                .Latest => {
+                    if a.left.channel == channel && a.left.waiting && a.left.from != 0 { a.settle_left_off() }
+                    a.read_here()
+                }
                 .Before(_) => a.store.bound(channel, near, true)
                 .After(_) => a.store.bound(channel, near, false)
                 .Around(_) => {}
@@ -290,8 +320,28 @@ priv fn App.answer(mut a: App, move r: Reply) {
             a.store.forget_pending(channel, id)
             a.chain_drop(id)
             if a.unsent.remove(id) is .Some(o) { if o.spoken is .Some(x) { a.wish(.Trash(x.0)) } }
+            // A message called off on its way is taken back from Discord at once.
+            if a.take_cancelled(id) {
+                a.wish(.Mail(Job { tag: .Do("The message could not be taken back"), verb: .Delete, path: "/channels/$channel/messages/${message.id}" }))
+                return
+            }
             if a.store.message(channel, message.id) is .None && !a.store.is_gone(message.id) { let _ = a.store.apply(.Said { message: Message { nonce: "", ..message.clone() }, member: .None }, a.now) }
+            a.upload_done(id)
             a.chain_hear(message)
+        }
+        .Mentions { before, messages } => a.inbox_got(before, messages)
+        .Preview { channel, messages } => a.inbox_preview_got(channel, messages)
+        .MentionGone { id } => a.store.inbox_forget([id])
+        .UnreadAfter { channel, after, messages } => a.left_after(channel, after, messages)
+        .Proto { which, settings } => a.proto_got(which, settings)
+        .ProtoSaved { which, settings, out_of_date } => a.proto_saved(which, settings, out_of_date)
+        .Slow { channel, id, seconds } => {
+            a.slow_refused(channel, seconds)
+            let why = "Slow mode: write again in ${seconds}s"
+            a.store.unsent(channel, id, why.clone())
+            a.chain_touch(id) { mut m => m.delivery = .Failed(why.clone()) }
+            a.upload_failed(id, why.clone())
+            if channel == a.open { a.fail(why) }
         }
         .Reactors { message, emoji, people } => a.take_reactors(message, emoji, people)
         .Chain { channel, from, messages } => a.chain_came(channel, from, messages)
@@ -345,7 +395,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
                 let _ = a.store.logs.modify(channel) { mut l => l.busy = false; l.trouble = why.clone() }
                 if channel == a.open { a.fail(why) }
             }
-            .Send { channel, id } => { a.store.unsent(channel, id, why); a.chain_touch(id) { mut m => m.delivery = .Failed(why.clone()) } }
+            .Send { channel, id } => { a.store.unsent(channel, id, why); a.upload_failed(id, why.clone()); a.chain_touch(id) { mut m => m.delivery = .Failed(why.clone()) } }
             .Chain { from, .. } => if from == a.chain.from { a.chain.busy = false; a.fail(why) }
             .Do(what) => a.fail("$what: $why")
             // What is not there any more need not be put back.
@@ -445,7 +495,16 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Drip(on) => a.ooze.feed(on)
         .Home => a.go(0)
         .Guild { id } => a.go(id)
-        .Open { id } => a.enter(id)
+        .Open { id } => a.click_channel(id)
+        .Inbox(what) => a.inbox_do(what)
+        .Back => { let _ = a.back() }
+        .Forward => { let _ = a.forward() }
+        .JumpUnread => { let _ = a.jump_left_off() }
+        .JumpNewest => { let _ = a.jump_newest() }
+        .MarkRead => a.mark_here_read()
+        .Upload(what) => a.upload_do(what)
+        .Fav(what) => a.fav_do(what)
+        .MovePerson { user, channel } => { let _ = a.move_to_call(user, channel) }
         .Shut { id } => { if a.prefs.shut.contains(id) { a.prefs.shut.retain { x => x != id } } else { a.prefs.shut.push(id) }; a.wish(.Save) }
         .Log(ev) => a.log_input(ev)
         .Box(ev) => { if ev.kind is .Focus { a.chain.last = false }; if a.hint_side { a.hints.clear(); a.hint_side = false }; quit = a.box_input(ev) }
@@ -473,7 +532,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .All(all) => { for d in all { a.deed(d) }; if a.open != 0 { a.wish(.FocusBox) } }
         .Plus => a.menu_plus()
         .Folder { id } => { if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }; a.wish(.Save) }
-        .Veil { n } => if n < a.files.len() { let f = a.files[n].clone(); if a.veils.contains(f) { a.veils.retain { x => x != f } } else { a.veils.push(f) } }
+        .Veil { n } => a.toggle_spoiler(n)
         .Field { n, text } => a.write_field(n, text)
         .FieldOn { n } => { a.form.waiting = .None; if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on } }
         .Unfold { n } => { a.form.waiting = .None; a.unfold(n); if a.form.open is .Some(_) { a.wish(.FocusField) } }
@@ -544,7 +603,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .TogglePing => a.reply_ping = !a.reply_ping
         .Send => { a.chain.last = false; if a.tray_now() is .Some(_) { a.over = .None }; a.send(); a.wish(.FocusBox) }
         .Suggest { n } => { let aside = a.hint_side && a.go_beside(); a.take_hint(n); if aside { a.leave_side() }; a.wish(.FocusBox) }
-        .Bottom => a.to_bottom()
+        .Bottom => { let _ = a.jump_newest() }
         .Turn { by } => if a.over is .View { shots, at } {
             let n = shots.len().to_i64()
             let next = ((at.to_i64() + by + n) % n).to_u64()
@@ -601,8 +660,8 @@ pub fn App.close_top(mut a: App) {
     if a.reply_to != 0 { a.reply_to = 0; return }
     if a.panel is .Pins | .Find { a.panel = .People; a.wish(.FocusBox); return }
     if a.panel is .Chain { a.close_from_keys(); return }
-    a.mark = 0
-    a.to_bottom()
+    // With nothing else open, Escape goes to the newest message and marks the channel read.
+    let _ = a.jump_newest()
 }
 
 pub fn App.to_bottom(mut a: App) {
@@ -808,6 +867,7 @@ pub fn App.act(mut a: App, id: u64, act: Act) {
         .Retry => {
             let m = a.find_message(id)
             let apart = a.chain_on() && a.store.message(a.open, id) is .None
+            let _ = a.uploads.remove(id)
             let was = a.unsent.remove(id) ?? Outgoing { channel: a.open, wire: m.text.clone(), reply: m.reply.clone() }
             a.store.forget_pending(a.open, id)
             a.chain_drop(id)
@@ -853,6 +913,8 @@ priv fn App.log_input(mut a: App, ev: ui.InputEvent) needs { Meter } {
             a.mouse_y = ev.y
         }
         .Down { button, clicks } => {
+            if button is .Back { let _ = a.history(-1); return }
+            if button is .Forward { let _ = a.history(1); return }
             let hit = a.row_under(ev.y)
             let on = a.react_at(ev.x, ev.y)
             if button is .Right && on.message != 0 { a.open_shelf(.Reacted { channel: a.open, message: on.message, emoji: on.emoji.clone() }); return }
@@ -957,9 +1019,18 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
         .Escape => { a.close_top(); true }
         .PageUp => { a.glide += a.log_h * 0.85; let _ = a.holds.modify(a.open) { mut h => h.stick = false }; true }
         .PageDown => { a.glide -= a.log_h * 0.85; true }
+        .Left if m.opt => { let _ = a.back(); true }
+        .Right if m.opt => { let _ = a.forward(); true }
         .Up if m.opt => { a.step_channel(-1, m.shift); true }
         .Down if m.opt => { a.step_channel(1, m.shift); true }
         .Char { ch } if m.cmd => match ch {
+            '[' | ']' => {
+                if std.os.target() is .MacOs {
+                    if ch == '[' { let _ = a.back() } else { let _ = a.forward() }
+                    true
+                } else { false }
+            }
+            'i' | 'I' => { a.inbox_do(.Open); true }
             'k' | 'K' => { a.open_quick(); true }
             'f' | 'F' => { if !(a.panel is .Find) { a.toggle_panel(.Find) }; true }
             'e' | 'E' => { a.open_tray(.Emoji); true }
@@ -1008,6 +1079,8 @@ pub fn App.box_input(mut a: App, ev: ui.InputEvent) -> bool needs { Meter } {
         }
         .Down { button, clicks } => {
             a.caret_at = a.tick
+            if button is .Back { let _ = a.history(-1); return false }
+            if button is .Forward { let _ = a.history(1); return false }
             if button is .Middle { a.wish(.Paste); return false }
             let at = a.box_offset(ev.x, ev.y)
             if !(button is .Left) { return false }
@@ -1145,6 +1218,8 @@ pub fn App.send(mut a: App) {
     }
     if text == "" && a.files.len() == 0 { return }
     if !a.store.can_send(a.open) { a.fail("Writing here is not allowed"); return }
+    if a.slow_hold(a.open) { return }
+    if a.files_too_big(a.open) is .Some(why) { a.fail(why); return }
     let wire = a.wired(text)
     if wire.len() > 2_000 && char_count(wire) > 2_000 { a.fail("Too long by ${char_count(wire) - 2_000} characters: Discord takes 2000"); return }
     if a.is_forum() { a.start_post(wire); return }
@@ -1175,7 +1250,9 @@ priv fn App.start_post(mut a: App, wire: str) {
     if char_count(title) > 100 { a.fail("The first line is the title, and it takes 100 characters"); return }
     if rest == "" && a.files.len() == 0 { rest = title.clone() }
     a.posting = true
-    a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/channels/${a.open}/threads", body: "{\"name\":${quoted(title)},\"auto_archive_duration\":4320,\"message\":{\"content\":${quoted(rest)}${files_json(a.files, a.veils)}}}", files: a.files.clone(), veils: a.veils.clone() }))
+    let names = [a.sent_file_name(p, a.veils) for p in a.files]
+    a.slow_note(a.open)
+    a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/channels/${a.open}/threads", body: "{\"name\":${quoted(title)},\"auto_archive_duration\":4320,\"message\":{\"content\":${quoted(rest)}${a.attachments_json(a.files, a.veils)}}}", files: a.files.clone(), veils: a.veils.clone(), names }))
 }
 
 /// Text that comes out as it is where Markdown is read.
@@ -1201,8 +1278,10 @@ pub fn App.send_off(mut a: App, move note: Message, move body: str, move out: Ou
     // Where the list stands far back, only the chain has room for it.
     if (a.side || a.chain.apart) && a.far_from_end() { a.chain.old.push(move note); a.chain.turn += 1 } else { a.store.pend(move note) }
     let files = out.files.clone()
+    let names = [a.sent_file_name(p, out.veils) for p in files]
     if out.spoken is .Some(x) { files.push(x.0.clone()) }
-    a.wish(.Mail(Job { tag: .Send { channel: out.channel, id }, verb: .Post, path: "/channels/${out.channel}/messages", body, files, veils: out.veils.clone() }))
+    a.begin_upload(id, out.channel, files.clone(), out.veils.clone())
+    a.wish(.Mail(Job { tag: .Send { channel: out.channel, id }, verb: .Post, path: "/channels/${out.channel}/messages", body, files, veils: out.veils.clone(), names }))
     // What arrived by way of the gateway alone leaves its copy behind.
     if a.unsent.len() > 32 {
         let done: Vec<u64> = []
@@ -1215,6 +1294,7 @@ pub fn App.send_off(mut a: App, move note: Message, move body: str, move out: Ou
 /// Sends a sticker by itself.
 pub fn App.post_sticker(mut a: App, k: Sticker) {
     if a.open == 0 || !a.store.can_send(a.open) { return }
+    if a.slow_hold(a.open) { return }
     a.used_sticker(k)
     let id = a.nonce()
     a.send_off(Message { id, channel: a.open, guild: a.guild(), author: a.store.me.clone(), at: a.now, stickers: [k.clone()], nonce: "$id", delivery: .Sending },
@@ -1239,8 +1319,9 @@ pub fn App.post(mut a: App, wire: str, reply: Option<Quote>, files: Vec<str>, pi
     let shown = if files.len() == 0 { said.clone() } else { "$said${if said != "" { "\n" } else { "" }}-# ${std.text.join([unmarked(file_name(f)) for f in files], ", ")}" }
     let note = Message { id, channel: a.open, guild, author: a.store.me.clone(), text: shown, at: a.now, kind: if reply is .Some(_) { 19 } else { 0 }, reply: reply.clone(), nonce: "$id", delivery: .Sending }
     let ref_to = if reply is .Some(q) { ",\"message_reference\":{\"message_id\":\"${q.id}\"}" } else { "" }
-    let names = files_json(files, a.veils)
+    let names = a.attachments_json(files, a.veils)
     let body = "{\"content\":${quoted(said)},\"nonce\":\"$id\",\"tts\":false,\"flags\":${if still { FLAG_SILENT } else { 0 }},\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":$ping}$ref_to$names}"
+    a.slow_note(a.open)
     a.send_off(move note, move body, Outgoing { channel: a.open, wire: wire.clone(), reply: reply.clone(), files: files.clone(), ping, veils: a.veils.clone() })
 }
 
@@ -1545,8 +1626,12 @@ pub fn App.deed(mut a: App, d: Deed) {
             if !a.store.bot { a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/channels/$here/messages/${just_under(id)}/ack", body: "{\"manual\":true,\"mention_count\":0}" })) }
         }
         .Thread { id } => a.open_form(.Thread { channel: here, message: id })
-        .ReadAll { channel } => a.read_channel(channel)
-        .ReadGuild { guild: g } => for id in a.store.inside.get_cloned(g) ?? [] { if a.store.unread(id) { a.read_channel(id) } }
+        .ReadAll { channel } => a.read_channels([channel])
+        .ReadGuild { guild: g } => {
+            let ids: Vec<u64> = []
+            for id in a.store.inside.get_cloned(g) ?? [] { if a.store.unread(id) { ids.push(id) } }
+            a.read_channels(ids)
+        }
         .CopyId { id } => { a.wish(.Clip("$id")); a.say("Copied", false) }
         .CloseTalk { channel } => a.wish(.Ask(Job { tag: .Do("The conversation could not be closed"), verb: .Delete, path: "/channels/$channel" }))
         .LeaveGuild { guild: g } => a.over = .Ask { title: "Leave ${a.store.guild_name(g)}?", text: "You need a new invitation to come back.", yes: "Leave", then: [.LeaveGuildNow { guild: g }] }
@@ -1587,6 +1672,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         .SendSticker(k) => a.post_sticker(k)
         .SendGif { channel, url, q } => {
             if channel != a.open || url == "" { return }
+            if a.slow_hold(channel) { return }
             a.post(url, .None, [], true)
             a.to_bottom()
             // As Discord's own clients do, so that its search gets better.
@@ -1643,12 +1729,6 @@ priv fn App.quieten(mut a: App, g: u64, channel: u64, what: str, change: |mut Qu
     a.wish(.Mail(Job { tag: .Fix { what: "That could not be changed", fix: .Quiet { id, quiet: was } }, verb: .Patch, path: "/users/@me/guilds/${if g == 0 { "@me" } else { "$g" }}/settings", body }))
 }
 
-/// Puts the servers into these folders, here and at Discord.
-pub fn App.set_folders(mut a: App, all: Vec<Folder>) {
-    a.store.sort_rail(all)
-    if !a.store.bot { a.wish(.Mail(Job { tag: .Do("The folders could not be changed"), verb: .Patch, path: "/users/@me/settings-proto/1", body: "{\"settings\":${quoted(folders_proto(all))}}" })) }
-}
-
 priv fn last_word(url: str) -> str { let at = url.split("/"); at[at.len() - 1].split("-")[at[at.len() - 1].split("-").len() - 1].clone() }
 
 /// What an event means for the window, beyond what is kept of it.
@@ -1671,11 +1751,6 @@ priv fn App.notice(mut a: App, e: Event) {
         a.restock()
         a.shelf.at = std.num.min(at, std.num.max(a.shelf.view.len(), 1) - 1)
     } }
-}
-
-priv fn App.read_channel(mut a: App, channel: u64) {
-    let last = if a.store.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
-    if a.store.mark_read(channel) { a.ack(channel, last) }
 }
 
 /// Asks for more of the member list as it is scrolled.

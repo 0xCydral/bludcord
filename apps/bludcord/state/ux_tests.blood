@@ -1,0 +1,932 @@
+/// What the inbox, where one left off, back and forward, slow mode, uploads, favourites, the
+/// order of servers and moving people between calls know and do.
+namespace bludcord
+
+const UX_NOW: i64 = 1_800_000_000_000
+
+priv fn ux_channel(id: u64, guild: u64, kind: ChannelKind, name: str, last: u64, slow: u64, overwrites: Vec<Overwrite>) -> Channel {
+    Channel { id, guild, kind, name: name.clone(), last, slow, overwrites: overwrites.clone() }
+}
+
+priv fn ux_store() -> Store {
+    let s = Store.new()
+    s.me = User { id: 1, name: "me", global: "Me" }
+    s.ready = true
+    s.guilds.insert(100, Guild {
+        id: 100, name: "Hall", owner: 9,
+        roles: [Role { id: 100, name: "@everyone", perms: VIEW | SEND | CONNECT | SPEAK | MOVE_OTHERS, position: 0 }, Role { id: 101, name: "Mods", perms: MOVE_OTHERS, position: 1 }],
+        mine: [],
+    })
+    s.order.push(100)
+    let ch: Vec<Channel> = [
+        ux_channel(201, 100, .Text, "general", 5005, 0, []),
+        ux_channel(202, 100, .Text, "second", 6000, 0, []),
+        ux_channel(203, 100, .Voice, "Stairwell", 0, 0, []),
+        ux_channel(204, 100, .Voice, "Cellar", 0, 0, []),
+        ux_channel(205, 100, .Stage, "Stage", 0, 0, []),
+        ux_channel(206, 100, .Voice, "Locked", 0, 0, [Overwrite { id: 100, deny: CONNECT }]),
+        ux_channel(207, 100, .Voice, "Full", 0, 0, [Overwrite { id: 100, deny: MOVE_OTHERS }]),
+        ux_channel(208, 100, .Text, "muted", 7000, 0, []),
+        ux_channel(209, 100, .Text, "elsewhere", 8000, 0, []),
+        ux_channel(210, 100, .Text, "bypass", 0, 10, [Overwrite { id: 1, member: true, allow: BYPASS_SLOWMODE }]),
+        ux_channel(211, 100, .Text, "manage", 0, 10, [Overwrite { id: 1, member: true, allow: MANAGE_MESSAGES | MANAGE_CHANNELS }]),
+        ux_channel(212, 100, .Text, "slow", 0, 10, []),
+        ux_channel(213, 100, .Voice, "Off limits", 0, 0, [Overwrite { id: 100, deny: MOVE_OTHERS }]),
+        ux_channel(300, 0, .Dm, "", 4000, 0, []),
+    ]
+    for c in ch { s.channels.insert(c.id, c.clone()); if c.guild == 100 { s.inside.push_entry(100, c.id) } }
+    s.direct.push(300)
+    s.channels.modify(207) { mut c => c.limit = 1 }
+    s.users.insert(2, User { id: 2, name: "ana", global: "Ana" })
+    s.users.insert(3, User { id: 3, name: "ben", global: "Ben" })
+    s.reads.insert(201, Read { last: 5000, pings: 0 })
+    s.reads.insert(202, Read { last: 5999, pings: 0 })
+    s.reads.insert(208, Read { last: 6999, pings: 1 })
+    s.quiet.insert(208, Quiet { muted: true })
+    s.reads.insert(209, Read { last: 7999, pings: 0 })
+    s.reads.insert(300, Read { last: 4000, pings: 0 })
+    s.voices.insert(2, Voice { user: 2, guild: 100, channel: 203 })
+    s.voices.insert(3, Voice { user: 3, guild: 100, channel: 207 })
+    s
+}
+
+priv fn ux_app() -> App {
+    let a = App { now: UX_NOW }
+    a.store = ux_store()
+    a.signed = true
+    a.link = .Up
+    a.place = 100
+    a
+}
+
+priv fn ux_msg(id: u64, channel: u64, guild: u64, who: u64, at: i64) -> Message {
+    Message { id, channel, guild, author: User { id: who, name: "u$who" }, at, delivery: .Sent }
+}
+
+priv fn ux_said(id: u64, channel: u64, guild: u64, who: u64, extra: str) -> Event {
+    let doc = std.json.Doc.parse("{\"id\":\"$id\",\"channel_id\":\"$channel\",\"guild_id\":\"$guild\",\"type\":0,\"content\":\"x\",\"author\":{\"id\":\"$who\",\"username\":\"u$who\"}$extra}") catch { _ => return .GuildGone { id: 0 } }
+    match event_of("MESSAGE_CREATE", doc.root(), 1) { .Some(e) => move e, .None => .GuildDown { id: 0 } }
+}
+
+priv fn ux_says(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Say(x) { out.push(x.clone()) } }
+    out
+}
+
+priv fn ux_calls(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Say(x) { if x.contains("\"op\":4") { out.push(x.clone()) } } }
+    out
+}
+
+priv fn ux_mail(a: App) -> Vec<Job> {
+    let out: Vec<Job> = []
+    for w in a.wishes { if w is .Mail(j) { out.push(j.clone()) } }
+    out
+}
+
+priv fn ux_asks(a: App) -> Vec<Job> {
+    let out: Vec<Job> = []
+    for w in a.wishes { if w is .Ask(j) { out.push(j.clone()) } }
+    out
+}
+
+priv fn ux_toast(a: App) -> str {
+    let out = ""
+    for t in a.toasts { out = t.text.clone() }
+    out
+}
+
+priv fn ux_has(hay: [u8], needle: [u8]) -> bool {
+    if needle.len() == 0 { return true }
+    if hay.len() < needle.len() { return false }
+    for i in 0..(hay.len() - needle.len() + 1) {
+        let same = true
+        for j in 0..needle.len() { if hay[i + j] != needle[j] { same = false } }
+        if same { return true }
+    }
+    false
+}
+
+test "mouse thumb buttons are told apart on the wire" {
+    assert ui.engine.button_from_mods(0u32) is .Left && ui.engine.button_from_mods(1u32 << 16) is .Right && ui.engine.button_from_mods(2u32 << 16) is .Middle
+    assert ui.engine.button_from_mods(3u32 << 16) is .Back && ui.engine.button_from_mods(4u32 << 16) is .Forward
+}
+
+// ---- voice channels by a click ----
+
+test "a click on a voice channel joins it and a second click only opens its page" {
+    let a = ux_app()
+    a.open = 0
+    a.click_channel(203)
+    assert a.open == 203 && a.call.state is .Asking && a.call.channel == 203
+    let lines = ux_calls(a)
+    assert lines.len() == 1 && lines[0].contains("\"op\":4") && lines[0].contains("\"channel_id\":\"203\"") && lines[0].contains("\"guild_id\":\"100\"")
+    a.wishes.clear()
+    a.click_channel(203)
+    assert a.call.state is .Asking && a.call.channel == 203 && a.in_call(203)
+    assert ux_calls(a).len() == 0
+    // In another call, a click changes over.
+    a.click_channel(204)
+    assert a.open == 204 && a.call.state is .Asking && a.call.channel == 204
+    let gate = ux_calls(a)
+    assert gate.len() == 1 && gate[0].contains("\"channel_id\":\"204\"") && gate[0].contains("\"guild_id\":\"100\"")
+}
+
+test "a click on a stage joins it as a listener" {
+    let a = ux_app()
+    a.click_channel(205)
+    assert a.open == 205 && a.call.state is .Asking && a.call.channel == 205 && a.call.listening
+    let lines = ux_calls(a)
+    assert lines.len() == 1 && lines[0].contains("\"channel_id\":\"205\"") && lines[0].contains("\"self_mute\":true")
+}
+
+test "without the right or in a full call a click only opens and says why" {
+    let a = ux_app()
+    a.click_channel(206)
+    assert a.open == 206 && a.call.state is .Off
+    assert ux_calls(a).len() == 0 && ux_toast(a) == "You may not join that call"
+    let b = ux_app()
+    b.click_channel(207)
+    assert b.open == 207 && b.call.state is .Off
+    assert ux_calls(b).len() == 0 && ux_toast(b) == "That call is full"
+    let c = ux_app()
+    c.store.bot = true
+    c.click_channel(203)
+    assert c.open == 203 && c.call.state is .Off && ux_toast(c) == "bludcord joins calls only for people"
+}
+
+test "only a click joins: walking, the switcher, entering and starting do not" {
+    let a = ux_app()
+    a.enter(201)
+    a.step_channel(1, false)
+    for id in [202u64, 203, 204, 205, 206, 207, 208, 209, 212, 300] {
+        let b = ux_app()
+        b.open = 201
+        b.enter(id)
+        assert b.call.state is .Off
+    }
+    let c = ux_app()
+    c.prefs.place = 100
+    c.prefs.last.insert(100, 203)
+    let _ = c.hear(.Event(.Start(Start { me: c.store.me.clone(), guilds: [Arrival { guild: c.store.guilds.get_cloned(100) ?? Guild { id: 100 }, channels: [c.store.channels.get_cloned(201) ?? Channel { id: 201 }, c.store.channels.get_cloned(203) ?? Channel { id: 203 }], members: [Member { user: 1 }] }], direct: [], reads: [(201, Read { last: 5000 })], folders: [Folder { guilds: [100] }] })))
+    c.open = 0
+    let _ = c.hear(.Reply(.Page { channel: 203, page: .Latest, asked: 50, messages: [] }))
+    assert c.call.state is .Off
+    // A private call stays a button.
+    let d = ux_app()
+    d.click_channel(300)
+    assert d.open == 300 && d.call.state is .Off
+    d.call_do(.Join(300))
+    assert d.call.state is .Asking
+}
+
+// ---- inbox ----
+
+test "mentions come in by the gateway and only from servers" {
+    let s = ux_store()
+    let _ = s.apply(ux_said(6000, 201, 100, 2, ",\"mentions\":[{\"id\":\"1\",\"username\":\"me\"}]"), 0)
+    assert s.inbox.mentions.len() == 1 && s.inbox.mentions[0].id == 6000
+    let _ = s.apply(ux_said(6000, 201, 100, 2, ",\"mentions\":[{\"id\":\"1\",\"username\":\"me\"}]"), 0)
+    assert s.inbox.mentions.len() == 1
+    // A private message is not a mention in a server.
+    let _ = s.apply(ux_said(6001, 300, 0, 2, ""), 0)
+    assert s.inbox.mentions.len() == 1
+    // Deleted or put away, it leaves.
+    let _ = s.apply(.Unsaid { channel: 201, ids: [6000] }, 0)
+    assert s.inbox.mentions.len() == 0
+    // A bot has no inbox.
+    let b = ux_store()
+    b.bot = true
+    let _ = b.apply(ux_said(6002, 201, 100, 2, ",\"mentions\":[{\"id\":\"1\",\"username\":\"me\"}]"), 0)
+    assert b.inbox.mentions.len() == 0 && b.inbox_unreads().len() == 0
+}
+
+test "mentions are read a page at a time, newer ones are kept, and put away one by one" {
+    let a = ux_app()
+    a.inbox_do(.Open)
+    let j = ux_asks(a)
+    assert j.len() == 1 && j[0].path == "/users/@me/mentions?limit=25&roles=true&everyone=true" && a.store.inbox.busy
+    // One arrives while the page is on its way.
+    let _ = a.store.apply(ux_said(7001, 201, 100, 2, ",\"mentions\":[{\"id\":\"1\",\"username\":\"me\"}]"), 0)
+    let page: Vec<Message> = Vec.from_fn(25) { i => ux_msg(7000 - i, 201, 100, 2, UX_NOW - (i.to_i64() + 1) * 1000) }
+    a.hear(.Reply(.Mentions { before: 0, messages: page }))
+    assert a.store.inbox.mentions.len() == 26 && a.store.inbox.mentions[0].id == 7001 && a.store.inbox.mentions[25].id == 6976
+    assert a.store.inbox.more && a.store.inbox.before == 6976
+    a.wishes.clear()
+    a.inbox_do(.More)
+    let more = ux_asks(a)
+    assert more.len() == 1 && more[0].path == "/users/@me/mentions?limit=25&roles=true&everyone=true&before=6976"
+    a.hear(.Reply(.Mentions { before: 6976, messages: [ux_msg(6975, 201, 100, 2, UX_NOW - 30_000)] }))
+    assert a.store.inbox.mentions.len() == 27 && !a.store.inbox.more
+    a.wishes.clear()
+    a.inbox_do(.Dismiss(7001))
+    let del = ux_asks(a)
+    assert del.len() == 1 && del[0].verb is .Delete && del[0].path == "/users/@me/mentions/7001"
+    a.hear(.Reply(.MentionGone { id: 7001 }))
+    assert a.store.inbox.mentions.len() == 26 && a.store.inbox.mentions[0].id == 7000
+    // Going to one opens its channel and asks around it when it is not loaded.
+    a.wishes.clear()
+    a.inbox_do(.Goto(6975))
+    assert a.open == 201 && a.seek == 6975
+    // The newest page is asked for first; the stretch around the message follows it.
+    a.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: [] }))
+    let around = ux_asks(a)
+    assert around.len() >= 1 && around[around.len() - 1].path == "/channels/201/messages?limit=50&around=6975"
+    // A bot asks nothing.
+    let b = ux_app()
+    b.store.bot = true
+    b.wishes.clear()
+    b.inbox_do(.Open)
+    assert ux_asks(b).len() == 0 && b.inbox_unreads().len() == 0
+}
+
+test "unread channels are newest first, without the muted, and previews are fetched when looked at" {
+    let a = ux_app()
+    let ids = a.inbox_unreads()
+    assert ids == [209, 202, 201]
+    assert ux_asks(a).len() == 0
+    a.inbox_do(.Look(201))
+    let j = ux_asks(a)
+    assert j.len() == 1 && j[0].path == "/channels/201/messages?limit=10"
+    a.inbox_do(.Look(201))
+    assert ux_asks(a).len() == 1
+    a.hear(.Reply(.Preview { channel: 201, messages: [ux_msg(5005, 201, 100, 2, UX_NOW), ux_msg(5004, 201, 100, 2, UX_NOW - 1)] }))
+    let pv = a.inbox_preview(201)
+    assert pv.len() == 2 && pv[0].id == 5004 && pv[1].id == 5005
+    assert a.inbox_preview(202).len() == 0 && ux_asks(a).len() == 1
+}
+
+test "one channel, one server or everything is marked read in batches of at most 100" {
+    let a = ux_app()
+    a.wishes.clear()
+    a.inbox_do(.ReadOne(201))
+    let j = ux_asks(a)
+    assert j.len() == 1 && j[0].verb is .Post && j[0].path == "/read-states/ack-bulk" && !a.store.unread(201)
+    assert j[0].body == "{\"read_states\":[{\"read_state_type\":0,\"channel_id\":\"201\",\"message_id\":\"5005\"}]}"
+    a.wishes.clear()
+    a.inbox_do(.ReadAll)
+    let all = ux_asks(a)
+    assert all.len() == 1 && !a.store.unread(202) && !a.store.unread(209)
+    assert all[0].body.contains("\"channel_id\":\"202\"") && all[0].body.contains("\"channel_id\":\"209\"") && !all[0].body.contains("208")
+    // 101 targets make two requests: 100 and 1.
+    let b = ux_app()
+    let many: Vec<(u64, u64)> = [(1000 + i, 2000 + i) for i in 0..101]
+    b.ack_bulk(many)
+    let req = ux_asks(b)
+    assert req.len() == 2 && req[0].body.split("\"channel_id\"").len() - 1 == 100 && req[1].body.split("\"channel_id\"").len() - 1 == 1
+    // A server's mark read takes its own channels only.
+    let c = ux_app()
+    c.wishes.clear()
+    c.deed(.ReadGuild { guild: 100 })
+    assert c.store.unread(209) == false && ux_asks(c).len() == 1 && ux_asks(c)[0].path == "/read-states/ack-bulk"
+}
+
+// ---- where one left off ----
+
+priv fn ux_page(ids: Vec<u64>) -> Vec<Message> {
+    let out: Vec<Message> = []
+    for id in ids { out.push(ux_msg(id, 201, 100, 2, UX_NOW - (6000 - id.to_i64()) * 1000)) }
+    out
+}
+
+test "opening a channel with unread messages shows how many, since when, and does not mark it read" {
+    let a = ux_app()
+    a.open = 0
+    a.enter(201)
+    let ask = ux_asks(a)
+    assert ask.len() >= 1 && ask[ask.len() - 1].path == "/channels/201/messages?limit=50"
+    a.wishes.clear()
+    // The page holds the read mark and the five after it: all of them are here.
+    a.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: ux_page([5000, 5001, 5002, 5003, 5004, 5005]) }))
+    let l = a.left_off() ?? LeftOff {}
+    assert l.channel == 201 && l.from == 5000 && l.first == 5001 && l.count == 5 && !l.more
+    assert l.since == UX_NOW - (6000 - 5001) * 1000
+    assert l.title() == "5 new messages" && a.left_off_title() == "5 new messages"
+    // It stands at the newest message and is read with that; the bar stays.
+    assert a.mark == 5000 && a.at_bottom() && a.seek == 0 && !a.store.unread(201)
+    let acks: Vec<Job> = [j.clone() for j in ux_asks(a) if j.path.ends_with("/ack")]
+    assert ux_mail(a).len() == 0 && acks.len() == 1 && acks[0].path == "/channels/201/messages/5005/ack"
+    // Going to the first of them takes the list there.
+    assert a.jump_left_off() && a.seek == 5001
+    // New messages do not move the bar.
+    a.hear(.Event(ux_said(5010, 201, 100, 2, "")))
+    let same = a.left_off() ?? LeftOff {}
+    assert same.first == 5001 && a.mark == 5000
+}
+
+test "not all unread loaded says 50+ and finds the first even when it is not loaded" {
+    let a = ux_app()
+    a.enter(201)
+    let page = ux_page(Vec.from_fn(50) { i => 5030 + i })
+    a.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: page }))
+    let wait = a.left_off() ?? LeftOff {}
+    assert wait.more && wait.waiting && wait.title() == "50+ new messages"
+    let after = ux_asks(a)
+    assert after.len() >= 1 && after.any { j => j.path == "/channels/201/messages?after=5000&limit=50" }
+    // Somebody wants to go there before it is known where that is.
+    assert !a.jump_left_off() && a.seek == 0
+    a.wishes.clear()
+    let firsts = ux_page(Vec.from_fn(50) { i => 5001 + i })
+    a.hear(.Reply(.UnreadAfter { channel: 201, after: 5000, messages: firsts }))
+    let l = a.left_off() ?? LeftOff {}
+    assert l.first == 5001 && l.count == 50 && l.more && !l.waiting && l.title() == "50+ new messages"
+    assert l.since == UX_NOW - (6000 - 5001) * 1000
+    assert a.seek == 5001
+    let around = ux_asks(a)
+    assert around.len() >= 1 && around[around.len() - 1].path == "/channels/201/messages?limit=50&around=5001"
+    // A jump there when the message is not loaded asks around it.
+    a.seek = 0
+    assert a.jump_left_off() && a.seek == 5001
+}
+
+test "escape with nothing else open marks the channel read and the bar stays until one leaves" {
+    let a = ux_app()
+    a.focused = false
+    a.enter(201)
+    a.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: ux_page([5000, 5001, 5002, 5003, 5004, 5005]) }))
+    // Nobody looked at it yet.
+    assert a.store.unread(201)
+    a.wishes.clear()
+    a.close_top()
+    let acks: Vec<Job> = [j.clone() for j in ux_asks(a) if j.path.ends_with("/ack")]
+    assert acks.len() == 1 && acks[0].path == "/channels/201/messages/5005/ack"
+    assert !a.store.unread(201) && a.left_off_title() == "5 new messages"
+    // Leaving the channel for a read one clears it.
+    a.enter(300)
+    assert a.left_off() is .None && a.mark == 0
+}
+
+test "what came while one was farther up is read once the list is down again" {
+    provide { Meter.Fixed } {
+        let a = ux_app()
+        a.w = 1240.0
+        a.h = 480.0
+        a.enter(201)
+        a.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: ux_page(Vec.from_fn(40) { i => 5000 + i }) }))
+        a.arrange()
+        assert !a.store.unread(201) && a.jump_left_off()
+        a.arrange()
+        assert !a.at_bottom()
+        a.hear(.Event(ux_said(5100, 201, 100, 2, "")))
+        a.arrange()
+        assert a.store.unread(201)
+        a.to_bottom()
+        a.arrange()
+        assert !a.store.unread(201)
+    }
+}
+
+test "jumping to the newest from far up says how many came meanwhile" {
+    let a = ux_app()
+    a.enter(201)
+    a.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: ux_page([5000, 5001, 5002, 5003, 5004, 5005]) }))
+    a.holds.insert(201, Hold { stick: false })
+    a.wishes.clear()
+    a.hear(.Event(ux_said(5006, 201, 100, 2, "")))
+    a.hear(.Event(ux_said(5007, 201, 100, 2, "")))
+    assert a.came_meanwhile() == 2
+    let came = a.jump_newest()
+    assert came == 2 && a.came_meanwhile() == 0 && a.at_bottom() && !a.store.unread(201)
+    let acks: Vec<Job> = [j.clone() for j in ux_asks(a) if j.path.ends_with("/ack")]
+    assert acks.len() == 1
+}
+
+// ---- back and forward ----
+
+test "the trail goes back and forward without doubles in a row and forgets what is gone" {
+    let a = ux_app()
+    a.enter(201)
+    a.enter(203)
+    a.enter(300)
+    a.enter(300)
+    assert a.trail.places == [Place { guild: 100, channel: 201 }, Place { guild: 100, channel: 203 }, Place { guild: 0, channel: 300 }]
+    assert a.trail.at == 2
+    assert a.back() && a.open == 203 && a.place == 100
+    assert a.back() && a.open == 201
+    assert !a.back()
+    assert a.forward() && a.open == 203
+    assert a.forward() && a.open == 300
+    assert !a.forward()
+    // A new place after going back forgets what lay ahead.
+    assert a.back() && a.back()
+    a.enter(202)
+    assert !a.forward() && a.trail.places == [Place { guild: 100, channel: 201 }, Place { guild: 100, channel: 202 }]
+    // What is gone is skipped.
+    let b = ux_app()
+    b.enter(201)
+    b.enter(203)
+    b.enter(300)
+    let _ = b.store.apply(.ChannelGone { id: 203 }, 0)
+    assert b.back() && b.open == 201
+    assert b.forward() && b.open == 300
+    // Friends are a place too.
+    b.enter(0)
+    assert b.place == 0 && b.open == 0 && b.back() && b.open == 300
+}
+
+test "the trail keeps the last fifty places" {
+    let a = ux_app()
+    for i in 0..60 {
+        let id = 400 + i
+        a.store.channels.insert(id, ux_channel(id, 100, .Text, "c$i", 0, 0, []))
+        a.remember(100, id)
+    }
+    assert a.trail.places.len() == 50
+    assert a.trail.places[0].channel == 410 && a.trail.places[49].channel == 459 && a.trail.at == 49
+}
+
+// ---- slow mode ----
+
+test "slow mode holds a message back with its text kept and counts down after one's own" {
+    let a = ux_app()
+    a.open = 212
+    a.store.fill(212, .Latest, [], 50)
+    a.edit = Edit.of("one")
+    a.send()
+    let sent = ux_mail(a)
+    assert sent.len() == 1 && sent[0].tag is .Send { .. }
+    assert a.slow_left(212) == 10
+    a.wishes.clear()
+    a.edit = Edit.of("two")
+    let files = a.files.len()
+    a.send()
+    assert a.edit.text == "two" && a.files.len() == files && ux_mail(a).len() == 0
+    assert ux_toast(a).contains("Slow mode") && a.slow_text(212) == "Slow mode: write again in 10s"
+    a.now += 4_000
+    assert a.slow_left(212) == 6
+    a.now += 6_000
+    assert a.slow_left(212) == 0
+    a.send()
+    assert ux_mail(a).len() == 1 && a.edit.text == "" && a.slow_left(212) == 10
+}
+
+test "only bots and BYPASS_SLOWMODE skip slow mode now, not MANAGE_MESSAGES or MANAGE_CHANNELS" {
+    let a = ux_app()
+    a.open = 210
+    a.store.fill(210, .Latest, [], 50)
+    a.edit = Edit.of("one")
+    a.send()
+    a.wishes.clear()
+    a.edit = Edit.of("two")
+    a.send()
+    assert ux_mail(a).len() == 1 && a.edit.text == ""
+    let b = ux_app()
+    b.open = 211
+    b.store.fill(211, .Latest, [], 50)
+    b.edit = Edit.of("one")
+    b.send()
+    b.wishes.clear()
+    b.edit = Edit.of("two")
+    b.send()
+    assert ux_mail(b).len() == 0 && b.edit.text == "two" && b.slow_left(211) == 10
+    let c = ux_app()
+    c.store.bot = true
+    c.open = 212
+    c.store.fill(212, .Latest, [], 50)
+    c.edit = Edit.of("one")
+    c.send()
+    c.wishes.clear()
+    c.edit = Edit.of("two")
+    c.send()
+    assert ux_mail(c).len() == 1 && c.edit.text == ""
+}
+
+test "a refusal with retry_after starts the wait and marks the message failed" {
+    let a = ux_app()
+    a.open = 212
+    a.store.fill(212, .Latest, [], 50)
+    a.edit = Edit.of("one")
+    a.send()
+    let j = ux_mail(a)
+    let .Send { channel, id } = j[0].tag else { assert false; return }
+    a.wishes.clear()
+    a.hear(.Reply(.Slow { channel, id, seconds: 3 }))
+    assert a.slow_left(212) == 3
+    assert a.store.message(212, id) is .Some(m) && m.delivery is .Failed("Slow mode: write again in 3s")
+    assert a.unsent.contains(id)
+    assert slow_wait_body(std.bytes.of_str("{\"message\":\"x\",\"retry_after\":4.2,\"code\":20016}")) == .Some(5)
+    assert slow_wait_body(std.bytes.of_str("{\"message\":\"x\",\"retry_after\":1.0}")) is .None
+    assert slow_wait_body(std.bytes.of_str("nonsense")) is .None
+}
+
+test "the window wakes once a second only while one looks at a channel in slow mode" {
+    let a = ux_app()
+    a.open = 212
+    a.slow_until.insert(212, a.now + 5_000)
+    assert a.slow_shown() && a.beat() == 1_000_000_000
+    let b = ux_app()
+    b.open = 201
+    b.slow_until.insert(212, b.now + 5_000)
+    assert !b.slow_shown() && b.beat() == 10_000_000_000
+    let c = ux_app()
+    c.open = 212
+    c.focused = false
+    c.slow_until.insert(212, c.now + 5_000)
+    assert !c.slow_shown() && c.beat() == 10_000_000_000
+    let d = ux_app()
+    d.open = 212
+    d.slow_until.insert(212, d.now + 5_000)
+    d.hidden = true
+    assert !d.slow_shown() && d.beat() == 10_000_000_000
+    // An idle window still asks for no frames.
+    let idle = App {}
+    idle.signed = true
+    assert idle.beat() == 10_000_000_000
+}
+
+// ---- uploads ----
+
+test "each file has a name, a spoiler mark, a description and an order" {
+    let a = ux_app()
+    a.files = ["/tmp/a b.png", "/tmp/c.txt"]
+    a.set_file_size("/tmp/a b.png", 100)
+    a.set_file_size("/tmp/c.txt", 200)
+    a.set_file_name(0, "cat.png")
+    let long = ""
+    for _ in 0..1100 { long.push("a") }
+    a.set_file_about(0, long)
+    a.toggle_spoiler(1)
+    assert a.sent_file_name("/tmp/a b.png", a.veils) == "cat.png"
+    assert a.sent_file_name("/tmp/c.txt", a.veils) == "SPOILER_c.txt"
+    let meta0 = a.file_meta.get_cloned("/tmp/a b.png") ?? FileMeta {}
+    assert char_count(meta0.about) == 1024
+    a.move_file(1, 0)
+    assert a.files == ["/tmp/c.txt", "/tmp/a b.png"]
+    let meta = a.attachments_json(a.files, a.veils)
+    assert meta.starts_with(",\"attachments\":[{\"id\":0,\"filename\":\"SPOILER_c.txt\"},{\"id\":1,\"filename\":\"cat.png\",\"description\":\"aaa")
+    // A renamed, covered file has both.
+    a.toggle_spoiler(1)
+    assert a.sent_file_name("/tmp/a b.png", a.veils) == "SPOILER_cat.png"
+    // The old form still says what it always did.
+    assert files_json(["/tmp/a \"b\".png"], []) == ",\"attachments\":[{\"id\":0,\"filename\":\"a 'b'.png\"}]"
+}
+
+test "too large by the account or the server is said before anything is sent" {
+    assert account_limit(0, false) == 10 * UPLOAD_MB && account_limit(3, false) == 50 * UPLOAD_MB && account_limit(2, false) == 500 * UPLOAD_MB
+    assert server_limit(1) == 0 && server_limit(2) == 50 * UPLOAD_MB && server_limit(3) == 100 * UPLOAD_MB && server_limit(4) == 100 * UPLOAD_MB
+    let a = ux_app()
+    a.open = 201
+    a.store.fill(201, .Latest, [], 50)
+    a.files = ["/tmp/big.bin"]
+    a.set_file_size("/tmp/big.bin", 25_000_000)
+    a.edit = Edit.of("look")
+    let why = a.files_too_big(201) ?? ""
+    assert why.contains("25.0 MB") && why.contains("limit here is 10 MB")
+    a.wishes.clear()
+    a.send()
+    assert ux_mail(a).len() == 0 && a.edit.text == "look" && a.files == ["/tmp/big.bin"]
+    assert ux_toast(a) == why
+    // A server boosted to level 3 lends 100 MB, so the same file goes.
+    a.store.guilds.modify(100) { mut g => g.tier = 3 }
+    assert a.upload_limit(201) == 100 * UPLOAD_MB && a.files_too_big(201) is .None
+    a.send()
+    assert ux_mail(a).len() == 1
+    // Nitro overrides it where the server lends less.
+    let b = ux_app()
+    b.store.nitro = 2
+    assert b.upload_limit(201) == 500 * UPLOAD_MB && b.upload_limit(300) == 500 * UPLOAD_MB
+    // In private only the account counts.
+    let c = ux_app()
+    c.store.guilds.modify(100) { mut g => g.tier = 3 }
+    assert c.upload_limit(300) == 10 * UPLOAD_MB
+}
+
+test "an upload shows how far each file and the whole are, and can fail and go again" {
+    let a = ux_app()
+    a.open = 201
+    a.store.fill(201, .Latest, [], 50)
+    a.files = ["/tmp/one.bin", "/tmp/two.bin"]
+    a.set_file_size("/tmp/one.bin", 100)
+    a.set_file_size("/tmp/two.bin", 200)
+    a.set_file_name(0, "first.bin")
+    a.set_file_about(1, "the second")
+    a.toggle_spoiler(1)
+    a.edit = Edit.of("files")
+    a.send()
+    let jobs = ux_mail(a)
+    assert jobs.len() == 1
+    let job = jobs[0].clone()
+    let .Send { channel, id } = job.tag else { assert false; return }
+    assert job.files == ["/tmp/one.bin", "/tmp/two.bin"] && job.names == ["first.bin", "SPOILER_two.bin"]
+    assert job.body.contains("\"filename\":\"first.bin\"") && job.body.contains("\"filename\":\"SPOILER_two.bin\",\"description\":\"the second\"")
+    let u = a.upload_of(id) ?? Upload {}
+    assert u.state is .Sending && u.total == 300 && u.sent == 0 && u.files.len() == 2 && u.files[0].name == "first.bin" && u.files[1].spoiler
+    a.hear(.Upload { id, file: 0, bytes: 100 })
+    let half = a.upload_of(id) ?? Upload {}
+    assert half.files[0].sent == 100 && half.sent == 100 && (half.fraction() - 0.3333).abs() < 0.01
+    a.hear(.Upload { id, file: 1, bytes: 50 })
+    let halfway = a.upload_of(id) ?? Upload {}
+    assert (halfway.fraction() - 0.5).abs() < 0.001
+    a.hear(.Reply(.Sent { channel, id, message: ux_msg(9000, 201, 100, 1, UX_NOW) }))
+    let done = a.upload_of(id) ?? Upload {}
+    assert done.state is .Done && done.sent == 300 && done.fraction() == 1.0 && done.files[1].state is .Done
+    // A plain message leaves no upload behind.
+    a.edit = Edit.of("no files")
+    a.files = []
+    a.wishes.clear()
+    a.send()
+    let plain = ux_mail(a)
+    let .Send { id: plain_id, .. } = plain[0].tag else { assert false; return }
+    assert a.upload_of(plain_id) is .None
+    a.hear(.Reply(.Sent { channel, id: plain_id, message: ux_msg(9002, 201, 100, 1, UX_NOW) }))
+    assert a.upload_of(plain_id) is .None
+    // A refusal is kept with its reason, and trying again sends it once more.
+    a.edit = Edit.of("again")
+    a.files = ["/tmp/one.bin"]
+    a.wishes.clear()
+    a.send()
+    let second = ux_mail(a)
+    let .Send { channel: ch2, id: id2 } = second[0].tag else { assert false; return }
+    a.hear(.Reply(.Failed { tag: second[0].tag.clone(), status: 0, why: "No connection" }))
+    let failed = a.upload_of(id2) ?? Upload {}
+    assert failed.state is .Failed && failed.why == "No connection" && failed.files[0].state is .Failed
+    a.wishes.clear()
+    assert a.retry_upload(id2)
+    let resent = ux_mail(a)
+    assert resent.len() == 1 && resent[0].tag is .Send { .. } && resent[0].files == ["/tmp/one.bin"] && resent[0].names == ["first.bin"]
+    let _ = ch2
+}
+
+test "calling an upload off puts its unsent files back into the box and nothing is sent twice" {
+    let a = ux_app()
+    a.open = 201
+    a.store.fill(201, .Latest, [], 50)
+    a.files = ["/tmp/one.bin", "/tmp/two.bin"]
+    a.set_file_size("/tmp/one.bin", 100)
+    a.set_file_size("/tmp/two.bin", 200)
+    a.set_file_name(0, "first.bin")
+    a.set_file_about(1, "about two")
+    a.toggle_spoiler(1)
+    a.edit = Edit.of("files")
+    a.send()
+    let job = ux_mail(a)[0].clone()
+    let .Send { channel, id } = job.tag else { assert false; return }
+    assert a.files.len() == 0 && a.veils.len() == 0
+    a.wishes.clear()
+    assert a.cancel_upload(id)
+    assert a.files == ["/tmp/one.bin", "/tmp/two.bin"] && a.veils == ["/tmp/two.bin"]
+    assert a.sent_file_name("/tmp/one.bin", a.veils) == "first.bin"
+    let gone = if a.store.logs.get_view(201) is .Some(l) { !l.msgs.any { m => m.id == id } } else { true }
+    assert gone
+    let cu = a.upload_of(id) ?? Upload {}
+    assert cu.state is .Cancelled
+    let cancel_wish = a.wishes.any { w => w is .CancelUpload(k) && k == id }
+    assert cancel_wish
+    assert !a.cancel_upload(id)
+    // If Discord had it already, it is taken back, not added again.
+    a.wishes.clear()
+    a.hear(.Reply(.Sent { channel, id, message: ux_msg(9001, 201, 100, 1, UX_NOW) }))
+    assert a.store.message(201, 9001) is .None
+    let del = ux_mail(a)
+    assert del.len() == 1 && del[0].verb is .Delete && del[0].path == "/channels/201/messages/9001"
+}
+
+// ---- favourites ----
+
+priv fn ux_varint(mut out: Vec<u8>, n: u64) {
+    let v = n
+    while v >= 128 { out.push((v & 127).to_u8() | 128); v = v >> 7 }
+    out.push(v.to_u8())
+}
+
+priv fn ux_field_msg(mut out: Vec<u8>, field: u64, body: [u8]) {
+    ux_varint(mut out, (field << 3) | 2)
+    ux_varint(mut out, body.len())
+    for b in body { out.push(b) }
+}
+
+priv fn ux_field_num(mut out: Vec<u8>, field: u64, n: u64) {
+    ux_varint(mut out, field << 3)
+    ux_varint(mut out, n)
+}
+
+/// A FrecencyUserSettings with data version 7, one favourite emoji, one GIF, hide_tooltip,
+/// favorite_gifs and favorite_emojis, and unknown fields of every wire kind.
+priv fn ux_proto2(version: u64) -> Vec<u8> {
+    let b: Vec<u8> = []
+    let v: Vec<u8> = []
+    ux_field_num(mut v, 1, 1)
+    ux_field_num(mut v, 2, 0)
+    ux_field_num(mut v, 3, version)
+    ux_field_msg(mut b, 1, v)
+    let gifs: Vec<u8> = []
+    ux_field_num(mut gifs, 2, 1)
+    ux_field_num(mut gifs, 9, 5)
+    let entry: Vec<u8> = []
+    ux_field_msg(mut entry, 1, std.bytes.of_str("https://tenor.com/view/a-cat-1"))
+    let g: Vec<u8> = []
+    ux_field_num(mut g, 1, 2)
+    ux_field_msg(mut g, 2, std.bytes.of_str("https://media.tenor.com/cat.mp4"))
+    ux_field_num(mut g, 3, 200)
+    ux_field_num(mut g, 4, 150)
+    ux_field_num(mut g, 5, 1)
+    ux_field_msg(mut entry, 2, g)
+    ux_field_msg(mut gifs, 1, entry)
+    ux_field_msg(mut b, 2, gifs)
+    let em: Vec<u8> = []
+    ux_field_msg(mut em, 1, std.bytes.of_str("wave"))
+    ux_field_msg(mut b, 5, em)
+    ux_field_msg(mut b, 12, std.bytes.of_str("keep-me"))
+    ux_field_num(mut b, 15, 99)
+    b.push(((13u64 << 3) | 5).to_u8())
+    for x in [1u8, 2, 3, 4] { b.push(x) }
+    b.push(((14u64 << 3) | 1).to_u8())
+    for x in [5u8, 6, 7, 8, 9, 10, 11, 12] { b.push(x) }
+    b
+}
+
+priv fn ux_proto1(version: u64, tag: str) -> Vec<u8> {
+    let b: Vec<u8> = []
+    let v: Vec<u8> = []
+    ux_field_num(mut v, 1, 1)
+    ux_field_num(mut v, 3, version)
+    ux_field_msg(mut b, 1, v)
+    let gf: Vec<u8> = []
+    let f0: Vec<u8> = []
+    let ids: Vec<u8> = []
+    for i in 0..8 { ids.push(((100u64 >> (i * 8)) & 255).to_u8()) }
+    ux_field_msg(mut f0, 1, ids)
+    ux_field_msg(mut f0, 7, std.bytes.of_str("folder-unknown"))
+    ux_field_msg(mut gf, 1, f0)
+    let positions: Vec<u8> = []
+    for g in [100u64, 200] { for i in 0..8 { positions.push(((g >> (i * 8)) & 255).to_u8()) } }
+    ux_field_msg(mut gf, 2, positions)
+    ux_field_msg(mut gf, 9, std.bytes.of_str("inside-unknown"))
+    ux_field_msg(mut b, 14, gf)
+    ux_field_msg(mut b, 20, std.bytes.of_str(tag))
+    b
+}
+
+test "favourites change only their own fields, keep unknown fields and read back" {
+    let raw = ux_proto2(7)
+    let text = proto_encode(raw)
+    let favs = read_favorites_text(text)
+    assert favs.emojis == ["wave"] && favs.gifs.len() == 1
+    assert favs.gifs[0].url == "https://tenor.com/view/a-cat-1" && favs.gifs[0].src == "https://media.tenor.com/cat.mp4"
+    assert (favs.gifs[0].format, favs.gifs[0].w, favs.gifs[0].h, favs.gifs[0].order) == (2, 200, 150, 1)
+    let .Some(epair) = patch_emoji_text(text, ["wave", "skull"]) else { assert false; return }
+    let emoji_text = epair.0
+    assert epair.1 == 7
+    let eb = proto_decode(emoji_text) ?? []
+    assert read_favorites_text(emoji_text).emojis == ["wave", "skull"]
+    assert read_favorites_text(emoji_text).gifs == favs.gifs
+    // The GIF field and every unknown field are the same bytes as before.
+    let old_gifs = proto_field(raw, 2) ?? []
+    let gif_field: Vec<u8> = []
+    ux_field_msg(mut gif_field, 2, old_gifs)
+    let unknown12: Vec<u8> = []
+    ux_field_msg(mut unknown12, 12, std.bytes.of_str("keep-me"))
+    let unknown15: Vec<u8> = [120, 99]
+    let fixed32: Vec<u8> = [((13u64 << 3) | 5).to_u8(), 1, 2, 3, 4]
+    let fixed64: Vec<u8> = [((14u64 << 3) | 1).to_u8(), 5, 6, 7, 8, 9, 10, 11, 12]
+    assert ux_has(eb, gif_field) && ux_has(eb, unknown12) && ux_has(eb, unknown15) && ux_has(eb, fixed32) && ux_has(eb, fixed64)
+    // Now the emoji field and the unknowns stay while the GIFs change; hide_tooltip and field 9 in them stay.
+    let old_em = proto_field(eb, 5) ?? []
+    let em_field: Vec<u8> = []
+    ux_field_msg(mut em_field, 5, old_em)
+    let next: Vec<FavGif> = [FavGif { url: "https://tenor.com/view/b-2", src: "https://media.tenor.com/b.gif", format: 1, w: 10, h: 20, order: 2 }]
+    let .Some(gpair) = patch_gifs_text(emoji_text, next) else { assert false; return }
+    assert gpair.1 == 7
+    let gb = proto_decode(gpair.0) ?? []
+    assert read_favorites_text(gpair.0).gifs == next && read_favorites_text(gpair.0).emojis == ["wave", "skull"]
+    assert ux_has(gb, em_field) && ux_has(gb, unknown12) && ux_has(gb, unknown15)
+    let new_gifs = proto_field(gb, 2) ?? []
+    assert ux_has(new_gifs, [16, 1]) && ux_has(new_gifs, [72, 5])
+    // Nothing changes what is not a field of its own.
+    assert patch_emoji_text("not base64!", ["x"]) is .None && patch_gifs_text("not base64!", next) is .None
+}
+
+test "favourites are saved with their version and read anew once when Discord changed meanwhile" {
+    let a = ux_app()
+    a.store.proto2 = proto_encode(ux_proto2(7))
+    a.store.favorites = read_favorites_text(a.store.proto2)
+    a.fav_set_emoji("skull", true)
+    let j = ux_mail(a)
+    assert j.len() == 1 && j[0].verb is .Patch && j[0].path == "/users/@me/settings-proto/2"
+    let body = j[0].body
+    assert body.contains("\"required_data_version\":7")
+    let doc = std.json.Doc.parse(body) catch { _ => { assert false; return } }
+    let sent = jstr(doc.root(), "settings")
+    let sb = proto_decode(sent) ?? []
+    assert read_favorites_text(sent).emojis == ["wave", "skull"] && ux_has(sb, (ux_field_bytes(12, std.bytes.of_str("keep-me"))))
+    a.hear(.Reply(.ProtoSaved { which: 2, settings: sent.clone(), out_of_date: false }))
+    assert a.store.favorites.emojis == ["wave", "skull"] && !a.store.inbox.busy && a.proto_busy.len() == 0
+    // Changed elsewhere: the first save is refused, the proto is read anew and tried once more.
+    let raw9 = proto_encode(ux_proto2(9))
+    let .Some(fpair) = patch_emoji_text(raw9, ["wave", "skull"]) else { assert false; return }
+    let fresh = fpair.0
+    a.wishes.clear()
+    a.fav_set_gif(FavGif { url: "https://tenor.com/view/new-3", src: "https://media.tenor.com/new.gif", format: 1, w: 20, h: 30, order: 2 }, true)
+    let first = ux_mail(a)
+    assert first.len() == 1 && first[0].body.contains("\"required_data_version\":7")
+    a.wishes.clear()
+    a.hear(.Reply(.ProtoSaved { which: 2, settings: sent.clone(), out_of_date: true }))
+    let get = ux_asks(a)
+    assert get.len() == 1 && get[0].path == "/users/@me/settings-proto/2"
+    a.wishes.clear()
+    a.hear(.Reply(.Proto { which: 2, settings: fresh.clone() }))
+    let second = ux_mail(a)
+    assert second.len() == 1 && second[0].body.contains("\"required_data_version\":9")
+    let doc2 = std.json.Doc.parse(second[0].body) catch { _ => { assert false; return } }
+    let resent = jstr(doc2.root(), "settings")
+    let rb = proto_decode(resent) ?? []
+    let now = read_favorites_text(resent)
+    assert now.emojis == ["wave", "skull"] && now.gifs.any { g => g.url == "https://tenor.com/view/new-3" }
+    assert ux_has(rb, ux_field_bytes(12, std.bytes.of_str("keep-me"))) && ux_has(rb, ux_field_bytes(20, [])) == false
+    a.hear(.Reply(.ProtoSaved { which: 2, settings: resent.clone(), out_of_date: false }))
+    assert a.store.proto2 == resent && a.proto_busy.len() == 0
+    // A second refusal in a row is not tried again.
+    a.wishes.clear()
+    a.fav_set_emoji("wave", false)
+    a.hear(.Reply(.ProtoSaved { which: 2, settings: resent.clone(), out_of_date: true }))
+    a.hear(.Reply(.Proto { which: 2, settings: fresh.clone() }))
+    assert ux_mail(a).len() == 2
+    a.wishes.clear()
+    a.hear(.Reply(.ProtoSaved { which: 2, settings: fresh.clone(), out_of_date: true }))
+    assert ux_asks(a).len() == 0 && ux_mail(a).len() == 0
+    assert ux_toast(a).contains("changed elsewhere")
+}
+
+priv fn ux_field_bytes(field: u64, body: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    ux_field_msg(mut out, field, body)
+    out
+}
+
+// ---- the order of servers and folders ----
+
+test "folders change only guild_folders and keep the rest byte for byte" {
+    let raw = ux_proto1(4, "keep")
+    let text = proto_encode(raw)
+    assert proto_version(raw) == 4 && folders_of_text(text).0 == [Folder { id: 0, guilds: [100] }]
+    let folders: Vec<Folder> = [Folder { id: 0, guilds: [100] }, Folder { id: 5, name: "Work", color: 0x112233, guilds: [200, 300] }]
+    let .Some(pair) = folders_patch_text(text, folders.clone()) else { assert false; return }
+    assert pair.1 == 4
+    let b = proto_decode(pair.0) ?? []
+    assert proto_version(b) == 4 && folders_of_bytes(b) == folders
+    // Unknown top field, guild_positions, and the unknown fields inside guild_folders and the unchanged folder stay.
+    assert ux_has(b, ux_field_bytes(20, std.bytes.of_str("keep")))
+    assert ux_has(b, ux_field_bytes(9, std.bytes.of_str("inside-unknown")))
+    assert ux_has(b, ux_field_bytes(7, std.bytes.of_str("folder-unknown")))
+    let positions: Vec<u8> = []
+    for g in [100u64, 200] { for i in 0..8 { positions.push(((g >> (i * 8)) & 255).to_u8()) } }
+    let pos_field: Vec<u8> = []
+    ux_field_msg(mut pos_field, 2, positions)
+    assert ux_has(proto_field(b, 14) ?? [], pos_field)
+    // A version that makes no sense is refused, not wiped.
+    assert patch_emoji_text("not base64!", ["x"]) is .None
+}
+
+test "moving a server or folder is written with its data version and retried once when stale" {
+    let a = ux_app()
+    let all: Vec<Folder> = [Folder { id: 0, guilds: [100] }]
+    a.set_folders(all.clone())
+    let get = ux_asks(a)
+    assert get.len() == 1 && get[0].path == "/users/@me/settings-proto/1"
+    a.hear(.Reply(.Proto { which: 1, settings: proto_encode(ux_proto1(4, "keep")) }))
+    let first = ux_mail(a)
+    assert first.len() == 1 && first[0].verb is .Patch && first[0].path == "/users/@me/settings-proto/1" && first[0].body.contains("\"required_data_version\":4")
+    let newer = proto_encode(ux_proto1(6, "newer"))
+    a.wishes.clear()
+    a.hear(.Reply(.ProtoSaved { which: 1, settings: proto_encode(ux_proto1(4, "keep")), out_of_date: true }))
+    let again = ux_asks(a)
+    assert again.len() == 1 && again[0].path == "/users/@me/settings-proto/1"
+    a.wishes.clear()
+    a.hear(.Reply(.Proto { which: 1, settings: newer }))
+    let second = ux_mail(a)
+    assert second.len() == 1 && second[0].body.contains("\"required_data_version\":6")
+    let doc = std.json.Doc.parse(second[0].body) catch { _ => { assert false; return } }
+    let b = proto_decode(jstr(doc.root(), "settings")) ?? []
+    assert ux_has(b, ux_field_bytes(20, std.bytes.of_str("newer"))) && proto_version(b) == 6
+    a.hear(.Reply(.ProtoSaved { which: 1, settings: jstr(doc.root(), "settings"), out_of_date: false }))
+    assert a.folders_want is .None && a.proto_busy.len() == 0
+    // A bot keeps the order here and asks nothing.
+    let bot = ux_app()
+    bot.store.bot = true
+    bot.set_folders(all)
+    assert ux_asks(bot).len() == 0 && ux_mail(bot).len() == 0
+}
+
+// ---- moving someone into another call ----
+
+test "moving someone into another call checks the rights and asks Discord" {
+    let a = ux_app()
+    assert a.can_move_to(2, 204)
+    assert !a.can_move_to(2, 203) && !a.can_move_to(2, 213) && !a.can_move_to(2, 206) && !a.can_move_to(2, 300)
+    assert !a.can_move_to(1, 204) && !a.can_move_to(4, 204) && !a.can_move_to(2, 202)
+    a.wishes.clear()
+    assert a.move_to_call(2, 204)
+    let mail = ux_mail(a)
+    assert mail.len() == 1 && mail[0].verb is .Patch && mail[0].path == "/guilds/100/members/2" && mail[0].body == "{\"channel_id\":\"204\"}"
+    // Refused: no request, a word why.
+    let b = ux_app()
+    b.wishes.clear()
+    assert !b.move_to_call(2, 213)
+    assert ux_mail(b).len() == 0 && ux_toast(b).contains("may not move")
+    assert !b.move_to_call(2, 203) && b.move_to_call(3, 204) == false
+    let bot = ux_app()
+    bot.store.bot = true
+    assert !bot.can_move_to(2, 204) && !bot.move_to_call(2, 204) && ux_mail(bot).len() == 0
+}

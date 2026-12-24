@@ -34,6 +34,17 @@ pub enum Tag {
     Note { user: u64 }
     /// What an invitation leads to.
     Peek { code: str }
+    /// Mentions of the user over all servers, older than `before` when not 0.
+    Mentions { before: u64 }
+    /// The last messages of an unread channel that was looked at.
+    Preview { channel: u64 }
+    /// Puts one mention away.
+    DismissMention { id: u64 }
+    /// The first unread messages after a read mark.
+    UnreadAfter { channel: u64, after: u64 }
+    /// Settings proto `which`: 1 folders, 2 favourites.
+    ProtoRead { which: u8 }
+    ProtoSave { which: u8 }
 }
 
 /// How to take back what was shown before Discord agreed to it.
@@ -58,6 +69,8 @@ pub struct Job {
     pub files: Vec<str> = []
     /// Those of them that go covered.
     pub veils: Vec<str> = []
+    /// The name each file is sent under; the old name when shorter.
+    pub names: Vec<str> = []
     /// Pictures that go inside the body, where `art_mark` stands for them.
     pub arts: Vec<str> = []
     /// Why, for the server's audit log.
@@ -82,6 +95,14 @@ pub enum Reply {
     Called { said: str, again: bool }
     Note { user: u64, text: str }
     Invite { code: str, guild: u64, name: str, online: u64, total: u64, channel: u64 }
+    Mentions { before: u64, messages: Vec<Message> }
+    Preview { channel: u64, messages: Vec<Message> }
+    MentionGone { id: u64 }
+    UnreadAfter { channel: u64, after: u64, messages: Vec<Message> }
+    Proto { which: u8, settings: str }
+    ProtoSaved { which: u8, settings: str, out_of_date: bool }
+    /// Discord refused a message for slow mode: how long to wait, in seconds.
+    Slow { channel: u64, id: u64, seconds: u64 }
     Failed { tag: Tag, status: u16, why: str }
 }
 
@@ -116,16 +137,24 @@ pub fn rest_worker(site: Site, key: std.sync.Shared<std.sync.Mutex<Pass>>, jar: 
 } {
     loop {
         let j = jobs.recv() catch { _ => return }
+        // A message with files that was called off before it left is never sent.
+        if j.tag is .Send { id, .. } {
+            let stop = key.with_mutex { mut p => p.cancelled.contains(id) }
+            if stop {
+                let _ = key.with_mutex { mut p => p.cancelled.remove(id) }
+                continue
+            }
+        }
         let pass = key.with_mutex { mut p => p.clone() }
         // Left over from an account that has signed out.
         if pass.token == "" { continue }
-        let r = run_job(site, pass, jar, j, gauge)
+        let r = run_job(site, pass, jar, j, gauge, news)
         if refused(r) {
             // Discord may have given the account a new token while this one was on its way.
             let now = key.with_mutex { mut p => p.clone() }
             if now.turn == pass.turn && now.token != "" && now.token != pass.token {
                 pass = now
-                r = run_job(site, pass, jar, j, gauge)
+                r = run_job(site, pass, jar, j, gauge, news)
             }
         }
         if refused(r) {
@@ -144,8 +173,8 @@ pub fn rest_worker(site: Site, key: std.sync.Shared<std.sync.Mutex<Pass>>, jar: 
 
 priv fn refused(r: Option<Reply>) -> bool { if r is .Some(.Failed { status, .. }) { status == 401 } else { false } }
 
-priv fn run_job(site: Site, pass: Pass, jar: std.sync.Shared<std.sync.Mutex<http.CookieJar>>, j: Job, gauge: std.sync.Shared<std.sync.Mutex<Gauge>>) -> Option<Reply> needs {
-    http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random,
+priv fn run_job(site: Site, pass: Pass, jar: std.sync.Shared<std.sync.Mutex<http.CookieJar>>, j: Job, gauge: std.sync.Shared<std.sync.Mutex<Gauge>>, news: std.sync.Channel<News>) -> Option<Reply> needs {
+    http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random, desk.Native,
 } {
     let token = pass.token.clone()
     let route = route_of(j.verb, j.path)
@@ -154,7 +183,7 @@ priv fn run_job(site: Site, pass: Pass, jar: std.sync.Shared<std.sync.Mutex<http
     let why = "No connection to Discord"
     for turn in 0..5 {
         hold(gauge, route)
-        let req = request(url, pass, crumbs(jar, url, pass), j) catch { _ => return failed(j, 0, if j.files.len() + j.arts.len() > 0 { "The file could not be read" } else { "The request could not be made" }) }
+        let req = request(url, pass, crumbs(jar, url, pass), j, news) catch { _ => return failed(j, 0, if j.files.len() + j.arts.len() > 0 { "The file could not be read" } else { "The request could not be made" }) }
         let resp = http.Client.execute(req) catch { _ => {
             // Asking twice could write twice, so only reading is tried again.
             if !(j.verb is .Get) || turn >= 2 { return failed(j, 0, why) }
@@ -163,7 +192,12 @@ priv fn run_job(site: Site, pass: Pass, jar: std.sync.Shared<std.sync.Mutex<http
         } }
         note_limits(gauge, route, resp)
         if !is_bot(token) { keep_crumbs(jar, url, resp) }
-        if resp.status == 429 { continue }
+        if resp.status == 429 {
+            if j.tag is .Send { channel, id } {
+                if slow_wait(resp) is .Some(seconds) { return .Some(.Slow { channel, id, seconds }) }
+            }
+            continue
+        }
         // Discord is still sorting what is searched; it says for how long.
         if resp.status == 202 && j.tag is .Find { .. } | .Threads { .. } | .Stock { .. } && turn < 4 { std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(std.num.max(wait_in(resp.header("retry-after")), 1_500_000_000), 5_000_000_000).to_i64() }); continue }
         if resp.status >= 500 && j.verb is .Get && turn < 3 { std.sys.Clock.sleep(std.time.millis(800)); continue }
@@ -175,6 +209,21 @@ priv fn run_job(site: Site, pass: Pass, jar: std.sync.Shared<std.sync.Mutex<http
     }
     failed(j, 429, "Discord asks to slow down")
 }
+
+/// A slow mode refusal (code 20016) names how long to wait, in seconds; other 429s are rate
+/// limits and are retried as before.
+pub fn slow_wait_body(body: [u8]) -> Option<u64> {
+    let doc = std.json.Doc.parse_bytes(body) catch { _ => return .None }
+    let n = doc.root()
+    if jnum(n, "code") != 20016 { return .None }
+    if jget(n, "retry_after") is .Some(v) {
+        let secs = v.as_f64() ?? 0.0
+        if secs > 0.0 { return .Some(std.num.max(secs.ceil().to_u64(), 1)) }
+    }
+    .Some(1)
+}
+
+priv fn slow_wait(resp: http.ClientResponse) -> Option<u64> { slow_wait_body(resp.body) }
 
 priv fn failed(j: Job, status: u16, why: str) -> Option<Reply> {
     if j.tag is .Hush | .Note { .. } { .None } else { .Some(.Failed { tag: j.tag.clone(), status, why: why.clone() }) }
@@ -207,7 +256,7 @@ priv fn note_limits(gauge: std.sync.Shared<std.sync.Mutex<Gauge>>, route: str, r
     }
 }
 
-priv fn request(url: str, pass: Pass, cookie: str, j: Job) -> http.ClientRequest needs { std.sys.Fs, std.sys.Random } fails { http.InvalidHeader, std.sys.IoError, std.os.Errno } {
+priv fn request(url: str, pass: Pass, cookie: str, j: Job, news: std.sync.Channel<News>) -> http.ClientRequest needs { std.sys.Fs, std.sys.Random, desk.Native } fails { http.InvalidHeader, std.sys.IoError, std.os.Errno } {
     let r = match j.verb {
         .Get => http.ClientRequest.get(url)
         .Post => http.ClientRequest.post(url)
@@ -227,7 +276,7 @@ priv fn request(url: str, pass: Pass, cookie: str, j: Job) -> http.ClientRequest
     let text = j.body.clone()
     for i in 0..j.arts.len() { text = text.replace(art_mark(i), art_text(j.arts[i])?) }
     if j.files.len() > 0 {
-        let (kind, body) = parcel(j)?
+        let (kind, body) = parcel(j, news)?
         r = (move r).with_bytes_body(move body)
         r = (move r).with_header("Content-Type", kind)?
         r = (move r).with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 300_000, total_ms: 600_000, idle_ms: 60_000 })
@@ -245,16 +294,23 @@ pub fn file_name(path: str) -> str {
     "$name".replace("\"", "'").replace("\n", " ").replace("\r", " ")
 }
 
-/// A message and its files in one body, as forms send them.
-priv fn parcel(j: Job) -> (str, Vec<u8>) needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError, std.os.Errno } {
+/// The name a file goes under: the one chosen for it, else its own, with SPOILER_ before a covered one.
+pub fn job_file_name(j: Job, i: u64) -> str {
+    if i < j.names.len() && j.names[i] != "" { j.names[i].clone() } else { sent_name(j.files[i], j.veils) }
+}
+
+/// A message and its files in one body, as forms send them. Each file's bytes, as they are put
+/// into the body, are told to the window as the upload's progress.
+priv fn parcel(j: Job, news: std.sync.Channel<News>) -> (str, Vec<u8>) needs { std.sys.Fs, std.sys.Random, desk.Native } fails { std.sys.IoError, std.os.Errno } {
     let mark = "bludcord"
     for b in std.sys.Random.bytes(12)? { mark = "$mark${(b % 10).to_u64()}" }
     let out: Vec<u8> = []
     for (name, value) in j.parts { append(mut out, "--$mark\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n") }
     if j.parts.len() == 0 { append(mut out, "--$mark\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n${j.body}\r\n") }
     for i in 0..j.files.len() {
-        append(mut out, "--$mark\r\nContent-Disposition: form-data; name=\"${if j.parts.len() > 0 { "file" } else { "files[$i]" }}\"; filename=\"${sent_name(j.files[i], j.veils)}\"\r\nContent-Type: ${if j.parts.len() > 0 { mime_of(j.files[i]) } else { "application/octet-stream" }}\r\n\r\n")
+        append(mut out, "--$mark\r\nContent-Disposition: form-data; name=\"${if j.parts.len() > 0 { "file" } else { "files[$i]" }}\"; filename=\"${job_file_name(j, i)}\"\r\nContent-Type: ${if j.parts.len() > 0 { mime_of(j.files[i]) } else { "application/octet-stream" }}\r\n\r\n")
         let data = std.sys.Fs.read(j.files[i])?
+        if j.tag is .Send { id, .. } { tell(news, .Upload { id, file: i, bytes: data.len() }) }
         out.append_copy(data)
         append(mut out, "\r\n")
     }
@@ -309,6 +365,7 @@ priv fn messages_in(n: std.json.DocNode) -> Vec<Message> {
 
 priv fn read_reply(j: Job, resp: http.ClientResponse) -> Option<Reply> {
     if j.tag is .Do(_) | .Fix { .. } | .Hush { return .None }
+    if j.tag is .DismissMention { id } { return .Some(.MentionGone { id }) }
     if j.tag is .Call(e) { return .Some(.Called { said: e.said.clone(), again: e.again }) }
     // Some say yes without a word.
     if j.tag is .Form { turn } && resp.body.len() == 0 { return .Some(.Formed { turn, what: Formed {} }) }
@@ -324,6 +381,12 @@ priv fn read_reply(j: Job, resp: http.ClientResponse) -> Option<Reply> {
             let g = jget(n, "guild")
             .Some(.Invite { code: code.clone(), guild: if g is .Some(x) { jid(x, "id") } else { 0 }, name: if g is .Some(x) { jstr(x, "name") } else { "this group" }, online: jnum(n, "approximate_presence_count"), total: jnum(n, "approximate_member_count"), channel: if jget(n, "channel") is .Some(c) { jid(c, "id") } else { 0 } })
         }
+        .Mentions { before } => .Some(.Mentions { before, messages: messages_in(n) })
+        .Preview { channel } => .Some(.Preview { channel, messages: messages_in(n) })
+        .UnreadAfter { channel, after } => .Some(.UnreadAfter { channel, after, messages: messages_in(n) })
+        .ProtoRead { which } => .Some(.Proto { which, settings: jstr(n, "settings") })
+        .ProtoSave { which } => .Some(.ProtoSaved { which, settings: jstr(n, "settings"), out_of_date: jbool(n, "out_of_date") })
+        .DismissMention { .. } => .None
         .Reactors { message, emoji } => {
             let people: Vec<User> = []
             each(n) { u => people.push(user_of(u)) }

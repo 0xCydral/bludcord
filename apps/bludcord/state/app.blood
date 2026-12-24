@@ -43,6 +43,8 @@ pub enum Wish {
     StartWith(bool)
     /// Removes a file this program made.
     Trash(str)
+    /// A message with files that was called off before it left.
+    CancelUpload(u64)
     Quit
 }
 
@@ -265,6 +267,19 @@ pub enum Msg {
     Showing(ShowDo)
     /// Ends a voice message, to send it or not.
     Spoken { send: bool }
+    Inbox(InboxDo)
+    Back
+    Forward
+    /// Goes to the first unread message of the open channel.
+    JumpUnread
+    /// Goes to the newest message and marks the channel read.
+    JumpNewest
+    /// Marks the open channel read where it stands.
+    MarkRead
+    Upload(UploadDo)
+    Fav(FavDo)
+    /// Moves someone into another call, when the user may.
+    MovePerson { user: u64, channel: u64 }
 }
 
 @derive(Copy, Eq, Show)
@@ -619,6 +634,37 @@ pub struct App {
     pub door: DoorState = .Closed
     /// Why the last try to come in went wrong, other than by the code.
     pub door_why: str = ""
+    /// Where the open channel stood when it was opened with unread messages, and whether the
+    /// list is still above them.
+    pub left: LeftOff = LeftOff {}
+    pub left_on: bool = false
+    left_asking: bool = false
+    /// Messages that came while the list stood above the bottom, and the newest at the bottom then.
+    pub came: u64 = 0
+    away: u64 = 0
+    /// Back and forward.
+    pub trail: Trail = Trail {}
+    trail_skip: bool = false
+    /// Slow mode: until when each channel holds writing back, milliseconds since 1970.
+    pub slow_until: Map<u64, i64> = Map.new()
+    /// Files in the box: other names and descriptions, their sizes, and the uploads on their way.
+    pub file_meta: Map<str, FileMeta> = Map.new()
+    pub file_sizes: Map<str, u64> = Map.new()
+    pub uploads: Map<u64, Upload> = Map.new()
+    upload_cancelled: Vec<u64> = []
+    /// Folders to write when the settings proto 1 comes, and which change they are.
+    folders_want: Option<Vec<Folder>> = .None
+    folders_rev: u64 = 0
+    folders_sent: u64 = 0
+    /// Favourites waiting to be written into settings proto 2, which fields changed, and which
+    /// were sent on the way.
+    fav_emo_dirty: bool = false
+    fav_gif_dirty: bool = false
+    fav_emo_sent: bool = false
+    fav_gif_sent: bool = false
+    /// Settings protos asked for or on their way, and how often one was read again.
+    proto_busy: Vec<u8> = []
+    proto_tries: Map<u64, u64> = Map.new()
     pub wishes: Vec<Wish> = []
     /// The keyboard goes to the box for writing at the next turn.
     wants_box: bool = false
@@ -879,6 +925,8 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
         y += hs[i]
     }
     a.holds.insert(a.open, anchor)
+    // The newest message is in sight: all that was new has been seen, be it at once or after scrolling down.
+    if stick && a.seek == 0 && a.store.unread(a.open) { a.read_here() }
     if a.mouse_y >= 0.0 {
         a.hover = a.hover_at(a.mouse_x, a.mouse_y)
         a.on_words = a.words_at(a.mouse_x, a.mouse_y)
@@ -1127,6 +1175,7 @@ pub fn App.go(mut a: App, place: u64) {
 }
 
 pub fn App.enter(mut a: App, channel: u64) {
+    let same = channel != 0 && channel == a.open
     a.over = .None
     a.under = false
     a.close_chain()
@@ -1145,23 +1194,31 @@ pub fn App.enter(mut a: App, channel: u64) {
     a.grab = .None
     a.glide = 0.0
     a.seek = 0
-    a.laid.clear()
-    a.mark = 0
+    if !same {
+        a.laid.clear()
+        a.holds.insert(channel, Hold {})
+        a.begin_left_off(channel)
+    }
     if a.panel is .Pins | .Find { a.panel = .People; a.hits.clear(); a.hit_sheets.clear() }
     a.store.tidy(channel)
-    if channel == 0 { a.prefs.last.insert(0, 0); a.wish(.Save); a.wish(.Title("bludcord")); return }
+    if channel == 0 { a.prefs.last.insert(0, 0); a.remember(a.place, 0); a.wish(.Save); a.wish(.Title("bludcord")); return }
     let .Some(c) = a.store.channels.get_cloned(channel) else { return }
     if c.guild != a.place { a.place = c.guild; a.slides[Pane.Side.ix()] = 0.0 }
     a.prefs.place = a.place
     a.prefs.last.insert(a.place, channel)
+    a.remember(a.place, channel)
     a.wish(.Save)
     a.wish(.FocusBox)
     a.wish(.Title("${if c.guild != 0 { "#" } else { "" }}${a.store.title(channel)} — bludcord"))
     if c.kind is .Forum { a.posts.clear(); a.posts_of = channel; a.slides[Pane.Forum.ix()] = 0.0; a.load_posts(channel); return }
-    if a.store.unread(channel) { if a.store.reads.get_view(channel) is .Some(r) { a.mark = r.last } }
     let ready = if a.store.logs.get_view(channel) is .Some(l) { l.tail && l.msgs.len() > 0 } else { false }
-    a.holds.insert(channel, Hold {})
-    if !ready { a.load(channel, .Latest) } else { a.read_here() }
+    if !same { a.holds.insert(channel, Hold {}) }
+    if !ready {
+        a.load(channel, .Latest)
+    } else {
+        if a.left.waiting && a.left.channel == channel { a.settle_left_off() }
+        a.read_here()
+    }
     a.watch()
     // Discord tells of a call that is already going on in a direct chat only when it is asked.
     if c.guild == 0 && !a.store.bot { a.wish(.Say("{\"op\":13,\"d\":{\"channel_id\":\"$channel\"}}")) }
@@ -1205,6 +1262,7 @@ pub fn App.read_here(mut a: App) {
     let last = if a.store.channels.get_view(a.open) is .Some(c) { c.last } else { 0 }
     let loaded = if a.store.logs.get_view(a.open) is .Some(l) { l.tail } else { false }
     if !loaded || !a.store.mark_read(a.open) { return }
+    a.left_on = false
     a.ack(a.open, last)
 }
 

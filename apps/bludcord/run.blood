@@ -137,7 +137,9 @@ priv fn slant(mut r: ui.app.Runner<ui.app.Main, Msg>, own: bool) needs { ui.Wind
 }
 
 /// How long until the window has something new to show by itself.
-priv fn App.beat(a: App) -> i64 {
+pub fn App.beat(a: App) -> i64 {
+    // The microphone closes when the time after the talk key is over: before all else, and also beside the clock.
+    if a.talk_on && a.talk_until > 0 { return std.num.max(a.talk_until - a.now, 0) * 1_000_000 + 1_000_000 }
     // Idle by itself comes back at the first input, so it is looked at often while it lasts.
     if a.auto_idle { return 250_000_000 }
     // Beside the clock nothing is drawn and the liquid stands still.
@@ -157,8 +159,8 @@ priv fn App.beat(a: App) -> i64 {
     if a.form_due != 0 || (a.over is .Shelf && a.shelf.due != 0) { return 90_000_000 }
     if a.form.hold is .Some(_) && a.over is .Form && a.caret_blinks() { return 265_000_000 }
     if a.toasts.len() > 0 { return 500_000_000 }
-    // The tail after the talk key: wake once, when it ends.
-    if a.talk_on && a.talk_until > a.now { return (a.talk_until - a.now) * 1_000_000 + 1_000_000 }
+    // A slow mode countdown is shown once a second, only while one looks at that channel.
+    if a.slow_shown() { return 1_000_000_000 }
     // The moment the ten minutes without input are up.
     if a.signed && !a.demo && !a.store.bot && !a.status_set && a.store.status == "online" && !a.in_call_with_others() {
         let left = IDLE_AFTER - std.num.min(a.idle_now, IDLE_AFTER)
@@ -347,7 +349,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         let over = ui.FileDrops.over() != 0
         if over != a.dragging { a.dragging = over; fresh = true }
         let paths = ui.dropped_files()
-        if paths.len() > 0 { a.hear(.Dropped { paths }); fresh = true }
+        if paths.len() > 0 { a.note_sizes(paths.clone()); a.hear(.Dropped { paths }); fresh = true }
         if a.tick >= past_at {
             past_at = a.tick + PAST_EVERY
             let now = a.past_ends()
@@ -389,8 +391,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Event(x) => { if x is .Start(_) { desk.stamp("the account is at the window"); trim_at = a.tick + TRIM_AFTER }; a.hear(.Event(move x)) }
                 .Link(x) => a.hear(.Link(move x))
                 .Door(x) => a.hear(.Door(move x))
-                .Picked { paths } => a.hear(.Picked { paths })
-                .Dropped { paths } => a.hear(.Dropped { paths })
+                .Picked { paths } => { a.note_sizes(paths.clone()); a.hear(.Picked { paths }) }
+                .Dropped { paths } => { a.note_sizes(paths.clone()); a.hear(.Dropped { paths }) }
+                .Upload { id, file, bytes } => a.hear(.Upload { id, file, bytes })
                 .Av(x) => {
                     match x {
                         .Gone => { av = .None; for c in a.canvases { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } }; a.canvases.clear(); paper = [] }
@@ -471,7 +474,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     let got = ""
                     let _ = r.with_window(FAR) { mut win => got = win.clipboard_read() ?? "" }
                     let files = ui.file_list(got)
-                    if files.len() > 0 { a.hear(.Picked { paths: files }) } else if got != "" { if a.form.hold is .Some(n) && a.over is .Form { a.form.entries[n].edit.write(got.replace("\r", "")) } else { a.pasted(got) } } else if !(a.over is .Form) { let _ = k.chores.try_send(.PastePicture) }
+                    if files.len() > 0 { a.note_sizes(files.clone()); a.hear(.Picked { paths: files }) } else if got != "" { if a.form.hold is .Some(n) && a.over is .Form { a.form.entries[n].edit.write(got.replace("\r", "")) } else { a.pasted(got) } } else if !(a.over is .Form) { let _ = k.chores.try_send(.PastePicture) }
                 }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
                 .Notify { title, body } => { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }
@@ -502,6 +505,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Chime(what) => if !demo { let _ = desk.chime(what.clone()) }
                 .StartWith(on) => { a.starts = desk.set_start_with_windows(on); fresh = true }
                 .Trash(path) => std.sys.Fs.remove(path) catch { _ => {} }
+                .CancelUpload(id) => { let _ = k.key.with_mutex { mut p => p.cancelled.insert(id) } }
                 .Quit => r.request_quit()
             }
         }
@@ -571,6 +575,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     if line.split_whitespace()[1] != got { amiss = true; std.sys.Stdio.eprintln("the mouse is a $got: $line") }
                 }
                 .Say(text) => std.sys.Stdio.write_out("$text\n") catch { _ => {} }
+                .Do(line) => { if !a.script_do(part(line, 3, line.len())) { amiss = true; std.sys.Stdio.eprintln("not done: $line") } }
                 // As when the window is closed: what is kept for the next start is written below.
                 .End => break
                 .Lost(line) => { std.sys.Stdio.eprintln("not there: $line"); return 3 }
@@ -644,7 +649,7 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
 
 // ---- acting by itself, for tests and pictures ----
 
-enum Move { None, Shot(str), Shape(str), Post(Vec<(u32, u32, i32, i32)>), Say(str), End, Lost(str) }
+enum Move { None, Shot(str), Shape(str), Post(Vec<(u32, u32, i32, i32)>), Say(str), Do(str), End, Lost(str) }
 
 /// A script of what a user would do, one line each: `wait 300`, `move 10 20`, `click 10 20`,
 /// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `shape hand` (or `text`, `move`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
@@ -682,6 +687,7 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
         "window" => .None
         "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.drawn = drawn; .None }
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
+        "do" => .Do(line.clone())
         "shot" => .Shot(w[1].clone())
         "shape" => .Shape(line.clone())
         "move" => .Post([spot(3, 0, w[1], w[2])])

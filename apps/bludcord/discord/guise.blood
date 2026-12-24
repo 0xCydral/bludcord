@@ -214,6 +214,6 @@ pub fn Face.looking(f: Face) -> Vec<(str, str)> {
 /// What the request workers share: whose token, and how to look. `turn` counts the sign-ins, so
 /// that a token Discord renewed is told apart from another account's.
 @derive(Eq, Show)
-pub struct Pass { pub token: str = "", pub face: Face = Face {}, pub turn: u64 = 0 }
+pub struct Pass { pub token: str = "", pub face: Face = Face {}, pub turn: u64 = 0, pub cancelled: Set<u64> = Set.new() }
 
 pub fn is_bot(token: str) -> bool { token.starts_with("Bot ") }

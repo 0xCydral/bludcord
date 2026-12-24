@@ -1230,13 +1230,46 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             return 0;
         }
 
+        // The two thumb buttons: XBUTTON1 is Back, XBUTTON2 is Forward.
+        case WM_XBUTTONDOWN: {
+            SetCapture(hwnd);
+            uint32_t button = HIWORD(wp) == XBUTTON1 ? 3u : 4u;
+            float es = effective_scale(s);
+            double x_pt = (double)win_lparam_x(lp) / (double)es;
+            double y_pt = (double)win_lparam_y(lp) / (double)es;
+            (void)push_event_shell(s, (HostEvent){
+                .kind = EV_DOWN,
+                .mods = win_current_mods() | (button << 16),
+                .a = clamp_fp16(x_pt),
+                .b = clamp_fp16(y_pt),
+                .t_ns = mono_ns(),
+            });
+            return 1;
+        }
+
+        case WM_XBUTTONUP: {
+            if (GetCapture() == hwnd && (wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)) == 0) ReleaseCapture();
+            uint32_t button = HIWORD(wp) == XBUTTON1 ? 3u : 4u;
+            float es = effective_scale(s);
+            double x_pt = (double)win_lparam_x(lp) / (double)es;
+            double y_pt = (double)win_lparam_y(lp) / (double)es;
+            (void)push_event_shell(s, (HostEvent){
+                .kind = EV_UP,
+                .mods = win_current_mods() | (button << 16),
+                .a = clamp_fp16(x_pt),
+                .b = clamp_fp16(y_pt),
+                .t_ns = mono_ns(),
+            });
+            return 1;
+        }
+
         case WM_MOUSELEAVE:
             s->mouse_tracked = false;
             // Nothing stays lit under a pointer that is gone.
             (void)push_event_shell(s, (HostEvent){ .kind = EV_MOVE, .a = -16, .b = -16, .t_ns = mono_ns() });
             return 0;
 
-        // The button is told in the bits above the modifiers: 0 left, 1 right, 2 middle.
+        // The button is told in the bits above the modifiers: 0 left, 1 right, 2 middle, 3 back, 4 forward.
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
         case WM_MBUTTONDOWN: {
