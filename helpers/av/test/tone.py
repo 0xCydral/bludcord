@@ -4,7 +4,7 @@ Only "DELL U2417H" and "Q27GAZD" are ever opened, with waveOutOpen, at 0.01 or l
 or headphones are refused before anything is opened. With --window it shows a small window of its
 own, so that a share of that window belongs to this program. Reads lines from stdin; "stop", the
 end of stdin or --seconds end it."""
-import argparse, array, ctypes, json, math, os, sys, threading, time
+import argparse, array, ctypes, json, math, os, subprocess, sys, threading, time
 from ctypes import wintypes
 
 ALLOWED = ("DELL U2417H", "Q27GAZD")
@@ -74,6 +74,7 @@ def main():
     ap.add_argument("--amp", type=float, default=MAX_AMP)
     ap.add_argument("--window", action="store_true")
     ap.add_argument("--seconds", type=float, default=0)
+    ap.add_argument("--spawn", action="append", default=[], help="DEVICE,HZ[,SECONDS]: a child of this program")
     ap.add_argument("--list", action="store_true")
     a = ap.parse_args()
     if a.list:
@@ -130,8 +131,41 @@ def main():
         buffers.append((buf, raw, hdr))
     for buf, raw, hdr in buffers:
         winmm.waveOutWrite(hw, ctypes.byref(hdr), ctypes.sizeof(hdr))
-    print(json.dumps({"pid": os.getpid(), "hwnd": hwnd, "hz": a.hz, "device": dev["name"]}), flush=True)
+    children = []
+    def spawn_child(spec):
+        parts = spec.split(",")
+        if len(parts) < 2:
+            raise RuntimeError("--spawn wants DEVICE,HZ[,SECONDS]")
+        # The image this very process runs as: the child is of the same program, so its tree is ours.
+        image = ctypes.create_unicode_buffer(1024)
+        ctypes.WinDLL("kernel32").GetModuleFileNameW(None, image, len(image))
+        cmd = [image.value, os.path.abspath(__file__), parts[0], parts[1], "--amp", str(a.amp)]
+        if len(parts) > 2: cmd += ["--seconds", parts[2]]
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        line = p.stdout.readline()
+        if not line:
+            raise RuntimeError(f"child {spec} did not start: {p.stderr.read()[:300]}")
+        children.append((p, json.loads(line)))
+    def stop_children():
+        for p, _ in children:
+            if p.poll() is None:
+                try:
+                    p.stdin.write("stop\n"); p.stdin.flush(); p.stdin.close()
+                except OSError:
+                    pass
+        for p, _ in children:
+            try:
+                p.wait(timeout=3)
+            except Exception:
+                p.kill(); p.wait()
+            for s in (p.stdin, p.stdout, p.stderr):
+                try: s.close()
+                except OSError: pass
     try:
+        for spec in a.spawn:
+            spawn_child(spec)
+        print(json.dumps({"pid": os.getpid(), "hwnd": hwnd, "hz": a.hz, "device": dev["name"],
+                          "children": [dict(info, pid=p.pid) for p, info in children]}), flush=True)
         while not stop.is_set():
             for buf, raw, hdr in buffers:
                 if hdr.dwFlags & WHDR_DONE:
@@ -139,6 +173,7 @@ def main():
                     winmm.waveOutWrite(hw, ctypes.byref(hdr), ctypes.sizeof(hdr))
             stop.wait(0.01)
     finally:
+        stop_children()
         winmm.waveOutReset(hw)
         time.sleep(0.05)
         for buf, raw, hdr in buffers:

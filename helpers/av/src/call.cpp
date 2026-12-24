@@ -36,35 +36,102 @@ struct Server {
 class Voices : public Source {
   public:
     // What somebody shows has a loudness of its own beside that of their voice.
-    explicit Voices(bool stream) : stream_(stream) {}
+    Voices(std::string id, bool stream) : id_(std::move(id)), stream_(stream) {}
     bool mix(float* out, int frames, bool deaf) override
     {
         std::lock_guard lock(m_);
-        for (auto& [user, v] : voices_) v->mix(out, frames, deaf ? 0 : sound::volume(user, stream_));
+        if (stopped_) return true;
+        if (stream_) {
+            for (auto& [user, v] : voices_) v->mix(out, frames, deaf ? 0 : sound::volume(user, stream_));
+            return true;
+        }
+        for (auto& [user, v] : voices_) {
+            auto it = people_.find(user);
+            if (it == people_.end()) it = people_.emplace(user, Level{}).first;
+            v->mix(out, frames, deaf ? 0 : sound::volume(user, stream_), &it->second.sum);
+        }
+        window_ += frames;
+        if (window_ >= kRate / 10) report();
         return true;
     }
     void packet(const std::string& user, uint16_t seq, uint32_t time, const uint8_t* p, size_t n, int64_t now)
     {
         std::lock_guard lock(m_);
+        people_.try_emplace(user);
         auto& v = voices_[user];
         if (!v) v = std::make_unique<Voice>();
         v->packet(seq, time, p, n, now);
+    }
+    void know(const std::string& user)
+    {
+        if (stream_) return;
+        std::lock_guard lock(m_);
+        people_.try_emplace(user);
     }
     void remove(const std::string& user)
     {
         std::lock_guard lock(m_);
         voices_.erase(user);
+        people_.erase(user);
     }
     void clear()
     {
         std::lock_guard lock(m_);
         voices_.clear();
+        people_.clear();
+        window_ = 0;
+        quiet_ = true;
+    }
+    void stop()
+    {
+        std::lock_guard lock(m_);
+        stopped_ = true;
+        voices_.clear();
+        people_.clear();
     }
 
   private:
+    struct Level {
+        double sum = 0, shown = 0;  // sum of squares in this tenth of a second, and the smoothed level
+    };
+    // Ten times a second: each person's loudness before the person at the desk turns them down, fast
+    // up and slower down; once when all is quiet, and then nothing until somebody speaks again.
+    void report()
+    {
+        double div = double(window_) * 2.0;
+        window_ = 0;
+        std::map<std::string, int> values;
+        bool any = false;
+        for (auto& [user, lv] : people_) {
+            double ms = lv.sum / div;
+            lv.sum = 0;
+            double db = 10.0 * std::log10(ms + 1e-12);
+            int raw = std::clamp(int(100.0 + db * 100.0 / 60.0), 0, 100);
+            lv.shown += (raw - lv.shown) * (raw > lv.shown ? 0.6 : 0.3);
+            if (lv.shown < 0.4) lv.shown = 0;
+            int v = std::clamp(int(std::lround(lv.shown)), 0, 100);
+            values[user] = v;
+            if (v > 0) any = true;
+        }
+        if (!any && quiet_) return;
+        std::string all = "{";
+        bool first = true;
+        for (auto& [user, v] : values) {
+            if (!first) all += ",";
+            first = false;
+            all += quote(user) + ":" + std::to_string(any ? v : 0);
+        }
+        all += "}";
+        emit(Obj().s("on", "voices").s("id", id_).raw("all", all).done());
+        quiet_ = !any;
+    }
     std::mutex m_;
+    std::string id_;
     const bool stream_;
+    bool stopped_ = false, quiet_ = true;
+    int window_ = 0;
     std::map<std::string, std::unique_ptr<Voice>> voices_;
+    std::map<std::string, Level> people_;
 };
 
 // Everything needed to send, shared with the microphone's and the encoder's threads.
@@ -125,7 +192,7 @@ std::string words(int code)
 class Call : public Talker, public std::enable_shared_from_this<Call> {
   public:
     Call(std::string id, bool stream, bool own, Server s)
-      : id_(std::move(id)), stream_(stream), own_(own), server_(std::move(s)), voices_(std::make_shared<Voices>(stream))
+      : id_(std::move(id)), stream_(stream), own_(own), server_(std::move(s)), voices_(std::make_shared<Voices>(id_, stream))
     {
         out_.kept.resize(kKept);
     }
@@ -360,6 +427,7 @@ void Call::run()
     }
 
     if (!stream_) sound::remove_talker(this);
+    voices_->stop();
     sound::remove(voices_.get());
     if (share_) sharing(share_->plan().what, false);
     share_.reset();
@@ -560,6 +628,7 @@ void Call::handle(const Json& j)
         uint32_t ssrc = uint32_t(d.num("ssrc"));
         if (user.empty() || user == server_.user || users_.size() > 5000) break;
         auto& u = users_[user];
+        voices_->know(user);
         u.flags = d.integer("speaking", 0, 0, 255);
         if (ssrc && ssrc != u.audio) {
             if (u.audio) audio_of_.erase(u.audio);
@@ -573,6 +642,7 @@ void Call::handle(const Json& j)
         for (auto& u : d["user_ids"].list) {
             if (u.text().empty() || u.text() == server_.user || users_.size() > 5000) continue;
             users_[u.text()];
+            voices_->know(u.text());
             if (dave_) dave_->joined(u.text());
         }
         break;
@@ -704,6 +774,7 @@ void Call::video_state(const Json& d)
     std::string user = d.str("user_id");
     if (user.empty() || user == server_.user || users_.size() > 5000) return;
     auto& u = users_[user];
+    voices_->know(user);
     uint32_t audio = uint32_t(d.num("audio_ssrc"));
     if (audio && audio != u.audio) {
         if (u.audio) audio_of_.erase(u.audio);
@@ -892,6 +963,7 @@ void Call::rtp(uint8_t* p, size_t n, const Rtp& h)
     opus = plain.data();
     size = plain.size();
     auto& u = users_[user];
+    voices_->know(user);
     if (is_silence(opus, size)) talking(user, false);
     else {
         u.heard = now / 1000;

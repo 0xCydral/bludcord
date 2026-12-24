@@ -86,7 +86,7 @@ void Voice::decode_next()
     if (n <= 0 && playing_) pcm_.assign(size_t(length_) * 2, 0.0f);
 }
 
-void Voice::mix(float* out, int frames, float gain)
+void Voice::mix(float* out, int frames, float gain, double* energy)
 {
     std::lock_guard lock(m_);
     size_t need = size_t(frames) * 2;
@@ -116,8 +116,14 @@ void Voice::mix(float* out, int frames, float gain)
             if (pcm_.empty()) continue;
         }
         size_t n = std::min(need, pcm_.size() - at_);
+        const float* from = pcm_.data() + at_;
+        if (energy) {
+            double e = *energy;
+            for (size_t i = 0; i < n; ++i) e += double(from[i]) * from[i];
+            *energy = e;
+        }
         if (gain > 0)
-            for (size_t i = 0; i < n; ++i) out[i] += pcm_[at_ + i] * gain;
+            for (size_t i = 0; i < n; ++i) out[i] += from[i] * gain;
         out += n;
         at_ += n;
         need -= n;

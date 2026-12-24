@@ -97,7 +97,12 @@ plays from `http://` too.
   shared screen sends the sound of programs playing on the output bludcord uses or the default console
   and multimedia outputs; never bludcord itself, the programs that started it, or official Discord
   (`Discord.exe`, `DiscordPTB.exe`, `DiscordCanary.exe`). A program that plays on a heard output and on
-  a virtual cable at once is sent whole, because process loopback cannot tell its outputs apart.
+  a virtual cable at once is sent whole, because process loopback cannot tell its outputs apart. A
+  program tree that holds a program playing only on an output the person does not listen with is not
+  taken whole: the clean smaller trees of its players are taken instead, and what cannot be separated
+  is left out. On Linux only streams on the chosen output or the default sink are taken (a virtual
+  sink chosen as the output counts), official Discord's streams are left out too, and there is no
+  window source.
 - A priority speaker does not make the others softer. One camera or screen for each call at a time.
 - libdave 1.3.0 crashes on some empty fields inside encryption messages. Empty messages are kept
   from it; a member of the same call could still craft one that ends the helper.
