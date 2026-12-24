@@ -153,3 +153,21 @@ test "frames for the gateway are JSON" {
     assert subscribe_json(1, 2, 150).contains("[[0,99],[100,199]]")
     assert !identify("Bot abc", "online", 0, Face {}).contains("Bot ")
 }
+
+test "one's roles in a server outlast connecting again, and with them the channels that take one" {
+    let hall = "{\"id\":\"100\",\"name\":\"Hall\",\"owner_id\":\"9\",\"roles\":[{\"id\":\"100\",\"name\":\"@everyone\",\"permissions\":\"1024\"},{\"id\":\"101\",\"name\":\"In\",\"permissions\":\"0\"}],\"channels\":[{\"id\":\"200\",\"type\":4,\"name\":\"for those in\"},{\"id\":\"201\",\"type\":0,\"name\":\"inner\",\"parent_id\":\"200\",\"permission_overwrites\":[{\"id\":\"100\",\"type\":0,\"allow\":\"0\",\"deny\":\"1024\"},{\"id\":\"101\",\"type\":0,\"allow\":\"1024\",\"deny\":\"0\"}]}]"
+    // As accounts get it: the members come apart from their servers.
+    let text = "{\"session_id\":\"a\",\"user\":{\"id\":\"1\",\"username\":\"me\"},\"guilds\":[$hall}],\"merged_members\":[[{\"user_id\":\"1\",\"roles\":[\"101\"]}]]}"
+    let all: Vec<Line> = [.Group { id: 200, shut: false }, .Item { id: 201, deep: false }]
+    let s = Store.new()
+    let _ = s.apply(ev("READY", text, 0), 0)
+    assert s.lines(100, [], 0) == all
+    let _ = s.apply(ev("READY", text, 0), 0)
+    assert s.lines(100, [], 0) == all
+    // Back after it was down, without a word on who is in it.
+    let _ = s.apply(ev("GUILD_CREATE", "$hall}", 1), 0)
+    assert s.lines(100, [], 0) == all
+    // A role that is taken away is gone.
+    let _ = s.apply(ev("GUILD_MEMBER_UPDATE", "{\"guild_id\":\"100\",\"user\":{\"id\":\"1\",\"username\":\"me\"},\"roles\":[]}", 1), 0)
+    assert s.lines(100, [], 0) == []
+}

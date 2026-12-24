@@ -594,6 +594,9 @@ priv fn Store.arrive(mut s: Store, a: Arrival) {
     for u in a.people { s.meet(u) }
     for c in a.channels { s.put_channel(c) }
     for m in a.members { s.join(id, m) }
+    // `join` passes over whoever is known as they are, but the server that was just put here knows nothing of the user's roles.
+    let mine: Option<Vec<u64>> = if s.member(id, s.me.id) is .Some(m) { .Some(m.roles.clone()) } else { .None }
+    if mine is .Some(roles) { s.guilds.modify(id) { mut g => g.mine = roles.clone() } }
     for (user, p) in a.seen { s.seen.insert(user, p.clone()) }
     for v in a.voices { s.voices.insert(v.user, v) }
     s.epoch += 1
