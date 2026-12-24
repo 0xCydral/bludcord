@@ -35,6 +35,8 @@ pub struct Call {
     pub talking: Vec<u64> = []
     /// Who was in it when last looked.
     pub with: Vec<u64> = []
+    /// Who in the call was showing their screen when last looked, for the sound of one who starts.
+    pub live: Vec<u64> = []
 }
 
 /// Someone's screen, the user's own or one that is watched.
@@ -67,6 +69,14 @@ pub struct Ears {
     pub along: bool = true
     pub muted: bool = false
     pub deaf: bool = false
+    /// The microphone opens only while the talk key is held (Windows alone).
+    pub push: bool = false
+    /// The keys of talk, mute and deafen, as `desk.key_code` makes them; 0 for none.
+    pub push_key: u64 = 0
+    pub mute_key: u64 = 0
+    pub deaf_key: u64 = 0
+    /// How long the microphone stays open after the talk key is let go, in milliseconds.
+    pub push_tail: u64 = 200
     /// Those who are louder or quieter than they would be, in percent.
     pub loud: Map<u64, u64> = Map.new()
     /// The same for the sound of the screens they show.
@@ -192,11 +202,13 @@ pub fn App.av(mut a: App, what: str, more: str) {
 /// The devices, and how loud everyone is.
 priv fn App.av_gear(mut a: App) {
     let e = a.prefs.ears
+    let hold = holds_talking(e, std.os.target())
     let lines: Vec<str> = [
-        "{\"do\":\"input\",\"device\":${quoted(e.input)},\"gain\":${e.in_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"hold\":false}"
+        "{\"do\":\"input\",\"device\":${quoted(e.input)},\"gain\":${e.in_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"hold\":$hold}"
         "{\"do\":\"output\",\"device\":${quoted(e.output)},\"gain\":${e.out_gain}}"
         "{\"do\":\"mute\",\"on\":${e.muted || e.deaf}}"
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
+        "{\"do\":\"talk\",\"on\":${hold && a.talk_on}}"
     ]
     e.loud.for_each { user, to => lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") }
     e.shown.for_each { user, to => lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"stream\":true,\"to\":$to}") }
@@ -204,7 +216,10 @@ priv fn App.av_gear(mut a: App) {
 }
 
 /// Other devices or other loudness were chosen.
-pub fn App.gear_changed(mut a: App) { if a.helper.runs() { a.av_gear() } }
+pub fn App.gear_changed(mut a: App) {
+    if !holds_talking(a.prefs.ears, std.os.target()) { a.stop_talk() }
+    if a.helper.runs() { a.av_gear() }
+}
 
 /// Lets go of the helper when nothing needs it.
 pub fn App.av_rest(mut a: App) {
@@ -254,6 +269,7 @@ pub fn App.callers(a: App, channel: u64) -> Vec<u64> {
 /// Leaves. `tell` is false when Discord already knows.
 pub fn App.hang_up(mut a: App, tell: bool) {
     if a.call.state is .Off { return }
+    a.stop_talk()
     a.end_shares()
     a.av("hang", "\"id\":\"voice\"")
     a.av("chime", "\"what\":\"leave\"")
@@ -357,7 +373,14 @@ pub fn App.call_news(mut a: App, e: Event) {
         }
         .Voiced(v) => {
             if v.user == a.store.me.id { return }
-            if !v.live || v.channel != a.call.channel { a.drop_share(v.user, true) }
+            if v.live && a.call.state is .Up && v.channel == a.call.channel && !a.call.live.contains(v.user) {
+                a.call.live.push(v.user)
+                a.sound("live")
+            }
+            if !v.live || v.channel != a.call.channel {
+                a.call.live.retain { u => u != v.user }
+                a.drop_share(v.user, true)
+            }
             a.count_call()
         }
         _ => {}
@@ -524,6 +547,9 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             if a.helper is .Starting { a.helper = .Missing; a.fail(no_av(std.os.target(), "Sound and films")) }
             else if !(a.call.state is .Off) { a.fail("The sound program ended, and the call with it") }
             if !(a.helper is .Missing) { a.helper = .Off }
+            a.talk_on = false
+            a.talk_held = false
+            a.talk_until = 0
             a.shares.clear()
             a.looks.clear()
             // Whatever it fell over is not given to it again at once.
@@ -606,6 +632,9 @@ priv fn App.call_said(mut a: App, id: str, state: str, secure: bool, why: str, c
             a.call.since = a.now
             a.call.secure = secure
             a.call.with = a.callers(a.call.channel)
+            let live: Vec<u64> = []
+            a.store.voices.for_each { u, v => if u != a.store.me.id && v.channel == a.call.channel && v.live { live.push(u) } }
+            a.call.live = move live
             if first { a.av("chime", "\"what\":\"join\"") }
             if a.call.rings {
                 a.call.rings = false

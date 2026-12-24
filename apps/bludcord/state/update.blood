@@ -177,6 +177,13 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.rail.clear()
     a.session = ""
     a.own_status = ""
+    a.status_set = false
+    a.auto_idle = false
+    a.flashing = false
+    a.chimed = 0
+    a.talk_on = false
+    a.talk_held = false
+    a.talk_until = 0
     a.expect = 0
     a.expect_room = 0
     a.under = false
@@ -239,9 +246,21 @@ priv fn App.effect(mut a: App, move x: Effect) {
                 return
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
-            if ping { let _ = a.called.insert(message.channel) }
+            let here = message.channel == a.open && a.focused
+            let quiet = (message.flags & FLAG_SILENT) != 0
+            if ping {
+                let _ = a.called.insert(message.channel)
+                // Sent quietly, nothing is made of it.
+                if !quiet {
+                    if chime_here(a.prefs.chime, a.store.status == "dnd", hush_here(a.store, message.channel), here, a.chimed, a.now) {
+                        a.chimed = a.now
+                        a.sound("message")
+                    }
+                    if !a.focused && a.store.status != "dnd" && !hush_here(a.store, message.channel) { a.flashing = true }
+                }
+            }
             // Sent quietly, it is not told of.
-            if !loud || (message.flags & FLAG_SILENT) != 0 || !a.prefs.notify || a.store.status == "dnd" { return }
+            if !loud || quiet || !a.prefs.notify || a.store.status == "dnd" { return }
             let from = a.store.name_in(message.guild, message.author.id)
             let where = if message.guild != 0 { " · #${a.store.title(message.channel)}" } else { "" }
             let text = flat_text(a.store, message.guild, message.text)
@@ -406,6 +425,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused && !a.hidden
             if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
             if a.focused && !was { a.read_here() }
+            if a.focused { a.flashing = false }
             if was && !a.focused { a.left_at = a.now }
         }
         .Frame => {}
@@ -455,13 +475,14 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Folder { id } => { if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }; a.wish(.Save) }
         .Veil { n } => if n < a.files.len() { let f = a.files[n].clone(); if a.veils.contains(f) { a.veils.retain { x => x != f } } else { a.veils.push(f) } }
         .Field { n, text } => a.write_field(n, text)
-        .FieldOn { n } => if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on }
-        .Unfold { n } => { a.unfold(n); if a.form.open is .Some(_) { a.wish(.FocusField) } }
-        .Pick { n, value } => a.choose(n, value)
+        .FieldOn { n } => { a.form.waiting = .None; if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on } }
+        .Unfold { n } => { a.form.waiting = .None; a.unfold(n); if a.form.open is .Some(_) { a.wish(.FocusField) } }
+        .KeyWait { n } => { a.form.waiting = .Some(n); a.form.open = .None; a.form.query = ""; a.form.wrong = "" }
+        .Pick { n, value } => { a.form.waiting = .None; a.choose(n, value) }
         .PickQuery(t) => { a.form.query = t.clone(); a.form.from = 0 }
         .PickFrom(n) => a.form.from = n
         .Offer { n, k } => a.take_offer(n, k)
-        .PickFile { n } => { a.form.picking = n; a.wish(.PickFiles) }
+        .PickFile { n } => { a.form.waiting = .None; a.form.picking = n; a.wish(.PickFiles) }
         .Tall { n, ev } => a.tall_input(n, ev)
         .Submit => a.submit()
         .FormEnter => a.form_enter()
@@ -504,13 +525,14 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Card { user, x, y } => a.show_card(user, x, y)
         .Settings => { a.over = if a.over is .Settings { Over.None } else { Over.Settings }; a.slides[Pane.Settings.ix()] = 0.0 }
         .Fold => a.fold()
-        .Status(s) => { a.store.status = s.clone(); a.wish(.Say(status_json(s, a.own_status)))
+        // Whoever says they are online still goes idle when they leave, as in Discord.
+        .Status(s) => { a.status_set = s != "online"; a.auto_idle = false; a.store.status = s.clone(); a.wish(.Say(status_json(s, a.own_status)))
             // A person's own status is a setting of the account; over the gateway alone it may not count.
             if !a.store.bot { a.wish(.Ask(Job { tag: .Hush, verb: .Patch, path: "/users/@me/settings", body: "{\"status\":${quoted(s)}}" })) }
         }
         .Skin(n) => { a.prefs.skin = n; a.measure_anew(); a.wish(.Save) }
         .Flag { n } => {
-            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 2 => a.prefs.calm = !a.prefs.calm, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, 5 => a.prefs.keep = !a.prefs.keep, _ => {} }
+            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 2 => a.prefs.calm = !a.prefs.calm, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, 5 => a.prefs.keep = !a.prefs.keep, 6 => a.prefs.chime = !a.prefs.chime, 7 => a.prefs.badge = !a.prefs.badge, 8 => a.wish(.StartWith(!a.starts)), _ => {} }
             a.wish(.Save)
         }
         .Token(t) => a.token_text = t.clone()
@@ -568,6 +590,7 @@ pub fn App.hide_to_tray(mut a: App) {
 pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.clone())) } }
 
 pub fn App.close_top(mut a: App) {
+    if a.over is .Form { a.form.waiting = .None }
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }

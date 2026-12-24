@@ -78,3 +78,10 @@ begin
   if not Result then
     SuppressibleMsgBox('bludcord needs a processor with AVX2 (Intel from 2013, AMD from 2015).', mbError, MB_OK, IDOK);
 end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  { The setting "Start with Windows" is bludcord's own; nothing of it stays after it is gone. }
+  if (CurUninstallStep = usUninstall) and ('{#Name}' = 'bludcord') then
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'bludcord');
+end;

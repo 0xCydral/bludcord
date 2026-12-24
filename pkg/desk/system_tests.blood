@@ -1,0 +1,43 @@
+namespace desk
+
+test "a chosen key is its virtual key with Ctrl, Shift and Alt above it" {
+    let f24 = key_code(0x87, false, false, false)
+    assert f24 == 135 && key_vk(f24) == 0x87 && key_mods(f24) == 0 && key_valid(f24)
+    let combo = key_code(0x4d, true, true, true)
+    assert key_vk(combo) == 0x4d && key_mods(combo) == 7 && key_valid(combo)
+    assert key_code(0x4d, true, false, false) == 0x14d && key_mods(0x14d) == 1
+    assert key_code(0x4d, false, true, false) == 0x24d && key_mods(0x24d) == 2
+    assert key_code(0x4d, false, false, true) == 0x44d && key_mods(0x44d) == 4
+    assert !key_valid(0) && !key_valid(255) && !key_valid(key_code(0x4d, false, false, false) | (1 << 11))
+    assert key_mouse(key_code(4, false, false, false)) && key_mouse(key_code(5, false, false, false)) && key_mouse(key_code(6, false, false, false))
+    assert !key_mouse(key_code(3, false, false, false)) && !key_mouse(key_code(0x87, false, false, false))
+}
+
+test "keys are named in plain words where the keyboard cannot be asked" {
+    assert key_plain(0) == ""
+    assert key_plain(key_code(0x87, false, false, false)) == "F24"
+    assert key_plain(key_code(0x7b, false, false, false)) == "F12"
+    assert key_plain(key_code(0x70, true, false, false)) == "Ctrl+F1"
+    assert key_plain(key_code(5, false, true, true)) == "Shift+Alt+Mouse 4"
+    assert key_plain(key_code(6, false, false, false)) == "Mouse 5"
+    assert key_plain(key_code(4, false, false, false)) == "Mouse 3"
+}
+
+test "starting with Windows names the program in quotes and hidden" {
+    assert start_command("C:\\Program Files\\bludcord\\bludcord.exe") == "\"C:\\Program Files\\bludcord\\bludcord.exe\" --hidden"
+    assert only_windows(.Windows, "Keys") == ""
+    assert only_windows(.Linux, "Keys") == "Keys is there only on Windows so far"
+    assert only_windows(.MacOs, "Keys") == "Keys is there only on Windows so far"
+}
+
+test "without Windows the functions are here and say no" {
+    if std.os.target() is .Windows { return }
+    provide { Native } {
+        assert !keys_watch(135, 0, 0) && keys_take() == 0 && keys_asked().len() == 0
+        assert !key_capture(true) && key_capture_take() == 0
+        assert key_name(0) == "" && key_name(key_code(0x87, false, false, false)) == "F24"
+        assert !chime("message") && !task_overlay(2, "3") && !task_flash(true) && !tray_dot(true)
+        assert !start_with_windows() && !set_start_with_windows(true)
+        assert idle_ms() == 0 && !attach_window()
+    }
+}

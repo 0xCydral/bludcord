@@ -7,7 +7,7 @@ see and hear, and what bludcord shows.
 Discord is tools/fake_discord.py, its voice servers are helpers/av/test/server.py. The microphone, the speakers, the camera and
 the screen are made up: nothing of this computer's is touched. FOLDER keeps the pictures.
 """
-import json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, traceback, urllib.request, zlib
+import ctypes, json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, traceback, urllib.request, zlib
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "..", "helpers", "av", "test"))
@@ -77,8 +77,9 @@ def share(path, colour, box=None):
 class Run:
     """One run of the program with servers of its own. `told` answers what it says to the gateway."""
 
-    def __init__(self, name, play, told=None, media=None, ears=None, dave=1):
+    def __init__(self, name, play, told=None, media=None, ears=None, dave=1, extra_env=None):
         self.name, self.checks = name, []
+        self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
         self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "loudness", "share") else None
@@ -204,6 +205,7 @@ class Run:
             env.update(PATH=f"{tools}:{env['PATH']}", XDG_RUNTIME_DIR=run_dir, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent",
                        XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"))
         env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", BLUDCORD_TOKEN="test-token", BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", TZ="Asia/Kolkata")
+        env.update(self.extra_env)
         if self.window:
             env["BLUDCORD_AV_TEST_WINDOW"] = ",".join(str(w.hwnd) for w in (self.window, self.other) if w)
         out = open(os.path.join(shots, self.name + ".txt"), "w")
@@ -677,7 +679,96 @@ def media():
     """, media=av.MEDIA).go(during)
 
 
+def send_key(vk, up=False):
+    """Presses or lets go of one key for the whole desktop, by SendInput: only the key given."""
+    ULONG_PTR = ctypes.c_size_t
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort), ("dwFlags", ctypes.c_ulong),
+                    ("time", ctypes.c_ulong), ("dwExtraInfo", ULONG_PTR)]
+    class INPUT(ctypes.Structure):
+        class _I(ctypes.Union):
+            _fields_ = [("ki", KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
+        _anonymous_ = ("u",)
+        _fields_ = [("type", ctypes.c_ulong), ("u", _I)]
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(INPUT), ctypes.c_int]
+    user32.SendInput.restype = ctypes.c_uint
+    item = INPUT(type=1)
+    item.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=2 if up else 0, time=0, dwExtraInfo=0)
+    if user32.SendInput(1, ctypes.byref(item), ctypes.sizeof(INPUT)) != 1:
+        raise OSError(ctypes.get_last_error(), "SendInput")
+
+
+def push():
+    """Push to talk: F24, and only F24, is asked of the system while the call needs it; the made-up microphone opens on the key and closes after the tail."""
+    F24 = 0x87
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        a = r.ana()
+        up = until(lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns, 8)
+        r.check("goes to the voice server", up)
+        # With the key up nothing of the made-up microphone is sent.
+        g = good(lambda: av.hears(a, 440, seconds=0.5, tries=1))
+        r.check("is silent while the talk key is up", g is not True, g)
+        time.sleep(1.2)
+        mark = os.path.getsize(r.heard)
+        held = False
+        try:
+            send_key(F24)
+            held = True
+            heard = until(lambda: good(lambda: av.hears(a, 440, seconds=0.4, tries=1)) is True, 4)
+            r.check("is heard while the talk key is held", heard, good(lambda: av.hears(a, 440, seconds=0.4, tries=1)))
+            time.sleep(0.15)
+            send_key(F24, up=True)
+            held = False
+            # The tail keeps the microphone open for a moment after letting go.
+            time.sleep(0.04)
+            tail = good(lambda: av.hears(a, 440, seconds=0.10, tries=1))
+            r.check("stays open for the tail after letting go", tail is True, tail)
+            quiet = until(lambda: good(lambda: av.hears(a, 440, seconds=0.35, tries=1)) is not True, 3)
+            r.check("is silent again once the tail is over", quiet)
+        finally:
+            if held:
+                send_key(F24, up=True)
+        # No chime for the start or the end of talking: all bludcord played since the mark is Ana's 1000 tone.
+        after = r.own_sound()[mark // 8:]
+        pure, loud = tone(after, 1000)
+        r.check("no sound is played for talking or its end", len(after) > 24000 and pure > 0.93, (len(after), pure, loud))
+        # Only F24 was ever asked for, and only the talk key was watched.
+        try:
+            lines = open(r.extra_env["BLUDCORD_TEST_UI"]).read().split("\n")
+        except OSError:
+            lines = []
+        asked = sorted({int(l.split()[1]) for l in lines if l.startswith("asked ")})
+        r.check("only F24 is ever asked for", asked == [F24], asked)
+        watch = [l for l in lines if l.startswith("watch ") and l.split()[1:] != ["0", "0", "0"]]
+        r.check("only the talk key is watched, with no mute or deafen key", watch and all(l.split()[1:] == [str(F24), "0", "0"] for l in watch), watch)
+        r.check("the key is not asked for before the call", all(l.split()[1:] == ["0", "0", "0"] for l in lines[:lines.index(watch[0])] if l.startswith("watch ")) if watch else False, lines[:6])
+    log_path = os.path.join(work.name, "push-ui.txt")
+    r = Run("push", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 180
+        wait 200
+        pick Join the call
+        wait 4500
+        shot 1.png
+    """, told, ears={"push": True, "push_key": F24, "mute_key": 0, "deaf_key": 0, "push_tail": 200},
+        extra_env={"BLUDCORD_TEST_UI": log_path})
+    # The test door writes the asked keys to the log named above, outside the home that is removed.
+    r.ui_file = log_path
+    return r.go(during)
+
+
 runs = {"voice": voice, "screens": screens, "zoom": zoom, "loudness": loudness, "share": share_screen, "ring": ring, "media": media}
+if WINDOWS:
+    runs["push"] = push
 
 if __name__ == "__main__":
     av.FOLDER = work.name

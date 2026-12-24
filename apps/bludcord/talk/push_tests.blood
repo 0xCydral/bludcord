@@ -1,0 +1,143 @@
+/// Push to talk and the keys of a call.
+namespace bludcord
+
+priv fn push_app() -> App {
+    let a = App { now: 1000 }
+    a.store = ready()
+    a.signed = true
+    a.link = .Up
+    a.open = 300
+    a.prefs.ears.push = true
+    a.prefs.ears.push_key = 135
+    a.prefs.ears.push_tail = 200
+    a.helper = .Up
+    a.call = Call { state: .Up, channel: 300 }
+    a
+}
+
+priv fn push_lines(a: App, what: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Av(x) { if x.contains("\"do\":\"$what\"") { out.push(x.clone()) } } }
+    out
+}
+
+test "the talk key holds the microphone open, and the tail keeps it open after letting go" {
+    assert push_step(false, true, false, 0, 1000, 200) == (false, 0)
+    assert push_step(true, true, false, 0, 1000, 200) == (true, 0)
+    let (on, until) = push_step(true, false, true, 0, 1000, 200)
+    assert on && until == 1200
+    assert push_step(true, false, false, until, 1199, 200) == (true, 1200)
+    assert push_step(true, false, false, until, 1200, 200) == (false, 0)
+    assert push_step(true, false, true, 0, 1000, 0) == (false, 0)
+    let (_, u) = push_step(true, false, true, 0, 1000, 5000)
+    assert u == 2000
+    assert tail_of(5000) == 1000 && tail_of(200) == 200 && tail_of(0) == 0
+}
+
+test "only the keys a call needs are watched, and only on Windows" {
+    let e = Ears { push: true, push_key: 135, mute_key: 77, deaf_key: 78 }
+    assert watched_keys(e, true, .Windows) == (135, 77, 78)
+    assert watched_keys(Ears { push: false, push_key: 135, mute_key: 77, deaf_key: 78 }, true, .Windows) == (0, 77, 78)
+    assert watched_keys(e, false, .Windows) == (0, 0, 0)
+    assert watched_keys(e, true, .Linux) == (0, 0, 0) && watched_keys(e, true, .MacOs) == (0, 0, 0)
+    assert holds_talking(e, .Windows) && !holds_talking(e, .Linux) && !holds_talking(e, .MacOs)
+    assert !holds_talking(Ears { push: true, push_key: 0 }, .Windows)
+    assert !holds_talking(Ears { push: false, push_key: 135 }, .Windows)
+    assert desk.only_windows(.Linux, "Push to talk") == "Push to talk is there only on Windows so far"
+    assert desk.only_windows(.Windows, "Push to talk") == ""
+}
+
+test "the helper is told to talk while the key is down and to stop after the tail" {
+    let a = push_app()
+    // Down: talking at once, nothing of a tail yet.
+    a.hands_on(1, .Windows)
+    assert a.talk_held && a.talk_on && a.talk_until == 0
+    let l = push_lines(a, "talk")
+    assert l.len() == 1 && l[0].contains("\"on\":true")
+    // Let go: still talking for 200 ms, no second word to the helper.
+    a.now = 1010
+    a.wishes.clear()
+    a.hands_on(0, .Windows)
+    assert !a.talk_held && a.talk_on && a.talk_until == 1210
+    assert push_lines(a, "talk").len() == 0
+    // Still in the tail at 1209, done at 1210.
+    a.now = 1209
+    a.hands_on(0, .Windows)
+    assert a.talk_on && a.talk_until == 1210
+    a.now = 1210
+    a.hands_on(0, .Windows)
+    assert !a.talk_on && a.talk_until == 0
+    let off = push_lines(a, "talk")
+    assert off.len() == 1 && off[0].contains("\"on\":false")
+}
+
+test "with push to talk off, or outside Windows, the key does nothing" {
+    let a = push_app()
+    a.prefs.ears.push = false
+    a.hands_on(1, .Windows)
+    assert !a.talk_on && !a.talk_held
+    let b = push_app()
+    b.hands_on(1, .Linux)
+    assert !b.talk_on && !b.talk_held
+    // A call that ended lets go of the microphone, even while the key is held.
+    let c = push_app()
+    c.hands_on(1, .Windows)
+    c.wishes.clear()
+    c.hang_up(true)
+    assert !c.talk_on && !c.talk_held && c.talk_until == 0
+    let l = push_lines(c, "talk")
+    assert l.len() == 1 && l[0].contains("\"on\":false")
+    // A locked workstation ends talking at once, with no tail after it.
+    let d = push_app()
+    d.hands_on(1, .Windows)
+    d.wishes.clear()
+    d.hands_on(8, .Windows)
+    assert !d.talk_on && d.talk_until == 0
+    let off = push_lines(d, "talk")
+    assert off.len() == 1 && off[0].contains("\"on\":false")
+    // Still in a tail when the lock comes: ended all the same.
+    let e = push_app()
+    e.hands_on(1, .Windows)
+    e.now = 1010
+    e.hands_on(0, .Windows)
+    assert e.talk_on && e.talk_until == 1210
+    e.hands_on(8, .Windows)
+    assert !e.talk_on && e.talk_until == 0
+}
+
+test "the mute and deafen keys do what their buttons do" {
+    let a = push_app()
+    a.call.state = .Asking
+    a.call.channel = 0
+    a.store.voices.insert(1, Voice { user: 1, channel: 0 })
+    a.hands_on(2, .Windows)
+    assert a.prefs.ears.muted && !a.prefs.ears.deaf
+    a.wishes.clear()
+    a.hands_on(4, .Windows)
+    assert a.prefs.ears.deaf && a.prefs.ears.muted
+    // The helper hears all of it when it runs: mute, deafen and their chimes.
+    let b = push_app()
+    b.hands_on(2, .Windows)
+    assert b.prefs.ears.muted
+    let m = push_lines(b, "mute")
+    assert m.len() == 1 && m[0].contains("\"on\":true")
+    let ch = push_lines(b, "chime")
+    assert ch.len() == 1 && ch[0].contains("\"what\":\"mute\"")
+}
+
+test "the sound form has the keys only on Windows, and keeps them when saved" {
+    let a = push_app()
+    a.prefs.ears.mute_key = 77
+    a.prefs.ears.deaf_key = 78
+    a.prefs.ears.push_tail = 300
+    a.open_form(.Sound)
+    let f = a.form
+    let keys: Vec<str> = [e.key.clone() for e in f.entries if e.kind is .Key]
+    if std.os.target() is .Windows {
+        assert keys == ["push_key", "mute_key", "deaf_key"] && f.has("speak") && f.has("push_tail")
+        assert f.pick("speak") == "push" && f.pick("push_tail") == "300" && f.text("mute_key") == "77"
+    } else {
+        // The settings that belong to Windows do not appear.
+        assert keys.len() == 0 && !f.has("speak") && !f.has("push_tail")
+    }
+}

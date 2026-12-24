@@ -33,7 +33,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `record` | `path` | Records the microphone into an Ogg Opus file. `path` must be under `$XDG_RUNTIME_DIR`, `/tmp` or `~/.cache/bludcord` on Linux, or under the system's temporary folder (`%TEMP%`, `%TMP%` or `%SystemRoot%\Temp`) on Windows: the helper can write nowhere else. |
 | `recorded` | `keep` | Ends that. |
 | `sound` | `url`, `gain` | Plays a short sound once (soundboard). |
-| `chime` | `what` (`join`, `leave`, `mute`, `unmute`, `ring`, `off`) | Made up on the spot, no files. `ring` goes on until `off`. |
+| `chime` | `what` (`join`, `leave`, `mute`, `unmute`, `ring`, `off`, `message`, `live`) | Made up on the spot, no files. `ring` goes on until `off`. `message` is for something meant for the user, `live` for somebody showing their screen in the call. |
 | `seen` | `key` | The last picture of `key` has been taken; the next may be told. |
 
 ## Events

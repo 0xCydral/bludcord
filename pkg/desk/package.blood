@@ -25,7 +25,7 @@ Package {
         windows: Link {
             c_sources: ["common.c", "win.c"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-DCOBJMACROS", "-D_CRT_SECURE_NO_WARNINGS"]
-            libs: ["advapi32", "d2d1", "dwrite", "ole32", "shell32", "user32", "uuid", "windowscodecs"]
+            libs: ["advapi32", "d2d1", "dwrite", "gdi32", "ole32", "shell32", "user32", "uuid", "windowscodecs"]
         }
     }
 }

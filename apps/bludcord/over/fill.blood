@@ -39,7 +39,7 @@ pub enum Duty {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head }
+pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key }
 
 /// Where the choices of an entry come from.
 @derive(Copy, Eq, Show)
@@ -70,6 +70,8 @@ pub struct Entry {
     pub framed: bool = false
     pub edit: Edit = Edit {}
     pub lines: Vec<Row> = []
+    /// The name of the key a key field holds, as the keyboard has it.
+    pub key_name: str = ""
 }
 
 pub struct Form {
@@ -99,6 +101,8 @@ pub struct Form {
     pub picking: u64 = 0
     /// More that can be done from here, as small buttons at the bottom.
     pub also: Vec<Item> = []
+    /// The key field that waits for a key or mouse button to be pressed in the window.
+    pub waiting: Option<u64> = .None
 }
 
 pub fn Form.text(f: Form, key: str) -> str {
@@ -201,6 +205,7 @@ priv fn tall(key: str, label: str, text: str, long: u64) -> Entry { Entry { key:
 priv fn flag(key: str, label: str, hint: str, on: bool) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Flag, hint: hint.clone(), on } }
 priv fn pick(key: str, label: str, picks: Vec<(str, str)>, now: str) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Pick, picks: [Choice { label: p.0.clone(), value: p.1.clone() } for p in picks], chosen: [now.clone()] } }
 priv fn art(key: str, label: str, hint: str, needed: bool) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .File, hint: hint.clone(), needed } }
+priv fn bound(key: str, label: str, hint: str, id: u64) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Key, hint: hint.clone(), text: if id == 0 { "" } else { "$id" } } }
 priv fn heading(label: str) -> Entry { Entry { label: label.clone(), kind: .Head } }
 
 const SLOW: [(str, str); 13] = [("Off", "0"), ("5 seconds", "5"), ("10 seconds", "10"), ("15 seconds", "15"), ("30 seconds", "30"), ("1 minute", "60"), ("2 minutes", "120"), ("5 minutes", "300"), ("10 minutes", "600"), ("15 minutes", "900"), ("30 minutes", "1800"), ("1 hour", "3600"), ("6 hours", "21600")]
@@ -249,6 +254,7 @@ pub fn App.open_form(mut a: App, duty: Duty) {
     a.form_turn += 1
     f.turn = a.form_turn
     f.duty = duty.clone()
+    f.waiting = .None
     if f.said == "" { f.said = "Saved" }
     a.form = move f
     a.over = .Form
@@ -299,6 +305,18 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
                 flag("clean", "Take the noise out", "Fans, keys and the street", e.clean)
                 flag("echo", "Take the echo out", "What your speakers play is kept from going back", e.echo)
             ] }
+            // Keys that work while a game has the focus are there on Windows alone.
+            if std.os.target() is .Windows {
+                let tail = tail_of(e.push_tail)
+                let stays: Vec<(str, str)> = [("${t} ms", "$t") for t in [0u64, 50, 100, 200, 300, 500, 750, 1000]]
+                if !stays.contains(("${tail} ms", "$tail")) { stays.push(("${tail} ms", "$tail")) }
+                f.entries.push(heading("In a call"))
+                f.entries.push(pick("speak", "How the microphone opens", [("By voice", "voice"), ("Push to talk", "push")], if e.push { "push" } else { "voice" }))
+                f.entries.push(bound("push_key", "Key to talk", "Press a key or mouse button", e.push_key))
+                f.entries.push(pick("push_tail", "Stay open after you let go", stays, "$tail"))
+                f.entries.push(bound("mute_key", "Key to mute", "Press a key or mouse button", e.mute_key))
+                f.entries.push(bound("deaf_key", "Key to deafen", "Press a key or mouse button", e.deaf_key))
+            }
             f
         }
         .NewServer => Form { title: "A server of your own", yes: "Create", said: "Your server is there", entries: [line("name", "Name", "${a.store.me.shown()}'s server", "", true, 100), art("icon", "Picture", "None yet", false)] }
@@ -519,6 +537,7 @@ priv fn App.wrong_in(a: App) -> str {
 /// Sends the form off.
 pub fn App.submit(mut a: App) {
     if a.form.busy { return }
+    a.form.waiting = .None
     let wrong = a.wrong_in()
     if wrong == "" { wrong = a.carry_out() }
     a.form.wrong = wrong.clone()
@@ -583,7 +602,10 @@ priv fn App.carry_out(mut a: App) -> str {
         .Note { user } => { a.notes.insert(user, f.text("note")); b.str("note", f.text("note")); a.form_job(.Put, "/users/@me/notes/$user", b.done()) }
         .Sound => {
             let e = a.prefs.ears
-            a.prefs.ears = Ears { input: f.pick("input"), output: f.pick("output"), camera: f.pick("camera"), in_gain: std.num.parse_u64(f.pick("in_gain")) ?? 100, out_gain: std.num.parse_u64(f.pick("out_gain")) ?? 100, gate: std.num.parse_u64(f.pick("gate")) ?? 0, clean: f.on("clean"), echo: f.on("echo"), muted: e.muted, deaf: e.deaf, loud: e.loud.clone() }
+            let keys_on = f.has("speak")
+            // Without a key the microphone would open by voice, which is not what was asked for.
+            if keys_on && f.pick("speak") == "push" && f.text("push_key") == "" { a.form.wrong = "Choose the key to talk with"; return }
+            a.prefs.ears = Ears { input: f.pick("input"), output: f.pick("output"), camera: f.pick("camera"), in_gain: std.num.parse_u64(f.pick("in_gain")) ?? 100, out_gain: std.num.parse_u64(f.pick("out_gain")) ?? 100, gate: std.num.parse_u64(f.pick("gate")) ?? 0, clean: f.on("clean"), echo: f.on("echo"), muted: e.muted, deaf: e.deaf, push: keys_on && f.pick("speak") == "push", push_key: if keys_on { num_in(f.text("push_key")) } else { 0 }, mute_key: if keys_on { num_in(f.text("mute_key")) } else { 0 }, deaf_key: if keys_on { num_in(f.text("deaf_key")) } else { 0 }, push_tail: if keys_on { tail_of(num_in(f.pick("push_tail"))) } else { e.push_tail }, loud: e.loud.clone(), shown: e.shown.clone() }
             a.over = .None
             a.wish(.Save)
             a.gear_changed()
