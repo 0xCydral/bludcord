@@ -275,24 +275,20 @@ priv fn App.effect(mut a: App, move x: Effect) {
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
             let here = message.channel == a.open && a.focused
-            let quiet = (message.flags & FLAG_SILENT) != 0
             if ping {
                 let _ = a.called.insert(message.channel)
-                // Sent quietly, nothing is made of it.
-                if !quiet {
-                    if chime_here(a.prefs.chime, a.store.status == "dnd", hush_here(a.store, message.channel), here, a.chimed, a.now) {
+                // Sent quietly, or in what is muted, nothing is made of it.
+                if loud {
+                    if chime_here(a.prefs.chime, a.store.status == "dnd", false, here, a.chimed, a.now) {
                         a.chimed = a.now
                         a.sound("message")
                     }
-                    if !a.focused && a.store.status != "dnd" && !hush_here(a.store, message.channel) { a.flashing = true }
+                    if !a.focused && a.store.status != "dnd" { a.flashing = true }
                 }
             }
-            // Sent quietly, it is not told of.
-            if !loud || quiet || !a.prefs.notify || a.store.status == "dnd" { return }
-            let from = a.store.name_in(message.guild, message.author.id)
-            let where = if message.guild != 0 { " · #${a.store.title(message.channel)}" } else { "" }
-            let text = flat_text(a.store, message.guild, message.text)
-            let (title, body) = a.told_plainly("$from$where", if text == "" { "sent a picture or a file" } else { text })
+            // Over a window in front nothing is put: the count and the inbox say it there.
+            if !loud || a.focused || !a.prefs.notify || a.store.status == "dnd" { return }
+            let (title, body) = a.told_plainly(a.store.told_by(message), told_words(a.store, message))
             a.wish(.Notify { title, body })
         }
         .ChannelLost { id } => { a.trim_trail(); if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }

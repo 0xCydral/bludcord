@@ -428,11 +428,10 @@ priv fn reply_line(s: Store, g: Scene, mut c: Widths, m: Message, q: Quote, mut 
     out.spots.push(Spot { x: left, y, w: std.num.min(right - left, x + w + 7.0 + c.of(text, size, 0) - left), h: 21.0, act: .Jump { channel: m.channel, message: q.id }, touch: .Under })
 }
 
-priv fn system_message(s: Store, g: Scene, mut c: Widths, m: Message, move sheet: Sheet, y: f32, left: f32, right: f32) -> Sheet needs { Meter } {
-    let out = move sheet
-    let (name, ink) = writer(s, m)
+/// What happened, where nobody wrote: a sign for it, and words that follow the name.
+pub fn happened(s: Store, m: Message) -> (Icon, str) {
     let named = if m.mentions.len() > 0 { s.name_in(m.guild, m.mentions[0].id) } else { "someone" }
-    let (icon, text) = match m.kind {
+    match m.kind {
         1 => (Icon.Join, "added $named")
         2 => (Icon.Leave, if m.mentions.len() > 0 && m.mentions[0].id == m.author.id { "left" } else { "removed $named" })
         3 => (Icon.Phone, "started a call")
@@ -447,6 +446,12 @@ priv fn system_message(s: Store, g: Scene, mut c: Widths, m: Message, move sheet
         46 => (Icon.Check, "had a poll end")
         _ => (Icon.Dot, if m.text != "" { m.text.clone() } else { "did something this program does not know" })
     }
+}
+
+priv fn system_message(s: Store, g: Scene, mut c: Widths, m: Message, move sheet: Sheet, y: f32, left: f32, right: f32) -> Sheet needs { Meter } {
+    let out = move sheet
+    let (name, ink) = writer(s, m)
+    let (icon, text) = happened(s, m)
     out.pics.push(Shown { x: seat(g.cast) + seat_w(g.cast) * 0.5 - 9.0, y: y + 2.0, w: 18.0, h: 18.0, what: .Icon(icon), ink: .Dim })
     let t = Setter.new(left, right, y, g.line())
     t.text(mut c, name, Hand { size: 15.0, face: ui.FACE_SEMIBOLD, ink })

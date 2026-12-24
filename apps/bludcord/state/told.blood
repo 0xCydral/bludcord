@@ -1,0 +1,114 @@
+/// Who is told of what outside the messages themselves, and in which words. The sound, the flash of the button, the count and the
+/// cards all go by the same answer. Nothing here draws or waits.
+namespace bludcord
+
+/// In a server with more people than this Discord tells only of mentions, unless the user chose otherwise there.
+const BIG_SERVER: u64 = 2500
+
+/// Whether a message is worth telling of. `ping` is what [[Store.addressed]] says of it.
+pub fn Store.tells(s: Store, m: Message, ping: bool) -> bool {
+    if m.author.id == s.me.id || s.shuns(m.author.id) { return false }
+    // Sent quietly, or a bot's answer that only the user sees, who is looking at it.
+    if (m.flags & (FLAG_SILENT | FLAG_ONLY_ME)) != 0 { return false }
+    // A stranger's first words wait among the requests.
+    if s.channels.get_view(m.channel) is .Some(c) { if c.stranger { return false } }
+    let named = s.names_me(m)
+    // Someone came, a message was pinned: that is told only when it is about the user. Of a call the ringing tells.
+    if !m.is_talk() && (m.kind == 3 || !named) { return false }
+    // What is muted stays quiet, except for who speaks to the user by name.
+    if s.is_muted(m.channel) || s.guild_muted(m.channel) { return named }
+    // A thread one is not in is not one's own.
+    if s.channels.get_view(m.channel) is .Some(c) { if c.kind is .Thread && !c.joined { return named } }
+    match s.level(m.channel) { 0 => true, 1 => ping, _ => false }
+}
+
+/// Blocked or ignored.
+pub fn Store.shuns(s: Store, user: u64) -> bool { s.ignored.contains(user) || s.bond(user) is .Blocked }
+
+/// By name. An answer that is to be noticed names whom it answers.
+priv fn Store.names_me(s: Store, m: Message) -> bool { s.me.id != 0 && m.mentions.any { u => u.id == s.me.id } }
+
+priv fn Store.guild_muted(s: Store, channel: u64) -> bool {
+    let g = if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    if s.quiet.get_view(g) is .Some(q) { q.muted && g != 0 } else { false }
+}
+
+/// How much of a channel is worth telling of: 0 everything, 1 what addresses the user, 2 nothing.
+pub fn Store.level(s: Store, channel: u64) -> u64 {
+    let .Some(c) = s.channels.get_view(channel) else { return 1 }
+    if c.guild == 0 { return 0 }
+    if c.tell < 3 { return c.tell }
+    // The nearest that says something counts: the channel, what it is in, the server for this user, the server.
+    let over = if s.channels.get_view(c.parent) is .Some(p) { p.parent } else { 0 }
+    for id in [channel, c.parent, over, c.guild] { if id != 0 { if s.quiet.get_view(id) is .Some(q) { if q.level < 3 { return q.level } } } }
+    let .Some(g) = s.guilds.get_view(c.guild) else { return 1 }
+    if g.members > BIG_SERVER { 1 } else { std.num.min(g.level, 1) }
+}
+
+// ---- in words ----
+
+/// Who writes and where: `Ana`, `Ana · Climbing on friday`, `Ana · #general`.
+pub fn Store.told_by(s: Store, m: Message) -> str {
+    let who = if m.webhook { m.author.shown() } else { s.name_in(m.guild, m.author.id) }
+    let place = s.told_place(m.channel)
+    if place == "" { who } else { "$who · $place" }
+}
+
+/// Where that is; nothing for a private conversation of two, which the name says already.
+pub fn Store.told_place(s: Store, channel: u64) -> str {
+    let .Some(c) = s.channels.get_view(channel) else { return "" }
+    if c.kind is .Dm { return "" }
+    if c.guild == 0 { s.title(channel) } else { "#${s.title(channel)}" }
+}
+
+/// What a message says, or what it is when it has no words. Marks are read away and mentions are names.
+pub fn told_words(s: Store, m: Message) -> str {
+    if !m.is_talk() { return happened(s, m).1 }
+    let said = if lone_gif(m) { "" } else { std.text.trim(flat_text(s, m.guild, m.text)) }
+    let what = if said != "" { said } else { sent_what(s, m) }
+    if m.forwarded { "Forwarded: $what" } else { what }
+}
+
+/// The message is nothing but the address of a moving picture.
+priv fn lone_gif(m: Message) -> bool {
+    let t = std.text.trim(m.text)
+    if !is_web(t) || t.contains(" ") || t.contains("\n") { return false }
+    m.embeds.any { e => e.kind == "gifv" && e.url == t } || t.starts_with("https://tenor.com/view/") || t.starts_with("https://klipy.com/gifs/")
+}
+
+priv fn sent_what(s: Store, m: Message) -> str {
+    if lone_gif(m) { return "sent a GIF" }
+    if (m.flags & FLAG_VOICE) != 0 { return if m.files.len() > 0 && m.files[0].ms > 0 { "sent a voice message, ${short_time(m.files[0].ms)}" } else { "sent a voice message" } }
+    if m.poll is .Some(p) { return "asks: ${flat_text(s, m.guild, p.ask)}" }
+    if m.stickers.len() > 0 { return "sent the sticker ${m.stickers[0].name}" }
+    let n = m.files.len()
+    if n > 0 {
+        let f = m.files[0]
+        if n == 1 {
+            let low = std.text.ascii_lower_str(f.name)
+            if low.starts_with("spoiler_") { return "sent something covered" }
+            if low.ends_with(".gif") { return "sent a GIF" }
+            if f.is_picture() { return "sent a picture" }
+            if f.is_video() { return "sent a video" }
+            return "sent ${f.name}"
+        }
+        if m.files.all({ f => f.is_picture() }) { return "sent $n pictures" }
+        return "sent $n files"
+    }
+    // A bot's words may stand in a card or in parts.
+    for e in m.embeds { for t in [e.title.clone(), e.text.clone(), e.author.clone()] { let flat = std.text.trim(flat_text(s, m.guild, t)); if flat != "" { return flat } } }
+    let parts = parts_said(s, m.guild, m.parts)
+    if parts != "" { return parts }
+    if m.embeds.len() > 0 { "sent a picture" } else { "sent something this program does not know" }
+}
+
+priv fn parts_said(s: Store, guild: u64, all: Vec<Part>) -> str {
+    for p in all {
+        let t = match p { .Say(t) => std.text.trim(flat_text(s, guild, t)), .Aside { text, .. } => std.text.trim(flat_text(s, guild, text)), .Frame { parts, .. } => parts_said(s, guild, parts), .Shots(_) => "sent a picture", .Doc(f) => "sent ${f.name}", _ => "" }
+        if t != "" { return t }
+    }
+    ""
+}
+
+/// Minutes and seconds.
+priv fn short_time(ms: u64) -> str { let sec = (ms + 500) / 1000; "${sec / 60}:${if sec % 60 < 10 { "0" } else { "" }}${sec % 60}" }
