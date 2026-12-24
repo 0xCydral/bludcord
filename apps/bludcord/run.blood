@@ -429,8 +429,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             fresh = true
             match w {
                 .Say(text) => if demo { for e in move trial.said(text, a.store.me.id) ?? demo_said(text, a.store.me.id) { let _ = k.news.try_send(.Event(move e)) }; let _ = desk.Native.wake() } else { let _ = k.orders.try_send(.Say(text.clone())) }
-                .Ask(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now) } else { let _ = k.jobs.try_send(j.clone()) }
-                .Mail(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now) } else { let _ = k.mail.try_send(j.clone()) }
+                .Ask(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now, a.zone) } else { let _ = k.jobs.try_send(j.clone()) }
+                .Mail(j) => if demo { answer_self(k.news, trial, j, a.store.me, a.now, a.zone) } else { let _ = k.mail.try_send(j.clone()) }
                 .Want(p) => { let _ = k.asks.try_send(p.clone()) }
                 .Release(ids) => { drops += ids.len(); for id in ids { let _ = r.with_window(FAR) { mut win => win.release_image(id) } } }
                 .Drop { key } => if a.pics.remove(key) is .Some(s) { drops += s.images.len(); for id in s.images { let _ = r.with_window(FAR) { mut win => win.release_image(id) } } }
@@ -537,7 +537,7 @@ priv fn App.play_along(mut a: App, trial: Trial) {
     a.signed = true
     if trial is .Waiting { return }
     a.hear(.Link(.Up))
-    a.hear(.Event(trial.start(a.now)))
+    a.hear(.Event(trial.start(a.now, a.zone)))
     if trial is .Empty { return }
     a.hear(.Event(trial.seats()))
     if trial is .Tide { a.prefs.shut = [8_300_009]; a.go(TIDE); a.enter(ENGINE); return }
@@ -550,8 +550,8 @@ priv fn App.play_along(mut a: App, trial: Trial) {
 }
 
 /// In the demo the program is its own Discord.
-priv fn answer_self(news: std.sync.Channel<News>, trial: Trial, j: Job, me: User, now: i64) needs { desk.Native } {
-    let all = trial.answer(j, now) ?? demo_answer(j, me, now)
+priv fn answer_self(news: std.sync.Channel<News>, trial: Trial, j: Job, me: User, now: i64, zone: i64) needs { desk.Native } {
+    let all = trial.answer(j, now, zone) ?? demo_answer(j, me, now)
     for n in move all { let _ = news.try_send(move n) }
     let _ = desk.Native.wake()
 }

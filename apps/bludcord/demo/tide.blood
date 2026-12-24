@@ -25,7 +25,7 @@ priv fn tide_server(n: u64, name: str, icon: str, news: bool, last: u64) -> Arri
     Arrival { guild: Guild { id, name: name.clone(), icon: icon.clone(), owner: 1, roles: [Role { id, name: "@everyone", perms: VIEW | SEND | REACT }] }, channels: [Channel { last: if news { last } else { 0 }, ..room(id + 2_000_000, id, .Text, "general", 0, 0) }], members: [Member { user: at_shore("You") }] }
 }
 
-pub fn tide_start(now: i64) -> Event {
+pub fn tide_start(now: i64, zone: i64) -> Event {
     let everyone: u64 = VIEW | SEND | REACT | ATTACH | HISTORY | WIDE_EMOJI | WIDE_STICKERS | MANAGE_CHANNELS | CONNECT | SPEAK | STREAM
     let last = id_at(now - 60_000)
     let rooms: Vec<Channel> = []
@@ -46,14 +46,14 @@ pub fn tide_start(now: i64) -> Event {
             if what == "" { continue }
             n += 1
             let id = if what == "engine room" { ENGINE } else { n }
-            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now)[4].id } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..room(id, TIDE, kind, what, i.to_i64(), parent) })
+            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..room(id, TIDE, kind, what, i.to_i64(), parent) })
             if state > 0 { reads.push((id, Read { last: 1, pings: if state == 3 { 2 } else { 0 } })) }
             if what == "maps" { rooms.push(Channel { count: 7, ..room(8_300_090, TIDE, .Thread, "north is wrong", 0, id) }) }
         }
     }
     rooms.push(room(8_300_009, TIDE, .Category, "archive", 9, 0))
     rooms.push(room(8_300_091, TIDE, .Text, "year-one", 0, 8_300_009))
-    reads.push((ENGINE, Read { last: tide_talk(now)[2].id }))
+    reads.push((ENGINE, Read { last: tide_talk(now, zone)[2].id }))
     let all = tide_people()
     let members: Vec<Member> = []
     for u in all {
@@ -101,9 +101,9 @@ priv fn tide_said(who: str, day: i64, hour: i64, minute: i64, text: str) -> Mess
     Message { id: id_at(at) + k, channel: ENGINE, guild: TIDE, author: u[k].clone(), text: text.clone(), at }
 }
 
-/// The evening's talk, always on the day it is looked at.
-pub fn tide_talk(now: i64) -> Vec<Message> {
-    let day = now / DAY * DAY
+/// The evening's talk, always in the evening of the day it is looked at, there where it is looked at.
+pub fn tide_talk(now: i64, zone: i64) -> Vec<Message> {
+    let day = (now + zone * 1000) / DAY * DAY - zone * 1000
     let first = tide_said("Sable", day, 19, 42, "Walked the real one today, from fog to dusk. Same light as in the game, worse weather, and nobody had told me about the tide. In the middle one you can see the sandbank Juniper is about to swim to.")
     for (n, name) in [(1u64, "dawn"), (2, "noon"), (3, "blue")] { first.files.push(File { id: n, name: "$name.jpg", mime: "image/jpeg", url: "demo:tide/$name", size: 210_000, w: 1280, h: 720 }) }
     first.reacts = [React { emoji: Emoji { name: "🌊" }, count: 6, mine: true }, React { emoji: Emoji { name: "☀️" }, count: 4 }, React { emoji: Emoji { name: "☕" }, count: 2 }]
@@ -169,8 +169,9 @@ pub fn tide_picture(url: str, w: u32, h: u32) -> Option<Film> needs { desk.Nativ
 test "the evening at the shore starts, with its call and its talk" {
     let now: i64 = 1_798_056_000_000
     let s = Store.new()
-    let _ = s.apply(tide_start(now), now)
+    let _ = s.apply(tide_start(now, 0), now)
     assert s.ready && s.order.len() == 10 && s.channels.contains(ENGINE) && s.unread(ENGINE)
-    assert tide_talk(now).len() == 5 && tide_people().len() == 26 && s.pings(TIDE + 1 + 2_000_000) == 4
+    assert tide_talk(now, -18_000)[4].at == tide_talk(now, 0)[4].at + 18_000_000
+    assert tide_talk(now, 0).len() == 5 && tide_people().len() == 26 && s.pings(TIDE + 1 + 2_000_000) == 4
     for i in 0u64..100 { let v = tide_voice(i.to_f32() * 0.1); assert v >= 0.0 && v <= 1.0 }
 }

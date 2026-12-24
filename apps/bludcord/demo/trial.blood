@@ -33,8 +33,8 @@ priv fn hard_people() -> Vec<User> {
 }
 
 /// The account as it starts, made so.
-pub fn Trial.start(t: Trial, now: i64) -> Event {
-    if t is .Tide { return tide_start(now) }
+pub fn Trial.start(t: Trial, now: i64, zone: i64) -> Event {
+    if t is .Tide { return tide_start(now, zone) }
     let whole = demo_start(now)
     let .Start(s) = whole else { return whole }
     if t is .Empty {
@@ -149,9 +149,9 @@ pub fn Trial.seats(t: Trial) -> Event {
 }
 
 /// Answers in the demo's place where it would be too kind.
-pub fn Trial.answer(t: Trial, j: Job, now: i64) -> Option<Vec<News>> {
+pub fn Trial.answer(t: Trial, j: Job, now: i64, zone: i64) -> Option<Vec<News>> {
     let .Page { channel, page, asked } = j.tag else { return .None }
-    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if channel == ENGINE && page is .Latest { tide_talk(now) } else { [] } })]) }
+    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if channel == ENGINE && page is .Latest { tide_talk(now, zone) } else { [] } })]) }
     if t is .Empty { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
     if t is .Busy && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: busy_page(now) })]) }
     if t is .Hard && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: hard_page(now) })]) }
@@ -163,7 +163,7 @@ test "each trial is an account that starts" {
     for name in ["hard", "busy", "empty", "waiting", "offline", "ringing", "tide", ""] {
         let t = Trial.of(name)
         let s = Store.new()
-        let _ = s.apply(t.start(1_767_323_045_678), 1_767_323_045_678)
+        let _ = s.apply(t.start(1_767_323_045_678, 0), 1_767_323_045_678)
         assert s.ready && s.order.len() > 0
     }
     assert Trial.of("hard") == .Hard && Trial.of("no such") == .None
@@ -173,7 +173,7 @@ test "a long and a wide name do not leave their place" {
     provide { Meter.Fixed } {
         let s = Store.new()
         let now: i64 = 1_767_323_045_678
-        let _ = s.apply(Trial.Hard.start(now), now)
+        let _ = s.apply(Trial.Hard.start(now, 0), now)
         let c = Widths {}
         for m in hard_page(now) {
             for wide in [430.0f32, PAGE] {
