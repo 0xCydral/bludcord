@@ -439,7 +439,7 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
         plate(mut v, 0.0, 0.0, w, 1.0, 0.0, s.line)
         let me = a.store.me.clone()
         let under = if on(mut v, "self", 0) { mix(s.ground, s.text, 0.08) } else { s.ground }
-        tap(mut v, "self", 0, 5.0, 5.0, w - 48.0, 44.0, soft(s, 10.0), .Card { user: me.id, x: RAIL + 8.0, y: a.h - 440.0 }) { mut v =>
+        tap(mut v, "self", 0, 5.0, 5.0, w - 48.0, 44.0, soft(s, 10.0), .Card { user: me.id, x: RAIL + 8.0, y: a.h }) { mut v =>
             face(mut v, a, s, "f", 0, me, 5.0, 5.0, 34.0, AVATAR)
             status_dot(mut v, s, "dot", 0, Status.of(a.store.status), 27.0, 26.0, 15.0, under)
             let name = cut(mut v, me.shown(), 13.5, ui.FACE_SEMIBOLD, w - 104.0)

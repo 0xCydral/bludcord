@@ -1405,10 +1405,11 @@ priv fn App.front_room(a: App, g: u64) -> u64 {
     0
 }
 
+/// `y` is where the card would begin; it is drawn higher if it is too tall for that.
 pub fn App.show_card(mut a: App, user: u64, x: f32, y: f32) {
     if user == 0 { return }
     a.under = false
-    a.over = .Card { user, x: std.num.max(std.num.min(x, a.w - 312.0), 6.0), y: std.num.max(std.num.min(y, a.h - 400.0), 6.0) }
+    a.over = .Card { user, x: std.num.max(std.num.min(x, a.w - CARD_ROOM), 6.0), y }
     if !a.profiles.contains(user) { a.ask_profile(user) }
     if !a.notes.contains(user) && !a.store.bot && user != a.store.me.id { a.notes.insert(user, ""); a.wish(.Ask(Job { tag: .Note { user }, path: "/users/@me/notes/$user" })) }
 }
@@ -1513,7 +1514,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         .CopyPicture(k) => a.copy_picture(k)
         .SavePicture(k) => a.save_picture(k)
         .Web(url) => a.browse(url)
-        .Card { user } => a.show_card(user, a.w * 0.5 - 150.0, a.h * 0.2)
+        .Card { user } => if was is .Menu { x, y, .. } { a.show_card(user, x, y) } else { a.show_card(user, a.w * 0.5 - 150.0, a.h * 0.2) }
         .Go { guild: g } => a.go(g)
         .Enter { channel } => a.enter(channel)
         .Files => a.wish(.PickFiles)
