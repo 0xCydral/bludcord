@@ -803,8 +803,11 @@ if __name__ == "__main__":
     print("all well" if not failed else f"{len(failed)} wrong")
     sys.stdout.flush()
     if not failed:
-        try:
-            work.cleanup()
-        except OSError:
-            pass
+        # Windows lets go of a file only some time after the program that had it is gone.
+        for _ in range(40):
+            try:
+                work.cleanup()
+                break
+            except OSError:
+                time.sleep(0.25)
     os._exit(bool(failed))
