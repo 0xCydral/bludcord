@@ -43,6 +43,8 @@ def cut(source, name, wider):
             if glyphs[g].numberOfContours != 0:
                 glyphs[g].recalcBounds(glyphs)
     path = os.path.join(HERE, name + ".ttf")
+    # Not packed any more: Windows reads nothing else from a file.
+    font.flavor = None
     font.save(path)
     print(f"{name}.ttf: {len(left)} signs, {os.path.getsize(path)} bytes")
 
