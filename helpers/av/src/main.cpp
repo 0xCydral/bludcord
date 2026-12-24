@@ -57,6 +57,7 @@ static void command(const Json& c)
     else if (what == "devices") devices();
     else if (what == "camera") calls::share(c, false);
     else if (what == "screen") calls::share(c, true);
+    else if (what == "screens") screens_command(c);
     else if (what == "look") calls::look(c);
     else if (what == "play") players::play(c);
     else if (what == "hold") players::hold(id, on);
@@ -118,6 +119,7 @@ int main()
         }
     }
     start_alarm();
+    screens_stop();
     players::stop_all();
     calls::leave_all();
     sound::stop();

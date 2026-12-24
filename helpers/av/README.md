@@ -36,7 +36,7 @@ portal or systemd.
 |---|---|
 | `main`, `os` | reads commands, keeps time, ends when its input or its parent does; what differs in sockets, files and waiting |
 | `call`, `rtp`, `voice`, `dave` | a call: gateway, packets, one person's voice, end-to-end encryption |
-| `video`, `camera`, `screen`, `pattern` | decoding what is watched, encoding what is shown; the made-up camera is shared |
+| `video`, `camera`, `screen`, `pattern`, `screens` | decoding what is watched, encoding what is shown; the made-up camera is shared; `screens` lists what can be shared and keeps the panel's small live pictures |
 | `play`, `web`, `film` | the player; all its reading goes through libcurl; pictures handed to `bludcord` in a file on Linux and named shared memory on Windows |
 | `sound`, `pulse`, `ogg` | microphone, mixing, chimes, recordings; `pulse` is Linux, while Windows uses WASAPI in `src/win/sound.cpp` with the same `pulse` interface |
 | `sandbox` | no new privileges and (Landlock) no files but those it needs on Linux; a job object, mitigations and a fixed DLL search on Windows |
@@ -45,7 +45,8 @@ portal or systemd.
 |---|---|
 | `sound.cpp` | WASAPI, behind the same `namespace pulse` as `pulse.cpp` |
 | `camera.cpp` | Media Foundation cameras |
-| `screen.cpp` | Windows' picker and Windows.Graphics.Capture for a display or window |
+| `screen.cpp` | Windows.Graphics.Capture for the display or window the panel listed |
+| `screens.cpp` | the list of screens and windows and their small pictures; minimised windows are left out |
 | `sandbox.cpp` | the Windows sandbox |
 | `os.cpp`, `win.hpp` | UTF-8 and UTF-16, COM, sockets, waiting, files and the other shared parts |
 
@@ -72,8 +73,8 @@ On Windows:
     python helpers/av/test/check.py bludcord-av.exe build/av-test
 
 The checks that need Linux's own desktop (`sound_server`, `screen_and_its_sound`, `real_cameras`) are
-left out there. The others use made-up sound devices; screen sharing uses a window of the test's own
-(`test/window.py`, through `BLUDCORD_AV_TEST_WINDOW`), never the desktop's. As `test/README.md` says,
+left out there. The others use made-up sound devices; screen sharing and the panel's list use windows
+of the test's own (`test/window.py`, through `BLUDCORD_AV_TEST_WINDOW`), never the desktop's. As `test/README.md` says,
 they need Python 3.13, `ffmpeg` and `ffprobe` on the path, and `libdave.dll` beside `bludcord-av.exe`;
 the voice checks need ffmpeg's `flite` filter, and pass with a word about it without them.
 
@@ -86,8 +87,10 @@ plays from `http://` too.
 - Sends H264 alone, encoded by the processor, in one size. Receives H264, H265, VP8, VP9 and AV1.
 - The bitrate follows losses and the server's word, not growing delay.
 - On Linux, screens that a compositor offers only as GPU memory (dmabuf) cannot be shared.
-- On Windows, the screen test captures a window the test makes itself; nobody has used screen sharing
-  on a desktop or against Discord yet, and the helper's tests use made-up sound devices and cameras.
+- On Windows, the helper lists screens and windows itself; the tests capture only windows they make,
+  and nobody has yet shared a desktop or a window against Discord in a real call. The helper's tests use
+  made-up sound devices and cameras. A window that is minimised, a tool window or hidden from capture is
+  left out of the list; windows are named by their version resource's FileDescription when they have one.
 - A priority speaker does not make the others softer. One camera or screen for each call at a time.
 - libdave 1.3.0 crashes on some empty fields inside encryption messages. Empty messages are kept
   from it; a member of the same call could still craft one that ends the helper.
