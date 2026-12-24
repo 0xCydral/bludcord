@@ -165,7 +165,7 @@ priv fn draw_outside(a: App, s: Skin, mut v: ui.View<Msg>) {
 }
 
 /// A word on the dark plate that names a place.
-priv fn name_plate(mut v: ui.View<Msg>, a: App, s: Skin, key: str, name: str, sign: Option<Icon>, x: f32, y: f32, h: f32, side: f32) {
+pub fn name_plate(mut v: ui.View<Msg>, a: App, s: Skin, key: str, name: str, sign: Option<Icon>, x: f32, y: f32, h: f32, side: f32) {
     let extra: f32 = if sign is .Some(_) { 20.0 } else { 0.0 }
     let w = width_of(mut v, name, 13.0, FACE_NOTE) + side * 2.0 + extra
     put(mut v, key, 0, x, y, w, h, ui.Style { bg: .Some(fade(hue(0x0a0a0a), 0.93)), blocks_input: false }) { mut v =>
@@ -359,6 +359,7 @@ pub const VOICE_H: f32 = 97.0
 pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = a.side_w() - 1.0
     let top = a.h - ME_H - VOICE_H
+    let told: (str, f32) = ("", 0.0)
     put(mut v, "callcard", 0, RAIL, top, w, VOICE_H, ui.Style { bg: .Some(s.back) }) { mut v =>
         plate(mut v, 0.0, 0.0, w, 1.0, 0.0, s.line)
         let up = a.call.state is .Up
@@ -371,13 +372,13 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
             let name = cut(mut v, "${a.store.title(c)}$home", 13.0, 0, w - 122.0)
             tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: s.faint })
         }
-        if over && up { tip(mut v, s, "${if a.call.ms > 0 { "${a.call.ms} ms, " } else { "" }}${if a.call.secure { "encrypted end to end" } else { "not end to end" }}", 124.0, -30.0) }
+        if over && up { told = ("${if a.call.ms > 0 { "${a.call.ms} ms, " } else { "" }}${if a.call.secure { "encrypted end to end" } else { "not end to end" }}", 124.0) }
         let clean = a.prefs.ears.clean
         for i in 0u64..2 {
             let x = w - 72.0 + i.to_f32() * 32.0
             let near = on(mut v, "side", i)
             tap(mut v, "side", i, x, 15.0, 32.0, 32.0, soft(s, 0.0), if i == 0 { .InCall(.Clean) } else { .InCall(.Hang) }) { mut v => icon(mut v, "i", 0, if i == 0 { .Wave } else { .HangUp }, 6.0, 6.0, 20.0, if i == 1 { s.rose } else if clean || near { s.hi } else { s.faint }) }
-            if near { tip(mut v, s, if i == 1 { "Leave" } else if clean { "Noise is taken out of your voice" } else { "Your voice goes as it is" }, std.num.min(x + 16.0, w - 110.0), -30.0) }
+            if near { told = (if i == 1 { "Leave" } else if clean { "Noise is taken out of your voice" } else { "Your voice goes as it is" }, x + 16.0) }
         }
         let showing = a.share_of(a.store.me.id) is .Some(_)
         let sounds = a.call.guild != 0
@@ -393,9 +394,10 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
                 outline(mut v, 0.0, 0.0, k, 32.0, if lit { s.iris } else { s.edge() })
                 icon(mut v, "i", 0, sign, std.f32.floor(k * 0.5) - 10.0, 6.0, 20.0, if lit { s.back } else { s.hi })
             }
-            if near { tip(mut v, s, name, std.num.clamp(x + k * 0.5, 90.0, w - 100.0), 20.0) }
+            if near { told = (name.clone(), x + k * 0.5) }
         }
     }
+    if told.0 != "" { tip_over(a, s, mut v, told.0, told.1, top) }
 }
 
 test "what is watched stands large, the others in a row under it, as wide together" {

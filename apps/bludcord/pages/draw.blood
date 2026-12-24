@@ -22,14 +22,20 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
         draw_rail(a, s, mut v)
         if !a.prefs.folded { draw_side(a, s, mut v); draw_call_card(a, s, mut v); if !s.office { draw_me(a, s, mut v) } }
         draw_main(a, s, mut v)
+        draw_corner(a, s, mut v)
         draw_over(a, s, mut v)
         draw_ringing(a, s, mut v)
         if a.dragging { draw_drag(a, s, mut v) }
         draw_toasts(a, s, mut v)
     }
+    // Wherever nothing else takes them, the two buttons at the thumb go back and forward.
+    v.on_input({ move ev => match ev.kind { .Down { button, .. } => thumb(button), _ => .Pass } })
     // What lies over everything keeps keys to itself, so then they are bound there.
     if a.over is .None { draw_keys(a, mut v) }
 }
+
+/// Back and forward, on the mouse.
+pub fn thumb(b: ui.Button) -> ui.Reply<Msg> { match b { .Back => .Send(.Back), .Forward => .Send(.Forward), _ => .Pass } }
 
 /// Nearer, farther, fitted. The plus is a key of its own on some keyboards, and Shift with another on most.
 priv fn lens_keys(mut v: ui.View<Msg>) {
@@ -45,6 +51,8 @@ priv fn lens_keys(mut v: ui.View<Msg>) {
 /// Keys that work while the box for writing does not have them.
 pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     v.key(.Escape, ui.Mods {}, .Close)
+    if std.os.target() is .MacOs { v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back); v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Forward) }
+    else { v.key(.Left, ui.Mods { opt: true }, .Back); v.key(.Right, ui.Mods { opt: true }, .Forward) }
     if !a.signed { v.key(.Enter, ui.Mods {}, .TokenGo); return }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenQuick)
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Panel(.Find))
@@ -55,6 +63,8 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'm' }, ui.Mods { cmd: true, shift: true }, .InCall(.Mic))
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .InCall(.Ears))
     v.key(.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
+    v.key(.Char { ch: '/' }, ui.Mods { cmd: true }, .Page(.Keys))
+    v.key(.Char { ch: '/' }, ui.Mods { cmd: true, shift: true }, .Page(.Keys))
     v.key(.Char { ch: 'q' }, ui.Mods { cmd: true }, .Quit)
     match a.over {
         .Quick => {
@@ -68,6 +78,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
         }
         .Ask { then, .. } => v.key(.Enter, ui.Mods {}, .All([d.clone() for d in then]))
         .Form => { v.key(.Enter, ui.Mods {}, .FormEnter); v.key(.Enter, ui.Mods { cmd: true }, .Submit) }
+        .Settings => if a.form.open is .Some(_) { v.key(.Enter, ui.Mods {}, .FormEnter) }
         .Shelf => {
             v.key(.Down, ui.Mods {}, .ShelfKey { by: 1 })
             v.key(.Up, ui.Mods {}, .ShelfKey { by: -1 })
@@ -109,7 +120,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
 
 /// A list that scrolls: `x`, `y` in the open stack, its contents painted `up` points higher.
 pub fn wheel(pane: Pane, move ev: ui.InputEvent) -> ui.Reply<Msg> {
-    match ev.kind { .Wheel { dy, .. } => if pane is .Log { .Send(.Log(move ev)) } else { .Send(.Slide { pane, by: dy }) }, _ => .Pass }
+    match ev.kind { .Wheel { dy, .. } => if pane is .Log { .Send(.Log(move ev)) } else { .Send(.Slide { pane, by: dy }) }, .Down { button, .. } => thumb(button), _ => .Pass }
 }
 
 /// The inside of a list that scrolls, `room` high: what `body` lays stands where it would if nothing
@@ -289,7 +300,7 @@ pub fn server_pic(a: App, id: u64, art: str) -> Pic {
 /// too, so it is handed to the list that holds it.
 pub fn menu_reply(a: App, pane: Pane, what: Target, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
-        .Down { button, .. } => if button is .Right { .Send(.MenuAt { what, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred }) } else { .Pass }
+        .Down { button, .. } => if button is .Right { .Send(.MenuAt { what, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred }) } else { thumb(button) }
         .Wheel { .. } => wheel(pane, move ev)
         _ => .Pass
     }
@@ -429,6 +440,7 @@ priv fn voice_line(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, y: f32) {
         if k.camera { icon(mut v, "cam", 0, .Camera, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if k.deaf { icon(mut v, "deaf", 0, .DeafOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if k.muted { icon(mut v, "mute", 0, .MicOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
+        if a.prefs.ears.hushed.contains(user) { icon(mut v, "hushed", 0, .Quiet, right - 16.0, 8.0, 16.0, s.dim); right -= 24.0 }
         let name = cut(mut v, a.store.name_in(a.place, user), 14.0, FACE_NOTE, right - 36.0)
         tell_line(mut v, a, name, 36.0, 0.0, right - 32.0, 32.0, Pen { size: 14.0, face: FACE_NOTE, color: if talks || over { s.hi } else { s.dim } })
     }
@@ -508,10 +520,13 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
     put(mut v, "me", 0, RAIL, a.h - ME_H + 1.0, w, ME_H - 1.0, ui.Style { bg: .Some(s.back) }) { mut v =>
         let me = a.store.me.clone()
         let under = if on(mut v, "self", 0) { mix(s.back, s.text, 0.05) } else { s.back }
-        tap(mut v, "self", 0, 4.0, 5.0, w - 112.0, 44.0, soft(s, 0.0), .Card { user: me.id, x: RAIL + 8.0, y: a.h - 440.0 }) { mut v =>
+        // The way to the devices stands beside each where there is room; a right click opens it everywhere.
+        let ways = w > 260.0
+        let tools: f32 = if ways { 126.0 } else { 104.0 }
+        tap(mut v, "self", 0, 4.0, 5.0, w - tools - 8.0, 44.0, soft(s, 0.0), .Card { user: me.id, x: RAIL + 8.0, y: a.h - 440.0 }) { mut v =>
             if me.id == 0 { plate(mut v, 4.0, 6.0, 32.0, 32.0, 0.0, s.raise) } else { face(mut v, a, s, "f", 0, me, 4.0, 6.0, 32.0, AVATAR) }
             status_dot(mut v, s, "dot", 0, Status.of(a.store.status), 26.0, 28.0, 16.0, under)
-            let room = w - 112.0 - 48.0
+            let room = w - tools - 56.0
             let name = cut(mut v, me.shown(), 16.0, ui.FACE_SEMIBOLD, room)
             tell_line(mut v, a, name, 44.0, 2.0, room + 4.0, 22.0, Pen { size: 16.0, face: ui.FACE_SEMIBOLD, color: s.hi })
             let (line, color) = match a.link {
@@ -525,15 +540,37 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
         }
         let mute = e.muted || e.deaf
         for i in 0u64..3 {
-            let (sign, off, name, msg): (Icon, bool, str, Msg) = if i == 0 { (if mute { .MicOff } else { .Mic }, mute, if e.muted { "Speak  $CTRL Shift M" } else { "Mute  $CTRL Shift M" }, .InCall(.Mic)) }
-                else if i == 1 { (if e.deaf { .DeafOff } else { .Ear }, e.deaf, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, .InCall(.Ears)) }
-                else { (.Gear, false, "Settings  $CTRL ,", .Settings) }
-            let x = w - 104.0 + i.to_f32() * 32.0
+            let (sign, off, msg): (Icon, bool, Msg) = if i == 0 { (if mute { .MicOff } else { .Mic }, mute, .InCall(.Mic)) }
+                else if i == 1 { (if e.deaf { .DeafOff } else { .Ear }, e.deaf, .InCall(.Ears)) }
+                else { (.Gear, false, .Settings) }
+            let k: f32 = if ways && i < 2 { 28.0 } else { 32.0 }
+            let x = w - tools + i.to_f32() * if ways { 45.0 } else { 32.0 }
             let over = on(mut v, "do", i)
-            tap(mut v, "do", i, x, 11.0, 32.0, 32.0, soft(s, 0.0), move msg) { mut v => icon(mut v, "i", 0, sign, 6.0, 6.0, 20.0, if off { s.rose } else if over { s.hi } else { s.dim }) }
-            if over { tip(mut v, s, name, std.num.min(x + 16.0, w - 84.0), -30.0) }
+            let gear: Gear = if i == 0 { .Mic } else { .Ear }
+            let up = a.over is .Menu { .. } && a.gear == .Some(gear) && i < 2
+            tap_in(mut v, "do", i, x, 11.0, k, 32.0, soft(s, 0.0), move msg, { move ev => if i < 2 { menu_reply(a, .Side, .Gear(gear), move ev) } else { .Pass } }) { mut v => icon(mut v, "i", 0, sign, (k - 20.0) * 0.5, 6.0, 20.0, if off { s.rose } else if over { s.hi } else { s.dim }) }
+            if ways && i < 2 {
+                let near = on(mut v, "way", i)
+                tap(mut v, "way", i, x + 28.0, 11.0, 16.0, 32.0, soft(s, 0.0), .MenuAt { what: .Gear(gear), x: RAIL + 8.0, y: 0.0 }) { mut v => icon(mut v, "i", 0, .Up, 2.0, 10.0, 12.0, if near || up { s.hi } else { s.faint }) }
+            }
         }
     }
+    if a.gear is .Some(_) && a.over is .Menu { .. } { return }
+    let names: [str; 5] = [if e.muted { "Speak  $CTRL Shift M" } else { "Mute  $CTRL Shift M" }, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, "Settings  $CTRL ,", "Microphone", "Speakers"]
+    let step: f32 = if w > 260.0 { 45.0 } else { 32.0 }
+    let from = w - if w > 260.0 { 126.0 } else { 104.0 }
+    let home = v.id_at("me", 0).child("in")
+    for i in 0u64..5 {
+        let id = if i < 3 { home.child("do").index(i).child("in") } else { home.child("way").index(i - 3).child("in") }
+        if v.is_hovered(id) { tip_over(a, s, mut v, names[i], from + (i % 3).to_f32() * step + if i < 3 { 16.0 } else { 36.0 }, a.h - ME_H) }
+    }
+}
+
+/// A label over one of the panels at the foot of the list, `x` from their left edge.
+pub fn tip_over(a: App, s: Skin, mut v: ui.View<Msg>, name: str, x: f32, top: f32) {
+    let half = width_of(mut v, name, 13.0, ui.FACE_MEDIUM) * 0.5 + 16.0
+    tip(mut v, s, name, RAIL + std.num.max(x, half), top - 32.0)
+    let _ = a
 }
 
 // ---- the page ----

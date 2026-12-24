@@ -71,7 +71,7 @@ pub fn App.hear(mut a: App, move n: News) {
         .Dropped { paths } => {
             a.dragging = false
             if paths.len() == 0 { a.fail("Only files can be dropped here"); return }
-            if a.over is .Form {
+            if a.forming() {
                 for i in 0..a.form.entries.len() { if a.form.entries[i].kind is .File { a.write_field(i, paths[0]); return } }
                 return
             }
@@ -134,7 +134,7 @@ pub fn App.sign_in(mut a: App, token: str, keep: bool) {
 }
 
 /// Other letters are as wide as they are: nothing that was measured holds.
-priv fn App.measure_anew(mut a: App) {
+pub fn App.measure_anew(mut a: App) {
     a.widths = Widths {}
     a.laid.clear()
     a.hit_sheets.clear()
@@ -495,8 +495,9 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Guild { id } => a.go(id)
         .Open { id } => a.click_channel(id)
         .Inbox(what) => a.inbox_do(what)
-        .Back => { let _ = a.back() }
-        .Forward => { let _ = a.forward() }
+        // What lies over the page is left first.
+        .Back => if a.over is .None { let _ = a.back() } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
+        .Forward => if a.over is .None { let _ = a.forward() }
         .JumpUnread => { let _ = a.jump_left_off() }
         .JumpNewest => { let _ = a.jump_newest() }
         .MarkRead => a.mark_here_read()
@@ -532,7 +533,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Folder { id } => { if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }; a.wish(.Save) }
         .Veil { n } => a.toggle_spoiler(n)
         .Field { n, text } => a.write_field(n, text)
-        .FieldOn { n } => { a.form.waiting = .None; if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on } }
+        .FieldOn { n } => { a.form.waiting = .None; if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on; a.settle(n) } }
         .Unfold { n } => { a.form.waiting = .None; a.unfold(n); if a.form.open is .Some(_) { a.wish(.FocusField) } }
         .KeyWait { n } => { a.form.waiting = .Some(n); a.form.open = .None; a.form.query = ""; a.form.wrong = "" }
         .Pick { n, value } => { a.form.waiting = .None; a.choose(n, value) }
@@ -580,7 +581,11 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         }
         .MenuAt { what, x, y } => a.menu_for(what, x, y)
         .Card { user, x, y } => a.show_card(user, x, y)
-        .Settings => { a.over = if a.over is .Settings { Over.None } else { Over.Settings }; a.slides[Pane.Settings.ix()] = 0.0 }
+        .Settings => a.update_settings()
+        .Page(p) => a.open_page(p)
+        .Dial { what, to, held } => a.turn_dial(what, to, held)
+        .DialUp => a.let_dial()
+        .Corner(what) => a.corner_do(what)
         .Fold => a.fold()
         // Whoever says they are online still goes idle when they leave, as in Discord.
         .Status(s) => { a.status_set = s != "online"; a.auto_idle = false; a.store.status = s.clone(); a.wish(.Say(status_json(s, a.own_status)))
@@ -588,10 +593,6 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if !a.store.bot { a.wish(.Ask(Job { tag: .Hush, verb: .Patch, path: "/users/@me/settings", body: "{\"status\":${quoted(s)}}" })) }
         }
         .Skin(n) => { a.prefs.skin = n; a.measure_anew(); a.wish(.Save) }
-        .Flag { n } => {
-            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 2 => a.prefs.calm = !a.prefs.calm, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, 5 => a.prefs.keep = !a.prefs.keep, 6 => a.prefs.chime = !a.prefs.chime, 7 => a.prefs.badge = !a.prefs.badge, 8 => a.wish(.StartWith(!a.starts)), _ => {} }
-            a.wish(.Save)
-        }
         .Token(t) => a.token_text = t.clone()
         .TokenGo => { let t = a.token_text.clone(); a.sign_in(t, true) }
         .Knock(on) => a.knock(on)
@@ -648,7 +649,8 @@ pub fn App.hide_to_tray(mut a: App) {
 pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.clone())) } }
 
 pub fn App.close_top(mut a: App) {
-    if a.over is .Form { a.form.waiting = .None }
+    if a.forming() { a.form.waiting = .None }
+    if a.over is .Settings && a.form.open is .Some(_) { a.form.open = .None; a.form.query = ""; return }
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if a.lens.wide && !(a.over is .Wide) { a.over = .Wide; return }
@@ -1039,7 +1041,8 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
             'l' | 'L' => { a.fold(); true }
             'm' | 'M' if m.shift => { a.call_do(.Mic); true }
             'd' | 'D' if m.shift => { a.call_do(.Ears); true }
-            ',' => { a.over = .Settings; true }
+            ',' => { a.update_settings(); true }
+            '/' | '?' => { a.open_page(.Keys); true }
             '+' | '=' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(1)); true }
             '-' | '_' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(-1)); true }
             '0' if a.lens_ready() is .Some(_) => { a.lens_do(.Fit); true }
@@ -1351,10 +1354,11 @@ pub fn App.stop_edit(mut a: App) {
 // ---- menus ----
 
 pub fn App.menu(mut a: App, x: f32, y: f32, move items: Vec<Item>) {
-    let tall = items.len().to_f32() * 34.0 + 14.0
+    let tall = menu_h(items) + 2.0
     a.under = false
     a.plus = false
     a.behind = .None
+    a.gear = .None
     a.over = .Menu { x: std.num.max(std.num.min(x, a.w - 246.0), 6.0), y: std.num.max(std.num.min(y, a.h - tall - 6.0), 6.0), items }
 }
 
@@ -1439,7 +1443,7 @@ priv fn App.menu_plus(mut a: App) {
     let files = g == 0 || a.store.can(here, ATTACH)
     if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
     if all.len() == 1 { a.deed(all[0].deed); return }
-    let tall = all.len().to_f32() * 34.0 + 12.0
+    let tall = menu_h(all)
     a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
     a.plus = files
 }
@@ -1506,7 +1510,8 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
             all.push(Item { label: "Make a server", icon: .Plus, deed: .Fill(.NewServer) })
             all.push(Item { label: "Join with an invitation", icon: .Join, deed: .Fill(.Join) })
         }
-        .Loud(id) => all = a.loud_items(id, true)
+        .Loud(id) => all = [a.loud_item(id, true)]
+        .Gear(g) => { a.open_gear(g, x); return }
         .Told(id) => { let g = if a.store.channels.get_view(id) is .Some(c) { c.guild } else { 0 }; all = a.quiet_items(g, id) }
         .Guild(id) => {
             all.push(Item { label: "Mark as read", icon: .Check, deed: .ReadGuild { guild: id } })
@@ -1530,6 +1535,9 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
                 if !a.store.bot {
                     all.push(Item { label: "Note", icon: .Edit, deed: .Fill(.Note { user: id }) })
                     all.push(Item { label: "In common", icon: .Friends, deed: .List(.Shared { user: id }) })
+                }
+                for i in a.own_ear_items(id) { all.push(i.clone()) }
+                if !a.store.bot {
                     all.push(match bond { .Friend => Item { label: "Remove friend", icon: .Cross, deed: .Unfriend { user: id }, hot: true }, .Blocked => Item { label: "Unblock", icon: .Check, deed: .Unfriend { user: id } }, .Asked => Item { label: "Take request back", icon: .Cross, deed: .Unfriend { user: id } }, _ => Item { label: "Add friend", icon: .Plus, deed: .Befriend { user: id } } })
                     if !(bond is .Blocked) { all.push(Item { label: "Block", icon: .Warn, deed: .Block { user: id }, hot: true }) }
                 }
@@ -1664,7 +1672,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         .Copy(text) => { a.wish(.Clip(text.clone())); a.say("Copied", false); if a.under { a.over = .Shelf } }
         .CopyPicture(k) => a.copy_picture(k)
         .SavePicture(k) => a.save_picture(k)
-        .Web(url) => a.browse(url)
+        .Web(url) => { a.browse(url); if was is .Settings { a.over = .Settings } }
         .Card { user } => a.show_card(user, a.w * 0.5 - 150.0, a.h * 0.2)
         .Go { guild: g } => a.go(g)
         .Enter { channel } => a.enter(channel)
@@ -1713,6 +1721,20 @@ pub fn App.deed(mut a: App, d: Deed) {
         .Dismiss { id } => a.store.forget(here, [id])
         .InCall(what) => a.call_do(what)
         .Loud { user, show, to } => a.set_loud(user, show, to)
+        .Hushed { user } => {
+            a.hush_voice(user, !a.prefs.ears.hushed.contains(user))
+            if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.hushed.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
+        }
+        .Device { key, id } => {
+            match key { "input" => a.prefs.ears.input = id.clone(), "output" => a.prefs.ears.output = id.clone(), _ => a.prefs.ears.camera = id.clone() }
+            a.wish(.Save)
+            a.gear_changed()
+        }
+        .MicTest => {
+            a.try_mic()
+            if was is .Menu { x, .. } { a.open_gear(.Mic, x) } else { a.over = std.mem.replace(mut was, .None) }
+        }
+        .Page(p) => a.open_page(p)
         .Record { channel } => a.start_record(channel)
         .SignOut => a.sign_out(true)
     }

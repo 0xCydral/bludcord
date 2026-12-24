@@ -218,6 +218,11 @@ pub fn App.arrange_looks(mut a: App) {
             want.push((if screen { "s${t.user}" } else { "voice" }, t.user, w, h))
         }
     }
+    if a.corner_film() is .Some((user, screen)) {
+        let up = if a.share_of(user) is .Some(i) { a.shares[i].up } else { false }
+        let w = ((a.corner_at().2 * a.scale / 160.0).to_u64() + 1) * 160
+        if up || !screen { want.push((if screen { "s$user" } else { "voice" }, user, w.to_u32(), (w * 9 / 16).to_u32())) }
+    }
     let gone: Vec<(str, u64)> = []
     for l in a.looks { let still = false; for w in want { if w.0 == l.0 && w.1 == l.1 { still = true } }; if !still { gone.push((l.0.clone(), l.1)) } }
     for g in gone { a.av("look", "\"id\":\"${g.0}\",\"user\":\"${g.1}\",\"on\":false") }
@@ -288,6 +293,7 @@ pub fn App.hushed_by(a: App, user: u64, here: bool) -> Option<Icon> {
     let k = a.store.voices.get_cloned(user) ?? Voice { user }
     let me = here && user == a.store.me.id
     if if me { a.prefs.ears.deaf } else { k.deaf } { return .Some(.DeafOff) }
+    if a.prefs.ears.hushed.contains(user) { return .Some(.Quiet) }
     if k.barred { return .Some(.Ear) }
     if if me { a.prefs.ears.muted } else { k.muted } { .Some(.MicOff) } else { .None }
 }

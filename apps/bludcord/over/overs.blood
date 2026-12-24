@@ -126,23 +126,44 @@ pub fn named_emoji_of(e: Emoji) -> str {
     ":$out:"
 }
 
+/// How high a menu's line is, and all of it. What is pulled needs room for its track, and that of the microphone for how loud it is.
+pub fn item_h(k: Item) -> f32 { if k.dial is .Some(d) { if d is .Mic { 74.0 } else { 56.0 } } else { 34.0 } }
+pub fn menu_h(items: Vec<Item>) -> f32 { let h: f32 = 12.0; for k in items { h += item_h(k) }; h }
+pub fn App.menu_w(a: App) -> f32 { if a.gear is .Some(_) { 320.0 } else { 240.0 } }
+
 priv fn draw_menu(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, items: Vec<Item>) {
-    floating(mut v, s, "menu", x, y, 240.0, items.len().to_f32() * 34.0 + 12.0, 13.0, { move ev => still(move ev) }) { mut v =>
+    let w = a.menu_w()
+    floating(mut v, s, "menu", x, y, w, menu_h(items), 13.0, { move ev => still(move ev) }) { mut v =>
+        let top: f32 = 6.0
         for i in 0..items.len() {
             let k = items[i].clone()
-            // What cannot be taken back stands apart.
-            if k.hot && i > 0 && !items[i - 1].hot { plate(mut v, 14.0, 6.0 + i.to_f32() * 34.0, 212.0, 1.0, 0.0, mix(s.raise, s.faint, 0.2)) }
+            // What cannot be taken back stands apart, and so does what is pulled.
+            if i > 0 && ((k.hot && !items[i - 1].hot) || (items[i - 1].dial is .Some(_) && k.dial is .None)) { plate(mut v, 14.0, top, w - 28.0, 1.0, 0.0, mix(s.raise, s.faint, 0.2)) }
+            if k.dial is .Some(d) { draw_dial(a, s, mut v, i, k, d, top, w); top += item_h(k); continue }
             // Red words on a red ground could not be read: under the mouse the whole line is red, and they are dark.
             let full = k.hot && s.blood && on(mut v, "item", i)
             let c = if full { s.on_wet } else if k.hot { if s.blood { s.rose } else { s.love } } else { s.text }
-            tap(mut v, "item", i, 6.0, 6.0 + i.to_f32() * 34.0, 228.0, 34.0, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if k.hot && s.blood { s.love } else { s.fade(if k.hot { s.love } else { s.iris }, if k.hot { 0.3 } else { 0.13 }) }) }, .Do(k.deed.clone())) { mut v =>
+            tap(mut v, "item", i, 6.0, top, w - 12.0, 34.0, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if k.hot && s.blood { s.love } else { s.fade(if k.hot { s.love } else { s.iris }, if k.hot { 0.3 } else { 0.13 }) }) }, .Do(k.deed.clone())) { mut v =>
                 icon(mut v, "i", 0, k.icon, 9.0, 8.5, 17.0, if k.hot { c } else { s.dim })
-                let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, 162.0)
-                tell_line(mut v, a, label, 38.0, 0.0, 185.0, 34.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: c })
-                if k.deed is .More(_) { icon(mut v, "more", 0, .Right, 206.0, 10.0, 14.0, s.faint) }
+                let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, w - 78.0)
+                tell_line(mut v, a, label, 38.0, 0.0, w - 55.0, 34.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: c })
+                if k.deed is .More(_) { icon(mut v, "more", 0, .Right, w - 34.0, 10.0, 14.0, s.faint) }
+                if k.tick is .Some(yes) {
+                    if yes { plate(mut v, w - 38.0, 8.0, 18.0, 18.0, 3.0, s.iris); icon(mut v, "tick", 0, .Check, w - 36.0, 10.0, 14.0, s.on_fill()) }
+                    else { outline(mut v, w - 38.0, 8.0, 18.0, 18.0, s.faint) }
+                }
             }
+            top += 34.0
         }
     }
+}
+
+priv fn draw_dial(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, k: Item, d: Dial, y: f32, w: f32) {
+    icon(mut v, "dialicon", i, k.icon, 15.0, y + 8.5, 17.0, s.dim)
+    say(mut v, k.label, 44.0, y + 6.0, w - 130.0, 22.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
+    track_number(a, s, mut v, "back", i, d, "${a.gauge(d).now} %", w - 14.0, y + 6.0)
+    track(a, s, mut v, "track", i, d, 38.0, y + 28.0, w - 46.0)
+    if d is .Mic { level_row(mut v, s, a.mic_loud, a.prefs.ears.gate, a.mic_heard(), 44.0, y + 55.0, w - 55.0, 8.0) }
 }
 
 pub const CARD_W: f32 = 332.0
@@ -286,91 +307,6 @@ pub fn round_knob(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, x: f32, y: f3
     let white = hue(0xf2f0fa)
     let _ = s
     tap(mut v, key, 0, x, y, 48.0, 48.0, ui.Style { radius: 24.0, bg: .Some(s.fade(white, 0.1)), hover_bg: .Some(s.fade(white, 0.22)) }, move msg) { mut v => icon(mut v, "i", 0, i, 12.0, 12.0, 24.0, white) }
-}
-
-priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
-    let w = std.num.min(880.0, a.w - 40.0)
-    let windows = std.os.target() is .Windows
-    let h = std.num.min(if windows { 680.0 } else { 520.0 }, a.h - if s.office { 2.0 } else { 40.0 })
-    // The looks are cut lower where the window leaves no room, and the rows below begin sooner.
-    let low = h < 480.0
-    let pic: f32 = if low { 72.0 } else { 92.0 }
-    let from: f32 = if low { 164.0 } else { 194.0 }
-    floating(mut v, s, "settings", std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.5), w, h, 0.0, { move ev => still(move ev) }) { mut v =>
-        // Beside it: whose they are.
-        let lw: f32 = if w < 760.0 { 208.0 } else { 252.0 }
-        plate(mut v, if s.office { 0.0 } else { 1.0 }, if s.office { 0.0 } else { 1.0 }, lw, h - if s.office { 0.0 } else { 2.0 }, 0.0, if s.office { s.ground } else { mix(s.card, s.back, 0.6) })
-        say(mut v, s.head("Settings"), 24.0, 18.0, lw - 30.0, 36.0, Pen { size: s.head_size(28.0), face: FACE_TALL, color: s.text })
-        let me = a.store.me.clone()
-        large_face(mut v, a, s, me, 24.0, 74.0, 72.0, 96.0)
-        let name = cut(mut v, me.shown(), 17.0, ui.FACE_SEMIBOLD, lw - 40.0)
-        tell_line(mut v, a, name, 24.0, 156.0, lw - 34.0, 24.0, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.text })
-        let called = cut(mut v, if a.demo { "made-up account" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 13.5, 0, lw - 40.0)
-        say(mut v, called, 24.0, 180.0, lw - 34.0, 20.0, Pen { size: 13.5, color: s.dim })
-        let foot = h - 70.0
-        if !a.store.bot { word_button(mut v, a, s, "sound", 0, "Sound and camera", 24.0, foot - 86.0, lw - 48.0, 36.0, s.raise, s.text, .Do(.Fill(.Sound))) }
-        word_button(mut v, a, s, "out", 0, "Sign out", 24.0, foot - 42.0, lw - 48.0, 36.0, if s.blood { s.raise } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(.SignOut))
-        say(mut v, "bludcord ${VERSION}, in Blood", 24.0, foot + 12.0, lw - 30.0, 18.0, Pen { size: 13.0, color: s.faint })
-        say(mut v, "Not made by Discord", 24.0, foot + 31.0, lw - 30.0, 18.0, Pen { size: 13.0, color: s.faint })
-        knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "", .Close)
-        // The looks, each as a small picture of itself.
-        let x = lw + 28.0
-        let rw = w - x - 28.0
-        say(mut v, s.head("Look"), x, 20.0, 200.0, 24.0, Pen { size: s.head_size(16.0), face: FACE_TALL, color: s.dim })
-        let k = (rw - 32.0) / 5.0
-        for i in 0..5 {
-            let n = i.to_u8()
-            let t = skin_of(n)
-            let lit = a.prefs.skin == n
-            tap(mut v, "skin", i, x + i.to_f32() * (k + 8.0), if low { 48.0 } else { 52.0 }, k, pic, ui.Style { bg: .Some(t.ground), border_w: if lit { 2.0 } else { 1.0 }, border: .Some(if lit { s.iris } else { mix(s.raise, s.faint, 0.25) }), clip_children: true }, .Skin(n)) { mut v =>
-                if t.office { plate(mut v, 24.0, 0.0, 1.0, pic, 0.0, t.line) }
-                if !t.office { plate(mut v, 0.0, 0.0, 24.0, pic, 0.0, t.back) }
-                plate(mut v, 7.0, 9.0, 12.0, 12.0, 6.0, t.wet)
-                plate(mut v, 7.0, if low { 25.0 } else { 27.0 }, 12.0, 12.0, 0.0, t.raise)
-                plate(mut v, 7.0, if low { 41.0 } else { 45.0 }, 12.0, 12.0, 0.0, t.raise)
-                let inks: [ui.Color; 3] = [t.iris, t.link, t.foam]
-                for j in 0..3 {
-                    let ly = 10.0 + j.to_f32() * if low { 13.0 } else { 18.0 }
-                    plate(mut v, 30.0, ly, 5.0, 5.0, 0.0, inks[j])
-                    plate(mut v, 40.0, ly, (k - 48.0) * (0.9 - 0.17 * j.to_f32()), 3.0, 0.0, t.text)
-                    plate(mut v, 40.0, ly + 6.0, (k - 48.0) * (0.55 + 0.15 * j.to_f32()), 3.0, 0.0, t.faint)
-                }
-                say(mut v, SKINS[i], 30.0, pic - 26.0, k - 32.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text })
-            }
-        }
-        let rows: Vec<(Icon, str, str, bool, u8)> = [
-            (.Bell, "Notifications", "For messages meant for you", a.prefs.notify, 0)
-        ]
-        if windows { rows.push((.Speaker, "Message sounds", "A soft sound when a message is meant for you", a.prefs.chime, 6)) }
-        rows.push((.People, "List of people", "Beside a server's messages", a.prefs.people, 1))
-        rows.push((.Moon, "Calm", "No moving pictures, no gliding", a.prefs.calm, 2))
-        rows.push((.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3))
-        rows.push((.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4))
-        if windows {
-            rows.push((.Clock, "Keep running when closed", "Quit it from the icon beside the clock", a.prefs.keep, 5))
-            rows.push((.Dot, "Badge for what is unread", "On the taskbar button and beside the clock", a.prefs.badge, 7))
-            rows.push((.Gear, "Start with Windows", "Beside the clock, without a window", a.starts, 8))
-        }
-        say(mut v, s.head("Habits"), x, from - 32.0, 200.0, 24.0, Pen { size: s.head_size(16.0), face: FACE_TALL, color: s.dim })
-        // Closer together where the window leaves no room.
-        let count = rows.len()
-        let step = std.num.min((h - from - 8.0) / count.to_f32(), 58.0)
-        for i in 0..count {
-            let (ic, label, note, lit, n) = rows[i]
-            let t = ui.clamp01(v.spring("flag$i", if lit { 1.0 } else { 0.0 }, ui.motion.SETTLE))
-            tap(mut v, "flag", i, x - 10.0, from + i.to_f32() * step, rw + 20.0, step, soft(s, 0.0), .Flag { n }) { mut v =>
-                if i > 0 { plate(mut v, 10.0, 0.0, rw, 1.0, 0.0, mix(s.raise, s.card, 0.3)) }
-                icon(mut v, "i", 0, ic, 12.0, step * 0.5 - 10.0, 20.0, mix(s.faint, s.iris, t))
-                let mid = std.f32.floor(step * 0.5)
-                say(mut v, label, 48.0, if step >= 44.0 { mid - 21.0 } else { mid - 10.0 }, rw - 120.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
-                if step >= 44.0 {
-                    let small = cut(mut v, note, 13.0, 0, rw - 122.0)
-                    say(mut v, small, 48.0, mid, rw - 118.0, 18.0, Pen { size: 13.0, color: s.dim })
-                }
-                flick(mut v, s, rw + 10.0 - 42.0, mid - 11.0, 42.0, 22.0, t)
-            }
-        }
-    }
 }
 
 priv fn draw_ask(a: App, s: Skin, mut v: ui.View<Msg>, title: str, text: str, yes: str, then: Vec<Deed>) {

@@ -125,21 +125,21 @@ test "the mute and deafen keys do what their buttons do" {
     assert ch.len() == 1 && ch[0].contains("\"what\":\"mute\"")
 }
 
-test "the sound form has the keys only on Windows, and keeps them when saved" {
+test "the settings have the keys only on Windows, and what is chosen holds at once" {
     let a = push_app()
     a.prefs.ears.mute_key = 77
     a.prefs.ears.deaf_key = 78
     a.prefs.ears.push_tail = 300
-    a.open_form(.Sound)
-    let f = a.form
-    let keys: Vec<str> = [e.key.clone() for e in f.entries if e.kind is .Key]
-    if std.os.target() is .Windows {
-        assert keys == ["push_key", "mute_key", "deaf_key"] && f.has("speak") && f.has("push_tail")
-        assert f.pick("speak") == "push" && f.pick("push_tail") == "300" && f.text("mute_key") == "77"
-    } else {
-        // The settings that belong to Windows do not appear.
-        assert keys.len() == 0 && !f.has("speak") && !f.has("push_tail")
-    }
+    a.open_page(.Voice)
+    let windows = std.os.target() is .Windows
+    // What belongs to Windows does not appear elsewhere.
+    assert a.over is .Settings && a.form.has("speak") == windows && a.form.has("push_tail") == windows && a.form.has("push_key") == windows
+    if windows { assert a.form.pick("speak") == "push" }
+    for i in 0..a.form.entries.len() { if a.form.entries[i].key == "clean" { a.form.entries[i].on = false; a.settle(i) } }
+    assert !a.prefs.ears.clean && a.prefs.ears.push && a.prefs.ears.push_tail == 300 && a.prefs.ears.mute_key == 77
+    a.open_page(.Keys)
+    assert a.form.has("mute_key") == windows
+    if windows { assert a.form.text("mute_key") == "77" && a.form.text("deaf_key") == "78" }
 }
 
 test "the microphone closes in time also while the window is beside the clock" {

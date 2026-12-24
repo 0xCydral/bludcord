@@ -138,12 +138,25 @@ pub enum Deed {
     InCall(CallDo)
     /// How loud someone's voice is, or the screen they show, in percent.
     Loud { user: u64, show: bool, to: u64 }
+    /// Silences someone in calls here, or hears them again; the others notice nothing.
+    Hushed { user: u64 }
+    /// The microphone, the speakers or the camera to use, by its name; empty for the system's.
+    Device { key: str, id: str }
+    /// Starts or ends listening to the microphone, to see whether it hears.
+    MicTest
+    Page(Leaf)
     /// Starts a voice message.
     Record { channel: u64 }
 }
 
 @derive(Eq, Show)
-pub struct Item { pub label: str, pub icon: Icon, pub deed: Deed, pub hot: bool = false }
+pub struct Item {
+    pub label: str, pub icon: Icon, pub deed: Deed, pub hot: bool = false
+    /// What is pulled here instead of clicked.
+    pub dial: Option<Dial> = .None
+    /// Something that is on or off. The menu stays when it is clicked.
+    pub tick: Option<bool> = .None
+}
 
 pub enum Over {
     None
@@ -206,7 +219,12 @@ pub enum Msg {
     Fold
     Status(str)
     Skin(u8)
-    Flag { n: u8 }
+    /// A page of the settings.
+    Page(Leaf)
+    /// Something is pulled or stepped to a value; `held` while the mouse still has it.
+    Dial { what: Dial, to: u64, held: bool }
+    DialUp
+    Corner(CornerDo)
     /// A field waits for a key or mouse button to be pressed in the window.
     KeyWait { n: u64 }
     Token(str)
@@ -281,8 +299,8 @@ pub enum Msg {
 }
 
 @derive(Copy, Eq, Show)
-/// What a menu is about. `Loud`: the sound of the screen someone shows. `Told`: what one is told of a channel.
-pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add, Loud(u64), Told(u64) }
+/// What a menu is about. `Gear`: which microphone or speakers. `Loud`: the sound of the screen someone shows. `Told`: what one is told of a channel.
+pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add, Loud(u64), Told(u64), Gear(Gear) }
 
 /// Where a channel's list stands: at the newest message, or with the top of one message at a
 /// height, so nothing jumps when others are loaded above or grow.
@@ -375,6 +393,8 @@ pub struct Prefs {
     pub handy_stickers: Vec<Sticker> = []
     pub place: u64 = 0
     pub ears: Ears = Ears {}
+    /// The corner in which a call stands while one reads elsewhere (`App.corner_at`).
+    pub corner: u8 = 0
 }
 
 pub enum Quest { Channel(u64), Guild(u64), User(u64) }
@@ -523,6 +543,15 @@ pub struct App {
     /// The pictures behind the open menu, which come back when it closes, and which one is shown.
     pub behind: Option<(Vec<Still>, u64)> = .None
     pub form_turn: u64 = 0
+    /// The page of the settings that is open, or was last.
+    pub page: Leaf = .Look
+    /// The track that the mouse pulls.
+    pub held: Option<Dial> = .None
+    /// The open menu is that of the microphone or the speakers.
+    pub gear: Option<Gear> = .None
+    /// The file the helper writes while the microphone is tried, empty when it is not; and how loud it is.
+    pub mic_test: str = ""
+    pub mic_loud: f32 = 0.0
     /// When a bot is asked what fits what is being written, for which option, and as which question.
     pub form_due: i64 = 0
     /// Files are being dragged over the window.
@@ -569,6 +598,8 @@ pub struct App {
     pub lens: Lens = Lens {}
     /// Choosing what to show, and what is shown.
     pub show: Showing = Showing {}
+    /// The call while one reads elsewhere.
+    pub corner: Corner = Corner {}
     pub sent: Vec<(str, u32, u32)> = []
     /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
     pub trues: Vec<(str, u32)> = []
@@ -810,6 +841,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     }
     if a.side_caret() is .Some(at) { a.caret_spot = .Some(at) }
     a.arrange_form()
+    a.arrange_mic()
     a.arrange_screens()
     a.rail = a.rail_marks()
     a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
@@ -821,6 +853,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     if a.roll_old && (a.store.bot || a.store.roll.list == "") && a.place != 0 { a.store.roll = a.store.own_roll(a.place, 2_000) }
     a.roll_old = false
     a.arrange_slides()
+    a.arrange_corner()
     a.want_around()
     a.run_clips()
 }

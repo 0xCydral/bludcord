@@ -596,19 +596,38 @@ def loudness():
         click LOUDER
         wait 500
         shot 1.png
-        pick 25 %
+        pick Their screen
+        key home
+        key right
+        key right
+        key right
+        key right
+        key right
         wait 500
+        key esc
         right 160 210
         wait 500
+        pick Their voice
+        key end
+        key left
+        key left
+        wait 300
         shot 2.png
-        pick How loud their screen
-        wait 500
+        pick Mute for me
+        wait 300
         shot 3.png
         key esc
-        wait 700
+        wait 300
+        key alt+up
+        wait 1500
+        shot 4.png
     """.replace("LOUDER", LOUDER), told).go(during)
     kept = json.load(open(os.path.join(r.home, "config", "bludcord", "prefs.json")))["ears"]
-    r.check("the screen has a loudness of its own", kept.get("shown") == {ANA: 25} and kept.get("loud") == {}, (kept.get("shown"), kept.get("loud")))
+    r.check("the screen has a loudness of its own, and so has the voice", kept.get("shown") == {ANA: 25} and kept.get("loud") == {ANA: 190}, (kept.get("shown"), kept.get("loud")))
+    r.check("who is silenced here stays so", kept.get("hushed") == [ANA], kept.get("hushed"))
+    small = (903, 70, 1222, 248)
+    see = lambda colour: share(os.path.join(shots, "loudness-4.png"), colour, small)
+    r.check("beside other messages the screen stands small in the corner", see(RED) > 0.15 and see(BLUE) > 0.15, (see(RED), see(BLUE)))
     return r
 
 

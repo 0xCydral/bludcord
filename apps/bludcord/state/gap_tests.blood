@@ -34,6 +34,47 @@ priv fn up(mut a: App) {
 
 // ---- calls ----
 
+test "someone silenced here stays as loud as they were set, and a file from before says nothing of it" {
+    let a = App { signed: true, helper: .Up }
+    a.set_loud(7, false, 150)
+    a.hush_voice(7, true)
+    a.wishes.clear()
+    a.set_loud(7, false, 40)
+    for w in a.wishes { assert !(w is .Av(_)) }
+    a.hush_voice(7, false)
+    let told = ""
+    for w in a.wishes { if w is .Av(l) { told = l.clone() } }
+    assert told == "{\"do\":\"volume\",\"user\":\"7\",\"stream\":false,\"to\":40}"
+    a.hush_voice(7, true)
+    let p = prefs_of(prefs_json(a.prefs))
+    assert p.ears.hushed == [7u64] && (p.ears.loud.get_cloned(7) ?? 0) == 40 && p.corner == 0
+    let old = prefs_of("{\"look\":0,\"ears\":{\"in_gain\":90,\"loud\":{\"7\":40}}}")
+    assert old.ears.hushed.len() == 0 && old.ears.in_gain == 90 && (old.ears.loud.get_cloned(7) ?? 0) == 40
+}
+
+test "a track in a menu changes at once, and is kept when the mouse lets go" {
+    provide { Meter.Fixed } {
+        let a = App { signed: true, helper: .Up, w: 1240.0, h: 800.0 }
+        let _ = a.update(.Dial { what: .Screen(7), to: 130, held: true })
+        let kept = false
+        for w in a.wishes { if w is .Save { kept = true } }
+        assert !kept && a.held == .Some(Dial.Screen(7)) && a.gauge(.Screen(7)).now == 130
+        let _ = a.update(.DialUp)
+        for w in a.wishes { if w is .Save { kept = true } }
+        assert kept && a.held is .None && a.gauge(.Voice(7)).now == 100
+        // Trying the microphone ends with what shows it, and leaves no file.
+        a.open_page(.Voice)
+        a.try_mic()
+        assert a.mic_test != "" && a.mic_heard()
+        a.wishes.clear()
+        a.over = .None
+        a.arrange_mic()
+        let gone = false
+        for w in a.wishes { if w is .Trash(_) { gone = true } }
+        assert gone && a.mic_test == ""
+    }
+}
+
 test "a call is joined once Discord has named both the session and the server, in either order" {
     let a = caller()
     a.join(300)

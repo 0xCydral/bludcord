@@ -643,8 +643,8 @@ def main():
         reg_delete(start_name)
         sui = os.path.join(work.name, "start-ui.txt")
         play = os.path.join(work.name, "start-play.txt")
-        # The settings are 880 wide and 680 high in a 1240 by 800 window; the ninth row is "Start with Windows".
-        open(play, "w").write("wait 1500\nclick 40 105\nwait 1500\nkey ctrl+,\nwait 700\nclick 746 705\nwait 1000\n")
+        # "Start with Windows" is among the habits.
+        open(play, "w").write("wait 1500\nclick 40 105\nwait 1500\nkey ctrl+,\nwait 700\npick Habits\nwait 300\npick Start with Windows\nwait 1000\n")
         s_env = dict(rn.env, BLUDCORD_TEST_RUN=start_name, BLUDCORD_TEST_UI=sui, BLUDCORD_TEST_TRAY="")
 
         def start_once():

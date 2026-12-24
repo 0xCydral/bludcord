@@ -1,0 +1,146 @@
+/// Tracks with a handle: how loud, how long, how large. The mouse pulls them, the arrow keys step them, a double click or the
+/// small arrow beside the number puts them back.
+namespace bludcord
+
+/// What a track sets.
+@derive(Copy, Eq, Show)
+pub enum Dial { Voice(u64), Screen(u64), Mic, Ear, Entry(u64) }
+
+@derive(Copy, Eq, Show)
+pub enum Gear { Mic, Ear }
+
+/// How far a track goes, how far a key steps it, and where it rests by itself.
+@derive(Copy, Eq, Show)
+pub struct Sweep { pub now: u64 = 0, pub least: u64 = 0, pub most: u64 = 100, pub step: u64 = 5, pub fine: u64 = 1, pub rest: u64 = 100 }
+
+/// The value at a part of the way. Near its rest it stays there.
+pub fn Sweep.at(g: Sweep, part: f32) -> u64 {
+    let span = (g.most - g.least).to_f32()
+    let k = g.fine.to_f32()
+    let to = g.least + (std.f32.floor(ui.clamp01(part) * span / k + 0.5) * k).to_u64()
+    if g.rest > g.least && g.rest < g.most && (to.to_f32() - g.rest.to_f32()).abs() <= span * 0.02 { return g.rest }
+    std.num.min(to, g.most)
+}
+pub fn Sweep.moved(g: Sweep, by: i64) -> u64 { std.num.clamp(g.now.to_i64() + by * g.step.to_i64(), g.least.to_i64(), g.most.to_i64()).to_u64() }
+pub fn Sweep.part(g: Sweep) -> f32 { ui.clamp01((g.now - std.num.min(g.least, g.now)).to_f32() / std.num.max((g.most - g.least).to_f32(), 1.0)) }
+
+pub fn App.gauge(a: App, d: Dial) -> Sweep {
+    match d {
+        .Voice(u) => Sweep { now: a.prefs.ears.loud.get_cloned(u) ?? 100, most: 200 }
+        .Screen(u) => Sweep { now: a.prefs.ears.shown.get_cloned(u) ?? 100, most: 200 }
+        .Mic => Sweep { now: a.prefs.ears.in_gain }
+        .Ear => Sweep { now: a.prefs.ears.out_gain }
+        .Entry(n) => if n < a.form.entries.len() { Sweep { now: a.form.entries[n].num, ..a.form.entries[n].gauge } } else { Sweep {} }
+    }
+}
+
+/// Half the handle, so that it stands under the mouse at both ends.
+pub const GRIP: f32 = 6.0
+pub const TRACK_H: f32 = 24.0
+
+priv fn track_reply(d: Dial, g: Sweep, held: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let part = (ev.x - GRIP) / std.num.max(ev.rect.w - GRIP * 2.0, 1.0)
+    match ev.kind {
+        .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks >= 2 { .Send(.Dial { what: d, to: g.rest, held: false }) } else { .Send(.Dial { what: d, to: g.at(part), held: true }) }
+        .Move => if held { .Send(.Dial { what: d, to: g.at(part), held: true }) } else { .Pass }
+        .Up { .. } | .Cancel => .Send(.DialUp)
+        // In a list that scrolls the wheel belongs to the list.
+        .Wheel { dy, .. } => if d is .Entry(_) { .Pass } else { .Send(.Dial { what: d, to: g.moved(if dy > 0.0 { -1 } else { 1 }), held: false }) }
+        .Key { key, .. } => match key {
+            .Left | .Down => .Send(.Dial { what: d, to: g.moved(-1), held: false })
+            .Right | .Up => .Send(.Dial { what: d, to: g.moved(1), held: false })
+            .Home => .Send(.Dial { what: d, to: g.least, held: false })
+            .End => .Send(.Dial { what: d, to: g.most, held: false })
+            .Backspace | .Delete => .Send(.Dial { what: d, to: g.rest, held: false })
+            _ => .Pass
+        }
+        _ => .Pass
+    }
+}
+
+/// The track itself, `w` wide and `TRACK_H` high.
+pub fn track(a: App, s: Skin, mut v: ui.View<Msg>, key: str, ix: u64, d: Dial, x: f32, y: f32, w: f32) {
+    let g = a.gauge(d)
+    let held = a.held == .Some(d)
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let id = v.id_at("in", 0)
+    let near = held || v.is_hovered(id)
+    let style = v.style(ui.Style { cursor: .Some(.Pointer) })
+    let inner = v.open_stack_at("in", 0, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: TRACK_H }, style })
+    // Only what can be clicked is reached with Tab.
+    v.on_click(.DialUp)
+    let run = w - GRIP * 2.0
+    let mid = TRACK_H * 0.5
+    let at = GRIP + run * g.part()
+    plate(mut v, GRIP, mid - 2.0, run, 4.0, 2.0, if s.office { hue(0xc7c7c7) } else { mix(s.raise, s.faint, 0.45) })
+    plate(mut v, GRIP, mid - 2.0, at - GRIP, 4.0, 2.0, s.iris)
+    // Where it rests, when that is not an end.
+    if g.rest > g.least && g.rest < g.most { plate(mut v, std.f32.floor(GRIP + run * (g.rest - g.least).to_f32() / (g.most - g.least).to_f32()), mid - 7.0, 1.0, 14.0, 0.0, s.dim) }
+    if s.office {
+        plate(mut v, at - 7.0, mid - 7.0, 14.0, 14.0, 7.0, s.iris)
+        if !near { plate(mut v, at - 4.5, mid - 4.5, 9.0, 9.0, 4.5, s.ground) }
+    } else {
+        let k: f32 = if near { 5.0 } else { 4.0 }
+        plate(mut v, at - k - 2.0, mid - 8.0, k * 2.0 + 4.0, 16.0, 0.0, s.card)
+        plate(mut v, at - k, mid - 8.0, k * 2.0, 16.0, 0.0, if near { s.hi } else { s.text })
+    }
+    v.end(move inner)
+    v.on_input({ move ev => track_reply(d, g, held, move ev) })
+    v.end(move hold)
+}
+
+/// The number that belongs to a track, and the way back when it is not where it rests. `right` is where it ends.
+pub fn track_number(a: App, s: Skin, mut v: ui.View<Msg>, key: str, ix: u64, d: Dial, text: str, right: f32, y: f32) {
+    let g = a.gauge(d)
+    let back = g.now != g.rest
+    say(mut v, text, right - 130.0 - if back { 28.0 } else { 0.0 }, y, 130.0, 22.0, Pen { size: 13.0, face: FACE_NOTE, color: if back { s.text } else { s.dim }, end: true })
+    if !back { return }
+    let near = on(mut v, key, ix)
+    tap(mut v, key, ix, right - 24.0, y - 1.0, 24.0, 24.0, soft(s, 4.0), .Dial { what: d, to: g.rest, held: false }) { mut v => icon(mut v, "i", 0, .Reply, 4.0, 4.0, 16.0, if near { s.hi } else { s.dim }) }
+}
+
+/// How loud the microphone hears, in cells beside each other; what is under `gate` percent does not go out.
+pub fn level_row(mut v: ui.View<Msg>, s: Skin, loud: f32, gate: u64, live: bool, x: f32, y: f32, w: f32, h: f32) {
+    let n = std.num.max((w / 9.0).to_u64(), 1)
+    let k = w / n.to_f32()
+    let to = (ui.clamp01(loud) * n.to_f32() + 0.5).to_u64()
+    let from = gate * n / 100
+    for i in 0..n {
+        let c = if live && i < to { if i >= from { s.foam } else { s.faint } } else { mix(s.raise, s.faint, if i < from { 0.05 } else { 0.25 }) }
+        plate(mut v, x + i.to_f32() * k, y, k - 3.0, h, if s.office { 1.5 } else { 0.0 }, c)
+    }
+}
+
+// ---- what it changes ----
+
+pub fn App.turn_dial(mut a: App, d: Dial, to: u64, held: bool) {
+    a.held = if held { .Some(d) } else { .None }
+    match d {
+        .Voice(u) => a.put_loud(u, false, to)
+        .Screen(u) => a.put_loud(u, true, to)
+        .Mic => a.prefs.ears.in_gain = std.num.min(to, 100)
+        .Ear => a.prefs.ears.out_gain = std.num.min(to, 100)
+        .Entry(n) => if n < a.form.entries.len() { a.form.entries[n].num = to }
+    }
+    if !held { a.dial_rests(d) }
+}
+
+/// The mouse let go of it: only now it is kept, and the devices hear of it.
+pub fn App.let_dial(mut a: App) { if a.held is .Some(d) { a.held = .None; a.dial_rests(d) } }
+
+priv fn App.dial_rests(mut a: App, d: Dial) {
+    match d {
+        .Entry(n) => { a.settle(n); return }
+        .Mic | .Ear => a.gear_changed()
+        _ => {}
+    }
+    a.wish(.Save)
+}
+
+test "a track steps, stays at its rest and never leaves its ends" {
+    let g = Sweep { now: 100, most: 200 }
+    assert g.at(0.0) == 0 && g.at(1.0) == 200 && g.at(0.51) == 100 && g.at(0.25) == 50 && g.at(-3.0) == 0 && g.at(7.0) == 200
+    assert g.moved(1) == 105 && g.moved(-1) == 95 && Sweep { now: 0 }.moved(-1) == 0 && Sweep { now: 98 }.moved(1) == 100
+    assert g.part() == 0.5 && Sweep { now: 50, least: 80, most: 200, rest: 100 }.part() == 0.0
+    assert Sweep { least: 80, most: 200, fine: 10 }.at(0.33) == 120
+}

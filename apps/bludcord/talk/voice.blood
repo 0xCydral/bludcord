@@ -92,6 +92,8 @@ pub struct Ears {
     pub loud: Map<u64, u64> = Map.new()
     /// The same for the sound of the screens they show.
     pub shown: Map<u64, u64> = Map.new()
+    /// Those whose voice is silent here, however loud it is otherwise.
+    pub hushed: Vec<u64> = []
 }
 
 pub struct Devices { pub inputs: Vec<Choice> = [], pub outputs: Vec<Choice> = [], pub cameras: Vec<Choice> = [] }
@@ -162,7 +164,6 @@ const LET_IN: i64 = 15_000
 const RINGS: i64 = 60_000
 /// The helper is let go of when it had nothing to do for so long.
 const AV_REST: i64 = 20_000
-const LOUDER: [u64; 7] = [0, 25, 50, 75, 100, 150, 200]
 
 priv fn jreal(n: std.json.DocNode, key: str) -> f32 { if jget(n, key) is .Some(v) { (v.as_f64() ?? 0.0).to_f32() } else { 0.0 } }
 
@@ -234,7 +235,8 @@ priv fn App.av_gear(mut a: App) {
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
         "{\"do\":\"talk\",\"on\":${hold && a.talk_on}}"
     ]
-    e.loud.for_each { user, to => lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") }
+    e.loud.for_each { user, to => if !e.hushed.contains(user) { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") } }
+    for user in e.hushed { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":0}") }
     e.shown.for_each { user, to => lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"stream\":true,\"to\":$to}") }
     for l in lines { a.wish(.Av(l.clone())) }
 }
@@ -578,20 +580,60 @@ priv fn App.told_ears(mut a: App, off: bool) {
 }
 
 /// `show` is the sound of the screen they show, otherwise their voice.
-pub fn App.set_loud(mut a: App, user: u64, show: bool, to: u64) {
+pub fn App.set_loud(mut a: App, user: u64, show: bool, to: u64) { a.put_loud(user, show, to); a.wish(.Save) }
+
+/// The same while it is still being pulled: nothing is kept yet.
+pub fn App.put_loud(mut a: App, user: u64, show: bool, to: u64) {
     if show {
         if to == 100 { let _ = a.prefs.ears.shown.remove(user) } else { a.prefs.ears.shown.insert(user, to) }
     } else {
         if to == 100 { let _ = a.prefs.ears.loud.remove(user) } else { a.prefs.ears.loud.insert(user, to) }
+        // Who is silent stays so, and is as loud as this once they are heard again.
+        if a.prefs.ears.hushed.contains(user) { return }
     }
-    a.wish(.Save)
     if a.helper.runs() { a.av("volume", "\"user\":\"$user\",\"stream\":$show,\"to\":$to") }
 }
 
-/// How loud someone's voice or screen can be made, with what it is now.
-pub fn App.loud_items(a: App, user: u64, show: bool) -> Vec<Item> {
-    let now = (if show { a.prefs.ears.shown.get_cloned(user) } else { a.prefs.ears.loud.get_cloned(user) }) ?? 100
-    [Item { label: if x == 0 { "Not at all" } else { "$x %" }, icon: if x == now { .Check } else { .Speaker }, deed: .Loud { user, show, to: x } } for x in LOUDER]
+/// Silences someone's voice here, or lets it be heard again as loud as it was.
+pub fn App.hush_voice(mut a: App, user: u64, on: bool) {
+    a.prefs.ears.hushed.retain { u => u != user }
+    if on { a.prefs.ears.hushed.push(user) }
+    a.wish(.Save)
+    let to = if on { 0 } else { a.prefs.ears.loud.get_cloned(user) ?? 100 }
+    if a.helper.runs() { a.av("volume", "\"user\":\"$user\",\"stream\":false,\"to\":$to") }
+}
+
+pub fn App.loud_item(a: App, user: u64, show: bool) -> Item {
+    let _ = a
+    Item { label: if show { "Their screen" } else { "Their voice" }, icon: if show { .Screen } else { .Speaker }, deed: .Loud { user, show, to: 100 }, dial: .Some(if show { .Screen(user) } else { .Voice(user) }) }
+}
+
+/// What can be done here about how someone in the same call sounds.
+pub fn App.own_ear_items(a: App, id: u64) -> Vec<Item> {
+    let .Some(v) = a.store.voices.get_view(id) else { return [] }
+    if id == a.store.me.id || !a.in_call(v.channel) { return [] }
+    let out = [a.loud_item(id, false)]
+    if a.share_of(id) is .Some(_) { out.push(a.loud_item(id, true)) }
+    out.push(Item { label: "Mute for me", icon: .Quiet, deed: .Hushed { user: id }, tick: .Some(a.prefs.ears.hushed.contains(id)) })
+    out
+}
+
+/// The most devices a menu names; the settings have all.
+const FEW: u64 = 8
+
+/// The menu above the microphone or the headphones at the foot of the list: how loud, which device, and how it hears.
+pub fn App.open_gear(mut a: App, g: Gear, x: f32) {
+    if !(a.over is .Menu { .. } && a.gear == .Some(g)) { a.av("devices", "") }
+    let mic = g is .Mic
+    let now = if mic { a.prefs.ears.input.clone() } else { a.prefs.ears.output.clone() }
+    let way = if mic { "input" } else { "output" }
+    let all: Vec<Item> = [Item { label: if mic { "How loud others hear you" } else { "How loud you hear others" }, icon: if mic { .Mic } else { .Ear }, deed: .Page(.Voice), dial: .Some(if mic { .Mic } else { .Ear }) }]
+    if mic && !(a.call.state is .Up) { all.push(Item { label: if a.mic_test != "" { "Stop trying it" } else { "Try the microphone" }, icon: if a.mic_test != "" { .Stop } else { .Play }, deed: .MicTest }) }
+    for (label, value) in device_picks(if mic { a.devices.inputs } else { a.devices.outputs }, now) { if all.len() < FEW + 2 { all.push(Item { label: label.clone(), icon: if value == now { .Check } else { .Dot }, deed: .Device { key: way.clone(), id: value.clone() } }) } }
+    all.push(Item { label: "Voice and video", icon: .Gear, deed: .Page(.Voice) })
+    let y = a.h - ME_H - menu_h(all) - 8.0
+    a.menu(x, y, all)
+    a.gear = .Some(g)
 }
 
 // ---- what the helper says ----
@@ -616,6 +658,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             let link = a.reel.url.clone()
             a.tune = Tune {}
             a.rec = Recorder {}
+            a.mic_test = ""
             if a.reel.id != "" { a.reel.id = ""; a.reel.wrong = "It cannot be played here"; if a.helper is .Missing { a.reel = Reel {}; a.over = .None; a.browse(link) } }
             true
         }
@@ -652,7 +695,8 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
         }
         .Level(to) => {
             a.call.be_loud(a.store.me.id, to / 100.0)
-            if !a.rec.on { return false }
+            a.mic_loud = to / 100.0
+            if !a.rec.on { return a.mic_seen() }
             a.rec.loud.push(to / 100.0)
             true
         }
@@ -786,6 +830,7 @@ pub fn App.film_do(mut a: App, what: FilmDo) {
 
 pub fn App.start_record(mut a: App, channel: u64) {
     if a.rec.on || a.rec.path != "" { return }
+    a.end_mic()
     if a.slow_hold(channel) { return }
     if a.helper is .Missing { a.fail(no_av(std.os.target(), "Voice messages")); return }
     a.hush_tune()
@@ -859,11 +904,6 @@ pub fn App.move_to_call(mut a: App, user: u64, channel: u64) -> bool {
 pub fn App.voice_rule(a: App, id: u64) -> Vec<Item> {
     let out: Vec<Item> = []
     let .Some(v) = a.store.voices.get_view(id) else { return out }
-    let mine = id == a.store.me.id
-    if !mine && a.in_call(v.channel) {
-        out.push(Item { label: "How loud their voice is", icon: .Speaker, deed: .More(a.loud_items(id, false)) })
-        if a.share_of(id) is .Some(_) { out.push(Item { label: "How loud their screen is", icon: .Screen, deed: .More(a.loud_items(id, true)) }) }
-    }
     let g = v.guild
     if g == 0 { return out }
     let path = "/guilds/$g/members/$id"

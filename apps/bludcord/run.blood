@@ -216,7 +216,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     // What the system was last told, so that it is told only when it changes.
     let windows = std.os.target() is .Windows
     let last_keys: (u64, u64, u64) = (0, 0, 0)
-    let last_names: (u64, u64, u64) = (0, 0, 0)
+    let last_names: (u64, u64, u64, u64) = (0, 0, 0, 0)
     let last_badge: (u64, str) = (0, "")
     let last_flash = false
     let last_dot = false
@@ -451,7 +451,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         // A key chosen for the sound form: the window's own keys, while the field waits.
         let got = desk.key_capture_take()
         if got != 0 { a.key_came(got); fresh = true }
-        desk.key_capture(a.over is .Form && a.form.waiting is .Some(_))
+        desk.key_capture(a.forming() && a.form.waiting is .Some(_))
         // The keys that work everywhere: only what a call needs is looked at.
         let (kt, km, kd) = watched_keys(a.prefs.ears, !(a.call.state is .Off), std.os.target())
         if (kt, km, kd) != last_keys { last_keys = (kt, km, kd); let _ = desk.keys_watch(kt, km, kd) }
@@ -461,8 +461,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         // Idle by itself is looked at in the program itself, and never in a script.
         if !hid { a.idle_now = desk.idle_ms(); a.consider_idle(a.idle_now) } else { a.idle_now = 0 }
         // The names of the keys the sound form shows, as this keyboard has them.
-        if a.over is .Form && a.form.duty is .Sound {
-            let ids = (num_in(a.form.text("push_key")), num_in(a.form.text("mute_key")), num_in(a.form.text("deaf_key")))
+        if a.over is .Settings {
+            let ids = (num_in(a.form.text("push_key")), num_in(a.form.text("mute_key")), num_in(a.form.text("deaf_key")), a.form.turn)
             if ids != last_names {
                 last_names = ids
                 a.name_keys(desk.key_name(ids.0), desk.key_name(ids.1), desk.key_name(ids.2))
@@ -670,7 +670,7 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
 enum Move { None, Shot(str), Slow(u64), Shape(str), Post(Vec<(u32, u32, i32, i32)>), Say(str), Do(str), End, Lost(str) }
 
 /// A script of what a user would do, one line each: `wait 300`, `move 10 20`, `click 10 20`,
-/// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `shape hand` (or `text`, `move`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
+/// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `thumb back 10 20` (or `forward`: the buttons at the thumb), `shape hand` (or `text`, `move`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
 /// `shot /tmp/a.png`; and `pick Reply`, which clicks what is called that in an open menu, list or
 /// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it; `slow 10` lets time pass ten times slower from there on, to take pictures of what moves; `rest 5000` leaves the program alone as a window would, and says how often it was drawn. Used with a window that is never shown.
 const RIGHT_BUTTON: u32 = 1 << 16
@@ -715,6 +715,7 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
         "click" => .Post([spot(3, 0, w[1], w[2]), spot(4, 0, w[1], w[2]), spot(5, 0, w[1], w[2])])
         "shift" => .Post([spot(3, 2, w[1], w[2]), spot(4, 2, w[1], w[2]), spot(5, 2, w[1], w[2])])
         "right" => .Post([spot(3, 0, w[1], w[2]), spot(4, RIGHT_BUTTON, w[1], w[2]), spot(5, RIGHT_BUTTON, w[1], w[2])])
+        "thumb" => { let b = if w[1] == "back" { RIGHT_BUTTON * 3 } else { RIGHT_BUTTON * 4 }; .Post([spot(3, 0, w[2], w[3]), spot(4, b, w[2], w[3]), spot(5, b, w[2], w[3])]) }
         "drag" => .Post([spot(3, 0, w[1], w[2]), spot(4, 0, w[1], w[2]), spot(3, 0, w[3], w[4]), spot(5, 0, w[3], w[4])])
         "more" => match a.spot_of(part(line, 5, line.len())) {
             .Some(at) => { let x = "${at.0.to_i64()}"; let y = "${at.1.to_i64()}"; .Post([spot(3, 0, x, y), spot(4, RIGHT_BUTTON, x, y), spot(5, RIGHT_BUTTON, x, y)]) }
@@ -757,17 +758,30 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
 priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
     if name == "Watch" { for t in a.tiles { if t.what is .Screen && t.w > 0.0 { return .Some((a.main_x() + t.x + t.w * 0.5, a.lip() + a.head() + t.y + t.h * 0.5 + if t.h > 150.0 { 20.0 } else { -8.0 })) } } }
     match a.over {
-        .Menu { x, y, items } => for i in 0..items.len() { if items[i].label.starts_with(name) { return .Some((x + 90.0, y + 23.0 + i.to_f32() * 34.0)) } }
-        .Form => {
+        .Menu { x, y, items } => {
+            let top = y + 6.0
+            for i in items {
+                if i.label.starts_with(name) { return .Some(if i.dial is .Some(_) { (x + 38.0 + (a.menu_w() - 46.0) * 0.5, top + 40.0) } else { (x + 90.0, top + 17.0) }) }
+                top += item_h(i)
+            }
+        }
+        .Form | .Settings => {
             let f = a.form
-            let left = (a.w - FORM_W) * 0.5
+            let left = a.form_left()
+            if a.over is .Settings {
+                let n: f32 = 0.0
+                for (page, _, label) in PAGES { if page.fits(a.store.bot) { if label.starts_with(name) && a.page != page { return .Some((a.set_at().0 + 80.0, a.set_at().1 + SET_TOP + n * LEAF_H + 18.0)) }; n += 1.0 } }
+            }
             let foot = a.form_top() + a.form_room() + 33.0
             if f.yes == name { return .Some((left + FORM_W - 80.0, foot)) }
             for i in 0..f.also.len() { if f.also[i].label == name { return .Some((left + 72.0 + i.to_f32() * 104.0, foot)) } }
             for (i, y, _) in f.view {
                 let e = f.entries[i]
                 let at = a.form_top() + y - a.slides[Pane.Form.ix()]
-                if e.label.starts_with(name) { return .Some((if e.kind is .Tri { left + 410.0 } else { left + 60.0 }, at + if e.kind is .Tri | .Flag { 18.0 } else { 42.0 })) }
+                if e.label.starts_with(name) && e.kind is .Slide { return .Some((left + FORM_PAD + a.field_w() * 0.5, at + 36.0)) }
+                if e.label.starts_with(name) && e.kind is .Do { return .Some((left + FORM_PAD + a.field_w() - 56.0, at + 28.0)) }
+                if e.kind is .Meter && name == "Try it" { return .Some((left + 60.0, at + 18.0)) }
+                if e.label != "" && e.label.starts_with(name) { return .Some((if e.kind is .Tri { left + 410.0 } else { left + 60.0 }, at + if e.kind is .Tri | .Flag { 18.0 } else { 42.0 })) }
                 if f.open == .Some(i) || a.offers_shown(i) {
                     let all = a.picks(e, f.query)
                     let more: f32 = if a.picks(e, "").len() > MANY { 44.0 } else { 0.0 }

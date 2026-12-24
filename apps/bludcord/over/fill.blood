@@ -34,12 +34,12 @@ pub enum Duty {
     Run { id: u64, path: str }
     Forward { channel: u64, id: u64 }
     Sticker { guild: u64 }
-    /// Which microphone, speakers and camera calls use.
-    Sound
+    /// A page of the settings.
+    Set(Leaf)
 }
 
 @derive(Copy, Eq, Show)
-pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key }
+pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Looks, Do, Caps }
 
 /// Where the choices of an entry come from.
 @derive(Copy, Eq, Show)
@@ -61,7 +61,7 @@ pub struct Entry {
     pub needed: bool = false
     /// The most characters, 0 for as many as one likes.
     pub long: u64 = 0
-    /// Shown only once the entry of this name holds something.
+    /// Shown only once the entry of this name holds something, or with `name=value` this.
     pub after: str = ""
     /// The bot suggests what to write as it is written.
     pub offers: bool = false
@@ -72,6 +72,11 @@ pub struct Entry {
     pub lines: Vec<Row> = []
     /// The name of the key a key field holds, as the keyboard has it.
     pub key_name: str = ""
+    /// Where a track stands, and how far it goes.
+    pub num: u64 = 0
+    pub gauge: Sweep = Sweep {}
+    /// What the button of a line does.
+    pub deed: Option<Deed> = .None
 }
 
 pub struct Form {
@@ -123,6 +128,8 @@ pub fn Form.first_field(f: Form) -> Option<u64> {
 pub fn Form.shows(f: Form, i: u64) -> bool {
     let e = f.entries[i]
     if e.after == "" { return true }
+    let want = e.after.split("=")
+    if want.len() == 2 { return f.pick(want[0]) == want[1] }
     for x in f.entries { if x.key == e.after { return std.text.trim(x.text) != "" || x.chosen.len() > 0 || x.on } }
     true
 }
@@ -202,18 +209,18 @@ pub fn hex_of(c: u32) -> str { let out = "#"; std.text.push_hex_u64(mut out, c.t
 
 priv fn line(key: str, label: str, text: str, hint: str, needed: bool, long: u64) -> Entry { Entry { key: key.clone(), label: label.clone(), text: text.clone(), hint: hint.clone(), needed, long } }
 priv fn tall(key: str, label: str, text: str, long: u64) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Tall, edit: Edit.of(text), long } }
-priv fn flag(key: str, label: str, hint: str, on: bool) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Flag, hint: hint.clone(), on } }
-priv fn pick(key: str, label: str, picks: Vec<(str, str)>, now: str) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Pick, picks: [Choice { label: p.0.clone(), value: p.1.clone() } for p in picks], chosen: [now.clone()] } }
+pub fn flag(key: str, label: str, hint: str, on: bool) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Flag, hint: hint.clone(), on } }
+pub fn pick(key: str, label: str, picks: Vec<(str, str)>, now: str) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Pick, picks: [Choice { label: p.0.clone(), value: p.1.clone() } for p in picks], chosen: [now.clone()] } }
 priv fn art(key: str, label: str, hint: str, needed: bool) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .File, hint: hint.clone(), needed } }
-priv fn bound(key: str, label: str, hint: str, id: u64) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Key, hint: hint.clone(), text: if id == 0 { "" } else { "$id" } } }
-priv fn heading(label: str) -> Entry { Entry { label: label.clone(), kind: .Head } }
+pub fn bound(key: str, label: str, hint: str, id: u64) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Key, hint: hint.clone(), text: if id == 0 { "" } else { "$id" } } }
+pub fn heading(label: str) -> Entry { Entry { label: label.clone(), kind: .Head } }
 
 const SLOW: [(str, str); 13] = [("Off", "0"), ("5 seconds", "5"), ("10 seconds", "10"), ("15 seconds", "15"), ("30 seconds", "30"), ("1 minute", "60"), ("2 minutes", "120"), ("5 minutes", "300"), ("10 minutes", "600"), ("15 minutes", "900"), ("30 minutes", "1800"), ("1 hour", "3600"), ("6 hours", "21600")]
 
 priv fn listed(all: [(str, str)]) -> Vec<(str, str)> { [(p.0.clone(), p.1.clone()) for p in all] }
 
 /// The devices there are, after the one the system uses by itself.
-priv fn device_picks(all: Vec<Choice>, now: str) -> Vec<(str, str)> {
+pub fn device_picks(all: Vec<Choice>, now: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = [("As the system has it", "")]
     for c in all { if c.value != "" { out.push((c.label.clone(), c.value.clone())) } }
     let known = now == ""
@@ -222,9 +229,10 @@ priv fn device_picks(all: Vec<Choice>, now: str) -> Vec<(str, str)> {
     out
 }
 
-/// The helper has named the devices: an open form offers them.
+/// The helper has named the devices: what is open offers them.
 pub fn App.name_devices(mut a: App) {
-    if !(a.over is .Form && a.form.duty is .Sound) { return }
+    if a.over is .Menu { x, .. } && a.gear is .Some(g) { a.open_gear(g, x); return }
+    if !(a.over is .Settings) { return }
     let e = a.prefs.ears
     for (key, all) in [("input", device_picks(a.devices.inputs, e.input)), ("output", device_picks(a.devices.outputs, e.output)), ("camera", device_picks(a.devices.cameras, e.camera))] {
         for i in 0..a.form.entries.len() { if a.form.entries[i].key == key { a.form.entries[i].picks = [Choice { label: p.0.clone(), value: p.1.clone() } for p in all] } }
@@ -249,8 +257,8 @@ priv fn App.event_named(a: App, id: u64) -> Plan {
 
 /// Opens the form for something, filled with how it is now.
 pub fn App.open_form(mut a: App, duty: Duty) {
+    if duty is .Set(p) { a.open_page(p); return }
     let f = a.form_for(duty)
-    if duty is .Sound { a.av("devices", "") }
     a.form_turn += 1
     f.turn = a.form_turn
     f.duty = duty.clone()
@@ -292,33 +300,6 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             line("nick", "Nickname", if a.store.member(guild, user) is .Some(m) { m.nick.clone() } else { "" }, a.store.user(user).shown(), false, 32)
         ] }
         .Note { user } => Form { title: "Note about ${a.store.name_in(a.guild(), user)}", note: "Only you can see this.", said: "Noted", entries: [tall("note", "Note", a.notes.get_cloned(user) ?? "", 256)] }
-        .Sound => {
-            let e = a.prefs.ears
-            let steps: Vec<(str, str)> = [("$x %", "$x") for x in [10u64, 25, 40, 50, 60, 75, 90, 100]]
-            let f = Form { title: "Sound and camera", note: "For calls and voice messages", yes: "Save", entries: [
-                pick("input", "Microphone", device_picks(a.devices.inputs, e.input), e.input)
-                pick("in_gain", "How loud others hear you", steps, "${e.in_gain}")
-                pick("gate", "Heard from", [("By itself", "0"), ("A whisper on", "15"), ("Quiet speech on", "35"), ("Normal speech on", "55"), ("Loud speech on", "75")], "${e.gate}")
-                pick("output", "Speakers", device_picks(a.devices.outputs, e.output), e.output)
-                pick("out_gain", "How loud you hear others", steps, "${e.out_gain}")
-                pick("camera", "Camera", device_picks(a.devices.cameras, e.camera), e.camera)
-                flag("clean", "Take the noise out", "Fans, keys and the street", e.clean)
-                flag("echo", "Take the echo out", "What your speakers play is kept from going back", e.echo)
-            ] }
-            // Keys that work while a game has the focus are there on Windows alone.
-            if std.os.target() is .Windows {
-                let tail = tail_of(e.push_tail)
-                let stays: Vec<(str, str)> = [("${t} ms", "$t") for t in [0u64, 50, 100, 200, 300, 500, 750, 1000]]
-                if !stays.contains(("${tail} ms", "$tail")) { stays.push(("${tail} ms", "$tail")) }
-                f.entries.push(heading("In a call"))
-                f.entries.push(pick("speak", "How the microphone opens", [("By voice", "voice"), ("Push to talk", "push")], if e.push { "push" } else { "voice" }))
-                f.entries.push(bound("push_key", "Key to talk", "Press a key or mouse button", e.push_key))
-                f.entries.push(pick("push_tail", "Stay open after you let go", stays, "$tail"))
-                f.entries.push(bound("mute_key", "Key to mute", "Press a key or mouse button", e.mute_key))
-                f.entries.push(bound("deaf_key", "Key to deafen", "Press a key or mouse button", e.deaf_key))
-            }
-            f
-        }
         .NewServer => Form { title: "A server of your own", yes: "Create", said: "Your server is there", entries: [line("name", "Name", "${a.store.me.shown()}'s server", "", true, 100), art("icon", "Picture", "None yet", false)] }
         .Join => Form { title: "Join a server", yes: "Join", said: "You are in", entries: [line("code", "Invitation", "", "https://discord.gg/…", true, 0)] }
         .Invite { channel } => Form { title: "Invite people", note: "To #${a.store.title(channel)}", yes: "Make a link", said: "The link is on the clipboard", entries: [
@@ -395,6 +376,7 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             let f = a.store.folder(guild) ?? Folder {}
             Form { title: if f.id == 0 { "New folder" } else { "Folder" }, said: "Done", entries: [line("name", "Name", f.name, "Work", false, 32), Entry { kind: .Swatch, ..line("color", "Colour", if f.color == 0 { "" } else { hex_of(f.color) }, "#c4a7e7", false, 7) }] }
         }
+        .Set(p) => a.page_form(p)
         .Forward { .. } | .Modal { .. } | .Run { .. } | .None => Form {}
     }
 }
@@ -513,6 +495,7 @@ pub fn App.choose(mut a: App, n: u64, value: str) {
         a.form.query = ""
     }
     a.form.wrong = ""
+    a.settle(n)
 }
 
 pub const SWATCHES: [u32; 10] = [0xEB6F92, 0xF6C177, 0xEA9A97, 0x3E8FB0, 0x9CCFD8, 0xC4A7E7, 0x57F287, 0x5865F2, 0xE67E22, 0x95A5A6]
@@ -558,7 +541,7 @@ priv fn App.carry_out(mut a: App) -> str {
     let f = a.form
     let b = Body {}
     match a.form.duty.clone() {
-        .None | .Forward { .. } => {}
+        .None | .Forward { .. } | .Set(_) => {}
         .Poll { channel } => {
             let answers: Vec<str> = []
             for i in 0..10 { let t = f.text("a$i"); if t != "" { answers.push("{\"poll_media\":{\"text\":${quoted(t)}}}") } }
@@ -600,16 +583,6 @@ priv fn App.carry_out(mut a: App) -> str {
         }
         .Nick { guild, user } => { b.str("nick", f.text("nick")); a.form_job(.Patch, "/guilds/$guild/members/${if user == a.store.me.id { "@me" } else { "$user" }}", b.done()) }
         .Note { user } => { a.notes.insert(user, f.text("note")); b.str("note", f.text("note")); a.form_job(.Put, "/users/@me/notes/$user", b.done()) }
-        .Sound => {
-            let e = a.prefs.ears
-            let keys_on = f.has("speak")
-            // Without a key the microphone would open by voice, which is not what was asked for.
-            if keys_on && f.pick("speak") == "push" && f.text("push_key") == "" { return "Choose the key to talk with" }
-            a.prefs.ears = Ears { input: f.pick("input"), output: f.pick("output"), camera: f.pick("camera"), in_gain: std.num.parse_u64(f.pick("in_gain")) ?? 100, out_gain: std.num.parse_u64(f.pick("out_gain")) ?? 100, gate: std.num.parse_u64(f.pick("gate")) ?? 0, clean: f.on("clean"), echo: f.on("echo"), muted: e.muted, deaf: e.deaf, push: keys_on && f.pick("speak") == "push", push_key: if keys_on { num_in(f.text("push_key")) } else { 0 }, mute_key: if keys_on { num_in(f.text("mute_key")) } else { 0 }, deaf_key: if keys_on { num_in(f.text("deaf_key")) } else { 0 }, push_tail: if keys_on { tail_of(num_in(f.pick("push_tail"))) } else { e.push_tail }, loud: e.loud.clone(), shown: e.shown.clone() }
-            a.over = .None
-            a.wish(.Save)
-            a.gear_changed()
-        }
         .NewServer => { b.str("name", f.text("name")); if f.text("icon") != "" { b.str("icon", art_mark(0)) } else { b.raw("icon", "null") }; a.form_job(.Post, "/guilds", b.done()) }
         .Join => {
             let code = invite_code(f.text("code"))

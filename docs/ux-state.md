@@ -97,7 +97,7 @@ left off, uploads and favourites.
   `App.move_file`, `App.sent_file_name(path, veils)` (`SPOILER_` before a renamed/covered name),
   `App.attachments_json(files, veils)` (adds `description`), `App.files_too_big(channel) ->
   Option<str>`, `App.upload_limit(channel)`.
-- Limits: account 20 MB free, 50 MB Basic/Classic, 1 GB Nitro; server boost level 2 lends 50 MB and
+- Limits: account 10 MB free, 50 MB Basic/Classic, 500 MB Nitro; server boost level 2 lends 50 MB and
   level 3 lends 100 MB; the larger applies in a server, account only in private. `send` refuses the
   whole message before any job when a file is over, with the file's size and the limit in the
   toast. Sizes are noted by `App.note_sizes(paths)` from `run.blood` when files arrive.
@@ -147,6 +147,21 @@ left off, uploads and favourites.
   `/guilds/{guild}/members/{user}` with `{"channel_id":"..."}` and says "Moved to …").
   `Msg.MovePerson { user, channel }`; the "Move to another call" shelf now lists only calls
   `can_move_to` allows. Cost: one PATCH.
+
+## 9. The page's own state
+
+- Settings: `Over.Settings` shows `a.page: Leaf` (`over/pages.blood`). A page is a `Form` with the duty `.Set(page)`; what is
+  changed holds at once through `App.settle(n)`, by the entry's `key`. A new setting is one entry in `App.page_form` and one
+  line in `settle`. `App.forming()` is true for forms and settings alike.
+- Tracks: `Dial` says what is pulled, `App.gauge(d)` where it stands, `Msg.Dial { what, to, held }` and `Msg.DialUp` move it
+  (`look/dial.blood`). While `held` nothing is written; the last value is kept when the mouse lets go.
+- `Ears.hushed`: whose voice is silent here. `App.hush_voice(user, on)` tells the helper 0 and keeps the loudness beside it.
+- `a.mic_test`: the file of a `record` that only serves the level meter. `App.arrange_mic` ends it (`recorded` with `keep` false,
+  and the file is removed) as soon as nobody sees the meter or the window is left.
+- `a.corner` and `Prefs.corner`: the call in a corner while another page is open (`pages/corner.blood`). `App.corner_film()` is
+  what it shows; its picture is the only one the helper is asked for then.
+- The thumb buttons and Alt+Left/Right send `Msg.Back`/`Msg.Forward` from everywhere: `draw` hears what nothing else took.
+  Over an open panel `Back` closes that.
 
 ## Trying it by script
 

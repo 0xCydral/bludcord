@@ -20,6 +20,11 @@ What people who use bludcord will notice, newest first.
 - Night, Moon and Dawn have the new layout and keep their colours. Teams is as it was.
 - Nothing is drawn while nobody can see the window: put away, or behind a game. An idle window draws nothing either.
 
+**Settings**
+
+- They have pages now: Look, Habits, Notifications, Voice and video, Keys, About. What you change holds at once.
+- Ctrl+/ shows every key.
+
 **Signing in**
 
 - With the browser: one that leaves at once, because it has an update waiting or because bludcord was started as an
@@ -32,7 +37,12 @@ What people who use bludcord will notice, newest first.
 - Shared screens and cameras can be looked at closer: the wheel zooms to what is under the mouse, up to four times, pulling
   moves the picture, and Ctrl +, Ctrl - and Ctrl 0 do it by keys. A click gives it the stage, two clicks the whole window, Escape
   goes back a step. A finer picture is fetched when there is one.
-- Someone's voice and the screen they show each have a loudness of their own: the second is set with the speaker on the screen.
+- The menu of someone in your call has a slider for their voice and one for the screen they show, 0 to 200 %. A double click or the
+  small arrow puts it back. **Mute for me** silences them for you alone.
+- The arrows beside the microphone and the headphones, or a right click there, choose the device and its loudness. **Try it** shows
+  whether the microphone hears you; nothing of that is kept.
+- While you read elsewhere the screen or camera you watch stays small in a corner, with mute and leave under it. A click goes back,
+  dragging puts it into another corner.
 - Sharing your screen starts in bludcord: a panel shows your screens and windows as small live pictures, with sharpness, frames
   a second and sound below. Nobody is told anything before you go live. While live the same button changes what is shown
   or stops. On Linux the desktop still asks what to show, once you go live. Sharpness and frames go as far as your account or

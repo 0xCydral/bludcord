@@ -1,0 +1,185 @@
+/// The call small in a corner, while one reads somewhere else: the screen that is watched or a camera, with what one needs of a
+/// call under it. It can be dragged to another corner, and put away until one was in the call again.
+namespace bludcord
+
+pub struct Corner {
+    /// Put away.
+    pub off: bool = false
+    /// Where the mouse took it and how far it was pulled since.
+    pub from: Option<(f32, f32)> = .None
+    pub dx: f32 = 0.0
+    pub dy: f32 = 0.0
+}
+
+@derive(Copy, Eq, Show)
+pub enum CornerDo {
+    Take { x: f32, y: f32 }
+    Pull { x: f32, y: f32 }
+    Drop
+    /// To the corner beside this one, or below or above it.
+    Step { across: bool }
+    Go
+    Away
+}
+
+/// The part under the picture.
+const CORNER_FOOT: f32 = 40.0
+
+/// What is shown small: a screen that is watched, else the camera of who speaks, else any.
+pub fn App.corner_film(a: App) -> Option<(u64, bool)> {
+    if a.corner.off || !(a.call.state is .Up | .Again) || a.call.channel == 0 || a.in_call(a.open) { return .None }
+    let me = a.store.me.id
+    for k in a.shares { if !k.own && k.user != me { return .Some((k.user, true)) } }
+    let first: u64 = 0
+    for u in a.callers(a.call.channel) {
+        let .Some(v) = a.store.voices.get_view(u) else { continue }
+        if u == me || !v.camera { continue }
+        if a.call.talking.contains(u) { return .Some((u, false)) }
+        if first == 0 { first = u }
+    }
+    if first != 0 { .Some((first, false)) } else { .None }
+}
+
+/// Where it stands: `(x, y, w, h)` in the window.
+pub fn App.corner_at(a: App) -> (f32, f32, f32, f32) {
+    let w: f32 = if a.w >= 1800.0 { 400.0 } else if a.log_w >= 620.0 { 320.0 } else { 240.0 }
+    // As wide and high as the picture itself, so that it stands in no black.
+    let shape: f32 = 16.0 / 9.0
+    if a.corner_film() is .Some((user, screen)) { let f = a.frame_for(user, screen, w, w * 9.0 / 16.0); shape = std.num.clamp(f.rw / std.num.max(f.rh, 1.0), 1.3, 2.4) }
+    let h = std.f32.floor(w / shape) + CORNER_FOOT
+    let (x, y) = a.corner_spot(a.prefs.corner, w, h)
+    let pulled = a.corner.from is .Some(_)
+    let nx = std.num.clamp(x + if pulled { a.corner.dx } else { 0.0 }, 0.0, std.num.max(a.w - w, 0.0))
+    let ny = std.num.clamp(y + if pulled { a.corner.dy } else { 0.0 }, 0.0, std.num.max(a.h - h, 0.0))
+    (std.f32.floor(nx), std.f32.floor(ny), w, h)
+}
+
+/// The corners are numbered from the top right: 1 is left of it, 2 below it, 3 both.
+priv fn App.corner_spot(a: App, n: u8, w: f32, h: f32) -> (f32, f32) {
+    let reading = a.open != 0 && !a.is_forum()
+    let top = a.lip() + a.head() + 14.0 + a.bar_room()
+    let foot = if reading { a.lip() + a.log_top() + a.log_h - 14.0 } else { a.h - 18.0 }
+    (if n % 2 == 1 { a.main_x() + 16.0 } else { a.main_x() + a.log_w - w - 18.0 }, if n >= 2 { std.num.max(foot - h, top) } else { top })
+}
+
+/// The room that a bar over the messages takes at their top.
+priv fn App.bar_room(a: App) -> f32 { let _ = a; 0.0 }
+
+pub fn App.arrange_corner(mut a: App) {
+    // Whoever was in the call again, or in another one, sees it the next time.
+    if a.in_call(a.open) || a.call.state is .Off { a.corner = Corner {} }
+    if !a.in_call(a.open) { a.arrange_looks() }
+}
+
+pub fn App.corner_do(mut a: App, what: CornerDo) {
+    match what {
+        .Take { x, y } => { a.corner.from = .Some((x, y)); a.corner.dx = 0.0; a.corner.dy = 0.0 }
+        .Pull { x, y } => if a.corner.from is .Some(p) { a.corner.dx = x - p.0; a.corner.dy = y - p.1 }
+        .Drop => {
+            if a.corner.from is .None { return }
+            let (bx, by) = (a.corner.dx, a.corner.dy)
+            let (x, y, w, h) = a.corner_at()
+            a.corner.from = .None
+            a.corner.dx = 0.0; a.corner.dy = 0.0
+            if bx.abs() + by.abs() < 6.0 { a.corner_do(.Go); return }
+            // The nearest corner takes it.
+            let best: u8 = 0
+            let far: f32 = 1.0e9
+            for n in 0u8..4 { let (cx, cy) = a.corner_spot(n, w, h); let d = (cx - x).abs() + (cy - y).abs(); if d < far { far = d; best = n } }
+            a.prefs.corner = best
+            a.wish(.Save)
+        }
+        .Step { across } => { a.prefs.corner = if across { a.prefs.corner ^ 1 } else { a.prefs.corner ^ 2 }; a.wish(.Save) }
+        .Go => a.call_do(.Goto)
+        .Away => { a.corner = Corner { off: true }; a.wish(.FocusBox) }
+    }
+}
+
+priv fn corner_reply(held: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = ev.rect.x + ev.x
+    let y = ev.rect.y + ev.y
+    match ev.kind {
+        .Down { button, .. } => if button is .Left { .Send(.Corner(.Take { x, y })) } else { thumb(button) }
+        .Move => if held { .Send(.Corner(.Pull { x, y })) } else { .Pass }
+        .Up { .. } | .Cancel => .Send(.Corner(.Drop))
+        .Key { key, .. } => match key {
+            .Left | .Right => .Send(.Corner(.Step { across: true }))
+            .Up | .Down => .Send(.Corner(.Step { across: false }))
+            _ => .Pass
+        }
+        _ => .Pass
+    }
+}
+
+pub fn draw_corner(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let .Some((user, screen)) = a.corner_film() else { return }
+    let (x, y, w, h) = a.corner_at()
+    let ph = h - CORNER_FOOT
+    let held = a.corner.from is .Some(_)
+    let hold = v.open_stack_at("corner", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let st = v.style(ui.Style { bg: .Some(if s.office { s.card } else { s.raise }), radius: if s.office { 8.0 } else { 0.0 }, border_w: 1.0, border: .Some(if s.office { s.line } else { s.edge() }), shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: 0.5, clip_children: true, cursor: .Some(if held { .Default } else { .Pointer }) })
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: st })
+    v.on_click(.Corner(.Go))
+    plate(mut v, 1.0, 1.0, w - 2.0, ph - 1.0, 0.0, hue(0x050505))
+    if !moving_picture(mut v, a, film_name(user, screen), 1.0, 1.0, w - 2.0, ph - 1.0, 0.0) { face(mut v, a, s, "f", 0, a.store.user(user), w * 0.5 - 32.0, ph * 0.5 - 32.0, 64.0, AVATAR) }
+    let name = cut(mut v, "${a.store.name_in(a.call.guild, user)}${if screen { "'s screen" } else { "" }}", 13.0, FACE_NOTE, w - 40.0)
+    name_plate(mut v, a, s, "name", name, .None, 7.0, ph - 29.0, 22.0, 6.0)
+    let up = a.call.state is .Up
+    icon(mut v, "how", 0, .Signal, 11.0, ph + 11.0, 18.0, if up { s.foam } else { s.gold })
+    let title = cut(mut v, if up { a.store.title(a.call.channel) } else { "trying again…" }, 14.0, ui.FACE_MEDIUM, w - 160.0)
+    tell_line(mut v, a, title, 37.0, ph, w - 150.0, CORNER_FOOT, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
+    let e = a.prefs.ears
+    let off = e.muted || e.deaf
+    for i in 0u64..3 {
+        let (sign, said, msg): (Icon, str, Msg) = if i == 0 { (if off { .MicOff } else { .Mic }, if off { "Speak" } else { "Mute" }, .InCall(.Mic)) }
+            else if i == 1 { (.HangUp, "Leave", .InCall(.Hang)) }
+            else { (.Cross, "Put away", .Corner(.Away)) }
+        let bx = w - 107.0 + i.to_f32() * 34.0
+        let near = on(mut v, "do", i)
+        tap(mut v, "do", i, bx, ph + 4.0, 32.0, 32.0, soft(s, 4.0), move msg) { mut v => icon(mut v, "i", 0, sign, 7.0, 7.0, 18.0, if i == 1 || (i == 0 && off) { if s.blood { s.rose } else { s.love } } else if near { s.hi } else { s.dim }) }
+        if near { tip(mut v, s, said, std.num.min(bx + 16.0, w - 44.0), ph - 32.0) }
+    }
+    v.end(move g)
+    v.on_input({ move ev => corner_reply(held, move ev) })
+    v.end(move hold)
+}
+
+test "the call stands small in a corner while one reads elsewhere, and goes where it is dropped" {
+    provide { Meter.Fixed } {
+        let a = App { log_w: 900.0, log_h: 600.0, w: 1240.0, h: 800.0, scale: 1.0, open: 5, signed: true, helper: .Up, call: Call { state: .Up, channel: 9, guild: 1 } }
+        a.store.me = User { id: 1, name: "me" }
+        a.store.channels.insert(5, Channel { id: 5, guild: 1 })
+        a.store.channels.insert(9, Channel { id: 9, guild: 1, kind: .Voice })
+        a.store.voices.insert(1, Voice { user: 1, guild: 1, channel: 9 })
+        a.store.voices.insert(7, Voice { user: 7, guild: 1, channel: 9 })
+        assert a.corner_film() is .None
+        let _ = a.store.voices.modify(7) { mut v => v.camera = true }
+        assert a.corner_film() == .Some((7, false))
+        a.shares.push(Share { user: 7, up: true })
+        assert a.corner_film() == .Some((7, true))
+        // Its picture is asked for as large as it is shown.
+        a.arrange_corner()
+        assert a.looks.len() == 1 && a.looks[0].0 == "s7" && a.looks[0].2 >= 320 && a.looks[0].2 < 700
+        let (x, y, w, h) = a.corner_at()
+        a.corner_do(.Take { x: 900.0, y: 100.0 })
+        a.corner_do(.Pull { x: 880.0, y: 500.0 })
+        assert a.corner_at().1 > y + 300.0
+        a.corner_do(.Drop)
+        assert a.prefs.corner == 2 && a.corner_at().0 == x && a.corner_at().1 > y + 200.0 && w == 320.0 && h == 220.0
+        a.corner_do(.Step { across: true })
+        assert a.prefs.corner == 3
+        a.corner_do(.Away)
+        a.arrange_corner()
+        assert a.corner_film() is .None && a.looks.len() == 0
+        // In the call it stands in its place, and afterwards here again.
+        a.open = 9
+        a.arrange_corner()
+        assert a.corner_film() is .None
+        a.open = 5
+        assert a.corner_film() == .Some((7, true))
+        // A click without a pull leads back.
+        a.corner_do(.Take { x: 900.0, y: 100.0 })
+        a.corner_do(.Drop)
+        assert a.open == 9
+    }
+}

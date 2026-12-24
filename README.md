@@ -115,7 +115,8 @@ against Discord's own**. Windows has not been tried against Discord either. If o
 
 Good to know: looking for GIFs loads their previews from the services Discord uses (Tenor, Klipy), which see your
 address. A click on a voice channel joins it, as in Discord: a second click opens its page, a call you may not join
-or that is full only opens and says why, and a stage is joined as a listener. There is no push-to-talk.
+or that is full only opens and says why, and a stage is joined as a listener. On Windows the
+microphone can open only while a key is held (settings, Voice and video).
 
 ## Chains
 
@@ -136,6 +137,8 @@ else speaks meanwhile. The bell says whether they are pinged. Escape closes the 
 | Ctrl+F | search |
 | Ctrl+G, Ctrl+S, Ctrl+E | GIFs, stickers, emoji; what you looked for in one goes along to the next |
 | Shift+click | in there: take one and keep it open for more; Enter then sends |
+| Alt+Left, Alt+Right | back and forward, as the two buttons at the thumb of a mouse do |
+| Ctrl+/ | all of these, in the settings |
 | Ctrl+L | put the list of channels away, or back |
 | Alt+Up, Alt+Down | next channel; with Shift, the next unread one |
 | Up | edit your last message |

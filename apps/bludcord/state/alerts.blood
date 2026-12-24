@@ -124,6 +124,7 @@ pub fn App.key_came(mut a: App, got: u64) {
     if got == 2 {
         a.form.entries[n].text = ""
         a.form.entries[n].key_name = ""
+        a.settle(n)
         return
     }
     if got > 0x100 {
@@ -131,6 +132,7 @@ pub fn App.key_came(mut a: App, got: u64) {
         if desk.key_valid(id) {
             a.form.entries[n].text = "$id"
             a.form.entries[n].key_name = ""
+            a.settle(n)
         }
     }
 }
