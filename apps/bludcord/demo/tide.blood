@@ -1,0 +1,177 @@
+/// A made-up evening at the shore (`BLUDCORD_DEMO=tide`): a call in which one shows a game, and the talk under it. The pictures
+/// are this program's own, in `assets/demo`; they lie in a folder `demo` beside the program, and without them others are drawn.
+namespace bludcord
+
+const TIDE: u64 = 7_100_001
+const ENGINE: u64 = 8_300_030
+
+/// Who there is, with their number in the sheet of faces.
+const FOLK: [(str, u64); 24] = [
+    ("Maren", 0), ("Juniper", 1), ("Tadeo", 11), ("Okto", 12), ("Sable", 3), ("Wren", 2), ("Bruno", 6), ("Drip", 13), ("Edda", 5), ("Fen", 14), ("Ilse", 16), ("Noor", 4)
+    ("Anouk", 8), ("Cass", 20), ("Goran", 19), ("Hale", 21), ("Imke", 23), ("Jory", 24), ("Kip", 22), ("Lev", 18), ("Mika", 15), ("Nils", 9), ("Pike", 17), ("Runa", 10)
+]
+
+pub fn tide_people() -> Vec<User> {
+    let out: Vec<User> = []
+    for i in 0..FOLK.len() { let (name, n) = FOLK[i]; out.push(User { id: (910_000 + i) << 22, name: std.text.lower(name), global: name.clone(), avatar: "tide-$n", bot: name == "Drip" }) }
+    out.push(User { id: 910_024u64 << 22, name: "tove", global: "Tove", avatar: "tide-25" })
+    out.push(User { id: 910_090u64 << 22, name: "you", global: "You", avatar: "tide-7" })
+    out
+}
+priv fn at_shore(name: str) -> u64 { for u in tide_people() { if u.global == name { return u.id } }; 0 }
+
+priv fn tide_server(n: u64, name: str, icon: str, news: bool, last: u64) -> Arrival {
+    let id = TIDE + n
+    Arrival { guild: Guild { id, name: name.clone(), icon: icon.clone(), owner: 1, roles: [Role { id, name: "@everyone", perms: VIEW | SEND | REACT }] }, channels: [Channel { last: if news { last } else { 0 }, ..room(id + 2_000_000, id, .Text, "general", 0, 0) }], members: [Member { user: at_shore("You") }] }
+}
+
+pub fn tide_start(now: i64, zone: i64) -> Event {
+    let everyone: u64 = VIEW | SEND | REACT | ATTACH | HISTORY | WIDE_EMOJI | WIDE_STICKERS | MANAGE_CHANNELS | CONNECT | SPEAK | STREAM
+    let last = id_at(now - 60_000)
+    let rooms: Vec<Channel> = []
+    let reads: Vec<(u64, Read)> = []
+    let n: u64 = 8_300_100
+    let groups: [(str, [(str, ChannelKind, u64); 6]); 4] = [
+        ("harbour", [("announcements", .News, 0), ("general", .Text, 1), ("screenshots", .Text, 3), ("recipes", .Text, 0), ("bad-ideas", .Text, 1), ("off-topic", .Text, 0)])
+        ("workshop", [("mods", .Text, 0), ("maps", .Text, 1), ("bugs", .Text, 0), ("help", .Forum, 0), ("", .Text, 0), ("", .Text, 0)])
+        ("voice", [("engine room", .Voice, 0), ("quiet room", .Voice, 0), ("away", .Voice, 0), ("", .Text, 0), ("", .Text, 0), ("", .Text, 0)])
+        ("old seasons", [("winter", .Text, 0), ("the-flood", .Text, 0), ("first-boat", .Text, 0), ("clips", .Text, 0), ("", .Text, 0), ("", .Text, 0)])
+    ]
+    for g in 0..groups.len() {
+        let (name, inside) = groups[g].clone()
+        let parent = 8_300_001 + g
+        rooms.push(room(parent, TIDE, .Category, name, g.to_i64(), 0))
+        for i in 0..6 {
+            let (what, kind, state) = inside[i].clone()
+            if what == "" { continue }
+            n += 1
+            let id = if what == "engine room" { ENGINE } else { n }
+            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..room(id, TIDE, kind, what, i.to_i64(), parent) })
+            if state > 0 { reads.push((id, Read { last: 1, pings: if state == 3 { 2 } else { 0 } })) }
+            if what == "maps" { rooms.push(Channel { count: 7, ..room(8_300_090, TIDE, .Thread, "north is wrong", 0, id) }) }
+        }
+    }
+    rooms.push(room(8_300_009, TIDE, .Category, "archive", 9, 0))
+    rooms.push(room(8_300_091, TIDE, .Text, "year-one", 0, 8_300_009))
+    reads.push((ENGINE, Read { last: tide_talk(now, zone)[2].id }))
+    let all = tide_people()
+    let members: Vec<Member> = []
+    for u in all {
+        let roles: Vec<u64> = match u.global { "Maren" | "Okto" => [601], "Juniper" | "Sable" | "Tadeo" => [602, 603], "Wren" | "You" => [602], _ => [] }
+        members.push(Member { user: u.id, roles })
+    }
+    let voice = Voice { user: 0, guild: TIDE, channel: ENGINE }
+    let shore = Arrival {
+        guild: Guild { id: TIDE, name: "low tide", icon: "tide-26", owner: 1, plans: 1, members: 31, roles: [
+            Role { id: TIDE, name: "@everyone", perms: everyone }, Role { id: 601, name: "Keepers", color: 0xE2B75C, position: 9, hoist: true }
+            Role { id: 602, name: "Crew", position: 6, hoist: true }, Role { id: 603, name: "Watch", color: 0x7FBDB5, position: 5 }
+        ] }
+        channels: rooms, members, people: tide_people()
+        voices: [Voice { user: at_shore("Maren"), ..voice.clone() }, Voice { user: at_shore("Juniper"), camera: true, live: true, ..voice.clone() }, Voice { user: at_shore("Tadeo"), muted: true, ..voice.clone() }]
+    }
+    let more: [(str, str, bool, u64); 9] = [("Ring", "tide-27", true, 4), ("Cube", "tide-28", true, 0), ("Garage Synths", "tide-29", false, 0), ("Sword", "tide-30", true, 1), ("Noon", "tide-31", false, 0), ("Ghosts", "tide-32", true, 0), ("B-Sides", "tide-6", false, 0), ("Field Recordings", "tide-33", false, 0), ("Pie Club", "tide-34", false, 0)]
+    let guilds: Vec<Arrival> = [move shore]
+    let folders: Vec<Folder> = [Folder { guilds: [TIDE] }]
+    for i in 0..more.len() {
+        let (name, icon, news, pings) = more[i].clone()
+        guilds.push(tide_server(i + 1, name, icon, news, last))
+        folders.push(Folder { guilds: [TIDE + i + 1] })
+        if news { reads.push((TIDE + i + 1 + 2_000_000, Read { last: 1, pings })) }
+    }
+    let seen: Vec<(u64, Presence)> = []
+    for (name, status, doing) in [("Maren", Status.Online, "In engine room"), ("Okto", .Busy, "Writing lua"), ("Juniper", .Online, "Playing Saltmarsh"), ("Sable", .Online, "Back from the shore"), ("Tadeo", .Online, "In engine room"), ("Wren", .Online, "Reading tide tables"), ("Bruno", .Online, "Listening to B-Sides"), ("Drip", .Online, "Keeping time"), ("Edda", .Idle, ""), ("Fen", .Online, "Playing Saltmarsh"), ("Ilse", .Idle, "back at nine"), ("Noor", .Online, "")] { seen.push((at_shore(name), Presence { status, doing: doing.clone() })) }
+    .Start(Start { me: all[all.len() - 1].clone(), guilds, folders, session: "demo", people: tide_people(), reads, seen, status: "online" })
+}
+
+pub fn tide_seats() -> Event {
+    let seats: Vec<Seat> = [.Head { role: 601, count: 2 }, .One { user: at_shore("Maren") }, .One { user: at_shore("Okto") }, .Head { role: 602, count: 5 }]
+    for n in ["Juniper", "Sable", "Tadeo", "Wren", "You"] { seats.push(.One { user: at_shore(n) }) }
+    seats.push(.Head { role: 0, count: 6 })
+    for n in ["Bruno", "Drip", "Edda", "Fen", "Ilse", "Noor"] { seats.push(.One { user: at_shore(n) }) }
+    seats.push(.Head { role: 1, count: 18 })
+    for n in ["Anouk", "Cass", "Goran", "Hale", "Imke", "Jory", "Kip", "Lev", "Mika", "Nils", "Pike", "Runa", "Tove"] { seats.push(.One { user: at_shore(n) }) }
+    .Seats { guild: TIDE, list: "everyone", online: 13, total: 31, moves: [.Sync { from: 0, to: 99, seats }], members: [], people: [], seen: [] }
+}
+
+priv fn tide_said(who: str, day: i64, hour: i64, minute: i64, text: str) -> Message {
+    let at = day + (hour * 60 + minute) * 60_000
+    let u = tide_people()
+    let k: u64 = 0
+    for i in 0..u.len() { if u[i].global == who { k = i } }
+    Message { id: id_at(at) + k, channel: ENGINE, guild: TIDE, author: u[k].clone(), text: text.clone(), at }
+}
+
+/// The evening's talk, always in the evening of the day it is looked at, there where it is looked at.
+pub fn tide_talk(now: i64, zone: i64) -> Vec<Message> {
+    let day = (now + zone * 1000) / DAY * DAY - zone * 1000
+    let first = tide_said("Sable", day, 19, 42, "Walked the real one today, from fog to dusk. Same light as in the game, worse weather, and nobody had told me about the tide. In the middle one you can see the sandbank Juniper is about to swim to.")
+    for (n, name) in [(1u64, "dawn"), (2, "noon"), (3, "blue")] { first.files.push(File { id: n, name: "$name.jpg", mime: "image/jpeg", url: "demo:tide/$name", size: 210_000, w: 1280, h: 720 }) }
+    first.reacts = [React { emoji: Emoji { name: "🌊" }, count: 6, mine: true }, React { emoji: Emoji { name: "☀️" }, count: 4 }, React { emoji: Emoji { name: "☕" }, count: 2 }]
+    let answer = tide_said("Tadeo", day, 19, 44, "The tide gets everybody once.")
+    answer.kind = 19
+    answer.reply = .Some(Quote { id: first.id, author: first.author.clone(), text: "Walked the real one today, from fog to dusk. Same light as in the game, worse weather, and nobody had told me about the tide." })
+    let code = tide_said("Okto", day, 19, 51, "If the map keeps turning under you, this is the whole fix. Two lines in `autoexec.lua`, restart once, and north stays where you look:\n```lua\nmap.north  = \"camera\"   -- it was \"player\"\nmap.redraw = 30\n```")
+    let link = tide_said("Wren", day, 19, 55, "<@${at_shore("You")}> this is the tide table I meant. High water is at 20:40, so we have to be off the sandbank by half past eight or carry Juniper.")
+    link.mentions = [tide_people()[25].clone()]
+    link.embeds = [Embed { kind: "rich", site: "North Shore Harbour", title: "Tides for the next seven days", url: "https://example.com/tides", text: "High water tonight at 20:40, 3.9 m, wind from the west.", thumb: .Some(Picture { url: "demo:tide/dawn", w: 456, h: 257 }) }]
+    let last = tide_said("Wren", day, 19, 56, "And Maren is right, the lighthouse is shut on wednesdays.")
+    [first, answer, code, link, move last]
+}
+
+/// How loud the one who speaks is: words with pauses between them.
+pub fn tide_voice(secs: f32) -> f32 {
+    let words = std.num.max(std.f32.sin(secs * 2.1) + 0.45 * std.f32.sin(secs * 5.3 + 1.0), 0.0) / 1.45
+    let round = secs % 9.0
+    if round > 7.6 { 0.0 } else { ui.clamp01(0.12 + words * 1.05) }
+}
+
+/// What the helper says then: a voice, a camera and a screen.
+pub fn tide_av(line: str) -> Option<Vec<AvNews>> {
+    let doc = std.json.Doc.parse(line) catch { _ => return .None }
+    let n = doc.root()
+    let id = jstr(n, "id")
+    match jstr(n, "do") {
+        "call" => .Some(if id == "voice" { [.Call { id, state: "up", secure: true, why: "", code: 0 }, .Ping { ms: 18 }, .Talk { user: at_shore("Maren"), is: true, to: .Some(0.6) }] } else { [.Call { id: id.clone(), state: "up", secure: true, why: "", code: 0 }, .Sent { id, user: at_shore("Juniper"), is: true, w: 2580, h: 1080 }] })
+        "look" => {
+            let key = "call:$id:${jid(n, "user")}"
+            if !jbool(n, "on") { return .Some([.Dark(key)]) }
+            .Some([.Film { key: key.clone(), path: "" }, .Frame { key, w: if id == "voice" { 548 } else { 1118 }, h: if id == "voice" { 308 } else { 468 } }])
+        }
+        _ => .None
+    }
+}
+
+/// And what somebody else does when the user comes in: they begin to write.
+pub fn tide_said_back(text: str) -> Vec<Event> {
+    let doc = std.json.Doc.parse(text) catch { _ => return [] }
+    if jnum(doc.root(), "op") == 20 { [.Typing { channel: ENGINE, user: at_shore("Tadeo"), person: .None }] } else { [] }
+}
+
+/// One of its pictures by its address; `.None` where the folder is missing or it is another address.
+pub fn tide_picture(url: str, w: u32, h: u32) -> Option<Film> needs { desk.Native, std.sys.Fs } {
+    let face = url.find("/tide-") ?? url.len()
+    let sheet = face < url.len()
+    if !sheet && !url.starts_with("demo:tide/") { return .None }
+    let name = if sheet { "faces" } else { part(url, 10, url.len()) }
+    let data: Vec<u8> = std.sys.Fs.read("${desk.program_dir()}/demo/$name.jpg") catch { _ => return .None }
+    let img = image.decode(data, image.Caps { max_pixels: 4_000_000 }) catch { _ => return .None }
+    if !sheet { return match move sized(img, w, h, true) { .Some(p) => .Some(Film { frames: [move p], waits: [0] }), .None => .None } }
+    let n: u64 = 0
+    let b = std.bytes.of_str(url)
+    let i = face + 6
+    while i < b.len() && std.text.is_ascii_digit(b[i]) { n = n * 10 + (b[i] - '0').to_u64(); i += 1 }
+    let k = img.w.to_u64() / 12
+    let out: Vec<u8> = Vec.with_capacity(k * k * 4)
+    for y in 0..k { let at = (((n / 12) * k + y) * img.w.to_u64() + (n % 12) * k) * 4; for j in at..at + k * 4 { out.push(img.pixels[j]) } }
+    match move sized(image.Image { w: k.to_u32(), h: k.to_u32(), pixels: out }, w, h, true) { .Some(p) => .Some(Film { frames: [move p], waits: [0] }), .None => .None }
+}
+
+test "the evening at the shore starts, with its call and its talk" {
+    let now: i64 = 1_798_056_000_000
+    let s = Store.new()
+    let _ = s.apply(tide_start(now, 0), now)
+    assert s.ready && s.order.len() == 10 && s.channels.contains(ENGINE) && s.unread(ENGINE)
+    assert tide_talk(now, -18_000)[4].at == tide_talk(now, 0)[4].at + 18_000_000
+    assert tide_talk(now, 0).len() == 5 && tide_people().len() == 26 && s.pings(TIDE + 1 + 2_000_000) == 4
+    for i in 0u64..100 { let v = tide_voice(i.to_f32() * 0.1); assert v >= 0.0 && v <= 1.0 }
+}

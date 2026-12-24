@@ -144,7 +144,6 @@ pub fn App.shot_at(a: App, x: f32, y: f32) -> Option<u64> {
         if y < r.y || y >= r.y + r.h { continue }
         let .Some(m) = a.row_message(r) else { break }
         let .Some(k) = a.laid.get_view(m.id) else { break }
-        let x = x - a.page_x()
         for p in k.sheet.spots {
             if x < p.x || x >= p.x + p.w || y - r.y < p.y || y - r.y >= p.y + p.h || !a.revealed(m.id, p.veil) { continue }
             if p.act is .View { n } { return .Some(n) }

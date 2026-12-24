@@ -32,7 +32,6 @@ pub fn App.react_at(a: App, x: f32, y: f32) -> ReactAt {
         if y < r.y || y >= r.y + r.h { continue }
         let .Some(m) = a.row_message(r) else { break }
         let .Some(k) = a.laid.get_view(m.id) else { break }
-        let x = x - a.page_x()
         for p in k.sheet.spots { if p.act is .React(e) { if x >= p.x && x < p.x + p.w && y - r.y >= p.y && y - r.y < p.y + p.h { return ReactAt { message: m.id, emoji: e.clone() } } } }
         break
     }
@@ -106,7 +105,7 @@ pub fn draw_reactors(a: App, s: Skin, mut v: ui.View<Msg>) {
         let .Some(m) = a.row_message(r) else { continue }
         if m.id != message { continue }
         let .Some(k) = a.laid.get_view(m.id) else { continue }
-        for p in k.sheet.spots { if p.act is .React(x) { if same_emoji(x, e) { at = .Some((a.page_x() + p.x, r.y + p.y, p.h)) } } }
+        for p in k.sheet.spots { if p.act is .React(x) { if same_emoji(x, e) { at = .Some((p.x, r.y + p.y, p.h)) } } }
     }
     let .Some((px, py, ph)) = at else { return }
     let m = a.find_message(message)

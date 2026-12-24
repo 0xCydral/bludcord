@@ -6,17 +6,19 @@ What people who use bludcord will notice, newest first.
 
 **A new look for `Blood`**
 
-- Messages stand in a face made for reading, on a page of a good width in the middle of wide windows, with the name above and
-  the time beside it. A long run by one person shows the time every five minutes.
-- Red is kept for where you are, what calls you, and what you give or cannot take back, and it is wet: it runs from one
-  channel to the next, hangs from the line over what is new, and heaves with your voice while you record.
-- In a call everybody sits in the light of their own picture, and blood rises in the place of whoever speaks. A full call keeps
-  everybody's name, and a camera or a shared screen is given the room.
-- Settings, profiles, the switcher, search, menus and forms are laid out anew.
-- Counts from before you opened the program are dull and new ones bright, so that the one that calls now is found among many.
-- Teams, Night, Moon and Dawn keep their colours; the greys of Night, Moon and Dawn are easier to read.
-- An idle window draws nothing: the caret rests after a while, and the banner of Blood's server drips only when something
-  happens.
+- Laid out as Discord is, in bone on black with thin lines and square pictures: the messages take the whole middle, categories
+  fold and have a plus where you may add to them, and who is in a voice channel stands under it.
+- Blood is only where it says something. A vein marks the open channel: it runs down to the next one, and dries and gathers anew
+  on the way up. The line over what is new hangs in three drops. In a call it rises under whoever speaks, as high as they are
+  loud, never over a face or a name. **Calm** shows all of it at rest.
+- A call stands over its chat with what you watch large, everybody else in a row under it and square buttons below. Before
+  anything is watched all have the same room.
+- Channel names, times and counts are set in Open Mono Kinky, what people say in IBM Plex Sans.
+- A shared screen over the whole window has its loudness too, and a menu opened there no longer ends it.
+- The page for signing in is plain, and every other page is drawn in the same hand.
+- Lines and edges are sharp where the display is set to 125 or 150 %.
+- Night, Moon and Dawn have the new layout and keep their colours. Teams is as it was.
+- Nothing is drawn while nobody can see the window: put away, or behind a game. An idle window draws nothing either.
 
 **Signing in**
 

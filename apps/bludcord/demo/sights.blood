@@ -27,6 +27,7 @@ pub fn demo_sights(t: Trial) -> Vec<Sight> {
 
 /// What the helper of the made-up account says where a trial wants it to.
 pub fn Trial.av(t: Trial, line: str) -> Option<Vec<AvNews>> {
+    if t is .Tide { return tide_av(line) }
     let doc = std.json.Doc.parse(line) catch { _ => return .None }
     let n = doc.root()
     match jstr(n, "do") {
@@ -41,6 +42,7 @@ pub fn Trial.av(t: Trial, line: str) -> Option<Vec<AvNews>> {
 
 /// And what Discord says there to a stream that is to begin.
 pub fn Trial.said(t: Trial, text: str, me: u64) -> Option<Vec<Event>> {
+    if t is .Tide { let all = demo_said(text, me); for e in tide_said_back(text) { all.push(e.clone()) }; return .Some(all) }
     if !(t is .Full | .Deaf) { return .None }
     let doc = std.json.Doc.parse(text) catch { _ => return .None }
     if jnum(doc.root(), "op") != 18 { return .None }

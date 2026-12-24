@@ -19,6 +19,8 @@ pub enum LensDo {
 }
 
 pub struct Lens {
+    /// It has the whole window. A menu may stand before it then, and it is there again after that.
+    pub wide: bool = false
     /// Whose picture it is; 0 for nobody's.
     pub user: u64 = 0
     pub screen: bool = false
@@ -153,15 +155,16 @@ pub fn App.frame_for(a: App, user: u64, screen: bool, w: f32, h: f32) -> Frame {
 
 /// Where the picture under the lens has its room: in its tile, or in the whole window.
 priv fn App.lens_place(a: App) -> Option<(f32, f32)> {
-    if a.over is .Wide { return .Some((a.w, a.h)) }
+    if a.lens.wide { return .Some((a.w, a.h)) }
     for t in a.tiles { if t.user == a.lens.user && (t.what is .Screen) == a.lens.screen && !t.seat && t.w > 0.0 && !(t.what is .Face) { return .Some((t.w, t.h)) } }
     .None
 }
 
-/// Whose moving picture the keys look closer at: the first one, when none was chosen yet.
+/// Whose moving picture the keys look closer at: a screen, or else the first one, when none was chosen yet.
 pub fn App.lens_ready(a: App) -> Option<(u64, bool)> {
     if !a.in_call(a.open) { return .None }
     if a.lens.user != 0 { return .Some((a.lens.user, a.lens.screen)) }
+    for t in a.tiles { if t.what is .Screen && !t.seat && a.has_film(film_name(t.user, true)) { return .Some((t.user, true)) } }
     for t in a.tiles { if !(t.what is .Face) && !t.seat && a.has_film(film_name(t.user, t.what is .Screen)) { return .Some((t.user, t.what is .Screen)) } }
     .None
 }
@@ -202,7 +205,7 @@ pub fn App.lens_do(mut a: App, what: LensDo) {
         .Up => {
             let click = a.lens.held is .Some(_) && !a.lens.slid
             a.lens.held = .None
-            if click && !(a.over is .Wide) { a.lens_alone(a.lens.user, a.lens.screen) }
+            if click && !a.lens.wide { a.lens_alone(a.lens.user, a.lens.screen) }
         }
         .Step(by) => {
             let .Some((user, screen)) = a.lens_ready() else { return }
@@ -250,7 +253,8 @@ priv fn App.lens_alone(mut a: App, user: u64, screen: bool) {
 
 priv fn App.lens_wide(mut a: App, user: u64, screen: bool) {
     a.lens_on(user, screen)
-    a.over = if a.over is .Wide { Over.None } else { Over.Wide }
+    a.lens.wide = !a.lens.wide
+    a.over = if a.lens.wide { Over.Wide } else { Over.None }
     a.lens.due = a.tick + LENS_REST
 }
 
@@ -292,7 +296,7 @@ priv fn lens_reply(a: App, user: u64, screen: bool, move ev: ui.InputEvent) -> u
 @inline
 pub fn lens_box(mut v: ui.View<Msg>, a: App, name: str, ix: u64, user: u64, screen: bool, x: f32, y: f32, w: f32, h: f32, bg: ui.Color, body: |mut ui.View<Msg>| -> ()) {
     let under = a.lens.user == user && a.lens.screen == screen
-    let cursor: ui.PointerCursor = if under && a.lens.near > 0.0 { .Move } else if under && a.lens.alone || a.over is .Wide { .Default } else { .Pointer }
+    let cursor: ui.PointerCursor = if under && a.lens.near > 0.0 { .Move } else if under && a.lens.alone || a.lens.wide { .Default } else { .Pointer }
     put_in(mut v, name, ix, x, y, w, h, ui.Style { radius: 12.0, bg: .Some(bg), clip_children: true, cursor: .Some(cursor) }, { move ev => lens_reply(a, user, screen, move ev) }) { mut v => body(mut v) }
 }
 
@@ -302,8 +306,20 @@ pub fn lens_film(mut v: ui.View<Msg>, a: App, user: u64, screen: bool, w: f32, h
     let under = a.lens.user == user && a.lens.screen == screen
     let g = glass_of(a.frame_for(user, screen, w, h), if under { a.lens.near } else { 0.0 }, if under { a.lens.cx } else { 0.5 }, if under { a.lens.cy } else { 0.5 })
     let image = a.canvases[i].image
+    if !screen && !a.office() && !a.lens.wide && !(under && a.lens.near > 0.0) {
+        if filling(a.frame_for(user, screen, w, h)) is .Some(part) { put(mut v, "moving", 0, 0.0, 0.0, w, h, ui.Style { blocks_input: false }) { mut v => v.image_part("p", ui.Size { w, h }, image, part) }; return true }
+    }
     put(mut v, "moving", 0, g.x, g.y, g.w, g.h, ui.Style { blocks_input: false }) { mut v => v.image_part("p", ui.Size { w: g.w, h: g.h }, image, g.part) }
     true
+}
+
+/// The part of a camera's picture that fills its whole place; `.None` when too much of it would be lost.
+priv fn filling(f: Frame) -> Option<ui.Rect> {
+    let own = f.rw / std.num.max(f.rh, 1.0)
+    let to = f.w / f.h
+    let keep = std.num.min(own, to) / std.num.max(own, to)
+    if keep < 0.6 { return .None }
+    .Some(if own > to { ui.Rect.new((1.0 - keep) * 0.5, 0.0, keep, 1.0) } else { ui.Rect.new(0.0, (1.0 - keep) * 0.5, 1.0, keep) })
 }
 
 /// How near it is, while that changes; a click on it fits the picture again.
@@ -315,6 +331,13 @@ pub fn lens_note(mut v: ui.View<Msg>, a: App, user: u64, screen: bool, w: f32, h
     tap(mut v, "near", 0, std.f32.floor((w - nw) * 0.5), std.num.max(h - 92.0, 8.0), nw, 34.0, ui.Style { radius: 6.0, bg: .Some(hue(BONE)), hover_bg: .Some(hue(0xd3ccc6)) }, .Lens(.Fit)) { mut v => say(mut v, text, 0.0, 0.0, nw, 34.0, Pen { size: 15.0, face: FACE_NOTE, color: hue(0x0c0a0a), mid: true }) }
 }
 
+/// Opens how loud a shared screen is.
+pub fn loud_button(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, x: f32, y: f32, k: f32) {
+    let quiet = a.prefs.ears.shown.get_cloned(user) == .Some(0)
+    put_in(mut v, "loudness", 0, x, y, k, k, ui.Style { cursor: .Some(.Pointer), ..film_button() }, { move ev => match ev.kind { .Down { .. } => ui.Reply<Msg>.Send(.MenuAt { what: .Loud(user), x: ev.rect.x, y: ev.rect.y + k + 6.0 - a.barred }), _ => .Pass } }) { mut v => icon(mut v, "i", 0, if quiet { .DeafOff } else { .Speaker }, (k - 18.0) * 0.5, (k - 18.0) * 0.5, 18.0, hue(BONE)) }
+    if on(mut v, "loudness", 0) { tip(mut v, s, "How loud this screen is", x + k * 0.5 - 40.0, y + k + 6.0) }
+}
+
 /// Over the whole window.
 pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
     let user = a.lens.user
@@ -323,6 +346,7 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
         if !lens_film(mut v, a, user, screen, a.w, a.h) { say(mut v, "One moment", 0.0, 0.0, a.w, a.h, Pen { size: 14.5, color: hue(BONE), mid: true }) }
         lens_note(mut v, a, user, screen, a.w, a.h)
         tap(mut v, "back", 0, a.w - 54.0, 14.0, 40.0, 40.0, film_button(), .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Cross, 10.0, 10.0, 20.0, hue(BONE)) }
+        if screen && user != a.store.me.id { loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0) }
         if on(mut v, "back", 0) { tip(mut v, s, "Back to the call  Esc", a.w - 90.0, 62.0) }
     }
 }
@@ -331,6 +355,13 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
 pub fn film_button() -> ui.Style { ui.Style { radius: 8.0, bg: .Some(fade(hue(0x080606), 0.93)), hover_bg: .Some(hue(0x080606)), border_w: 1.0, border: .Some(fade(hue(BONE), 0.28)) } }
 
 const HD: Frame = Frame { rw: 1920.0, rh: 1080.0, w: 960.0, h: 600.0, scale: 1.0 }
+
+test "a camera fills its place unless most of it would be cut away" {
+    assert filling(Frame { w: 960.0, h: 540.0, ..HD }) == .Some(ui.Rect.new(0.0, 0.0, 1.0, 1.0))
+    assert filling(Frame { w: 600.0, h: 600.0, ..HD }) is .None
+    let .Some(q) = filling(Frame { w: 800.0, h: 600.0, ..HD }) else { assert false; return }
+    assert q.h == 1.0 && (q.w - 0.75).abs() < 0.001 && (q.x - 0.125).abs() < 0.001
+}
 
 test "a fitted picture is whole, in the middle, and keeps its shape" {
     let g = glass_of(HD, 0.0, 0.2, 0.9)
@@ -452,6 +483,16 @@ test "a finer picture is asked for when the wheel rests, and Escape goes back a 
         assert a.over is .None
         a.lens_do(.Down { user: 101, screen: true, x: 5.0, y: 5.0, clicks: 2 })
         assert a.over is .Wide
+        // A menu stands before it, and what is chosen there does not end it.
+        let _ = a.update(.MenuAt { what: .Loud(101), x: 900.0, y: 60.0 })
+        assert a.over is .Menu { .. } && a.lens.wide
+        a.close_top()
+        assert a.over is .Wide
+        let _ = a.update(.MenuAt { what: .Loud(101), x: 900.0, y: 60.0 })
+        let pick = Msg.Frame
+        if a.over is .Menu { items, .. } { pick = .Do(items[0].deed.clone()) }
+        let _ = a.update(move pick)
+        assert a.over is .Wide && a.lens.wide
         a.arrange_stage(740.0, 800.0)
         a.close_top()
         assert a.over is .None && a.stage_big

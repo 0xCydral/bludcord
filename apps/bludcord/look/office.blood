@@ -18,13 +18,13 @@ pub const OFFICE_FACES: [(u8, str); 6] = [(24, "teams/regular"), (25, "teams/sem
 pub fn App.office(a: App) -> bool { a.prefs.skin == OFFICE }
 
 pub fn office_skin() -> Skin {
-    Skin { dark: false, office: true, wet: hue(0xd13438), on_wet: hue(0xffffff), rail: hue(OFFICE_RAIL), back: hue(0xf1f5f9), ground: hue(0xffffff), card: hue(0xffffff), raise: hue(0xebebeb), line: hue(0xe5e9ed), faint: hue(0x707070), dim: hue(0x424242), text: hue(0x242424),
+    Skin { dark: false, office: true, hi: hue(0x242424), wet: hue(0xd13438), on_wet: hue(0xffffff), rail: hue(OFFICE_RAIL), back: hue(0xf1f5f9), ground: hue(0xffffff), card: hue(0xffffff), raise: hue(0xebebeb), line: hue(0xe5e9ed), faint: hue(0x707070), dim: hue(0x424242), text: hue(0x242424),
         love: hue(0xd13438), gold: hue(0xbc4b09), rose: hue(0x5b5fc7), pine: hue(0x038387), foam: hue(0x13a10e), iris: hue(0x5b5fc7), link: hue(0x5b5fc7) }
 }
 
 pub fn office_fill(s: Skin, f: Fill) -> ui.Color {
     match f {
-        .Code => s.ground, .Bit => hue(0xe6e6e6), .Chip => s.ground, .ChipMine => hue(0xe8ebfa), .Card => s.ground, .Quote => hue(0xb8bbe8)
+        .Code => s.ground, .Edge | .Under | .UnderMine => ui.Color.clear(), .Bit => hue(0xe6e6e6), .Chip => s.ground, .ChipMine => hue(0xe8ebfa), .Card => s.ground, .Quote => hue(0xb8bbe8)
         .Bar(c) => if c == 0 { s.iris } else { s.named(c) }
         .Mention | .Call => ui.Color.clear(), .Veil => hue(0xc7c7c7), .Tag => s.iris, .Stamp => s.love, .Rest => s.raise, .Share => hue(0xc7c7c7), .ShareMine => s.iris, .Line => s.line, .New | .Bleed => s.iris
         .Push(k) => match k { 1 => s.iris, 3 => hue(0x107c10), 4 => s.love, _ => hue(0x616161) }, .Wave => s.faint, .Said => hue(0xf5f5f5), .Mine => hue(0xe8ebfa)
@@ -47,7 +47,7 @@ pub fn sign_of(i: Icon) -> str {
         .Live => "\u{e030}", .Shield => "\u{e031}", .Sticker => "\u{e032}", .Clock => "\u{e033}", .Home => "\u{e034}", .Folder => "\u{e035}"
         .Bot => "\u{e036}", .Camera => "\u{e037}", .CameraOff => "\u{e038}", .Screen => "\u{e039}", .Stop => "\u{e03a}", .Pause => "\u{e03b}"
         .Poll => "\u{e03c}", .Ear => "\u{e03d}", .HangUp => "\u{e03e}", .Call => "\u{e03f}", .Slash => "\u{e040}", .Forward => "\u{e041}"
-        .Expand => "\u{e042}",
+        .Expand => "\u{e042}", .Wave => "\u{e030}", .Compass => "\u{e00b}", .Signal => "\u{e030}", .Out => "\u{e026}", .Note => "\u{e001}", .Date => "\u{e033}"
     }
 }
 pub fn full_sign_of(i: Icon) -> str {
@@ -63,7 +63,7 @@ pub fn full_sign_of(i: Icon) -> str {
         .Live => "\u{e130}", .Shield => "\u{e131}", .Sticker => "\u{e132}", .Clock => "\u{e133}", .Home => "\u{e134}", .Folder => "\u{e135}"
         .Bot => "\u{e136}", .Camera => "\u{e137}", .CameraOff => "\u{e138}", .Screen => "\u{e139}", .Stop => "\u{e13a}", .Pause => "\u{e13b}"
         .Poll => "\u{e13c}", .Ear => "\u{e13d}", .HangUp => "\u{e13e}", .Call => "\u{e13f}", .Slash => "\u{e140}", .Forward => "\u{e141}"
-        .Expand => "\u{e142}",
+        .Expand => "\u{e142}", .Wave => "\u{e130}", .Compass => "\u{e10b}", .Signal => "\u{e130}", .Out => "\u{e126}", .Note => "\u{e101}", .Date => "\u{e133}"
     }
 }
 
@@ -222,7 +222,7 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
             }
         }
         n += 1
-        y += 54.0
+        y += a.rung()
     }
     if a.store.ready && !a.store.bot && y < up + h {
         let _ = rail_place(mut v, a, s, "add", 0, y, "Apps", false, 0, .Add, .MenuAt { what: .Add, x: 66.0, y: y - up }) { mut v, over =>
@@ -245,15 +245,15 @@ priv fn office_art(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, art: str, name
 
 pub fn office_side_head(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = a.side_w()
-    put(mut v, "sidehead", 0, RAIL, 0.0, w, HEAD, ui.Style {}) { mut v =>
+    put(mut v, "sidehead", 0, RAIL, 0.0, w, a.head(), ui.Style {}) { mut v =>
         let right = w - 44.0
         knob(mut v, s, "quick", .Search, right, 11.0, 34.0, false, "Go anywhere  $CTRL K", .OpenQuick)
         right -= 36.0
         if a.place == 0 && !a.store.bot { knob(mut v, s, "group", .Edit, right, 11.0, 34.0, false, "New group", .Do(.List(.NewGroup))); right -= 36.0 }
-        if a.place != 0 { knob(mut v, s, "server", .Dots, right, 11.0, 34.0, false, "", .MenuAt { what: .Guild(a.place), x: RAIL + w - 250.0, y: HEAD - 4.0 }); right -= 36.0 }
+        if a.place != 0 { knob(mut v, s, "server", .Dots, right, 11.0, 34.0, false, "", .MenuAt { what: .Guild(a.place), x: RAIL + w - 250.0, y: a.head() - 4.0 }); right -= 36.0 }
         let name = cut(mut v, if a.place == 0 { "Chat" } else { a.store.guild_name(a.place) }, 18.0, ui.FACE_BOLD, right - INSET + 20.0)
-        tell_line(mut v, a, name, INSET, 4.0, right - INSET + 26.0, HEAD - 4.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text })
-        plate(mut v, 0.0, HEAD + 7.0, w, 1.0, 0.0, s.line)
+        tell_line(mut v, a, name, INSET, 4.0, right - INSET + 26.0, a.head() - 4.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text })
+        plate(mut v, 0.0, a.head() + 7.0, w, 1.0, 0.0, s.line)
     }
 }
 
@@ -387,9 +387,9 @@ pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         for i in 0..tabs.len() {
             let (word, msg, lit) = tabs[i].clone()
             let k = width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD) + 18.0
-            tap(mut v, "tab", i, x, y, k, HEAD - y - 1.0, ui.Style {}, move msg) { mut v =>
+            tap(mut v, "tab", i, x, y, k, a.head() - y - 1.0, ui.Style {}, move msg) { mut v =>
                 say(mut v, word, 0.0, 2.0, k, 32.0, Pen { size: 14.0, face: if lit { ui.FACE_SEMIBOLD } else { 0 }, color: if lit { s.text } else { hue(0x616161) }, mid: true })
-                if lit { plate(mut v, 9.0, HEAD - y - 4.0, k - 18.0, 3.0, 1.5, s.iris) }
+                if lit { plate(mut v, 9.0, a.head() - y - 4.0, k - 18.0, 3.0, 1.5, s.iris) }
             }
             x += k
         }
@@ -398,5 +398,5 @@ pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         let room = right - x - 20.0
         if topic != "" && room > 90.0 { let t = cut(mut v, topic, 12.0, 0, room); tell_line(mut v, a, t, x + 12.0, y + 1.0, room, 32.0, Pen { size: 12.0, color: s.faint }) }
     }
-    plate(mut v, 0.0, HEAD - 1.0, w, 1.0, 0.0, s.line)
+    plate(mut v, 0.0, a.head() - 1.0, w, 1.0, 0.0, s.line)
 }

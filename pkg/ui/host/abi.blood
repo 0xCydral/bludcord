@@ -426,6 +426,8 @@ pub extern service WindowHost {
     fn set_logical_size(host: u64, w_pt: u32, h_pt: u32) = "blood_ui_set_logical_size"
     fn set_min_size(host: u64, min_w_pt: f32, min_h_pt: f32) -> u64 = "blood_ui_set_min_size"
     fn set_cursor(host: u64, kind: u32) -> u64 = "blood_ui_set_cursor"
+    /// 0 when nobody can see the window: put away, on another desktop, or wholly behind another one. 1 where that is not known.
+    fn in_sight(host: u64) -> u64 = "blood_ui_in_sight"
     /// Publishes projected logical-point overlay hit rects (`rects[i].rect = [x, y, w, h]`, `radii`
     /// ignored), partitioned so `rects[0..blocking_len]` are `blocks_input: true` containers (which
     /// also block keyboard/drag delivery to covered hosted sibling views) and `rects[blocking_len..]`

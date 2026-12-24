@@ -220,6 +220,16 @@ pub fn Window.set_cursor(mut sh: ui.Window, cursor: ui.PointerCursor) -> bool ne
     ok
 }
 
+/// From the next frame on, boxes with sharp corners stand on whole pixels, `k` of them a point; 0 leaves them where they are.
+@budget(max_heap_allocs: 0)
+pub fn Window.set_pixels(mut sh: ui.Window, k: f32) { sh.core.pixels = k }
+
+/// Whether anybody can see this window; `true` where the system does not tell.
+@budget(max_heap_allocs: 0)
+pub fn Window.in_sight(sh: ui.Window) -> bool needs { ui.WindowHost } {
+    sh.core.host_handle() == 0u64 || ui.WindowHost.in_sight(sh.core.host_handle()) != 0u64
+}
+
 /// Enqueues a `HostEvent` on this window's thread-safe inbox and wakes `poll`.
 @budget(max_heap_allocs: 0)
 pub fn Window.post_event(sh: ui.Window, kind: u32, mods: u32, a: i32, b: i32) -> bool needs { ui.WindowHost } {

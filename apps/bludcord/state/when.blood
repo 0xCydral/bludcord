@@ -41,6 +41,12 @@ pub fn stamp_of(ms: i64, now: i64, zone: i64) -> str {
     if ago == 0 { clock_of(ms, zone) } else if ago == 1 { "Yesterday ${clock_of(ms, zone)}" } else { "${two(d.day)}.${two(d.month)}.${d.year} ${clock_of(ms, zone)}" }
 }
 
+/// The same as Discord says it on a page.
+pub fn said_at(ms: i64, now: i64, zone: i64) -> str {
+    let ago = day_of(now, zone).number - day_of(ms, zone).number
+    if ago == 0 { "Today at ${clock_of(ms, zone)}" } else if ago == 1 { "Yesterday at ${clock_of(ms, zone)}" } else { stamp_of(ms, now, zone) }
+}
+
 /// `5 minutes ago`, `in 2 days`.
 pub fn relative(ms: i64, now: i64) -> str {
     let gap = (now - ms) / 1000

@@ -34,7 +34,7 @@ pub fn media_worker(site: Site, cache: str, key: std.sync.Shared<std.sync.Mutex<
         let p = asks.recv() catch { _ => return }
         let film = match p {
             .Glyph { text, size } => glyph(text, size)
-            .Net { url, w, h, cover } => if site.cdn == "demo:" { if url.ends_with(HAZE) { hazed(demo_paint(part(url, 0, url.len() - HAZE.len()), 64, 64), w, h) } else { demo_paint(url, w, h) } } else {
+            .Net { url, w, h, cover } => if site.cdn == "demo:" { if url.contains("tide") { tide_picture(url, w, h) } else if url.ends_with(HAZE) { hazed(demo_paint(part(url, 0, url.len() - HAZE.len()), 64, 64), w, h) } else { demo_paint(url, w, h) } } else {
                 let face = key.with_mutex { mut p => p.face.clone() }
                 fetched(site, cache, face, url, w, h, cover)
             }

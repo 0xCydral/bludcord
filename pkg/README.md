@@ -21,13 +21,18 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
 - `ui` asks wgpu for Vulkan alone, so a start does not wait for OpenGL to be tried as well
 - `ui` can show a part of a picture (`View.image_part`; its shaders always could), and has a shape of the mouse for what can
   be pulled any way (`PointerCursor.Move`)
-- a view carries a number for the program (`View.look`), by which bludcord tells its themes apart where it draws
+- a view carries a number for the program (`View.look`), by which bludcord tells its themes apart where it draws, and how wide
+  the thinnest line is (`View.hair`)
 - `ui` lets files be dragged into the window, on every system (`ui.FileDrops` and `ui.dropped_files` in `drops.blood`,
   `ui_drops.c`); the original takes no drops
 - `ui.desktop` is copied with it, since its names clash with these when it comes from Blood; its services for the
   host, the vault and the notifications are `shareable`, so that they can be used from a task
 - `ui`'s Windows shell gives a window the program's own icon (resource 1) as its big and small icon for the window's
   DPI, again when the DPI changes, and brings a window that is asked to show again to the front
+- `ui` can put the edges of boxes with sharp corners on whole pixels (`Window.set_pixels`); the original blurs them where a
+  point is one and a half pixels
+- `ui` can tell whether anybody can see a window (`Window.in_sight`): put away, on another desktop or wholly behind another one,
+  on Windows and macOS; on Linux it always says yes
 
 `http` is copied for one change: Blood's client always sent `User-Agent: blood` in front of the caller's own, so a
 request could not name itself. This copy sends the caller's instead when there is one (`client/client.blood`).

@@ -335,47 +335,19 @@ pub fn demo_paint(url: str, w: u32, h: u32) -> Option<Film> {
     .Some(Film { frames: [Pixels { w, h, rgba: out }], waits: [0] })
 }
 
-/// The word, out of the letters of the title: from where to where each is there, and how far it moves.
-const BLOOD_WORD: [(i16, i16, f32); 5] = [(64, 402, 0.0), (546, 842, 0.0), (2306, 2644, -1342.0), (2306, 2644, -882.0), (1414, 1744, 470.0)]
-
-/// Blood's banner, about as it is: a red drop on black, and the word; for its icon only the drop.
+/// Blood's banner and its icon, about as they are: a red drop on black.
 priv fn demo_blood(w: u32, h: u32) -> Film {
     let out: Vec<u8> = Vec.with_capacity(w.to_u64() * h.to_u64() * 4)
     let icon = w == h
     let k = if icon { 150.0 } else { 288.0 } / h.to_f32()
-    let size = 224.0 / 2_130.0
-    let cuts: Vec<f32> = []
     for y in 0..h {
-        let line: Vec<f32> = Vec.filled(w.to_u64(), 0.0)
-        for part in 0..4 {
-            let at = ((y.to_f32() + (part.to_f32() + 0.5) * 0.25) * k - 111.0) / size
-            cuts.clear()
-            let i: u64 = 0
-            while !icon && i < TITLE_LINES.len() {
-                let from = TITLE_LINES[i]
-                let ax = from.to_f32()
-                let ay = TITLE_LINES[i + 1].to_f32()
-                let by = TITLE_LINES[i + 3].to_f32()
-                if (ay <= at) != (by <= at) {
-                    let x = ax - 64.0 + (TITLE_LINES[i + 2].to_f32() - ax) * (at - ay) / (by - ay)
-                    for l in BLOOD_WORD { if from >= l.0 && from <= l.1 { cuts.push((180.0 + (x + l.2) * size) / k) } }
-                }
-                i += 4
-            }
-            cuts.sort()
-            let c: u64 = 0
-            while c + 1 < cuts.len() {
-                for x in cuts[c].to_u64()..std.num.min(cuts[c + 1].to_u64() + 1, w.to_u64()) { line[x] += 0.25 * std.num.max(std.num.min(cuts[c + 1], x.to_f32() + 1.0) - std.num.max(cuts[c], x.to_f32()), 0.0) }
-                c += 2
-            }
-        }
         for x in 0..w {
             let dx = x.to_f32() * k + 0.5 - if icon { 75.0 } else { 136.0 }
             let dy = y.to_f32() * k + 0.5 - if icon { 87.0 } else { 156.0 }
             // A disc, and two sides that lie on it and run to a point.
             let disc = std.f32.sqrt(dx * dx + dy * dy) - 28.0
             let side = std.num.max(dx.abs() * 0.849 - (dy + 53.0) * 0.528, dy + 14.8)
-            let t = std.num.min(std.num.max(ui.clamp01(0.5 - std.num.min(disc, side) / k), line[x.to_u64()]), 1.0)
+            let t = ui.clamp01(0.5 - std.num.min(disc, side) / k)
             out.push((10.0 + 212.0 * t).to_u8()); out.push((10.0 + 23.0 * t).to_u8()); out.push((10.0 + 47.0 * t).to_u8()); out.push(255)
         }
     }
@@ -411,7 +383,7 @@ pub fn demo_av(line: str, me: u64) -> Vec<AvNews> {
     let id = jstr(n, "id")
     let u = demo_people()
     match jstr(n, "do") {
-        "call" => [.Call { id, state: "up", secure: true, why: "", code: 0 }, .Ping { ms: 24 }, .Talk { user: u[4].id, is: true }]
+        "call" => [.Call { id, state: "up", secure: true, why: "", code: 0 }, .Ping { ms: 24 }, .Talk { user: u[4].id, is: true, to: .None }]
         "camera" => [.Sharing { id, what: "camera", is: jbool(n, "on"), why: "" }]
         "play" => [.Time { id, at: 7.4, of: 23.4, held: false }]
         "record" => [for_level(x) for x in [0.05f32, 0.1, 0.3, 0.6, 0.5, 0.75, 0.45, 0.2, 0.08, 0.1, 0.35, 0.7, 0.9, 0.7, 0.8, 0.5, 0.25, 0.1, 0.05, 0.05, 0.2, 0.45, 0.65, 0.4, 0.55, 0.3, 0.1, 0.2, 0.5, 0.85, 1.0, 0.75, 0.6, 0.3, 0.12, 0.3, 0.55, 0.7, 0.45, 0.6]]

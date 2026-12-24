@@ -66,6 +66,8 @@ pub struct View<Msg> {
     priv memo_uncached: bool = false
     /// The program's own number for how this view is to look, for what it draws with to go by.
     pub look: u8 = 0u8
+    /// How wide the thinnest line is, in points: whole pixels, so that all of them come out alike.
+    pub hair: f32 = 1.0
     /// Process-unique nonzero token stamped on `ui.Group` handles for this view and draw/scope.
     priv group_gen: u64 = 0u64
 }

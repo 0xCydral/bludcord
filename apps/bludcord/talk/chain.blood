@@ -366,7 +366,7 @@ pub fn App.arrange_chain(mut a: App) needs { Meter } {
     if !(a.panel_now() is .Chain) { return }
     let w = std.num.max(a.side_box_w(), 60.0)
     a.chain.desk.lines = rows_of(mut a.widths, shown_text(a.chain.desk.edit), COMPOSE, w)
-    a.chain.box_h = std.num.min(a.chain.desk.lines.len(), 12).to_f32() * LINE + 25.0
+    a.chain.box_h = std.num.min(a.chain.desk.lines.len(), 12).to_f32() * LINE + a.box_edge()
     let held = if a.store.logs.get_view(a.open) is .Some(l) { l.msgs.len() } else { 0 }
     let now = (a.store.rev, a.store.epoch, held, a.chain.turn)
     if a.chain.seen == .Some(now) { return }
@@ -441,7 +441,7 @@ pub fn App.side_box_w(a: App) -> f32 { a.panel_w() - SIDE_PAD * 2.0 - 14.0 - 76.
 priv fn App.field_h(a: App) -> f32 { if a.store.can_send(a.open) { a.chain.box_h + ANSWER_H + if a.chain.desk.files.len() > 0 { 50.0 } else { 0.0 } } else { 46.0 } }
 
 /// The height its messages have.
-pub fn App.chain_room(a: App) -> f32 { std.num.max(a.h - 8.0 - HEAD - CHAIN_TOP - a.field_h() - FOOT - 16.0, 40.0) }
+pub fn App.chain_room(a: App) -> f32 { std.num.max(a.h - a.lip() - a.head() - CHAIN_TOP - a.field_h() - FOOT - 16.0, 40.0) }
 
 /// Where the caret stands there, in the window.
 pub fn App.side_caret(mut a: App) -> Option<(f32, f32)> needs { Meter } {
@@ -454,7 +454,7 @@ pub fn App.side_caret(mut a: App) -> Option<(f32, f32)> needs { Meter } {
     let before = part(text, std.num.min(r.from, text.len()), std.num.min(std.num.max(caret, r.from), text.len()))
     let first = top_line(a.chain.desk.lines, a.chain.desk.edit.at)
     let x = a.main_x() + a.main_w() - a.panel_w() + SIDE_PAD + 14.0 + a.widths.of(before, COMPOSE, 0)
-    let y = a.h - FOOT - 8.0 - a.chain.box_h + 12.0 + (row - std.num.min(first, row)).to_f32() * LINE
+    let y = a.h - FOOT - 8.0 - a.chain.box_h + a.box_edge() * 0.5 + (row - std.num.min(first, row)).to_f32() * LINE
     .Some((x, y))
 }
 
@@ -477,8 +477,8 @@ pub fn draw_chain(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Whose conversation it is. A face that is pale takes part too, but is left out; a click changes that.
 priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
-    say(mut v, s.head("Chain"), 16.0, 3.0, 80.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(22.0), face: FACE_TALL, color: s.text })
-    let x: f32 = 76.0
+    say(mut v, s.head("Chain"), 16.0, 3.0, 100.0, CHAIN_TOP - 3.0, Pen { size: s.head_size(22.0), face: FACE_TALL, color: s.text })
+    let x = 16.0 + width_of(mut v, s.head("Chain"), s.head_size(22.0), FACE_TALL) + if s.office { 10.0 } else { 14.0 }
     let root = a.find_message(a.chain.from).author.id
     let left: u64 = 0
     for p in a.chain.who { if !a.chain.with.contains(p.0) { left += 1 } }
@@ -576,6 +576,6 @@ priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
         let low = top + a.chain.box_h - 41.0
         knob(mut v, s, "smile", .Smile, fw - 77.0, low, 36.0, a.over is .Emoji { .. } && a.beside(), "", .Side(.Tray))
         let ready = std.text.trim(a.chain.desk.edit.text) != "" || a.chain.desk.files.len() > 0
-        tap(mut v, "send", 0, fw - 41.0, low, 36.0, 36.0, ui.Style { bg: .Some(if ready && s.office { s.iris } else { ui.Color.clear() }), hover_bg: .Some(if ready { s.fade(s.text, 0.1) } else { ui.Color.clear() }) }, .Side(.Send)) { mut v => if ready && !s.office { send_drop(mut v, a, s, 0.0, 0.0); icon(mut v, "i", 0, .Send, 11.0, 14.0, 15.0, s.on_wet); return }; icon(mut v, "i", 0, .Send, 8.0, 8.0, 20.0, if ready { s.back } else { s.faint }) }
+        tap(mut v, "send", 0, fw - 41.0, low, 36.0, 36.0, ui.Style { bg: .Some(if ready && s.office { s.iris } else { ui.Color.clear() }), hover_bg: .Some(if ready { s.fade(s.text, 0.1) } else { ui.Color.clear() }) }, .Side(.Send)) { mut v => icon(mut v, "i", 0, .Send, 8.0, 8.0, 20.0, if !ready { s.faint } else if s.office { s.back } else { s.hi }) }
     }
 }

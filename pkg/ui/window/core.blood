@@ -159,6 +159,8 @@ pub struct ShellCore {
     priv handle: u64
     theme: ui.tokens.Theme
     fb: ui.engine.FrameBuffers
+    /// How many pixels a point has where boxes are to stand on whole ones; 0 where not.
+    pixels: f32 = 0.0
     gpu: RenderQueue
     sidebar_w: f32
     /// Number of frames encoded; not a receipt from the display.
@@ -277,6 +279,7 @@ pub fn ShellCore.encode(mut c: ui.engine.ShellCore, decl: ui.engine.Decl, shown:
     }
     c.fb.ensure_for(decl, shown)
     ui.engine.encode_gpu(decl, shown, c.theme, mut c.fb)
+    c.fb.put_on_pixels(c.pixels)
     ui.engine.grow_vec(mut c.last_runs, c.fb.runs.cap())
     c.runs_fresh = true
     c.loose_applied = false

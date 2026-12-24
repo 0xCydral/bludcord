@@ -8,7 +8,7 @@ letters beside the letters.
 | | from | licence |
 |---|---|---|
 | `pkg/ui`, `pkg/http`, `pkg/abi` | [Blood](https://github.com/anomalyco/blood) 0.0.19, changed; [pkg/README.md](pkg/README.md) says how | MIT, and [what Blood has from others](pkg/THIRD-PARTY-NOTICES.md) |
-| `assets/fonts/*.ttf` | cuts of Open Mono Kinky | SIL Open Font License 1.1 |
+| `assets/fonts/*.ttf` | Open Mono Kinky in four cuts, the condensed ones set wider apart | SIL Open Font License 1.1 |
 | `assets/fonts/text/` | IBM Plex Sans, by IBM, cut down to Latin, Greek and Cyrillic and called Blud Text | SIL Open Font License 1.1 |
 | `assets/fonts/teams/` | Selawik, by Microsoft, with a slanted cut under another name | SIL Open Font License 1.1 |
 | `assets/fonts/teams/signs.ttf` | signs of Fluent UI System Icons, by Microsoft | MIT |

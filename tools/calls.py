@@ -296,10 +296,10 @@ def voice():
         key ctrl+shift+m
         wait 3500
         shot 3.png
-        click 623 366
+        click 121 720
         wait 3500
         shot 4.png
-        click 796 366
+        click 327 678
         wait 700
         shot 5.png
     """, told).go(during)
@@ -357,24 +357,26 @@ def screens():
         pick Join the call
         wait 2500
         shot 1.png
-        click 884 181
+        pick Watch
         wait 2500
         shot 2.png
-        click 817 99
+        move 650 150
+        wait 200
+        click UNWATCH
         wait 1200
-        click 675 285
+        click 211 720
         wait 2500
         key right
         wait 300
         key enter
         wait 5000
         shot 3.png
-        click 675 366
+        click 211 720
         wait 1500
         click STOP
         wait 2500
         shot 4.png
-    """.replace("STOP", STOP), told).go(during)
+    """.replace("STOP", STOP).replace("UNWATCH", UNWATCH), told).go(during)
 
 
 def share_screen():
@@ -416,7 +418,7 @@ def share_screen():
 
     # On Windows the first of two windows is chosen, and the other while it is live; on Linux the desktop asks for itself.
     change = """
-        click 675 366
+        click 211 720
         wait 1800
         shot 2.png
         key right
@@ -434,7 +436,7 @@ def share_screen():
         wait 200
         pick Join the call
         wait 2500
-        click 675 299
+        click 211 720
         wait 2500
         shot 1.png
         wait 800
@@ -443,7 +445,7 @@ def share_screen():
         key enter
         wait 6000
     """ + change + """
-        click 675 366
+        click 211 720
         wait 1500
         shot 4.png
         click STOP
@@ -454,6 +456,8 @@ def share_screen():
 
 # Where the panel for the user's own screen has its button to stop: it is smaller where the desktop asks by itself.
 STOP = "1049 158" if WINDOWS else "849 300"
+# A watched screen has its buttons at its upper right; the window that is shown here on Windows is less wide than the picture elsewhere.
+UNWATCH, LOUDER = ("779 79", "703 79") if WINDOWS else ("828 79", "752 79")
 
 
 def zoom():
@@ -493,7 +497,7 @@ def zoom():
         wait 200
         pick Join the call
         wait 2500
-        click 884 181
+        pick Watch
         wait 2500
         shot 1.png
         wheel 560 170 -150
@@ -545,7 +549,7 @@ def zoom():
         shot 8.png
     """, told).go(during)
     see = lambda n, colour, box: share(os.path.join(shots, f"zoom-{n}.png"), colour, box)
-    tile = (490, 84, 830, 230)
+    tile = (530, 84, 792, 228) if WINDOWS else (486, 84, 841, 228)
     r.check("the whole screen is there at first", see(1, RED, tile) > 0.3 and see(1, BLUE, tile) > 0.3, (see(1, RED, tile), see(1, BLUE, tile)))
     r.check("the wheel goes to what is under the mouse", see(2, RED, tile) > 0.75 and see(2, BLUE, tile) < 0.05, (see(2, RED, tile), see(2, BLUE, tile)))
     r.check("it can be pulled to the other side", see(3, BLUE, tile) > 0.75 and see(3, RED, tile) < 0.05, (see(3, RED, tile), see(3, BLUE, tile)))
@@ -585,9 +589,11 @@ def loudness():
         wait 200
         pick Join the call
         wait 2500
-        click 884 181
+        pick Watch
         wait 3500
-        click 740 99
+        move 650 150
+        wait 200
+        click LOUDER
         wait 500
         shot 1.png
         pick 25 %
@@ -600,7 +606,7 @@ def loudness():
         shot 3.png
         key esc
         wait 700
-    """, told).go(during)
+    """.replace("LOUDER", LOUDER), told).go(during)
     kept = json.load(open(os.path.join(r.home, "config", "bludcord", "prefs.json")))["ears"]
     r.check("the screen has a loudness of its own", kept.get("shown") == {ANA: 25} and kept.get("loud") == {}, (kept.get("shown"), kept.get("loud")))
     return r
@@ -659,10 +665,10 @@ def media():
         click 40 105
         wait 2000
         shot 1.png
-        click 533 465
+        click 448 470
         wait 1500
         shot 2.png
-        click 660 612
+        click 583 620
         wait 1800
         shot 3.png
         key space
@@ -670,10 +676,10 @@ def media():
         shot 4.png
         key esc
         wait 300
-        click 814 748
+        click 820 751
         wait 1800
         shot 5.png
-        click 976 748
+        click 935 751
         wait 1200
         shot 6.png
     """, media=av.MEDIA).go(during)

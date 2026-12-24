@@ -3,10 +3,12 @@ namespace bludcord
 
 /// The program's own letters in place of the usual faces, by their files in `fonts/`. What people say, and what things are
 /// called, stands in the first four; the program itself speaks in letters of one width.
-pub const OWN_FACES: [(u8, str); 7] = [(19, "text/regular"), (20, "text/medium"), (21, "text/semibold"), (22, "text/bold"), (23, "mono"), (29, "regular"), (31, "semibold")]
-/// For times, counts and sizes, and for a word on a plate.
+pub const OWN_FACES: [(u8, str); 8] = [(19, "text/regular"), (20, "text/medium"), (21, "text/semibold"), (22, "text/bold"), (23, "mono"), (29, "mono"), (31, "strong"), (32, "cap")]
+/// For names of channels, times, counts and sizes; the same heavy, for what is new and for a word on a plate; and for the
+/// small heads over groups, in capitals.
 pub const FACE_NOTE: u8 = 29
 pub const FACE_SIGN: u8 = 31
+pub const FACE_CAP: u8 = 32
 
 /// Set in the number of a look whose words are in the system's letters.
 pub const PLAIN: u8 = 128
@@ -16,8 +18,8 @@ pub fn App.look_no(a: App) -> u8 { if a.office() || a.own_letters && a.prefs.let
 
 /// The face that stands in for one of the usual ones in a look. Teams has none of middling weight.
 pub fn face_in(look: u8, face: u8) -> u8 {
-    if look == OFFICE { return match face { 0 | 1 => 24, FACE_NOTE => 24, 2 | FACE_SIGN => 25, 3 | FACE_TALL => 26, FACE_ITALIC => 27, FACE_BOLD_ITALIC => 28, _ => face } }
-    if look >= PLAIN { return match face { FACE_NOTE => ui.FACE_TABULAR_MONO, FACE_SIGN => ui.FACE_BOLD, _ => face } }
+    if look == OFFICE { return match face { 0 | 1 => 24, FACE_NOTE => 24, 2 | FACE_SIGN => 25, 3 | FACE_TALL | FACE_CAP => 26, FACE_ITALIC => 27, FACE_BOLD_ITALIC => 28, _ => face } }
+    if look >= PLAIN { return match face { FACE_NOTE => ui.FACE_TABULAR_MONO, FACE_SIGN => ui.FACE_BOLD, FACE_CAP => ui.FACE_SEMIBOLD, _ => face } }
     match face { 0 | ui.FACE_LIGHT => 19, 1 => 20, 2 => 21, 3 => 22, ui.FACE_MONO | ui.FACE_TABULAR_MONO => 23, _ => face }
 }
 

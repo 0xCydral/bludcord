@@ -1,12 +1,15 @@
 /// Where the drop is on the page, and what of it is drawn.
 namespace bludcord
 
-const DOOR_R: f32 = 46.0
+const DOOR_R: f32 = 27.0
 const WAIT_R: f32 = 34.0
-pub const DOOR_FLOOR: f32 = 194.0
+const DOOR_FLOOR: f32 = 84.0
+/// How far below the top of the page the word stands, and the two ways in.
+pub const DOOR_WORD: f32 = 104.0
+pub const DOOR_WAYS: f32 = 188.0
 
 /// The top of the door page.
-pub fn App.door_y(a: App) -> f32 { std.num.max(a.h * 0.5 - 316.0, 10.0) }
+pub fn App.door_y(a: App) -> f32 { std.num.max(std.f32.floor(a.h * 0.5 - 300.0), 10.0) }
 
 /// Dark on a light page too.
 pub fn eyes_of(s: Skin) -> ui.Color { if s.dark { s.back } else { s.text } }

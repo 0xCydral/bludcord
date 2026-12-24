@@ -50,6 +50,8 @@ pub enum Event {
     Start(Start)
     Arrive(Arrival)
     GuildEdit { guild: Guild }
+    /// One more event of a server is to come, or one less.
+    Planned { guild: u64, more: bool }
     GuildGone { id: u64 }
     /// The server is out of order for now.
     GuildDown { id: u64 }
@@ -265,6 +267,8 @@ pub fn event_of(kind: str, n: std.json.DocNode, me: u64) -> Option<Event> {
     match kind {
         "READY" => .Some(.Start(start_of(n)))
         "GUILD_CREATE" => .Some(.Arrive(arrival_of(n, me)))
+        "GUILD_SCHEDULED_EVENT_CREATE" => .Some(.Planned { guild: jid(n, "guild_id"), more: true })
+        "GUILD_SCHEDULED_EVENT_DELETE" => .Some(.Planned { guild: jid(n, "guild_id"), more: false })
         "GUILD_UPDATE" => .Some(.GuildEdit { guild: arrival_of(n, me).guild })
         // An unavailable server is down, not left.
         "GUILD_DELETE" => if jbool(n, "unavailable") { .Some(.GuildDown { id: jid(n, "id") }) } else { .Some(.GuildGone { id: jid(n, "id") }) }

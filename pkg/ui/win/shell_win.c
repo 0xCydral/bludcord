@@ -2531,6 +2531,39 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
     return ui_win_set_cursor(host, win_kind);
 }
 
+// Whether another window hides all of `r`. One that lets the mouse or light through hides nothing.
+static bool win_hides(HWND over, const RECT *r) {
+    if (!IsWindowVisible(over) || IsIconic(over)) return false;
+    if (GetWindowLongPtrW(over, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) return false;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(over, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
+    RECT o;
+    if (FAILED(DwmGetWindowAttribute(over, DWMWA_EXTENDED_FRAME_BOUNDS, &o, sizeof(o))) && !GetWindowRect(over, &o)) return false;
+    return o.left <= r->left && o.top <= r->top && o.right >= r->right && o.bottom >= r->bottom;
+}
+
+uint64_t blood_ui_in_sight(uint64_t host) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd) return 1uLL;
+    if (s->hidden || IsIconic(s->hwnd)) return 0uLL;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(s->hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return 0uLL;
+    if (GetForegroundWindow() == s->hwnd) return 1uLL;
+    RECT r, desk, seen;
+    if (FAILED(DwmGetWindowAttribute(s->hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))) && !GetWindowRect(s->hwnd, &r)) return 1uLL;
+    // What hangs over the edge of all screens cannot be seen anyway.
+    desk.left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    desk.top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    desk.right = desk.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    desk.bottom = desk.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (!IntersectRect(&seen, &r, &desk)) return 0uLL;
+    HWND over = s->hwnd;
+    for (int i = 0; i < 512 && (over = GetWindow(over, GW_HWNDPREV)) != NULL; i++) {
+        if (win_hides(over, &seen)) return 0uLL;
+    }
+    return 1uLL;
+}
+
 uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_t rects_len, uint64_t blocking_len) {
     if (blocking_len > rects_len) return 0uLL;
     if (rects_len > (uint64_t)UI_OVERLAY_HIT_CAP || (rects_len > 0uLL && !rects)) return 0uLL;

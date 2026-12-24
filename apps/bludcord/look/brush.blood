@@ -18,6 +18,8 @@ pub struct Skin {
     pub faint: ui.Color
     pub dim: ui.Color
     pub text: ui.Color
+    /// What is said with weight: names, what is open, what is new.
+    pub hi: ui.Color
     pub love: ui.Color
     pub gold: ui.Color
     pub rose: ui.Color
@@ -38,22 +40,25 @@ pub fn hue(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 
 pub const SKINS: [str; 5] = ["Blood", "Teams", "Night", "Moon", "Dawn"]
 
+/// How bright the thin lines around things that can be used are.
+pub fn Skin.edge(s: Skin) -> ui.Color { if s.blood { hue(0x55514c) } else { mix(s.raise, s.faint, 0.4) } }
+
 /// Bone on black is the program's own; the second is Teams' light one, and the others are Rosé Pine in its three moods.
 pub fn skin_of(n: u8) -> Skin {
     if n == 1 {
         office_skin()
     } else if n == 2 {
-        Skin { dark: true, rail: hue(0x100e18), back: hue(0x15131f), ground: hue(0x1d1b2a), card: hue(0x272438), raise: hue(0x373350), line: hue(0x2c2940), faint: hue(0x8f8ba4), dim: hue(0xaca8c4), text: hue(0xe0def4),
+        Skin { dark: true, rail: hue(0x100e18), back: hue(0x15131f), ground: hue(0x1d1b2a), card: hue(0x272438), raise: hue(0x373350), line: hue(0x2c2940), faint: hue(0x8f8ba4), dim: hue(0xaca8c4), text: hue(0xe0def4), hi: hue(0xefedfa),
             love: hue(0xeb6f92), gold: hue(0xf6c177), rose: hue(0xebbcba), pine: hue(0x31748f), foam: hue(0x9ccfd8), iris: hue(0xc4a7e7), link: hue(0x9ccfd8), wet: hue(0xeb6f92), on_wet: hue(0x15131f) }
     } else if n == 3 {
-        Skin { dark: true, rail: hue(0x1c1a2b), back: hue(0x232136), ground: hue(0x2a273f), card: hue(0x35314f), raise: hue(0x44415a), line: hue(0x3b3757), faint: hue(0x9d9ab4), dim: hue(0xb8b5cd), text: hue(0xe0def4),
+        Skin { dark: true, rail: hue(0x1c1a2b), back: hue(0x232136), ground: hue(0x2a273f), card: hue(0x35314f), raise: hue(0x44415a), line: hue(0x3b3757), faint: hue(0x9d9ab4), dim: hue(0xb8b5cd), text: hue(0xe0def4), hi: hue(0xefedfa),
             love: hue(0xeb6f92), gold: hue(0xf6c177), rose: hue(0xea9a97), pine: hue(0x3e8fb0), foam: hue(0x9ccfd8), iris: hue(0xc4a7e7), link: hue(0x9ccfd8), wet: hue(0xeb6f92), on_wet: hue(0x15131f) }
     } else if n == 4 {
-        Skin { dark: false, rail: hue(0xe9ded5), back: hue(0xf2e9e1), ground: hue(0xfffaf3), card: hue(0xf6eee6), raise: hue(0xe6dcd6), line: hue(0xeae1d9), faint: hue(0x656074), dim: hue(0x545069), text: hue(0x464261),
+        Skin { dark: false, rail: hue(0xe9ded5), back: hue(0xf2e9e1), ground: hue(0xfffaf3), card: hue(0xf6eee6), raise: hue(0xe6dcd6), line: hue(0xeae1d9), faint: hue(0x656074), dim: hue(0x545069), text: hue(0x464261), hi: hue(0x2b2840),
             love: hue(0xb4637a), gold: hue(0xc97f16), rose: hue(0xc9655d), pine: hue(0x286983), foam: hue(0x3f7f8a), iris: hue(0x7f679c), link: hue(0x3f7f8a), wet: hue(0xb4637a), on_wet: hue(0xfffaf3) }
     } else {
-        Skin { dark: true, blood: true, rail: hue(0x050404), back: hue(0x0c0a0a), ground: hue(0x151211), card: hue(0x1f1b1a), raise: hue(0x2e2927), line: hue(0x2b2624), faint: hue(0x978c87), dim: hue(0xb9afaa), text: hue(0xf1ece8),
-            love: hue(0xe0213d), gold: hue(0xe9c98a), rose: hue(0xff5267), pine: hue(0x7d98a3), foam: hue(0xa9c08f), iris: hue(0xf1ece8), link: hue(0xe9c98a), wet: hue(0xb4142e), on_wet: hue(0xfbf4f0) }
+        Skin { dark: true, blood: true, rail: hue(0x0a0a0a), back: hue(0x0a0a0a), ground: hue(0x0a0a0a), card: hue(0x121110), raise: hue(0x1c1a19), line: hue(0x2a2826), faint: hue(0x8f8a82), dim: hue(0xb3ada4), text: hue(0xe4dfd6), hi: hue(0xf7f4ee),
+            love: hue(0xe6283f), gold: hue(0xe0b24a), rose: hue(0xf4475f), pine: hue(0x7fbdb5), foam: hue(0x7fbf86), iris: hue(0xf7f4ee), link: hue(0xd9c188), wet: hue(0xe6283f), on_wet: hue(0x050505) }
     }
 }
 
@@ -94,13 +99,10 @@ pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
     if x > y { x / y } else { y / x }
 }
 
-/// Blood that is no longer fresh: what called before the program was opened.
-pub fn Skin.dried(s: Skin) -> ui.Color { mix(s.raise, s.wet, 0.24) }
-
 pub fn Skin.ink(s: Skin, i: Ink) -> ui.Color {
     match i {
         .Text => s.text, .Dim => s.dim, .Faint => s.faint, .Link => s.link, .Mention => s.iris, .Hue(c) => s.named(c)
-        .Good => s.foam, .Bad => if s.blood { s.rose } else { s.love }, .Word => if s.blood { s.gold } else { s.iris }, .Quoted => if s.blood { s.foam } else { s.gold }, .Number => if s.blood { hue(0xe3a78d) } else { s.rose }
+        .Good => s.foam, .Bad => if s.blood { s.rose } else { s.love }, .Word => if s.blood { s.hi } else { s.iris }, .Quoted => if s.blood { s.link } else { s.gold }, .Number => if s.blood { s.link } else { s.rose }, .Name => s.hi
         .Note => s.faint, .OnFill => s.on_fill(), .Bright => hue(0xf2f0fa), .Called => if s.office { hue(CALLED) } else { s.on_wet }
     }
 }
@@ -108,18 +110,18 @@ pub fn Skin.ink(s: Skin, i: Ink) -> ui.Color {
 pub fn Skin.fill(s: Skin, f: Fill) -> ui.Color {
     if s.office { return office_fill(s, f) }
     match f {
-        .Code => s.back, .Bit => s.raise, .Chip => s.card, .ChipMine => mix(s.card, s.wet, 0.42), .Card => s.card, .Quote => s.raise
+        .Code => if s.blood { hue(0x0e0d0d) } else { s.back }, .Bit => s.raise, .Chip | .ChipMine => s.raise, .Under => s.edge(), .UnderMine => s.hi, .Card => if s.blood { s.ground } else { s.card }, .Quote => s.edge(), .Edge => s.line
         .Bar(c) => if c == 0 { s.raise } else { s.named(c) }
-        .Mention => s.raise, .Call => s.wet, .Veil => s.raise, .Tag => s.iris, .Stamp => s.love, .Rest => s.raise, .Share => s.dim, .ShareMine => s.iris, .Line => s.line, .New | .Bleed => s.love
+        .Mention => s.raise, .Call => s.love, .Veil => s.raise, .Tag => s.iris, .Stamp => s.love, .Rest => s.raise, .Share => s.dim, .ShareMine => s.iris, .Line => s.line, .New | .Bleed => s.love
         .Push(k) => match k { 3 => s.foam, 4 => s.love, _ => s.iris }, .Wave => s.faint, .Said => s.card, .Mine => s.card
     }
 }
 
-pub fn Skin.status(s: Skin, st: Status) -> ui.Color { match st { .Online => s.foam, .Idle => if s.office { hue(0xeaa300) } else { s.gold }, .Busy => if s.blood { hue(0xd8703f) } else { s.love }, _ => s.faint } }
+pub fn Skin.status(s: Skin, st: Status) -> ui.Color { match st { .Online => s.foam, .Idle => if s.office { hue(0xeaa300) } else { s.gold }, .Busy => if s.blood { s.hi } else { s.love }, _ => s.faint } }
 
 /// The hue someone without a picture gets, the same every time.
 pub fn Skin.person(s: Skin, id: u64) -> ui.Color {
-    let all: [ui.Color; 6] = if s.blood { [hue(0xb58a6a), s.gold, hue(0xc98f86), s.pine, s.foam, hue(0xa08fa8)] } else { [s.love, s.gold, s.rose, s.pine, s.foam, s.iris] }
+    let all: [ui.Color; 6] = if s.blood { [hue(0x2f8f5b), hue(0x4d63c8), hue(0xb8672e), hue(0x6a6f78), hue(0x35788f), hue(0x8a5aa8)] } else { [s.love, s.gold, s.rose, s.pine, s.foam, s.iris] }
     all[((id >> 22) ^ (id >> 7)) % 6]
 }
 
@@ -147,6 +149,8 @@ pub fn say(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, h: f32, p: Pe
 
 pub fn plate(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: ui.Color) {
     if w <= 0.0 || h <= 0.0 { return }
+    let w = if w == 1.0 { v.hair } else { w }
+    let h = if h == 1.0 { v.hair } else { h }
     let radius = if v.look == OFFICE { std.num.min(radius, std.num.min(w, h) * 0.5) } else { 0.0 }
     if v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius }) { return }
     let hold = v.open_stack_at("plate", spot_key(x, y), ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
@@ -212,10 +216,36 @@ pub fn stroke(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, ink: ui.Color) { plat
 
 /// A word in capitals on a cut plate, right of which `right` is. Tells how wide it is.
 pub fn sign_word(mut v: ui.View<Msg>, word: str, right: f32, mid: f32, ink: ui.Color, on: ui.Color) -> f32 {
-    let w = width_of(mut v, word, 12.0, FACE_SIGN) + 10.0
-    plate(mut v, right - w, mid - 8.0, w, 16.0, 3.0, ink)
-    say(mut v, word, right - w, mid - 8.0, w, 16.0, Pen { size: 12.0, face: FACE_SIGN, color: on, mid: true })
+    if v.look == OFFICE {
+        let w = width_of(mut v, word, 12.0, FACE_SIGN) + 10.0
+        plate(mut v, right - w, mid - 8.0, w, 16.0, 3.0, ink)
+        say(mut v, word, right - w, mid - 8.0, w, 16.0, Pen { size: 12.0, face: FACE_SIGN, color: on, mid: true })
+        return w
+    }
+    let small = std.text.lower(word)
+    let w = width_of(mut v, small, 13.0, FACE_SIGN) + 14.0
+    plate(mut v, right - w, mid - 9.0, w, 18.0, 0.0, ink)
+    say(mut v, small, right - w, mid - 9.0, w, 18.0, Pen { size: 13.0, face: FACE_SIGN, color: on, mid: true })
     w
+}
+
+/// A box of thin lines, with nothing in it.
+pub fn outline(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    plate(mut v, x, y, w, 1.0, 0.0, ink)
+    let k = v.hair
+    plate(mut v, x, y + h - k, w, 1.0, 0.0, ink)
+    plate(mut v, x, y + k, 1.0, h - k * 2.0, 0.0, ink)
+    plate(mut v, x + w - k, y + k, 1.0, h - k * 2.0, 0.0, ink)
+}
+
+/// The same in dashes: a place that is still empty.
+pub fn dashes(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let n = ((w - 3.0) / 6.0 + 0.5).to_u64()
+    let step = (w - 3.0) / n.to_f32()
+    for i in 0..n + 1 { let at = std.f32.floor(i.to_f32() * step + 0.5); plate(mut v, x + at, y, 3.0, 1.0, 0.0, ink); plate(mut v, x + at, y + h - 1.0, 3.0, 1.0, 0.0, ink) }
+    let m = ((h - 3.0) / 6.0 + 0.5).to_u64()
+    let down = (h - 3.0) / m.to_f32()
+    for i in 0..m + 1 { let at = std.f32.floor(i.to_f32() * down + 0.5); plate(mut v, x, y + at, 1.0, 3.0, 0.0, ink); plate(mut v, x + w - 1.0, y + at, 1.0, 3.0, 0.0, ink) }
 }
 
 // ---- nodes at a point ----
@@ -374,9 +404,9 @@ pub fn face(mut v: ui.View<Msg>, a: App, s: Skin, key: str, ix: u64, u: User, x:
     if avatar_pic(u, wanted, a.scene()) is .Some(p) { if picture(mut v, a, key, ix, p, x, y, size, size, size * 0.5) { return } }
     if s.office { office_face(mut v, key, ix, u, x, y, size); return }
     let tint = s.person(u.id)
-    put(mut v, key, ix, x, y, size, size, ui.Style { radius: size * 0.5, bg: .Some(mix(s.ground, tint, 0.38)) }) { mut v =>
+    put(mut v, key, ix, x, y, size, size, ui.Style { bg: .Some(mix(s.ground, tint, if s.dark { 0.58 } else { 0.3 })) }) { mut v =>
         let letters = initials(u.shown())
-        say(mut v, part(letters, 0, back(std.bytes.of_str(letters), 1)), 0.0, 0.0, size, size, Pen { size: size * 0.42, face: ui.FACE_BOLD, color: mix(tint, s.text, 0.35), mid: true })
+        say(mut v, part(letters, 0, after(letters, 0)), 0.0, 0.0, size, size, Pen { size: size * 0.52, face: ui.FACE_SEMIBOLD, color: s.hi, mid: true })
     }
 }
 
@@ -395,33 +425,32 @@ pub fn draw_tag(a: App, s: Skin, mut v: ui.View<Msg>, t: ServerTag, x: f32, y: f
     tell_line(mut v, a, text, at + t.inset(), top, w, TAG_H, Pen { size: TAG_TEXT, face: ui.FACE_BOLD, color: s.dim })
 }
 
-/// The mark that says whether someone is there: a full block, a half one, one with a gap, or only its edge.
+/// The mark that says whether someone is there: a full block, only its edge, or one with a bar in it.
 pub fn status_dot(mut v: ui.View<Msg>, s: Skin, key: str, ix: u64, st: Status, x: f32, y: f32, size: f32, behind: ui.Color) {
     if s.office { office_dot(mut v, s, key, ix, st, x, y, size, behind); return }
     let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
     let g = v.open_stack("in", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } })
     let color = s.status(st)
-    let k = size - 5.0
-    plate(mut v, 0.5, 0.5, size - 1.0, size - 1.0, 0.0, behind)
-    plate(mut v, 2.5, 2.5, k, k, 0.0, color)
+    let k = size - 6.0
+    plate(mut v, 0.0, 0.0, size, size, 0.0, behind)
+    plate(mut v, 3.0, 3.0, k, k, 0.0, color)
     match st {
         .Online => {}
-        .Idle => plate(mut v, 4.0, 4.0, k - 3.0, (k - 3.0) * 0.5, 0.0, behind)
-        .Busy => plate(mut v, 4.0, size * 0.5 - 1.0, k - 3.0, 2.0, 0.0, behind)
-        _ => plate(mut v, 4.0, 4.0, k - 3.0, k - 3.0, 0.0, behind)
+        .Busy => plate(mut v, 5.0, size * 0.5 - 1.0, k - 4.0, 2.0, 0.0, behind)
+        _ => plate(mut v, 5.0, 5.0, k - 4.0, k - 4.0, 0.0, behind)
     }
     v.end(move g)
     v.end(move hold)
 }
 
-/// A bead of blood with a count: how often someone called. It dries when that was before the program was opened, so that
-/// twenty old counts beside each other do not cry like a new one. Tells how wide it is.
-pub fn badge(mut v: ui.View<Msg>, a: App, s: Skin, n: u64, fresh: bool, right: f32, mid: f32) -> f32 {
+/// How often someone called. Tells how wide it is.
+pub fn badge(mut v: ui.View<Msg>, a: App, s: Skin, n: u64, right: f32, mid: f32) -> f32 {
     if n == 0 { return 0.0 }
     let t = if n > 999 { "999+" } else { "$n" }
-    let w = std.num.max(width_of(mut v, t, 12.0, FACE_SIGN) + 11.0, 18.0)
-    if fresh || s.office { pool(mut v, a, s, right - w, mid - 9.0, w, 18.0) } else { plate(mut v, right - w, mid - 9.0, w, 18.0, 0.0, s.dried()) }
-    say(mut v, t, right - w, mid - 9.0, w, 18.0, Pen { size: 12.0, face: FACE_SIGN, color: if s.office { s.ground } else if fresh { s.on_wet } else { s.text }, mid: true })
+    let size: f32 = if s.office { 12.0 } else { 13.0 }
+    let w = std.num.max(width_of(mut v, t, size, FACE_SIGN) + if s.office { 11.0 } else { 10.0 }, 18.0)
+    pool(mut v, a, s, right - w, mid - 9.0, w, 18.0)
+    say(mut v, t, right - w, mid - 9.0, w, 18.0, Pen { size, face: FACE_SIGN, color: if s.office { s.ground } else { s.on_wet }, mid: true })
     w
 }
 
@@ -471,6 +500,6 @@ pub fn word_button(mut v: ui.View<Msg>, a: App, s: Skin, key: str, ix: u64, labe
     let st = if wet { ui.Style { pressed_opacity: .Some(0.8) } } else { ui.Style { bg: .Some(fill), hover_bg: .Some(mix(fill, to, if bright { 0.14 } else { 0.12 })), pressed_bg: .Some(mix(fill, to, 0.26)) } }
     tap(mut v, key, ix, x, y, w, h, st, move msg) { mut v =>
         if wet { pool(mut v, a, s, 0.0, 0.0, w, h); if over { plate(mut v, 12.0, h - 8.0, w - 24.0, 1.0, 0.0, s.fade(s.on_wet, 0.7)) } }
-        say(mut v, label, 0.0, 0.0, w, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if wet { s.on_wet } else { color }, mid: true })
+        say(mut v, label, 0.0, 0.0, w, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if wet { s.on_wet } else if over && s.blood && color == s.rose { s.hi } else { color }, mid: true })
     }
 }

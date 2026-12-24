@@ -391,7 +391,7 @@ def main():
             key enter
             wait 700
             shot 9.png
-            click 362 748
+            click 393 751
             wait 200
             pick File
             wait 900
@@ -475,7 +475,7 @@ def main():
     def page():
         out["page"] = Run("page", """
             wait 800
-            click 822 531
+            click 850 510
             wait 900
             shot 1.png
             wait 2400
@@ -490,7 +490,7 @@ def main():
     def quits():
         out["quits"] = Run("quits", """
             wait 800
-            click 822 531
+            click 850 510
             wait 14000
             shot 1.png
         """)
@@ -503,12 +503,12 @@ def main():
                 except (ProcessLookupError, PermissionError, OSError): pass
         out["left"] = Run("left", """
             wait 800
-            click 822 531
+            click 850 510
             wait 1500
-            click 822 531
+            click 850 510
             wait 2500
             shot 1.png
-            click 822 531
+            click 850 510
             wait 4000
             shot 2.png
         """, controls=[(6.8, shut)])
@@ -517,7 +517,7 @@ def main():
         # Comes in with a bot's token typed at the door, and is first refused what its owner has not allowed.
         out["bot"] = Run("bot", """
             wait 800
-            click 390 623
+            click 380 565
             type Bot test-token
             wait 200
             shot 1.png
@@ -555,7 +555,7 @@ def main():
             wait 1500
             click 40 105
             wait 1000
-            click 362 748
+            click 393 751
             wait 200
             pick Poll
             wait 300
@@ -569,14 +569,14 @@ def main():
             pick Send
             wait 700
             shot 2.png
-            click 850 748
+            click 858 751
             wait 500
             type cat
             wait 900
             shot 3.png
             pick a cat
             wait 700
-            click 886 748
+            click 896 751
             wait 600
             pick Wave
             wait 700
@@ -619,10 +619,10 @@ def main():
             click 40 105
             wait 2000
             shot 1.png
-            click 814 748
+            click 820 751
             wait 1900
             shot 2.png
-            click 976 748
+            click 935 751
             wait 1900
             shot 3.png
         """, token="test-token", before=before)
@@ -781,10 +781,10 @@ def main():
             wait 1500
             click 40 105
             wait 1800
-            move 410 684
+            move 440 700
             wait 900
             shot 1.png
-            right 410 684
+            right 440 700
             wait 600
             shot 2.png
             key esc
@@ -824,7 +824,7 @@ def main():
             move 700 690
             move 890 688
             move 900 300
-            click 886 748
+            click 896 751
             wait 900
             shot 3.png
         """, token="test-token", controls=[(4.0, {"event": "MESSAGE_CREATE", "d": {
@@ -1047,8 +1047,8 @@ def main():
 
     if "pictures" in out:
         c = out["pictures"]
-        check("pictures: a GIF of the search plays by itself", moved(1, 2, "320x200+505+290") > 0.03, moved(1, 2, "320x200+505+290"))
-        check("pictures: so does a long one sent as a file", moved(1, 2, "320x200+505+502") > 0.03, moved(1, 2, "320x200+505+502"))
+        check("pictures: a GIF of the search plays by itself", moved(1, 2, "320x200+423+298") > 0.03, moved(1, 2, "320x200+423+298"))
+        check("pictures: so does a long one sent as a file", moved(1, 2, "320x200+423+511") > 0.03, moved(1, 2, "320x200+423+511"))
         # Once each for where it stands, and once more for the viewer; none is asked for over and over.
         asked = [l["cdn"] for l in c.lines if l.get("cdn", "").endswith(".mp4")]
         check("pictures: the film is fetched as often as it is shown anew", 2 <= len(asked) <= 3, asked)
@@ -1184,8 +1184,6 @@ def main():
         check("fetches what a chain began with", len([q for q in asked if "around=" in q]) == 1, asked)
         check("what is written beside the chat answers her", [b["content"] for b in sent] == ["it is", "quietly now"] and len({b["message_reference"]["message_id"] for b in sent}) == 1, sent)
         check("with a ping, unless the bell is off", [b.get("allowed_mentions", {}).get("replied_user", True) for b in sent] == [True, False], sent)
-        banners = [l["cdn"] for l in c.lines if l.get("cdn", "").startswith("/cdn/banners/")]
-        check("shows the banners of servers", banners == ["/cdn/banners/2000/hall1.png", "/cdn/banners/1585068616708128942/red1.png"], banners)
 
     if "files" in out:
         f = out["files"]

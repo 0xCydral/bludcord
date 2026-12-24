@@ -1,0 +1,425 @@
+/// The call over the messages in every look but Teams': what is watched stands large, everybody else in a row of small places
+/// under it, and square buttons below them. Where there are too many for places, each has a seat.
+namespace bludcord
+
+/// Between two places, and around all of them.
+const WALL_GAP: f32 = 8.0
+/// The buttons, and what is above and below them.
+const CTL: f32 = 48.0
+pub const CTL_ROOM: f32 = 66.0
+/// How high the small places are at most, and how narrow each may get.
+const ROW_MOST: f32 = 150.0
+const ROW_LEAST: f32 = 84.0
+const PLACE_LEAST: f32 = 112.0
+
+/// Puts those numbered in `who` beside each other in the middle, `h` high, as wide as they may be together. False when they do not fit.
+priv fn App.row_down(mut a: App, who: Vec<u64>, y: f32, h: f32, across: f32, wide: f32) -> bool {
+    let n = who.len().to_f32()
+    if who.len() == 0 { return true }
+    let gaps = WALL_GAP * (n - 1.0)
+    // As wide together as what is above them, unless they would be too narrow for a name.
+    let whole = if (across - gaps) / n >= PLACE_LEAST { across } else { std.num.min(wide, n * h * 1.5 + gaps) }
+    let each = std.num.min((whole - gaps) / n, h * 2.1)
+    if each < PLACE_LEAST { return false }
+    let left = WALL_GAP + (wide - each * n - gaps) * 0.5
+    for i in 0..who.len() {
+        // Rounded at both ends, so that together they are as wide as what is above them.
+        let x0 = std.f32.floor(left + i.to_f32() * (each + WALL_GAP) + 0.5)
+        let x1 = std.f32.floor(left + i.to_f32() * (each + WALL_GAP) + each + 0.5)
+        let k = who[i]
+        a.tiles[k] = Tile { x: x0, y, w: x1 - x0, h, seat: false, more: 0, ..a.tiles[k] }
+    }
+    true
+}
+
+/// Places everybody. `films` are those who move, `still` the others, both by their number among the tiles.
+pub fn App.arrange_wall(mut a: App, films: Vec<u64>, still: Vec<u64>, room: f32, whole: f32) {
+    let n = a.tiles.len()
+    let wide = a.log_w - WALL_GAP * 2.0
+    let most = std.num.max(room - 130.0, 180.0)
+    if n == 0 { a.stage_h = if a.stage_big { whole } else { CTL_ROOM + 10.0 }; return }
+    // The screen that is watched, or whatever is alone.
+    let lead: Option<u64> = if films.len() == 1 && (n == 1 || a.lens.alone) { .Some(films[0]) } else { .None }
+    for k in films { if lead is .None && a.tiles[k].what is .Screen { lead = .Some(k) } }
+    if lead is .Some(k) {
+        let rest: Vec<u64> = [i for i in 0..n if i != k]
+        a.stage_h = if a.stage_big { whole } else { std.num.min(std.num.max(std.f32.floor(a.h * 0.4723), 280.0), most) }
+        let high = a.stage_h - WALL_GAP - CTL_ROOM
+        let screen = a.tiles[k].what is .Screen
+        let f = a.frame_for(a.tiles[k].user, screen, wide, high)
+        let shape = std.num.clamp(f.rw / std.num.max(f.rh, 1.0), 0.4, 4.0)
+        let row = if rest.len() == 0 { 0.0 } else { std.num.clamp(std.f32.floor(high * 0.2146), ROW_LEAST, ROW_MOST) }
+        let below = if rest.len() == 0 { 0.0 } else if wide / rest.len().to_f32() - WALL_GAP < PLACE_LEAST { std.num.min(seating(rest.len(), wide, high * 0.32).2, high * 0.4) } else { row }
+        let tall = std.num.max(high - below - if rest.len() > 0 { WALL_GAP } else { 0.0 }, 40.0)
+        let tw = std.f32.floor(std.num.min(wide, tall * shape))
+        let th = std.num.min(tall, std.f32.floor(tw / shape + 0.5))
+        // What is low leaves no black above and below it.
+        if !a.stage_big { a.stage_h -= tall - th }
+        let top = WALL_GAP + if a.stage_big { std.f32.floor((tall - th) * 0.5) } else { 0.0 }
+        a.tiles[k] = Tile { x: WALL_GAP + std.f32.floor((wide - tw) * 0.5), y: top, w: tw, h: th, ..a.tiles[k] }
+        let y = top + th + WALL_GAP
+        if rest.len() > 0 { if below != row || !a.row_down(rest, y, row, tw, wide) { a.seat_down(rest, WALL_GAP, y, wide, below, true) } }
+        a.arrange_looks()
+        return
+    }
+    // Cameras or faces, all alike.
+    let many = films.len() > 0
+    a.stage_h = if a.stage_big { whole } else { std.num.min(std.num.clamp(room * if many { 0.52 } else { 0.40 }, 200.0, if many { 560.0 } else { 400.0 }), most) }
+    let high = a.stage_h - WALL_GAP - CTL_ROOM
+    let each = best_grid(n, wide, high)
+    let fit = each.1 >= 130.0 && each.2 >= 84.0
+    let grid: Vec<u64> = if many && !fit { films } else { [i for i in 0..n] }
+    let below = if many && !fit && still.len() > 0 { std.num.min(seating(still.len(), wide, high * 0.3).2, high * 0.4) + WALL_GAP } else { 0.0 }
+    let (cols, tw, th) = best_grid(grid.len(), wide, high - below)
+    if !many && !fit {
+        // Too many for places.
+        if !a.stage_big { high = std.num.max(std.num.min(std.num.max(room * 0.5, CTL_ROOM + SEAT_H * 2.0 + SEAT_GAP + WALL_GAP), most) - CTL_ROOM - WALL_GAP, SEAT_H) }
+        let tall = seating(n, wide, high).2
+        if !a.stage_big { a.stage_h = std.num.min(tall, high) + CTL_ROOM + WALL_GAP }
+        a.seat_down(still, WALL_GAP, WALL_GAP + if a.stage_big { std.num.max(high - tall, 0.0) * 0.5 } else { 0.0 }, wide, high, true)
+        a.arrange_looks()
+        return
+    }
+    let count = grid.len()
+    let rows = (count + cols - 1) / cols
+    if !many {
+        // A face needs no film's shape: its place may be wider, and is never larger than looks good.
+        let share = (wide - WALL_GAP * (cols - 1).to_f32()) / cols.to_f32()
+        tw = std.num.min(std.num.min(share, th * 2.1), if a.stage_big { 940.0 } else { 560.0 })
+        if !a.stage_big { high = rows.to_f32() * (th + WALL_GAP) - WALL_GAP; a.stage_h = high + CTL_ROOM + WALL_GAP }
+    }
+    let top = WALL_GAP + std.num.max(high - below - rows.to_f32() * (th + WALL_GAP) + WALL_GAP, 0.0) * 0.5
+    for i in 0..count {
+        let row = i / cols
+        let inside = std.num.min(cols, count - row * cols)
+        let left = WALL_GAP + (wide - inside.to_f32() * (tw + WALL_GAP) + WALL_GAP) * 0.5
+        let k = grid[i]
+        a.tiles[k] = Tile { x: std.f32.floor(left + (i % cols).to_f32() * (tw + WALL_GAP)), y: std.f32.floor(top + row.to_f32() * (th + WALL_GAP)), w: std.f32.floor(tw), h: std.f32.floor(th), ..a.tiles[k] }
+    }
+    if below > 0.0 { a.seat_down(still, WALL_GAP, WALL_GAP + high - below + WALL_GAP, wide, below - WALL_GAP, true) }
+    a.arrange_looks()
+}
+
+// ---- the ground behind them ----
+
+/// Thin lines aslant, so that an empty wall is not a hole. One picture is laid as often as it takes.
+const HATCH: f32 = 252.0
+
+pub fn App.settle_hatch(mut a: App) -> bool {
+    if a.office() || a.call.state is .Off || a.gem.inks.len() == 0 || !a.gem.other(a.hatch) { return false }
+    let g = a.gem
+    // As many whole pixels apart as seven points are.
+    let step = std.num.max((7.0 * g.k + 0.5).to_u64(), 3)
+    let n = step * 36
+    a.hatch.w = n
+    a.hatch.h = n
+    a.hatch.skin = g.skin
+    a.hatch.k = g.k
+    a.hatch.fresh = true
+    let ink = seen_as(mix(skin_of(a.prefs.skin).ground, skin_of(a.prefs.skin).hi, 0.045))
+    a.hatch.rgba = Vec.with_capacity(n * n * 4)
+    for y in 0..n { for x in 0..n {
+        let at = (x + y) % step
+        let much: f32 = if at == 0 { 1.0 } else if at == 1 || at == step - 1 { 0.25 } else { 0.0 }
+        for c in 0..3 { a.hatch.rgba.push(ink[c].to_u8()) }
+        a.hatch.rgba.push((much * 255.0).to_u8())
+    } }
+    true
+}
+
+priv fn draw_hatch(a: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    if a.hatch.image.is_none() || a.hatch.w == 0 { return }
+    let k = a.hatch.w.to_f32() / a.gem.k
+    let ix: u64 = 0
+    let y: f32 = 0.0
+    while y < h {
+        let x: f32 = 0.0
+        while x < w { put(mut v, "hatch", ix, x, y, k, k, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w: k, h: k }, a.hatch.image) }; ix += 1; x += k }
+        y += k
+    }
+}
+
+// ---- drawing ----
+
+pub fn draw_wall(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let here = a.in_call(a.open)
+    put(mut v, "stage", 0, 0.0, a.head(), a.log_w, a.stage_h, ui.Style { bg: .Some(s.back), clip_children: true }) { mut v =>
+        if here { draw_hatch(a, mut v, a.log_w, a.stage_h) }
+        // Around a place the wall is plain.
+        if here { for t in a.tiles { if t.w > 0.0 { plate(mut v, t.x - WALL_GAP, t.y - WALL_GAP, t.w + WALL_GAP * 2.0, t.h + WALL_GAP * 2.0, 0.0, s.back) } } }
+        for i in 0..a.tiles.len() { if a.tiles[i].w <= 0.0 { continue }; if a.tiles[i].seat { draw_seat(a, s, mut v, i, here) } else { draw_place(a, s, mut v, i, here) } }
+        if here { draw_controls(a, s, mut v, a.stage_h - CTL - 10.0) } else { draw_outside(a, s, mut v) }
+        plate(mut v, 0.0, a.stage_h - 1.0, a.log_w, 1.0, 0.0, s.line)
+    }
+}
+
+/// For those who are not in it: how many are, and the way in.
+priv fn draw_outside(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let n = a.callers(a.open).len()
+    let dm = a.guild() == 0
+    let line = if n == 0 { "nobody is in here" } else if n == 1 { "one person is in here" } else { "$n people are in here" }
+    let w: f32 = 128.0
+    let right = a.log_w - 16.0
+    say(mut v, line, 16.0, 12.0, right - 28.0 - w, 40.0, Pen { size: 15.0, face: if n == 0 { FACE_NOTE } else { FACE_SIGN }, color: if n == 0 { s.dim } else { s.hi } })
+    if a.can_join(a.open) && !a.store.bot { word_button(mut v, a, s, "join", 0, if dm { "Take the call" } else { "Join" }, right - w, 12.0, w, 40.0, s.iris, s.back, .InCall(.Join(a.open))) }
+}
+
+/// A word on the dark plate that names a place.
+priv fn name_plate(mut v: ui.View<Msg>, a: App, s: Skin, key: str, name: str, sign: Option<Icon>, x: f32, y: f32, h: f32, side: f32) {
+    let extra: f32 = if sign is .Some(_) { 20.0 } else { 0.0 }
+    let w = width_of(mut v, name, 13.0, FACE_NOTE) + side * 2.0 + extra
+    put(mut v, key, 0, x, y, w, h, ui.Style { bg: .Some(fade(hue(0x0a0a0a), 0.93)), blocks_input: false }) { mut v =>
+        if sign is .Some(k) { icon(mut v, "m", 0, k, side, (h - 14.0) * 0.5, 14.0, hue(0xf7f4ee)) }
+        tell_line(mut v, a, name, side + extra, 0.0, w, h, Pen { size: 13.0, face: FACE_NOTE, color: hue(0xf7f4ee) })
+    }
+    let _ = s
+}
+
+/// The ground behind someone without a camera: the colour of their own picture, dark enough for a light name.
+priv fn App.ground_of(a: App, s: Skin, user: u64) -> ui.Color {
+    let tint: u32 = 0
+    if avatar_pic(a.store.user(user), AVATAR, a.scene()) is .Some(p) { if a.pics.get_view(p.key()) is .Some(k) { tint = k.tint } }
+    if tint != 0 { hue(tint) } else { mix(hue(0x0a0a0a), s.person(user), 0.5) }
+}
+
+/// Which of twelve hues a colour has.
+priv fn hue_of(r: f32, g: f32, b: f32) -> u64 {
+    let top = std.num.max(std.num.max(r, g), b)
+    let d = std.num.max(top - std.num.min(std.num.min(r, g), b), 0.001)
+    let h = if top == r { (g - b) / d + 6.0 } else if top == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 }
+    ((h % 6.0) * 2.0).to_u64() % 12
+}
+
+/// A colour for a wall out of a picture's: the hue there is most of, and only as light as a wall may be.
+pub fn wall_tint(rgba: [u8]) -> u32 {
+    // Hue by hue and not all together: a blue sky and a yellow coat do not make a green wall.
+    let sums: [f32; 48] = [0.0; 48]
+    let i: u64 = 0
+    while i + 3 < rgba.len() {
+        let r = rgba[i].to_f32()
+        let g = rgba[i + 1].to_f32()
+        let b = rgba[i + 2].to_f32()
+        let top = std.num.max(std.num.max(r, g), b)
+        let low = std.num.min(std.num.min(r, g), b)
+        // What has a colour counts for more than what is grey.
+        let much = (0.08 + (top - low) / std.num.max(top, 1.0)) * top * rgba[i + 3].to_f32()
+        let k = hue_of(r, g, b) * 4
+        sums[k] += r * much; sums[k + 1] += g * much; sums[k + 2] += b * much; sums[k + 3] += much
+        i += 4
+    }
+    let best: u64 = 0
+    let most: f32 = 0.0
+    for h in 0u64..12 { let near = sums[h * 4 + 3] + 0.5 * (sums[(h + 1) % 12 * 4 + 3] + sums[(h + 11) % 12 * 4 + 3]); if near > most { most = near; best = h } }
+    if most <= 0.0 { return 0x2a2826 }
+    let sum: [f32; 3] = [0.0, 0.0, 0.0]
+    let all: f32 = 0.0
+    for h in [best, (best + 1) % 12, (best + 11) % 12] { for c in 0..3 { sum[c] += sums[h * 4 + c] }; all += sums[h * 4 + 3] }
+    let top = std.num.max(std.num.max(sum[0], sum[1]), sum[2]) / all
+    let low = std.num.min(std.num.min(sum[0], sum[1]), sum[2]) / all
+    let full = (top - low) / std.num.max(top, 1.0)
+    let to = (0.29 + 0.17 * full) * 255.0 / std.num.max(top, 1.0)
+    let out: u32 = 0
+    for c in 0..3 { out = (out << 8) | std.num.clamp(sum[c] / all * to + 0.5, 0.0, 255.0).to_u32() }
+    out
+}
+
+priv fn draw_place(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
+    let t = a.tiles[i]
+    let screen = t.what is .Screen
+    let ground = if screen { s.raise } else { a.ground_of(s, t.user) }
+    let near = { let id = v.id_at("film", i); v.hover_within(id) }
+    if here && !(t.what is .Face) && a.has_film(film_name(t.user, screen)) { lens_box(mut v, a, "film", i, t.user, screen, t.x, t.y, t.w, t.h, hue(0x050505)) { mut v => place_in(a, s, mut v, t, here, near) }; return }
+    tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { bg: .Some(ground), clip_children: true }, .Card { user: t.user, x: a.main_x() + t.x + 12.0, y: a.head() + t.y + 20.0 }, { move ev => menu_reply(a, .Log, .User(t.user), move ev) }) { mut v => place_in(a, s, mut v, t, here, false) }
+}
+
+/// What is in someone's place, from the ground up: them, blood while they speak, their name, and what can be done.
+priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near: bool) {
+    let me = t.user == a.store.me.id
+    let screen = t.what is .Screen
+    let small = t.h < 200.0
+    let shown = here && !(t.what is .Face) && lens_film(mut v, a, t.user, screen, t.w, t.h)
+    if screen && !shown {
+        // An offer: what it is, and the one thing to do.
+        let on = a.share_of(t.user) is .Some(_)
+        let mid = std.f32.floor(t.h * 0.5)
+        if t.h > 150.0 {
+            icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 70.0, 30.0, s.dim)
+            let line = cut(mut v, if me { "You are showing your screen" } else if on { "One moment" } else { "Shows their screen" }, 14.0, 0, t.w - 24.0)
+            say(mut v, line, 0.0, mid - 32.0, t.w, 22.0, Pen { size: 14.0, color: s.text, mid: true })
+        }
+        let label = if me { "Stop showing" } else if on { "Fetching…" } else { "Watch" }
+        let bh: f32 = if t.h > 150.0 { 36.0 } else { 30.0 }
+        if here { word_button(mut v, a, s, "watch", 0, label, std.f32.floor(t.w * 0.5) - 58.0, if t.h > 150.0 { mid + 2.0 } else { std.f32.floor((t.h - bh) * 0.5) - 8.0 }, 116.0, bh, if me { s.love } else if on { s.card } else { s.iris }, if me { s.on_wet } else if on { s.text } else { s.back }, if me { .Showing(.Stop) } else { .InCall(if on { .Unwatch(t.user) } else { .Watch(t.user) }) }) }
+    } else if !screen && !shown {
+        // The face stands so that blood never reaches it: its foot is above the lowest quarter.
+        let foot = std.num.min(std.f32.floor(t.h * 0.7615), t.h - 32.0)
+        let k = std.f32.floor(std.num.min(std.num.min(t.h * 0.615, foot - 8.0), std.num.min(t.w * 0.6, 256.0)))
+        large_face(mut v, a, s, a.store.user(t.user), std.f32.floor((t.w - k) * 0.5), foot - k, k, face_step(t.w, t.h))
+    }
+    if here && !screen { draw_swell(a, mut v, t.user, t.w, t.h, a.lip() + a.head() + t.y) }
+    let sign = if screen { Option<Icon>.None } else { a.hushed_by(t.user, here) }
+    let edge: f32 = if small { 6.0 } else { 8.0 }
+    let high: f32 = if small { 22.0 } else { 24.0 }
+    let side: f32 = if small { 6.0 } else { 8.0 }
+    let text = a.called(mut v, if shown && screen && !me { Tile { what: .Camera, ..t } } else { t }, 13.0, FACE_NOTE, t.w - edge * 2.0 - side * 2.0 - if sign is .Some(_) { 20.0 } else { 0.0 })
+    name_plate(mut v, a, s, "name", text, sign, edge, t.h - edge - high, high, side)
+    if !(a.call.state is .Up) && me && here { say(mut v, "joining…", 0.0, 8.0, t.w - 10.0, 20.0, Pen { size: 13.0, face: FACE_NOTE, color: hue(0xf7f4ee), end: true }) }
+    if !shown { return }
+    lens_note(mut v, a, t.user, screen, t.w, t.h)
+    if !near {
+        // At rest it only says that it is live, and how fine it comes.
+        if screen && !small {
+            let right = t.w - 8.0
+            if a.sent_size(film_name(t.user, true)) is .Some((_, h)) {
+                let fine = "${h.to_u64()}p"
+                let w = width_of(mut v, fine, 13.0, FACE_NOTE) + 16.0
+                plate(mut v, right - w, 8.0, w, 22.0, 0.0, fade(hue(0x0a0a0a), 0.93))
+                say(mut v, fine, right - w, 8.0, w, 22.0, Pen { size: 13.0, face: FACE_NOTE, color: hue(0xf7f4ee), mid: true })
+                right -= w
+            }
+            let w = width_of(mut v, "live", 13.0, FACE_SIGN) + 14.0
+            plate(mut v, right - w, 8.0, w, 22.0, 0.0, s.love)
+            say(mut v, "live", right - w, 8.0, w, 22.0, Pen { size: 13.0, face: FACE_SIGN, color: s.on_wet, mid: true })
+        }
+        return
+    }
+    let x = t.w - 40.0
+    if screen {
+        tap(mut v, "shut", 0, x, 6.0, 34.0, 34.0, film_button(), if me { .Showing(.Stop) } else { .InCall(.Unwatch(t.user)) }) { mut v => icon(mut v, "i", 0, .Cross, 8.0, 8.0, 18.0, hue(BONE)) }
+        if on(mut v, "shut", 0) { tip(mut v, s, if me { "Stop showing" } else { "Stop watching" }, std.num.max(t.w - 60.0, 60.0), 46.0) }
+        x -= 38.0
+    }
+    tap(mut v, "large", 0, x, 6.0, 34.0, 34.0, film_button(), .Lens(.Wide { user: t.user, screen })) { mut v => icon(mut v, "i", 0, .Expand, 8.0, 8.0, 18.0, hue(BONE)) }
+    if on(mut v, "large", 0) { tip(mut v, s, "The whole window", std.num.max(t.w - 72.0, 72.0), 46.0) }
+    if screen && !me { loud_button(mut v, a, s, t.user, x - 38.0, 6.0, 34.0) }
+}
+
+/// The buttons in one row of squares, and at the right how the call may take more room.
+priv fn draw_controls(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
+    let e = a.prefs.ears
+    let me = a.store.me.id
+    let showing = a.share_of(me) is .Some(_)
+    let stage = if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Stage } else { false }
+    let k = a.store.voices.get_cloned(me) ?? Voice { user: me }
+    let all: Vec<(Icon, bool, bool, str, CallDo)> = [
+        (.Camera, false, a.call.camera, if a.call.camera { "Camera off" } else { "Camera on" }, .Camera)
+        (.Screen, false, showing, if showing { "Stop, or show something else" } else { "Share your screen" }, .Screen)
+        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, false, if e.muted { "Speak  $CTRL Shift M" } else { "Mute  $CTRL Shift M" }, .Mic)
+        (if e.deaf { .DeafOff } else { .Ear }, e.deaf, false, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, .Ears)
+    ]
+    if stage { all.push((.Stage, false, k.asks != 0, if !k.barred { "Back to listening" } else if a.store.can(a.open, MUTE_OTHERS) { "Take the word" } else if k.asks != 0 { "Never mind" } else { "Ask for the word" }, .Hand)) }
+    let step = CTL - 1.0
+    let wide = all.len().to_f32() * step + 1.0 + WALL_GAP + CTL
+    let x = std.f32.floor((a.log_w - wide) * 0.5)
+    plate(mut v, x - WALL_GAP, y - WALL_GAP, wide + WALL_GAP * 2.0, CTL + WALL_GAP * 2.0 + 2.0, 0.0, s.back)
+    for i in 0..all.len() {
+        let (sign, off, lit, name, what) = all[i].clone()
+        let at = x + i.to_f32() * step
+        let over = on(mut v, "do", i)
+        let bg = if lit { s.iris } else if over { s.raise } else { s.back }
+        tap(mut v, "do", i, at, y, CTL, CTL, ui.Style { bg: .Some(bg), pressed_bg: .Some(mix(bg, s.text, 0.2)) }, .InCall(what)) { mut v =>
+            outline(mut v, 0.0, 0.0, CTL, CTL, if lit { s.iris } else { s.edge() })
+            icon(mut v, "i", 0, sign, 13.0, 13.0, 22.0, if lit { s.back } else if off { s.rose } else { s.hi })
+        }
+        if over { tip(mut v, s, name, at + CTL * 0.5, y - 34.0) }
+    }
+    let hx = x + wide - CTL
+    tap(mut v, "hang", 0, hx, y, CTL, CTL, ui.Style { bg: .Some(s.love), hover_bg: .Some(mix(s.love, s.hi, 0.14)), pressed_bg: .Some(mix(s.love, s.back, 0.2)) }, .InCall(.Hang)) { mut v => icon(mut v, "i", 0, .HangUp, 13.0, 13.0, 22.0, s.on_wet) }
+    if on(mut v, "hang", 0) { tip(mut v, s, "Leave", hx + CTL * 0.5, y - 34.0) }
+    // The one that is watched over the whole window, and the call over the whole page.
+    let right = a.log_w - 8.0
+    if right - 80.0 > hx + CTL + 8.0 {
+        let film = a.lens_ready()
+        plate(mut v, right - 88.0, y + 4.0, 96.0, 40.0, 0.0, s.back)
+        let over = on(mut v, "big", 0)
+        tap(mut v, "big", 0, right - 36.0, y + 6.0, 36.0, 36.0, soft(s, 0.0), .InCall(.Big)) { mut v => icon(mut v, "i", 0, .Expand, 8.0, 8.0, 20.0, if over || a.stage_big { s.hi } else { s.dim }) }
+        if over { tip(mut v, s, if a.stage_big { "With the messages" } else { "The whole page" }, right - 60.0, y - 30.0) }
+        if film is .Some((user, screen)) {
+            let near = on(mut v, "wide", 0)
+            tap(mut v, "wide", 0, right - 74.0, y + 6.0, 36.0, 36.0, soft(s, 0.0), .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Out, 8.0, 8.0, 20.0, if near { s.hi } else { s.dim }) }
+            if near { tip(mut v, s, "The whole window", right - 72.0, y - 30.0) }
+        }
+    }
+    // At the left only what one has to know.
+    let up = a.call.state is .Up
+    let line = match a.call.state { .Up => if !a.call.secure { "Not end to end" } else if e.deaf { "You hear nobody" } else if e.muted { "Nobody hears you" } else if a.callers(a.open).len() < 2 { "Nobody else is here yet" } else { "" }, .Again => "Lost the line, trying again…", _ => "Joining…" }
+    if line == "" || x < 130.0 { return }
+    let shown = cut(mut v, line, 13.0, FACE_NOTE, x - 60.0)
+    let lw = width_of(mut v, shown, 13.0, FACE_NOTE)
+    plate(mut v, 0.0, y + 8.0, lw + 52.0, 32.0, 0.0, s.back)
+    icon(mut v, "how", 0, if !up { .Clock } else if !a.call.secure { .Warn } else { .Eye }, 16.0, y + 16.0, 16.0, if up && a.call.secure { s.faint } else { s.gold })
+    say(mut v, shown, 40.0, y + 8.0, lw + 8.0, 32.0, Pen { size: 13.0, face: FACE_NOTE, color: if up && a.call.secure { s.dim } else { s.text } })
+}
+
+// ---- the panel at the foot of the list ----
+
+/// How high it is, with the line over it.
+pub const VOICE_H: f32 = 97.0
+
+pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let w = a.side_w() - 1.0
+    let top = a.h - ME_H - VOICE_H
+    put(mut v, "callcard", 0, RAIL, top, w, VOICE_H, ui.Style { bg: .Some(s.back) }) { mut v =>
+        plate(mut v, 0.0, 0.0, w, 1.0, 0.0, s.line)
+        let up = a.call.state is .Up
+        let over = on(mut v, "to", 0)
+        tap(mut v, "to", 0, 4.0, 9.0, w - 80.0, 44.0, soft(s, 0.0), .InCall(.Goto)) { mut v =>
+            icon(mut v, "i", 0, .Signal, 8.0, 13.0, 18.0, if up { s.foam } else { s.gold })
+            say(mut v, match a.call.state { .Up => "voice connected", .Again => "trying again…", _ => "joining…" }, 34.0, 4.0, w - 110.0, 18.0, Pen { size: 14.0, face: FACE_SIGN, color: s.text })
+            let c = a.call.channel
+            let home = if a.call.guild != 0 { " / ${std.text.lower(a.store.guild_name(a.call.guild))}" } else { "" }
+            let name = cut(mut v, "${a.store.title(c)}$home", 13.0, 0, w - 122.0)
+            tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: s.faint })
+        }
+        if over && up { tip(mut v, s, "${if a.call.ms > 0 { "${a.call.ms} ms, " } else { "" }}${if a.call.secure { "encrypted end to end" } else { "not end to end" }}", 124.0, -30.0) }
+        let clean = a.prefs.ears.clean
+        for i in 0u64..2 {
+            let x = w - 72.0 + i.to_f32() * 32.0
+            let near = on(mut v, "side", i)
+            tap(mut v, "side", i, x, 15.0, 32.0, 32.0, soft(s, 0.0), if i == 0 { .InCall(.Clean) } else { .InCall(.Hang) }) { mut v => icon(mut v, "i", 0, if i == 0 { .Wave } else { .HangUp }, 6.0, 6.0, 20.0, if i == 1 { s.rose } else if clean || near { s.hi } else { s.faint }) }
+            if near { tip(mut v, s, if i == 1 { "Leave" } else if clean { "Noise is taken out of your voice" } else { "Your voice goes as it is" }, std.num.min(x + 16.0, w - 110.0), -30.0) }
+        }
+        let showing = a.share_of(a.store.me.id) is .Some(_)
+        let sounds = a.call.guild != 0
+        let n: u64 = if sounds { 3 } else { 2 }
+        let k = std.f32.floor((w - 16.0 - 8.0 * (n - 1).to_f32()) / n.to_f32())
+        for i in 0..n {
+            let (sign, lit, name, msg): (Icon, bool, str, Msg) = if i == 0 { (.Camera, a.call.camera, if a.call.camera { "Camera off" } else { "Camera on" }, .InCall(.Camera)) }
+                else if i == 1 { (.Screen, showing, if showing { "Stop, or show something else" } else { "Share your screen" }, .InCall(.Screen)) }
+                else { (.Note, false, "Soundboard", .Do(.List(.Sounds { channel: a.call.channel }))) }
+            let x = 8.0 + i.to_f32() * (k + 8.0)
+            let near = on(mut v, "b", i)
+            tap(mut v, "b", i, x, 57.0, k, 32.0, ui.Style { bg: .Some(if lit { s.iris } else if near { s.raise } else { s.back }) }, move msg) { mut v =>
+                outline(mut v, 0.0, 0.0, k, 32.0, if lit { s.iris } else { s.edge() })
+                icon(mut v, "i", 0, sign, std.f32.floor(k * 0.5) - 10.0, 6.0, 20.0, if lit { s.back } else { s.hi })
+            }
+            if near { tip(mut v, s, name, std.num.clamp(x + k * 0.5, 90.0, w - 100.0), 20.0) }
+        }
+    }
+}
+
+test "what is watched stands large, the others in a row under it, as wide together" {
+    provide { Meter.Fixed } {
+        let a = App { log_w: 1944.0, w: 2560.0, h: 1440.0, scale: 1.0, open: 9, signed: true, call: Call { state: .Up, channel: 9 } }
+        a.store.channels.insert(9, Channel { id: 9, guild: 1, kind: .Voice })
+        for i in 0u64..4 { a.store.voices.insert(100 + i, Voice { user: 100 + i, guild: 1, channel: 9, live: i == 1 }) }
+        a.shares.push(Share { user: 101, up: true })
+        a.sent_as("s101", 101, true, 2236, 936)
+        a.arrange_stage(1320.0, 1392.0)
+        assert a.stage_h == 680.0
+        let big: Option<Tile> = .None
+        let lo: f32 = 9.0e3
+        let hi: f32 = 0.0
+        for t in a.tiles { if t.what is .Screen { big = .Some(t) } else { lo = std.num.min(lo, t.x); hi = std.num.max(hi, t.x + t.w); assert t.h == 130.0 && t.y == 484.0 && !t.seat } }
+        let .Some(b) = big else { assert false; return }
+        assert b.y == 8.0 && b.h == 468.0 && b.w > 1110.0 && (lo - b.x).abs() < 1.5 && (hi - b.x - b.w).abs() < 1.5
+    }
+}
+
+test "a wall takes its colour from a picture, never bright" {
+    let yellow: Vec<u8> = []
+    for _ in 0..16 { yellow.push(247); yellow.push(207); yellow.push(74); yellow.push(255) }
+    let t = wall_tint(yellow)
+    assert (t >> 16) < 125 && (t >> 16) > (t & 255) && contrast(hue(0xf7f4ee), hue(t)) >= 4.5
+    assert call_time(6_120_000) == "1:42" && call_time(0) == "0:00"
+}
