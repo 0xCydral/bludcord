@@ -30,6 +30,7 @@ What people who use bludcord will notice, newest first.
 **Signing in**
 
 - The code for the phone stands on the first page from the start, beside the way through the browser.
+- Discord's page in the browser no longer stays white now and then: it is opened only once a part of it that fails to load is noticed.
 - Windows: the browser opens as an ordinary window with its address bar. It is your default browser when that can be steered
   (Chrome, Chromium, Brave, Vivaldi, Edge or Opera), otherwise another that is there, with a sentence saying why. Its private
   profile refuses to sign itself in or to sync, and is removed afterwards, after a crash at the next start. Errors say what

@@ -999,7 +999,7 @@ def main():
         check("page: leaves no browser and no profile behind", not browsers("page") and not os.path.exists(f"{p.home}/cache/bludcord/sign-in"), browsers("page"))
         pages = len([l for l in p.lines if "page" in l])
         scripts = len([l for l in p.lines if "script" in l])
-        check("page: loads it again when a script was lost", pages == 2 or (WINDOWS and pages >= 1 and scripts == 2), [l for l in p.lines if "page" in l or "script" in l])
+        check("page: loads it again when a script was lost", pages == 2 and scripts >= 2, [l for l in p.lines if "page" in l or "script" in l])
         notes = open(f"{p.home}/cache/bludcord/sign-in.txt").read()
         check("page: writes down what Discord answered, and no secret", [l.split()[-1] for l in notes.split("\n") if "/auth/login" in l] == ["400", "400", "200"] and "(invalid-response)" in notes and "test-token" not in notes and "secret" not in notes, notes)
         if WINDOWS:

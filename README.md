@@ -2,7 +2,7 @@
 <h1 align="center">bludcord</h1>
 
 A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and
-window, one 14 MB program without a browser in it. Calls, films and voice messages are handled by a small C++ program beside it,
+window, one program of about 16 MB (9 MB on Windows) without a browser in it. Calls, films and voice messages are handled by a small C++ program beside it,
 `bludcord-av`, which runs only while it is needed (on Linux and Windows; see [Systems](#systems)), and vector stickers are drawn by an even smaller one, `bludcord-sticker`.
 
 ![Messages](docs/messages.png)
@@ -97,7 +97,7 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
 - your profile, status and name per server; notification levels and mutes
 - chains: "Open chain" in the menu of a message puts only that conversation beside the chat (see below)
 - a server's banner over its channels; in Blood's own server (known by its number, not its name) blood
-  runs from the red letters in it, further the more channels are unread; it drips now and then, dries and starts elsewhere, and faster while the
+  runs from the red letters in it, further the more channels are unread; it drips when something happens, dries and starts elsewhere, and faster while the
   mouse is there; `#123` leads to that issue, and code is coloured as Blood when it does not say what it is
 - Markdown, code with colours, embeds, Discord's own and the usual emoji
 - what is meant for you, a mention or an answer to you, stands on red
