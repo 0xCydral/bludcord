@@ -1,0 +1,131 @@
+/// What Windows does for the program beside its window: keys that work in a game, chimes made on the
+/// spot, the badge on the taskbar button, starting with Windows, and idle time. Elsewhere the functions
+/// are still here, say that it is not, and the settings that belong to them do not appear.
+namespace desk
+
+/// The virtual key of F24, which the tests press when they need a key of their own.
+pub const VK_F24: u64 = 0x87
+
+/// Why one of these Windows deeds is not here, in words; "" on Windows.
+pub fn only_windows(os: std.os.Os, what: str) -> str {
+    if os is .Windows { "" } else { "$what is there only on Windows so far" }
+}
+
+/// A key chosen for a deed: the virtual key in the low byte, Ctrl, Shift and Alt above it.
+pub fn key_code(vk: u64, ctrl: bool, shift: bool, alt: bool) -> u64 {
+    (vk & 0xff) | (if ctrl { 1 << 8 } else { 0 }) | (if shift { 1 << 9 } else { 0 }) | (if alt { 1 << 10 } else { 0 })
+}
+pub fn key_vk(k: u64) -> u64 { k & 0xff }
+pub fn key_mods(k: u64) -> u64 { (k >> 8) & 7 }
+/// A key from 1 to 254, with Ctrl, Shift and Alt and nothing above them.
+pub fn key_valid(k: u64) -> bool { let vk = key_vk(k); vk >= 1 && vk < 255 && (k >> 11) == 0 }
+/// The mouse buttons that may be chosen: the middle one, the back one and the forward one.
+pub fn key_mouse(k: u64) -> bool { let vk = key_vk(k); vk >= 4 && vk <= 6 }
+
+/// The name a key has where the keyboard itself cannot be asked: "Ctrl+Shift+F24", "Mouse 4".
+pub fn key_plain(k: u64) -> str {
+    if k == 0 { return "" }
+    let vk = key_vk(k)
+    let mods = key_mods(k)
+    let out = ""
+    if (mods & 1) != 0 { out.push("Ctrl+") }
+    if (mods & 2) != 0 { out.push("Shift+") }
+    if (mods & 4) != 0 { out.push("Alt+") }
+    if vk >= 4 && vk <= 6 { out.push("Mouse ${vk - 1}"); return out }
+    if vk >= 0x70 && vk <= 0x87 { out.push("F${vk - 0x6f}"); return out }
+    out.push("Key $vk")
+    out
+}
+
+/// The keys that are looked at: talk, mute and deafen, 0 for one that is not chosen. Only Windows looks
+/// at keys, and only at these; elsewhere nothing is watched and false is answered.
+pub fn keys_watch(talk: u64, mute: u64, deaf: u64) -> bool needs { Native } {
+    match std.os.target() {
+        .Windows => Native.keys_watch(talk, mute, deaf) != 0
+        _ => false
+    }
+}
+
+/// Bit 0: the talk key is down. Bits 1 and 2: mute or deafen was pressed since the last time. Bit 3: the
+/// workstation is locked.
+pub fn keys_take() -> u64 needs { Native } {
+    match std.os.target() { .Windows => Native.keys_take(), _ => 0 }
+}
+
+/// Which virtual keys were asked for since the program started: one bit for each, 32 bytes.
+pub fn keys_asked() -> Vec<u8> needs { Native } {
+    match std.os.target() {
+        .Windows => {
+            let out: Vec<u8> = Vec.filled(32, 0)
+            let _ = Native.keys_asked(mut out)
+            out
+        }
+        _ => []
+    }
+}
+
+/// Waits for the next key or mouse button pressed in the program's own window.
+pub fn key_capture(on: bool) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.key_capture(if on { 1 } else { 0 }) != 0, _ => false }
+}
+
+/// 0 while nothing was pressed, 1 for Escape, 2 for Backspace, and 0x100 above the key's number.
+pub fn key_capture_take() -> u64 needs { Native } {
+    match std.os.target() { .Windows => Native.key_capture_take(), _ => 0 }
+}
+
+/// The key's name as this keyboard has it (GetKeyNameTextW), or its plain name elsewhere.
+pub fn key_name(k: u64) -> str needs { Native } {
+    if k == 0 { return "" }
+    match std.os.target() {
+        .Windows => {
+            let out: Vec<u8> = Vec.filled(256, 0)
+            let n = Native.key_name(k, mut out)
+            if n == 0 { key_plain(k) } else { std.text.from_utf8_lossy(out.view_of()[0..n]) }
+        }
+        _ => key_plain(k)
+    }
+}
+
+/// A short sound the system plays itself, for when the helper is not there. Windows alone.
+pub fn chime(what: str) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.chime(std.bytes.of_str(what)) != 0, _ => false }
+}
+
+/// The badge on the taskbar button: 0 none, 1 a dot, 2 the number in `text` ("9+" above nine).
+pub fn task_overlay(kind: u64, text: str) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.task_overlay(kind, std.bytes.of_str(text)) != 0, _ => false }
+}
+
+/// Flashes the taskbar button, or stops.
+pub fn task_flash(on: bool) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.task_flash(if on { 1 } else { 0 }) != 0, _ => false }
+}
+
+/// The small red dot on the icon beside the clock, or none.
+pub fn tray_dot(on: bool) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.tray_dot(if on { 1 } else { 0 }) != 0, _ => false }
+}
+
+/// Whether the program starts with Windows, read from its own place in the registry.
+pub fn start_with_windows() -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.start_get() != 0, _ => false }
+}
+
+/// Writes or removes the program's place in the registry; answers what is there now.
+pub fn set_start_with_windows(on: bool) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.start_set(if on { 1 } else { 0 }) != 0, _ => false }
+}
+
+/// What is written in the registry to start the program: its path in quotes, and `--hidden`.
+pub fn start_command(exe: str) -> str { "\"$exe\" --hidden" }
+
+/// Milliseconds since the last mouse or keyboard input anywhere on this computer; 0 where it cannot be told.
+pub fn idle_ms() -> u64 needs { Native } {
+    match std.os.target() { .Windows => Native.idle_ms(), _ => 0 }
+}
+
+/// Lets the system part of `desk` find the program's window. Windows alone.
+pub fn attach_window() -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.window_attach() != 0, _ => false }
+}

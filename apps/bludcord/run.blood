@@ -47,7 +47,7 @@ pub fn tray_wanted(demo: bool, script: str) -> bool needs { std.sys.Env } {
     desk.tray_mode(std.os.target(), demo, script != "", std.sys.Env.var_non_empty("BLUDCORD_TEST_SERVER") is .Some(_), std.sys.Env.var_non_empty("BLUDCORD_TEST_TRAY") is .Some(_))
 }
 
-pub fn open(site: Site, demo: bool, script: str) -> u8 needs { std.sys.Stdio,
+pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std.sys.Stdio,
     ui.WindowHost, ui.FileDrops, std.tasks.Tasks, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots,
     http.HostLookup, http.Client, desk.Desk, desk.Native,
 } {
@@ -86,7 +86,7 @@ pub fn open(site: Site, demo: bool, script: str) -> u8 needs { std.sys.Stdio,
         let vault = fork { secret_worker(home, secrets, done, news) }
         let door = fork { door_worker(site, home, knocks, news) }
         let ear = fork { av_worker(av, news) }
-        let code = show(site, home, demo, script, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, av, news, key })
+        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, av, news, key })
         let _ = orders.try_send(.Stop)
         orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); av.close()
         // Whether the token stays is seen through, unless the keyring keeps everyone waiting.
@@ -138,6 +138,8 @@ priv fn slant(mut r: ui.app.Runner<ui.app.Main, Msg>, own: bool) needs { ui.Wind
 
 /// How long until the window has something new to show by itself.
 priv fn App.beat(a: App) -> i64 {
+    // Idle by itself comes back at the first input, so it is looked at often while it lasts.
+    if a.auto_idle { return 250_000_000 }
     // Beside the clock nothing is drawn and the liquid stands still.
     if a.hidden { return 10_000_000_000 }
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
@@ -155,15 +157,24 @@ priv fn App.beat(a: App) -> i64 {
     if a.form_due != 0 || (a.over is .Shelf && a.shelf.due != 0) { return 90_000_000 }
     if a.form.hold is .Some(_) && a.over is .Form && a.caret_blinks() { return 265_000_000 }
     if a.toasts.len() > 0 { return 500_000_000 }
+    // The tail after the talk key: wake once, when it ends.
+    if a.talk_on && a.talk_until > a.now { return (a.talk_until - a.now) * 1_000_000 + 1_000_000 }
+    // The moment the ten minutes without input are up.
+    if a.signed && !a.demo && !a.store.bot && !a.status_set && a.store.status == "online" && !a.in_call_with_others() {
+        let left = IDLE_AFTER - std.num.min(a.idle_now, IDLE_AFTER)
+        if left > 0 { return std.num.min(10_000_000_000, left.to_i64() * 1_000_000 + 1_000_000) }
+    }
     // The next drop.
     if a.focused && a.ooze.due > a.tick { return std.num.min(a.ooze.due - a.tick, 10_000_000_000).to_i64() + 1_000_000 }
     10_000_000_000
 }
 
-priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 needs { std.sys.Stdio,
+priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: Lines) -> u8 needs { std.sys.Stdio,
     ui.WindowHost, ui.FileDrops, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Random, desk.Desk, desk.Native,
 } {
-    let a = App { site: site.clone(), demo, prefs: if demo { Prefs {} } else { load_prefs(home) }, tray: tray_wanted(demo, script) }
+    let tray_on = tray_wanted(demo, script)
+    let a = App { site: site.clone(), demo, prefs: if demo { Prefs {} } else { load_prefs(home) }, tray: tray_on, hidden: hidden && tray_on }
+    a.starts = desk.start_with_windows()
     let hid = script != ""
     desk.stamp("starting")
     let r = if hid { ui.app.Runner.open_headless<ui.app.Main, Msg>(.Scale1x) } else { ui.app.Runner.open<ui.app.Main, Msg>() }
@@ -203,6 +214,14 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
     let tray_started = false
     let last_tip = ""
     let last_menu = ""
+    // What the system was last told, so that it is told only when it changes.
+    let windows = std.os.target() is .Windows
+    let last_keys: (u64, u64, u64) = (0, 0, 0)
+    let last_names: (u64, u64, u64) = (0, 0, 0)
+    let last_badge: (u64, str) = (0, "")
+    let last_flash = false
+    let last_dot = false
+    let was_settings = false
     // Whose colours the sleeping drop has and how fine it is; how fine the other is, and whether it moved.
     let napped: (u64, f32) = (99, 0.0)
     let dropped: f32 = 0.0
@@ -241,7 +260,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
         }) {
         if r.open_error_count() > 0 { return 2 }
         let handle = r.window_handle(FAR)
-        if handle != known { desk.stamp("the window is there"); let _ = desk.Native.set_window(handle); let _ = ui.FileDrops.listen(handle) }
+        if handle != known { desk.stamp("the window is there"); let _ = desk.Native.set_window(handle); let _ = desk.attach_window(); let _ = ui.FileDrops.listen(handle) }
         a.tell_time()
         let fresh = handle != known
         known = handle
@@ -415,6 +434,26 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
             }
         }
         if left == 0 { let _ = desk.Native.wake() }
+        // A key chosen for the sound form: the window's own keys, while the field waits.
+        let got = desk.key_capture_take()
+        if got != 0 { a.key_came(got); fresh = true }
+        desk.key_capture(a.over is .Form && a.form.waiting is .Some(_))
+        // The keys that work everywhere: only what a call needs is looked at.
+        let (kt, km, kd) = watched_keys(a.prefs.ears, !(a.call.state is .Off), std.os.target())
+        if (kt, km, kd) != last_keys { last_keys = (kt, km, kd); let _ = desk.keys_watch(kt, km, kd) }
+        let was_talk = a.talk_on
+        a.hands(desk.keys_take())
+        if a.talk_on != was_talk { fresh = true }
+        // Idle by itself is looked at in the program itself, and never in a script.
+        if !hid { a.idle_now = desk.idle_ms(); a.consider_idle(a.idle_now) } else { a.idle_now = 0 }
+        // The names of the keys the sound form shows, as this keyboard has them.
+        if a.over is .Form && a.form.duty is .Sound {
+            let ids = (num_in(a.form.text("push_key")), num_in(a.form.text("mute_key")), num_in(a.form.text("deaf_key")))
+            if ids != last_names {
+                last_names = ids
+                a.name_keys(desk.key_name(ids.0), desk.key_name(ids.1), desk.key_name(ids.2))
+            }
+        }
         for w in std.mem.replace(mut a.wishes, []) {
             fresh = true
             match w {
@@ -460,10 +499,27 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                     if av is .Some(c) { let _ = c.say(std.bytes.of_str("$line\n")) }
                 }
                 .AvOff => if av is .Some(c) { c.hush() }
+                .Chime(what) => if !demo { let _ = desk.chime(what.clone()) }
+                .StartWith(on) => { a.starts = desk.set_start_with_windows(on); fresh = true }
                 .Trash(path) => std.sys.Fs.remove(path) catch { _ => {} }
                 .Quit => r.request_quit()
             }
         }
+        // The badge on the taskbar button, its flashing, and what the taskbar's own setting is now.
+        let badge_none = true
+        if windows {
+            let b = badge_of(a.store.all_pings(), store_has_unread(a.store), a.prefs.badge)
+            let (bk, bt) = badge_show(b)
+            badge_none = bk == 0
+            if bk != last_badge.0 || bt != last_badge.1 {
+                let _ = desk.task_overlay(bk, bt.clone())
+                last_badge = (bk, bt)
+            }
+        }
+        if a.flashing != last_flash { last_flash = a.flashing; let _ = desk.task_flash(a.flashing) }
+        let open_settings = a.over is .Settings
+        if open_settings && !was_settings { a.starts = desk.start_with_windows(); fresh = true }
+        was_settings = open_settings
         if (a.own_letters && a.prefs.letters) != lettered { lettered = !lettered; slant(mut r, lettered); fresh = true }
         if a.tray && known != 0 {
             let tip = desk.tray_tip(a.store.all_pings())
@@ -475,6 +531,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 desk.tray_set(tip, menu)
                 last_tip = tip.clone()
                 last_menu = menu.clone()
+            }
+            if tray_started {
+                let dot = !badge_none
+                if dot != last_dot { last_dot = dot; let _ = desk.tray_dot(dot) }
             }
         }
         if drops >= TRIM_DROPS && trim_at == 0 { trim_at = a.tick + TRIM_AFTER; drops = 0 }

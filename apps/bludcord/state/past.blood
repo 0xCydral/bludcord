@@ -95,6 +95,8 @@ pub fn App.recall(mut a: App, text: str) -> bool {
     let p: Past = std.json.decode(text) catch { _ => return false }
     if p.form != PAST_FORM || p.who != whose(a.token) || p.me.id == 0 { return false }
     a.store.recall(p)
+    // An idle kept from the last run was this program's own, not a status the person chose.
+    if !a.auto_idle && !a.status_set && a.store.status == "idle" { a.store.status = "online" }
     a.open = p.open
     a.place = p.place
     a.prefs.place = p.place

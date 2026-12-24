@@ -25,6 +25,7 @@ pub fn App.arrange_form(mut a: App) needs { Meter } {
         if kind is .Note { a.form.entries[i].lines = rows_of(mut a.widths, a.form.entries[i].label, 14.0, FIELD_W) }
         let h = match kind {
             .Line | .Swatch | .File => 22.0 + FIELD + 12.0 + if a.offers_shown(i) { std.num.min(a.form.entries[i].picks.len(), PICKS).to_f32() * PICK + 6.0 } else { 0.0 }
+            .Key => 22.0 + FIELD + 12.0
             .Tall => 22.0 + tall_h(a.form.entries[i]) + 12.0
             .Pick => 22.0 + FIELD + 12.0 + if a.form.open == .Some(i) { a.open_h(i) } else { 0.0 }
             .Flag => if a.form.entries[i].hint != "" { 52.0 } else { 40.0 }
@@ -223,6 +224,15 @@ priv fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
         }
         .Tall => draw_tall(a, s, mut v, i, e, x, fy)
         .Pick => draw_pick(a, s, mut v, i, e, x, fy)
+        .Key => {
+            let waiting = a.form.waiting == .Some(i)
+            tap(mut v, "key", i, x, fy, FIELD_W, FIELD, s.presses(waiting), .KeyWait { n: i }) { mut v =>
+                icon(mut v, "i", 0, .Edit, 11.0, 11.0, 18.0, if waiting { s.iris } else if e.text != "" { s.foam } else { s.faint })
+                let shown = if waiting { "Press a key or mouse button…".clone() } else if e.text != "" { if e.key_name != "" { e.key_name.clone() } else { "…".clone() } } else { e.hint.clone() }
+                let t = cut(mut v, shown, 14.5, 0, FIELD_W - 60.0)
+                tell_line(mut v, a, t, 38.0, 0.0, FIELD_W - 50.0, FIELD, Pen { size: 14.5, color: if waiting { s.iris } else if e.text != "" { s.text } else { s.faint } })
+            }
+        }
         .Flag => {
             let t = ui.clamp01(v.spring("on$i", if e.on { 1.0 } else { 0.0 }, ui.motion.SETTLE))
             let two = e.hint != ""

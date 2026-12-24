@@ -37,6 +37,10 @@ pub enum Wish {
     /// A line for the helper program, which is started for it; or its end.
     Av(str)
     AvOff
+    /// A short sound the system plays itself, when the helper is not there.
+    Chime(str)
+    /// Writes the program's place to start with Windows, or takes it away.
+    StartWith(bool)
     /// Removes a file this program made.
     Trash(str)
     Quit
@@ -201,6 +205,8 @@ pub enum Msg {
     Status(str)
     Skin(u8)
     Flag { n: u8 }
+    /// A field waits for a key or mouse button to be pressed in the window.
+    KeyWait { n: u64 }
     Token(str)
     TokenGo
     Knock(Knock)
@@ -331,6 +337,10 @@ pub struct Prefs {
     pub letters: bool = true
     pub people: bool = true
     pub notify: bool = true
+    /// A soft sound for messages meant for the user.
+    pub chime: bool = true
+    /// The badge on the taskbar button and the dot on the icon beside the clock.
+    pub badge: bool = true
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
@@ -381,6 +391,22 @@ pub struct App {
     pub tray: bool = false
     /// Closing the window left it hidden beside the clock.
     pub hidden: bool = false
+    /// Whether the program starts with Windows, as the registry has it.
+    pub starts: bool = false
+    /// When a message meant for the user last sounded, 0 for never.
+    pub chimed: i64 = 0
+    /// The taskbar button is to flash until the window is in front.
+    pub flashing: bool = false
+    /// The person chose a status; it is never changed by itself.
+    pub status_set: bool = false
+    /// The status is idle because nothing was touched for ten minutes.
+    pub auto_idle: bool = false
+    /// How long the system says nothing was touched, as last looked at.
+    pub idle_now: u64 = 0
+    /// The talk key is down, the helper was told to talk, and when the tail after a release ends.
+    pub talk_held: bool = false
+    pub talk_on: bool = false
+    pub talk_until: i64 = 0
     pub link: Link = .Joining
     pub trouble: str = ""
     pub now: i64 = 0

@@ -288,7 +288,7 @@ pub fn round_knob(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, x: f32, y: f3
 priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = std.num.min(880.0, a.w - 40.0)
     let windows = std.os.target() is .Windows
-    let h = std.num.min(if windows { 560.0 } else { 520.0 }, a.h - if s.office { 2.0 } else { 40.0 })
+    let h = std.num.min(if windows { 680.0 } else { 520.0 }, a.h - if s.office { 2.0 } else { 40.0 })
     // The looks are cut lower where the window leaves no room, and the rows below begin sooner.
     let low = h < 480.0
     let pic: f32 = if low { 72.0 } else { 92.0 }
@@ -335,17 +335,22 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
                 say(mut v, SKINS[i], 30.0, pic - 26.0, k - 32.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text })
             }
         }
-        let rows: [(Icon, str, str, bool, u8); 6] = [
+        let rows: Vec<(Icon, str, str, bool, u8)> = [
             (.Bell, "Notifications", "For messages meant for you", a.prefs.notify, 0)
-            (.People, "List of people", "Beside a server's messages", a.prefs.people, 1)
-            (.Moon, "Calm", "No moving pictures, no gliding", a.prefs.calm, 2)
-            (.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3)
-            (.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4)
-            (.Clock, "Keep running when closed", "Quit it from the icon beside the clock", a.prefs.keep, 5)
         ]
+        if windows { rows.push((.Speaker, "Message sounds", "A soft sound when a message is meant for you", a.prefs.chime, 6)) }
+        rows.push((.People, "List of people", "Beside a server's messages", a.prefs.people, 1))
+        rows.push((.Moon, "Calm", "No moving pictures, no gliding", a.prefs.calm, 2))
+        rows.push((.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3))
+        rows.push((.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4))
+        if windows {
+            rows.push((.Clock, "Keep running when closed", "Quit it from the icon beside the clock", a.prefs.keep, 5))
+            rows.push((.Dot, "Badge for what is unread", "On the taskbar button and beside the clock", a.prefs.badge, 7))
+            rows.push((.Gear, "Start with Windows", "Beside the clock, without a window", a.starts, 8))
+        }
         say(mut v, s.head("Habits"), x, from - 32.0, 200.0, 24.0, Pen { size: s.head_size(16.0), face: FACE_TALL, color: s.dim })
         // Closer together where the window leaves no room.
-        let count: u64 = if windows { 6 } else { 5 }
+        let count = rows.len()
         let step = std.num.min((h - from - 8.0) / count.to_f32(), 58.0)
         for i in 0..count {
             let (ic, label, note, lit, n) = rows[i]
@@ -354,9 +359,11 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
                 if i > 0 { plate(mut v, 10.0, 0.0, rw, 1.0, 0.0, mix(s.raise, s.card, 0.3)) }
                 icon(mut v, "i", 0, ic, 12.0, step * 0.5 - 10.0, 20.0, mix(s.faint, s.iris, t))
                 let mid = std.f32.floor(step * 0.5)
-                say(mut v, label, 48.0, mid - 21.0, rw - 120.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
-                let small = cut(mut v, note, 13.0, 0, rw - 122.0)
-                say(mut v, small, 48.0, mid, rw - 118.0, 18.0, Pen { size: 13.0, color: s.dim })
+                say(mut v, label, 48.0, if step >= 44.0 { mid - 21.0 } else { mid - 10.0 }, rw - 120.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
+                if step >= 44.0 {
+                    let small = cut(mut v, note, 13.0, 0, rw - 122.0)
+                    say(mut v, small, 48.0, mid, rw - 118.0, 18.0, Pen { size: 13.0, color: s.dim })
+                }
                 flick(mut v, s, rw + 10.0 - 42.0, mid - 11.0, 42.0, 22.0, t)
             }
         }

@@ -24,7 +24,7 @@ pub fn prefs_json(p: Prefs) -> str {
     let shut = std.text.join(["\"$x\"" for x in p.shut], ",")
     let handy = std.text.join(["{\"id\":\"${e.id}\",\"name\":${quoted(e.name)},\"animated\":${e.animated}}" for e in p.handy], ",")
     let stickers = std.text.join(["{\"id\":\"${k.id}\",\"name\":${quoted(k.name)},\"format_type\":${k.format}}" for k in p.handy_stickers], ",")
-    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${p.notify},\"calm\":${p.calm},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"shut\":[$shut],\"unfolded\":[$unfolded],\"last\":{$last},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"ears\":${ears_json(p.ears)}}\n"
+    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${p.notify},\"chime\":${p.chime},\"badge\":${p.badge},\"calm\":${p.calm},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"shut\":[$shut],\"unfolded\":[$unfolded],\"last\":{$last},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"ears\":${ears_json(p.ears)}}\n"
 }
 
 priv fn ears_json(e: Ears) -> str {
@@ -32,7 +32,7 @@ priv fn ears_json(e: Ears) -> str {
     e.loud.for_each { k, x => loud.push("${if loud == "" { "" } else { "," }}\"$k\":$x") }
     let shown = ""
     e.shown.for_each { k, x => shown.push("${if shown == "" { "" } else { "," }}\"$k\":$x") }
-    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"swift\":${e.swift},\"along\":${e.along},\"muted\":${e.muted},\"deaf\":${e.deaf},\"loud\":{$loud},\"shown\":{$shown}}"
+    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"swift\":${e.swift},\"along\":${e.along},\"muted\":${e.muted},\"deaf\":${e.deaf},\"push\":${e.push},\"push_key\":${e.push_key},\"mute_key\":${e.mute_key},\"deaf_key\":${e.deaf_key},\"push_tail\":${e.push_tail},\"loud\":{$loud},\"shown\":{$shown}}"
 }
 
 priv fn gain_of(n: std.json.DocNode, key: str) -> u64 { if jget(n, key) is .Some(_) { std.num.min(jnum(n, key), 100) } else { 100 } }
@@ -41,6 +41,11 @@ priv fn ears_of(n: std.json.DocNode) -> Ears {
     let e = Ears { input: jstr(n, "input"), output: jstr(n, "output"), camera: jstr(n, "camera"), in_gain: gain_of(n, "in_gain"), out_gain: gain_of(n, "out_gain"), gate: std.num.min(jnum(n, "gate"), 100), clean: jbool(n, "clean"), echo: jbool(n, "echo"), muted: jbool(n, "muted"), deaf: jbool(n, "deaf") }
     // A file from before this could be chosen says nothing of it.
     if jget(n, "fine") is .Some(_) { e.fine = jnum(n, "fine"); e.smooth = std.num.clamp(jnum(n, "smooth"), 15, 60); e.along = jbool(n, "along"); e.swift = jbool(n, "swift") }
+    if jget(n, "push") is .Some(_) { e.push = jbool(n, "push") }
+    if jget(n, "push_key") is .Some(_) { e.push_key = jnum(n, "push_key") }
+    if jget(n, "mute_key") is .Some(_) { e.mute_key = jnum(n, "mute_key") }
+    if jget(n, "deaf_key") is .Some(_) { e.deaf_key = jnum(n, "deaf_key") }
+    if jget(n, "push_tail") is .Some(_) { e.push_tail = std.num.min(jnum(n, "push_tail"), 1000) }
     if jget(n, "loud") is .Some(m) {
         let it = m.fields()
         while it.next(m) is .Some(f) { e.loud.insert(std.num.parse_u64(f.key_str()) ?? 0, std.num.min((f.value.as_i64() ?? 100).to_u64(), 200)) }
@@ -59,6 +64,8 @@ pub fn prefs_of(text: str) -> Prefs {
     p.skin = std.num.min(jnum(n, "look"), (SKINS.len() - 1)).to_u8()
     if jget(n, "people") is .Some(_) { p.people = jbool(n, "people") }
     if jget(n, "notify") is .Some(_) { p.notify = jbool(n, "notify") }
+    if jget(n, "chime") is .Some(_) { p.chime = jbool(n, "chime") }
+    if jget(n, "badge") is .Some(_) { p.badge = jbool(n, "badge") }
     p.calm = jbool(n, "calm")
     if jget(n, "letters") is .Some(_) { p.letters = jbool(n, "letters") }
     if jget(n, "past") is .Some(_) { p.past = jbool(n, "past") }

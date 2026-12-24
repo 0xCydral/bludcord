@@ -51,6 +51,43 @@ pub shareable extern service Native {
     /// The program that Windows opens web addresses with, from the user's own choice. Read only.
     @target(os = "windows")
     priv fn browser_default(mut out: [u8]) -> u64 = "desk_browser_default"
+
+    /// The chosen keys, watched without a hook, asked of the system only for them; what they did since last time.
+    @target(os = "windows")
+    priv fn keys_watch(talk: u64, mute: u64, deaf: u64) -> u64 = "desk_keys_watch"
+    @target(os = "windows")
+    priv fn keys_take() -> u64 = "desk_keys_take"
+    @target(os = "windows")
+    priv fn keys_asked(mut out: [u8]) -> u64 = "desk_keys_asked"
+    /// The next key or mouse button pressed in the program's window while a key is being chosen.
+    @target(os = "windows")
+    priv fn key_capture(on: u64) -> u64 = "desk_key_capture"
+    @target(os = "windows")
+    priv fn key_capture_take() -> u64 = "desk_key_capture_take"
+    /// The key's name as the keyboard has it.
+    @target(os = "windows")
+    priv fn key_name(k: u64, mut out: [u8]) -> u64 = "desk_key_name"
+    /// A short sound of the program's own, when the helper is not there.
+    @target(os = "windows")
+    priv fn chime(what: [u8]) -> u64 = "desk_chime"
+    /// The taskbar button's badge: its kind (0 none, 1 dot, 2 number) and its words; and its flashing.
+    @target(os = "windows")
+    priv fn task_overlay(kind: u64, text: [u8]) -> u64 = "desk_task_overlay"
+    @target(os = "windows")
+    priv fn task_flash(on: u64) -> u64 = "desk_task_flash"
+    @target(os = "windows")
+    priv fn tray_dot(on: u64) -> u64 = "desk_tray_dot"
+    /// Starting with Windows, as the registry itself has it.
+    @target(os = "windows")
+    priv fn start_get() -> u64 = "desk_start_get"
+    @target(os = "windows")
+    priv fn start_set(on: u64) -> u64 = "desk_start_set"
+    /// Milliseconds since the last mouse or keyboard input.
+    @target(os = "windows")
+    priv fn idle_ms() -> u64 = "desk_idle_ms"
+    /// Lets the system part find the program's window.
+    @target(os = "windows")
+    priv fn window_attach() -> u64 = "desk_window_attach"
 }
 
 /// Says when something happened, where BLUDCORD_TIMES is set.

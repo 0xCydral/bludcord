@@ -563,6 +563,10 @@ void chime(const std::string& what)
     else if (what == "leave") c = std::make_shared<Chime>(std::vector<Chime::Note>{{659, 0, 0.18f}, {440, 0.09f, 0.28f}}, 0.16f, 0.0f);
     else if (what == "mute") c = std::make_shared<Chime>(std::vector<Chime::Note>{{480, 0, 0.08f}, {360, 0.06f, 0.1f}}, 0.14f, 0.0f);
     else if (what == "unmute") c = std::make_shared<Chime>(std::vector<Chime::Note>{{360, 0, 0.08f}, {480, 0.06f, 0.1f}}, 0.14f, 0.0f);
+    // Meant for the user: two soft notes falling, unlike the rising pair of a join.
+    else if (what == "message") c = std::make_shared<Chime>(std::vector<Chime::Note>{{932.33f, 0, 0.10f}, {698.46f, 0.07f, 0.22f}}, 0.15f, 0.0f);
+    // Somebody in the call shows their screen: three short notes going up.
+    else if (what == "live") c = std::make_shared<Chime>(std::vector<Chime::Note>{{659.25f, 0, 0.10f}, {830.61f, 0.06f, 0.12f}, {987.77f, 0.12f, 0.24f}}, 0.13f, 0.0f);
     std::shared_ptr<Chime> old;
     if (what == "ring" || what == "off") {
         if (what == "ring")

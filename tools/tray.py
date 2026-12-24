@@ -8,7 +8,7 @@ Its settings, cache and saved files go to a temporary folder of their own, and t
 copy of the program use a name of their own, so a bludcord that is already running is left alone.
 The windows are shown without taking the focus where Windows lets them.
 """
-import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
+import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request, winreg
 from ctypes import wintypes
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -145,6 +145,14 @@ def main_window(pid):
     return None
 
 
+def ui_window(pid):
+    """The program's window whatever its title says."""
+    for w in windows_of(pid):
+        if w["class"] == "BloodUiWindowClass":
+            return w
+    return None
+
+
 def tray_window(pid):
     for w in windows_of(pid):
         if w["class"] == "BludcordTrayWindow":
@@ -260,6 +268,39 @@ def children_named(ppid, name):
     return out
 
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def reg_value(name):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+            return winreg.QueryValueEx(k, name)[0]
+    except OSError:
+        return None
+
+
+def reg_delete(name):
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, name)
+    except OSError:
+        pass
+
+
+def ui_lines(path):
+    try:
+        return open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        return []
+
+
+def signed_in(log):
+    try:
+        return any(json.loads(l).get("gateway") == 2 for l in open(log) if l.strip())
+    except (OSError, ValueError):
+        return False
+
+
 class NOTIFYICONIDENTIFIER(ctypes.Structure):
     _fields_ = [("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND), ("uID", wintypes.UINT), ("guidItem", ctypes.c_byte * 16)]
 
@@ -274,11 +315,13 @@ def in_notification_area(tray_hwnd):
 class Run:
     """One start of bludcord with folders, a tray name and a server of its own."""
 
-    def __init__(self, name, port, extra=None):
+    def __init__(self, name, port, extra=None, extra_env=None, args=None):
         self.name = name
         self.pid = None
         self.p = None
         self.said = None
+        self.args = list(args or [])
+        self.extra_env = dict(extra_env or {})
         self.home = os.path.join(work.name, name)
         self.config = os.path.join(self.home, "config")
         self.cache = os.path.join(self.home, "cache")
@@ -291,7 +334,7 @@ class Run:
         os.makedirs(os.path.join(self.config, "bludcord"), exist_ok=True)
         self.tag = f"tray-{os.getpid()}-{name}"
         drop = {"BLUDCORD_TOKEN", "BLUDCORD_AV", "BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "BLUDCORD_AV_TEST_WINDOW", "BLUDCORD_TEST_SERVER",
-                "BLUDCORD_TEST_TRAY", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE",
+                "BLUDCORD_TEST_TRAY", "BLUDCORD_TEST_UI", "BLUDCORD_TEST_CHIME", "BLUDCORD_TEST_RUN", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE",
                 "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP",
                 "PROGRAMFILES", "PROGRAMFILES(X86)", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
         env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
@@ -299,6 +342,7 @@ class Run:
                    PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
         env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", BLUDCORD_TEST_SERVER=f"127.0.0.1:{port}",
                    BLUDCORD_TEST_TRAY=self.tag, BLUDCORD_TOKEN="test-token", TZ="Asia/Kolkata")
+        env.update(self.extra_env)
         self.env = env
 
     def launch(self):
@@ -306,7 +350,8 @@ class Run:
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         si.wShowWindow = SW_SHOWNOACTIVATE
         self.said = open(os.path.join(self.home, "said.txt"), "ab")
-        self.p = subprocess.Popen([app], env=self.env, cwd=self.home, stdout=subprocess.DEVNULL, stderr=self.said, startupinfo=si)
+        self.p = subprocess.Popen([app, *self.args], env=self.env, cwd=self.home, stdout=subprocess.DEVNULL, stderr=self.said, startupinfo=si)
+        self.pid = self.p.pid
         return self.p
 
     def stop(self):
@@ -476,6 +521,106 @@ def main():
                 check("off: closing ends the program", code == 0, (code, r0.said_text()))
             except subprocess.TimeoutExpired:
                 check("off: closing ends the program", False, "still running")
+
+        # ---- --hidden, the badge, the flash, the tray dot and a message's sound without the helper ----
+        notice_name = f"bludcord-tray-{os.getpid()}"
+        reg_delete(notice_name)
+        ui = os.path.join(work.name, "notice-ui.txt")
+        wave = os.path.join(work.name, "notice-wave")
+
+        def notice_prefs(cfg):
+            os.makedirs(cfg, exist_ok=True)
+            json.dump({"keep": True, "keep_told": True, "place": 2000, "last": {"2000": "2001"}}, open(os.path.join(cfg, "prefs.json"), "w"))
+
+        rn = Run("notice", port, notice_prefs, extra_env={"BLUDCORD_TEST_UI": ui, "BLUDCORD_TEST_CHIME": wave, "BLUDCORD_TEST_RUN": notice_name}, args=["--hidden"])
+        runs.append(rn)
+        rn.launch()
+        hidden_w = until(lambda: ui_window(rn.p.pid), 12)
+        now_w = ui_window(rn.p.pid)
+        check("hidden: the window is made and not shown", hidden_w is not None and now_w is not None and not now_w["visible"], (now_w and now_w["visible"], rn.said_text()))
+        check("hidden: the icon beside the clock is there", until(lambda: rn.tray(), 4) is not None)
+        check("startup: off by default, read from the registry", until(lambda: "startup 0" in ui_lines(ui), 3), ui_lines(ui)[-6:])
+        check("hidden: signs in", until(lambda: signed_in(log), 10), rn.said_text())
+        time.sleep(0.5)
+        # Two messages meant for the user, the second within two seconds: one sound, two mentions.
+        mention = {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0"}]}
+        control({"say": "hey <@1000001>", "in": "2001", "with": mention})
+        time.sleep(0.15)
+        control({"say": "and again <@1000001>", "in": "2001", "with": mention})
+        check("badge: the taskbar button says 2 mentions", until(lambda: any(l.startswith("overlay 2 mentions ") for l in ui_lines(ui)), 5), ui_lines(ui)[-10:])
+        shown = [(l, int(l.split("red=")[1].split()[0]), int(l.split("white=")[1].split()[0]), l.split("hr=")[1].split()[0]) for l in ui_lines(ui) if l.startswith("overlay 2 mentions ") and "red=" in l]
+        check("badge: the taskbar took the icon, red with white ink", any(r > 0 and w > 0 and hr == "00000000" for _, r, w, hr in shown), shown[:2])
+        check("flash: a mention while the window is not in front flashes", until(lambda: "flash on" in ui_lines(ui), 2), ui_lines(ui)[-8:])
+        check("dot: the icon beside the clock gets the dot", until(lambda: "traydot 1" in ui_lines(ui), 2), ui_lines(ui)[-8:])
+        check("dot: the dotted icon is made", until(lambda: "traydot icon ok" in ui_lines(ui), 2), ui_lines(ui)[-8:])
+        check("sound: a message meant for the user sounds without the helper", until(lambda: "chime message" in ui_lines(ui), 2), ui_lines(ui)[-8:])
+        wpath = wave + ".message"
+        ok_wave = os.path.exists(wpath) and open(wpath, "rb").read(4) == b"RIFF"
+        if ok_wave:
+            import struct as _struct
+            data = open(wpath, "rb").read()
+            size = _struct.unpack_from("<I", data, 40)[0]
+            peak = max(abs(x) for x in _struct.unpack_from(f"<{size // 2}h", data, 44)) if size >= 2 else 0
+            check("sound: the wave is short, soft and not silence", 8000 < size < 60000 and 100 < peak < 30000, (size, peak))
+        else:
+            check("sound: the wave is written to the file by the test door", False, wpath)
+        time.sleep(0.6)
+        chimes = [l for l in ui_lines(ui) if l == "chime message"]
+        check("sound: not more than one in two seconds", len(chimes) == 1, chimes)
+        trn = rn.tray()
+        before_over = sum(1 for l in ui_lines(ui) if l.startswith("overlay 2 mentions "))
+        if trn:
+            # Explorer starts anew, and the taskbar button itself is made anew.
+            user32.PostMessageW(trn["hwnd"], user32.RegisterWindowMessageW("TaskbarCreated"), 0, 0)
+            user32.PostMessageW((ui_window(rn.p.pid) or {"hwnd": 0})["hwnd"], user32.RegisterWindowMessageW("TaskbarButtonCreated"), 0, 0)
+            again = until(lambda: sum(1 for l in ui_lines(ui) if l.startswith("overlay 2 mentions ")) >= before_over + 2, 4)
+            check("badge: put back after Explorer or the taskbar button starts anew", again, ui_lines(ui)[-8:])
+        if trn:
+            user32.PostMessageW(trn["hwnd"], TRAY_CALL, 1, WM_LBUTTONUP)
+            back_vis = until(lambda: (ui_window(rn.p.pid) or {}).get("visible"), 3)
+            check("hidden: a left click on the icon shows the window", back_vis, ui_window(rn.p.pid))
+            # The window is in front now: the desktop says so with WM_SETFOCUS.
+            user32.PostMessageW((ui_window(rn.p.pid) or {"hwnd": 0})["hwnd"], 0x0007, 0, 0)
+            check("flash: stops when the window is in front", until(lambda: "flash off" in ui_lines(ui), 3), ui_lines(ui)[-8:])
+            check("badge: gone when all is read", until(lambda: "overlay none" in ui_lines(ui), 4), ui_lines(ui)[-8:])
+            check("dot: gone from the icon beside the clock too", until(lambda: "traydot 0" in ui_lines(ui), 2), ui_lines(ui)[-8:])
+            user32.PostMessageW(trn["hwnd"], WM_COMMAND, TRAY_QUIT, 0)
+            try:
+                rn.p.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                pass
+        else:
+            check("hidden: a left click on the icon shows the window", False, "no tray window")
+        reg_delete(notice_name)
+
+        # ---- starting with Windows: read from the registry, written and removed under a name of the test's own ----
+        start_name = f"bludcord-start-{os.getpid()}"
+        reg_delete(start_name)
+        sui = os.path.join(work.name, "start-ui.txt")
+        play = os.path.join(work.name, "start-play.txt")
+        # The settings are 880 wide and 680 high in a 1240 by 800 window; the ninth row is "Start with Windows".
+        open(play, "w").write("wait 1500\nclick 40 105\nwait 1500\nkey ctrl+,\nwait 700\nclick 746 705\nwait 1000\n")
+        s_env = dict(rn.env, BLUDCORD_TEST_RUN=start_name, BLUDCORD_TEST_UI=sui, BLUDCORD_TEST_TRAY="")
+
+        def start_once():
+            open(sui, "w").close()
+            p = subprocess.Popen([app, "--play", play], env=s_env, cwd=rn.home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                code = p.wait(timeout=25)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+                code = "timeout"
+            return code, ui_lines(sui)
+
+        code, lines = start_once()
+        want = f'"{app}" --hidden'
+        got = reg_value(start_name)
+        check("startup: switched on in the settings writes the quoted program and --hidden", code == 0 and got == want, (code, got, want, lines[-8:]))
+        check("startup: the switch was read as off first, and as on after", "startup 0" in lines and "startup 1" in lines, lines[-8:])
+        code, lines = start_once()
+        check("startup: read as on at the next start, the same switch removes it", code == 0 and reg_value(start_name) is None and "startup 1" in lines and "startup 0" in lines, (code, reg_value(start_name), lines[-8:]))
+        reg_delete(start_name)
 
         # ---- Windows shutting down ends it well and at once ----
         rs = Run("session", port)
