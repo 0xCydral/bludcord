@@ -357,7 +357,7 @@ def main():
 
     def acts():
         # Everything that is done to a message, a file, and the places besides servers.
-        out["acts"] = Run("acts", """
+        play = """
             wait 1500
             click 40 105
             wait 1000
@@ -433,7 +433,11 @@ def main():
             key enter
             wait 900
             shot 11.png
-        """, token="test-token", controls=[(7.6, {"say": "a word in private", "in": "3001"})])
+        """
+        # There it would be the system's own dialog and notification, on the desktop of whoever runs this.
+        if WINDOWS:
+            play = play.replace("            pick File\n", "")
+        out["acts"] = Run("acts", play, token="test-token", controls=[] if WINDOWS else [(7.6, {"say": "a word in private", "in": "3001"})])
 
     def files():
         # Saves a file that is no picture, twice; what was kept on disk long ago is cleared out meanwhile.
@@ -1009,8 +1013,7 @@ def main():
             pick Messages close
             wait 600
         """, token="test-token", before=lambda _: open(os.path.join(home, "programs"), "w").write("explorer.exe\nobs64.exe\n"),
-            controls=[(3.2, {"say": "the first secret", "in": "3001"}), (4.0, lambda: open(os.path.join(home, "programs"), "w").write("explorer.exe\n")),
-                      (19.0, {"say": "the second secret", "in": "3001"})], again="""
+            controls=([] if WINDOWS else [(3.2, {"say": "the first secret", "in": "3001"}), (19.0, {"say": "the second secret", "in": "3001"})]) + [(4.0, lambda: open(os.path.join(home, "programs"), "w").write("explorer.exe\n"))], again="""
             wait 1500
             shot 4.png
         """)
@@ -1080,9 +1083,13 @@ def main():
         check("edits from the menu", [l["body"] for l in c.lines if l.get("rest") == "PATCH"] == [{"content": "an answer of mine"}])
         check("deletes, once asked", len([l for l in c.lines if l.get("rest") == "DELETE"]) == 1)
         whole = [x for x in sent if isinstance(x, str)]
-        check("sends a file", len(whole) == 1 and 'filename="a photo.png"' in whole[0] and '"attachments":[{"id":0,"filename":"a photo.png"}]' in whole[0] and "PNG" in whole[0], whole)
+        if WINDOWS:
+            skip("sends a file; tells of a private message elsewhere", "the dialog and the notification are the system's own here")
+        else:
+            check("sends a file", len(whole) == 1 and 'filename="a photo.png"' in whole[0] and '"attachments":[{"id":0,"filename":"a photo.png"}]' in whole[0] and "PNG" in whole[0], whole)
         check("writes in private", [l["body"]["content"] for l in c.rest("POST", "/channels/3001/messages")] == ["psst"])
-        check("tells of a private message elsewhere", any(x.startswith("notify-send|") and "a word in private" in x for x in c.called), c.called)
+        if not WINDOWS:
+            check("tells of a private message elsewhere", any(x.startswith("notify-send|") and "a word in private" in x for x in c.called), c.called)
         posts = [l["body"] for l in c.rest("POST", "/channels/2003/threads")]
         check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it", posts)
 
