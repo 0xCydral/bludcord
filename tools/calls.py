@@ -377,6 +377,11 @@ def screens():
 
 def share_screen():
     """One's own screen: nothing is told before one goes live, then the others see what was chosen, then something else, then nothing."""
+    # The pictures tell how far it is, so none may be left from before.
+    for n in range(1, 6):
+        if os.path.exists(os.path.join(shots, f"share-{n}.png")):
+            os.remove(os.path.join(shots, f"share-{n}.png"))
+
     def told(r, op, d):
         if op == 4:
             r.let_in(d)

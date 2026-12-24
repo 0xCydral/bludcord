@@ -62,6 +62,8 @@ pub struct Ears {
     /// How the user's screen is shown: so many lines at most (0 for all there are), so many pictures a second, and with the sound.
     pub fine: u64 = 1080
     pub smooth: u64 = 30
+    /// The second of these was chosen last, so it is kept where both do not go together.
+    pub swift: bool = false
     pub along: bool = true
     pub muted: bool = false
     pub deaf: bool = false

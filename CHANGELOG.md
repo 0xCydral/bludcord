@@ -25,7 +25,8 @@ What people who use bludcord will notice, newest first.
   goes back a step. A finer picture is fetched when there is one.
 - Sharing your screen starts in bludcord: a panel shows your screens and windows as small live pictures, with sharpness, frames
   a second and sound below. Nobody is told anything before you go live. While live the same button changes what is shown
-  or stops. On Linux the desktop still asks what to show, once you go live.
+  or stops. On Linux the desktop still asks what to show, once you go live. Sharpness and frames go as far as your account or
+  the server's boosts do; the rest is shown dim and says what it needs.
 - Windows: calls with camera, screen sharing (with its sound) and end-to-end encryption, the soundboard, voice messages,
   and films and sounds in the window, through `bludcord-av.exe` beside `bludcord.exe`. It needs Windows 10 1903 or newer,
   x86-64 and AVX2. It is cross-built on Linux with llvm-mingw and tested by a machine against made-up servers.

@@ -285,10 +285,11 @@ priv fn App.hushed_by(a: App, user: u64, here: bool) -> Option<Icon> {
     if if me { a.prefs.ears.muted } else { k.muted } { .Some(.MicOff) } else { .None }
 }
 
-priv fn App.called(a: App, t: Tile) -> str {
+priv fn App.called(a: App, mut v: ui.View<Msg>, t: Tile, size: f32, face: u8, room: f32) -> str {
     let me = t.user == a.store.me.id
     let name = if me { "You" } else { a.store.name_in(a.guild(), t.user) }
-    if t.what is .Screen { if me { if a.show.live is .Some(k) { "You show ${k.called()}" } else { "Your screen" } } else { "$name’s screen" } } else { name }
+    if t.what is .Screen && me { if a.show.live is .Some(k) { return sight_line(mut v, "You show ", k, size, face, room) } }
+    cut(mut v, if t.what is .Screen { if me { "Your screen" } else { "$name’s screen" } } else { name }, size, face, room)
 }
 
 priv fn App.speaks(a: App, t: Tile, here: bool) -> bool { here && !(t.what is .Screen) && a.call.talking.contains(t.user) }
@@ -326,7 +327,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
         let size: f32 = if tight { 13.0 } else { 14.0 }
         let left = SEAT_H + if tight { 7.0 } else { 10.0 }
         let who = a.store.name_in(a.guild(), t.user)
-        let name = cut(mut v, if screen && here && !me { if tight { "Watch $who" } else { who } } else { a.called(t) }, size, ui.FACE_MEDIUM, right - left)
+        let name = if screen && here && !me { cut(mut v, if tight { "Watch $who" } else { who }, size, ui.FACE_MEDIUM, right - left) } else { a.called(mut v, t, size, ui.FACE_MEDIUM, right - left) }
         tell_line(mut v, a, name, left, 0.0, right - left + 4.0, SEAT_H, Pen { size, face: ui.FACE_MEDIUM, color: if wet { s.on_wet } else { s.text } })
     }
 }
@@ -372,7 +373,7 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, tal
     let sign = if screen { Option<Icon>.None } else { a.hushed_by(t.user, here) }
     let signs: f32 = if sign is .Some(_) { size + 9.0 } else { 0.0 }
     let left: f32 = if large { 16.0 } else { 10.0 }
-    let text = cut(mut v, a.called(t), size, ui.FACE_SEMIBOLD, t.w - left * 2.0 - signs)
+    let text = a.called(mut v, t, size, ui.FACE_SEMIBOLD, t.w - left * 2.0 - signs)
     // Over what moves nobody knows how bright it is.
     if shown && deep < foot { plate(mut v, 0.0, t.h - foot, left * 2.0 + signs + width_of(mut v, text, size, ui.FACE_SEMIBOLD), foot, 0.0, fade(hue(0x080606), 0.93)) }
     if sign is .Some(k) { icon(mut v, "m", 0, k, left, t.h - foot * 0.5 - size * 0.5 - 1.0, size + 2.0, ink) }

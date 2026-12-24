@@ -6,9 +6,11 @@ namespace bludcord
 pub enum Trial { None, Hard, Busy, Empty, Waiting, Offline, Ringing,
     /// What is there to be shown: three screens and many windows, one screen, no answer, a desktop that asks itself; and what comes
     /// of it: the window went, no room for the stream, no answer from Discord.
-    Crowd, Lone, Slow, Portal, Gone, Full, Deaf }
+    Crowd, Lone, Slow, Portal, Gone, Full, Deaf,
+    /// The account pays for something.
+    Basic, Nitro }
 
-pub fn Trial.of(name: str) -> Trial { match name { "hard" => .Hard, "busy" => .Busy, "empty" => .Empty, "waiting" => .Waiting, "offline" => .Offline, "ringing" => .Ringing, "crowd" => .Crowd, "lone" => .Lone, "slow" => .Slow, "portal" => .Portal, "gone" => .Gone, "full" => .Full, "deaf" => .Deaf, _ => .None } }
+pub fn Trial.of(name: str) -> Trial { match name { "hard" => .Hard, "busy" => .Busy, "empty" => .Empty, "waiting" => .Waiting, "offline" => .Offline, "ringing" => .Ringing, "crowd" => .Crowd, "lone" => .Lone, "slow" => .Slow, "portal" => .Portal, "gone" => .Gone, "full" => .Full, "deaf" => .Deaf, "basic" => .Basic, "nitro" => .Nitro, _ => .None } }
 
 const BARE: u64 = 7_100_001
 const WIDE: str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
@@ -38,6 +40,7 @@ pub fn Trial.start(t: Trial, now: i64) -> Event {
         return .Start(Start { me: me.clone(), status: "online", session: "demo", guilds: [Arrival { guild: Guild { id: BARE, name: "Bare", owner: me.id, members: 1, roles: [Role { id: BARE, name: "@everyone", perms: VIEW | SEND | REACT }] }, channels: [room], members: [Member { user: me.id }] }] })
     }
     if t is .Busy { return .Start(busy_start(s, now)) }
+    if t is .Basic | .Nitro { let out = s.clone(); out.nitro = if t is .Nitro { 2 } else { 3 }; return .Start(out) }
     if !(t is .Hard) { return .Start(s.clone()) }
     let u = hard_people()
     let first = s.guilds[0].clone()

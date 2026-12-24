@@ -30,7 +30,7 @@ pub fn prefs_json(p: Prefs) -> str {
 priv fn ears_json(e: Ears) -> str {
     let loud = ""
     e.loud.for_each { k, x => loud.push("${if loud == "" { "" } else { "," }}\"$k\":$x") }
-    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"along\":${e.along},\"muted\":${e.muted},\"deaf\":${e.deaf},\"loud\":{$loud}}"
+    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"swift\":${e.swift},\"along\":${e.along},\"muted\":${e.muted},\"deaf\":${e.deaf},\"loud\":{$loud}}"
 }
 
 priv fn gain_of(n: std.json.DocNode, key: str) -> u64 { if jget(n, key) is .Some(_) { std.num.min(jnum(n, key), 100) } else { 100 } }
@@ -38,7 +38,7 @@ priv fn gain_of(n: std.json.DocNode, key: str) -> u64 { if jget(n, key) is .Some
 priv fn ears_of(n: std.json.DocNode) -> Ears {
     let e = Ears { input: jstr(n, "input"), output: jstr(n, "output"), camera: jstr(n, "camera"), in_gain: gain_of(n, "in_gain"), out_gain: gain_of(n, "out_gain"), gate: std.num.min(jnum(n, "gate"), 100), clean: jbool(n, "clean"), echo: jbool(n, "echo"), muted: jbool(n, "muted"), deaf: jbool(n, "deaf") }
     // A file from before this could be chosen says nothing of it.
-    if jget(n, "fine") is .Some(_) { e.fine = jnum(n, "fine"); e.smooth = std.num.clamp(jnum(n, "smooth"), 15, 60); e.along = jbool(n, "along") }
+    if jget(n, "fine") is .Some(_) { e.fine = jnum(n, "fine"); e.smooth = std.num.clamp(jnum(n, "smooth"), 15, 60); e.along = jbool(n, "along"); e.swift = jbool(n, "swift") }
     if jget(n, "loud") is .Some(m) {
         let it = m.fields()
         while it.next(m) is .Some(f) { e.loud.insert(std.num.parse_u64(f.key_str()) ?? 0, std.num.min((f.value.as_i64() ?? 100).to_u64(), 200)) }
