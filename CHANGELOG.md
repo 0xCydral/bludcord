@@ -2,7 +2,7 @@
 
 What people who use bludcord will notice, newest first.
 
-## Not released yet
+## 0.2.0
 
 - Servers and folders can be dragged in the bar at the left: between others, onto a server to make a folder, into a folder and
   out of it. Escape, or letting go beside the bar, leaves all as it was.
