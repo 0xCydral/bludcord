@@ -22,6 +22,7 @@ pub enum Wish {
     Paste
     PickFiles
     Notify { title: str, body: str }
+    SeekRelease
     Enter { token: str, keep: bool }
     /// Keeps the token Discord gave instead of the old one.
     Renew(str)
@@ -170,9 +171,12 @@ pub enum Msg {
     Box(ui.InputEvent)
     Slide { pane: Pane, by: f32 }
     Bar { pane: Pane, what: Pull, y: f32, h: f32 }
+    /// A server or folder of the rail, held with the mouse.
+    Carry(Lift)
     Act { id: u64, act: Act }
     ReactBar { id: u64 }
-    More { id: u64, x: f32, y: f32 }
+    /// `link` is the one under the mouse.
+    More { id: u64, x: f32, y: f32, link: str }
     Do(Deed)
     Close
     Panel(Panel)
@@ -215,6 +219,8 @@ pub enum Msg {
     Accept { user: u64 }
     Browse(str)
     Toastless { n: u64 }
+    /// The word of a newer version is put away; `look` also opens its page.
+    PassRelease { look: bool }
     Stop
     All(Vec<Deed>)
     /// The menu of what else can be sent.
@@ -325,6 +331,11 @@ pub struct Prefs {
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
+    /// Whether newer versions are looked for; when the last answer came, which one it was, and which the user has been told of.
+    pub fresh: bool = true
+    pub asked: i64 = 0
+    pub newest: str = ""
+    pub passed: str = ""
     /// The list of channels folded away.
     pub folded: bool = false
     pub shut: Vec<u64> = []
@@ -503,6 +514,10 @@ pub struct App {
     pub expect: u64 = 0
     pub expect_room: u64 = 0
     pub rail: Vec<Rung> = []
+    /// The conversations whose faces stand above the servers.
+    pub faces: Vec<u64> = []
+    /// What of the rail is held with the mouse.
+    pub carry: Option<Carry> = .None
     /// What runs from the banner of Blood's own server.
     pub ooze: Ooze = Ooze {}
     /// The files that are sent covered.
@@ -556,6 +571,8 @@ pub struct App {
     pub turns: u64 = 0
     pub moving: bool = false
     pub toasts: Vec<Toast> = []
+    /// No looking for a newer version before then.
+    pub fresh_due: i64 = 0
     pub token_text: str = ""
     pub door: DoorState = .Closed
     pub wishes: Vec<Wish> = []
@@ -622,8 +639,9 @@ pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.si
 pub fn App.side_w(a: App) -> f32 { if a.office() { std.num.min(std.num.max(std.f32.floor(a.w * 0.26), SIDE), 320.0) } else { SIDE } }
 
 /// How tall the bar over everything is.
-/// How far down in the rail the first server is.
-pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 78.0 } }
+/// How far down in the rail the first face is, and the first server.
+pub fn App.face_first(a: App) -> f32 { 66.0 }
+pub fn App.rail_first(a: App) -> f32 { (if a.office() { 66.0 } else { 78.0 }) + a.faces.len().to_f32() * RUNG }
 pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = 14.5
@@ -660,6 +678,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     if a.side_caret() is .Some(at) { a.caret_spot = .Some(at) }
     a.arrange_form()
     a.rail = a.rail_marks()
+    a.faces = a.faces_now()
     a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
     a.arrange_log()
     a.arrange_chain()
@@ -939,7 +958,8 @@ priv fn App.arrange_hits(mut a: App) needs { Meter } {
 priv fn App.arrange_slides(mut a: App) {
     let side: f32 = 16.0
     if a.place == 0 { side += a.store.direct.len().to_f32() * a.talk_h() + 92.0 } else { side += a.side_lead(); for l in a.list { side += line_h(l) } }
-    a.limit(.Rail, 80.0 + a.rail.len().to_f32() * 54.0 + 54.0 + 20.0, a.h - 8.0)
+    a.carry_scroll()
+    a.limit(.Rail, 80.0 + a.faces.len().to_f32() * RUNG + a.rail.len().to_f32() * 54.0 + 54.0 + 20.0, a.h - 8.0)
     if a.over is .Shelf { a.limit(.Shelf, a.shelf.tall, a.shelf_room()) }
     a.limit(.Side, side, a.side_room())
     let right: f32 = 24.0

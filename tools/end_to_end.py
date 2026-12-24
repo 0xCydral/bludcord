@@ -83,7 +83,7 @@ class Run:
         os.makedirs(self.home)
         if before:
             before(self.home)
-        server = subprocess.Popen([sys.executable, f"{here}/fake_discord.py", str(self.port), self.log] + {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"]}.get(name, []))
+        server = subprocess.Popen([sys.executable, f"{here}/fake_discord.py", str(self.port), self.log] + {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "fresh": ["newer"]}.get(name, []))
         try:
             for _ in range(100):
                 try:
@@ -669,7 +669,45 @@ def main():
                                                   "channels": [{"id": "5001", "type": 0, "name": "compiler", "position": 0, "permission_overwrites": [], "last_message_id": None}],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain)]
+    def rail():
+        # Ana writes in private and her face comes up over the servers; the first server is pulled under the second; then her face
+        # is clicked.
+        out["rail"] = Run("rail", """
+            wait 1500
+            click 40 105
+            wait 2600
+            shot 1.png
+            down 36 155
+            move 38 175
+            move 40 233
+            wait 300
+            shot 2.png
+            up 40 233
+            wait 600
+            click 36 90
+            wait 1500
+            shot 3.png
+        """, token="test-token", controls=[
+            (2.2, {"event": "GUILD_CREATE", "d": {"id": "6000", "name": "Side Hall", "icon": None, "owner_id": "1000002", "member_count": 1,
+                                                  "roles": [{"id": "6000", "name": "@everyone", "permissions": str(1 << 10 | 1 << 11 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False}],
+                                                  "channels": [{"id": "6001", "type": 0, "name": "corner", "position": 0, "permission_overwrites": [], "last_message_id": None}],
+                                                  "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}}),
+            (2.8, {"say": "are you there", "in": "3001"})])
+
+    def fresh():
+        # A newer bludcord is out: the word of it stands over the messages until its page is opened, and the settings keep it.
+        out["fresh"] = Run("fresh", """
+            wait 2000
+            shot 1.png
+            click 700 36
+            wait 500
+            shot 2.png
+            key ctrl+,
+            wait 500
+            shot 3.png
+        """, token="test-token", again="wait 1500\nshot 4.png")
+
+    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail, fresh)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -879,6 +917,24 @@ def main():
                 w, h, at = pixels(f"{shots}/stickers-{n}.png")
                 seen = {at(x, y)[:3] for x in range(320, 1000, 5) for y in range(100, 720, 5)}
                 check(f"stickers: draws the vector one and the moving PNG in picture {n}", {(255, 0, 0), (0, 200, 0)} <= seen, sorted(seen)[:9])
+
+    if "rail" in out:
+        c = out["rail"]
+        put = [base64.b64decode(l["body"]["settings"]) for l in c.rest("PATCH", "/users/@me/settings-proto/1")]
+        at = lambda b, g: b.find(g.to_bytes(8, "little"))
+        # The server that came last stood first.
+        check("rail: a server that is pulled under the next is put there at Discord, once", len(put) == 1 and 0 <= at(put[0], 2000) < at(put[0], 6000), put)
+        check("rail: a click on the face opens the conversation, which is read then", any("/channels/3001/messages/" in l["path"] and l["path"].endswith("/ack") for l in c.lines if l.get("rest") == "POST"), [l for l in c.lines if l.get("rest") == "POST"])
+
+    if "fresh" in out:
+        c = out["fresh"]
+        page = "https://github.com/binoverfl0w/bludcord/releases/tag/v99.0.0"
+        asked = [l["release"] for l in c.lines if "release" in l]
+        check("fresh: the last release is asked for once", len(asked) == 1, asked)
+        check("fresh: nothing of the account goes along", all(not {"authorization", "cookie", "x-super-properties", "referer"} & {k.lower() for k in h} and h.get("User-Agent") == "bludcord" for h in asked), asked)
+        check("fresh: the page of the newer one opens in the browser", [l for l in c.called if "releases" in l] == [f"xdg-open|{page}|"], c.called)
+        kept = json.load(open(f"{c.home}/config/bludcord/prefs.json"))
+        check("fresh: it is remembered as told", (kept["newest"], kept["passed"]) == ("99.0.0", "99.0.0") and kept["asked"] > 0, kept)
 
     if "wrong" in out:
         w = out["wrong"]

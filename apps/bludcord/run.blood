@@ -133,6 +133,7 @@ priv fn slant(mut r: ui.app.Runner<ui.app.Main, Msg>, own: bool) needs { ui.Wind
 priv fn App.beat(a: App) -> i64 {
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if !a.signed && a.focused && a.gore.lively() { return FRAME }
+    if a.carry is .Some(c) { if c.far { return FRAME } }
     if a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     let lively = !a.signed && !a.prefs.calm || a.store.typists(a.open, a.now).len() > 0
     if lively && a.focused { return FRAME * 2 }
@@ -352,6 +353,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                     if a.heard_av(x) { fresh = true }
                 }
                 .Note { text, bad } => a.hear(.Note { text, bad })
+                .Release(version) => a.hear(.Release(version))
                 .Renewed { old, new } => a.hear(.Renewed { old, new })
             }
         }
@@ -377,6 +379,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
                 .Notify { title, body } => { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }
+                .SeekRelease => { let _ = k.chores.try_send(.SeekRelease) }
                 .Enter { token, keep } => if demo { a.play_along() } else {
                     k.enter(home, token, a.store.status)
                     if keep { let _ = k.secrets.try_send(.Keep(token.clone())) }

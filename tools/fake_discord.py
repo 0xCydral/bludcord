@@ -461,6 +461,10 @@ class Handler(BaseHTTPRequestHandler):
                         s.send({"op": 7, "d": None}) if o["do"] == "reconnect" else s.close(4000)
                     sockets.clear()
             return self.answer(200, {})
+        if path == "/releases/latest":
+            # GitHub, where bludcord looks for a newer one of itself.
+            log(release=dict(self.headers.items()))
+            return self.answer(200, {"tag_name": "v99.0.0"}) if "newer" in sys.argv else self.answer(404, {"message": "Not Found"})
         if path.startswith("/cdn/"):
             log(cdn=path, query=query, auth=self.headers.get("Authorization"))
             if path.endswith(".txt"):

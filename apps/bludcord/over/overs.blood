@@ -283,17 +283,18 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
                 say(mut v, SKINS[i], 7.0, 66.0, k - 10.0, 22.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: t.text })
             }
         }
-        let rows: [(Icon, str, str, bool, u8); 5] = [
+        let rows: [(Icon, str, str, bool, u8); 6] = [
             (.Bell, "Notifications", "For messages meant for you", a.prefs.notify, 0)
             (.People, "List of people", "Beside a server's messages", a.prefs.people, 1)
             (.Moon, "Calm", "No moving pictures, no gliding", a.prefs.calm, 2)
             (.Edit, "Its own letters", "Otherwise the system's", a.prefs.letters, 3)
             (.Dots, "Start where you left", "Keeps the last page on this disk", a.prefs.past, 4)
+            (.Download, "New versions", "Asks GitHub once a day", a.prefs.fresh, 5)
         ]
         let half = (w - 48.0 - 10.0) * 0.5
         // Closer together where the window leaves no room.
         let step = if h < 440.0 { 49.0 } else { 56.0 }
-        for i in 0..5 {
+        for i in 0..6 {
             let (ic, label, note, lit, n) = rows[i]
             let t = ui.clamp01(v.spring("flag$i", if lit { 1.0 } else { 0.0 }, ui.motion.SETTLE))
             tap(mut v, "flag", i, 24.0 + (i % 2).to_f32() * (half + 10.0), 168.0 - (56.0 - step) + (i / 2).to_f32() * step, half, step - 4.0, soft(s, 0.0), .Flag { n }) { mut v =>
@@ -312,7 +313,11 @@ priv fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             say(mut v, if a.demo { "made-up account" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 62.0, 30.0, w - 220.0, 19.0, Pen { size: 12.5, color: s.dim })
             word_button(mut v, s, "out", 0, "Sign out", w - 48.0 - 104.0, 13.0, 92.0, 34.0, s.fade(s.love, 0.18), s.love, .Do(.SignOut))
         }
-        say(mut v, "bludcord ${VERSION}, written in Blood. Not made by Discord.", 24.0, h - 46.0, w - 52.0, 26.0, Pen { size: 12.0, color: s.faint })
+        let newer = a.newer()
+        if newer == "" { say(mut v, "bludcord ${VERSION}, written in Blood. Not made by Discord.", 24.0, h - 46.0, w - 52.0, 26.0, Pen { size: 12.0, color: s.faint }) } else {
+            say(mut v, "bludcord ${VERSION}", 24.0, h - 46.0, 100.0, 26.0, Pen { size: 12.0, color: s.faint })
+            word_button(mut v, s, "newer", 0, "$newer is out: what is new", 124.0, h - 50.0, 216.0, 34.0, s.fade(s.iris, 0.18), s.iris, .PassRelease { look: true })
+        }
         if !a.store.bot { word_button(mut v, s, "sound", 0, "Sound and camera", w - 26.0 - 146.0, h - 50.0, 146.0, 34.0, s.raise, s.text, .Do(.Fill(.Sound))) }
     }
 }

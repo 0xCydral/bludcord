@@ -119,9 +119,10 @@ priv fn draw_rail(a: App, s: Skin, mut v: ui.View<Msg>) {
     // Letters are cut for the ground they know of: on none they would be cut for a dark one.
     let clip = v.style(if s.office { ui.Style { clip_children: true, bg: .Some(hue(OFFICE_RAIL)) } } else { ui.Style { clip_children: true } })
     let tip: (u64, str, f32) = (0, "", 0.0)
-    v.stack("rail", ui.Box { w: .Fixed { pt: RAIL }, h: .Fixed { pt: h }, style: clip }) { mut v => roll(a, mut v, .Rail, RAIL, h) { mut v => tip = if s.office { office_rail(a, s, mut v, h) } else { rail_rows(a, s, mut v, h) } } }
+    v.stack("rail", ui.Box { w: .Fixed { pt: RAIL }, h: .Fixed { pt: h }, style: clip }) { mut v => roll(a, mut v, .Rail, RAIL, h) { mut v => tip = if s.office { office_rail(a, s, mut v, h) } else { rail_rows(a, s, mut v, h) }; draw_berth(a, s, mut v) } }
     v.on_input({ move ev => wheel(.Rail, move ev) })
     let (named, shut, beside) = tip
+    if a.carry is .Some(c) { if c.far { draw_carried(a, s, mut v); return } }
     // Outside of the rail, whose edge would cut it off.
     if shut != "" { let name = cut(mut v, shut, 13.0, ui.FACE_SEMIBOLD, 320.0); side_tip(a, s, mut v, name, 68.0, beside + 9.0) }
     if named != 0 {
@@ -138,21 +139,28 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
     let named: u64 = 0
     let beside: f32 = 0.0
     let shut = ""
-    let y = a.rail_first() - 66.0
+    let y: f32 = 12.0
     // Home, the program's own face.
     let at_home = a.place == 0
     let over = on(mut v, "home", 0)
-    let asks: u64 = 0
-    a.store.bonds.for_each { _, b => if b is .Asking { asks += 1 } }
-    let calls = a.store.direct_pings() + asks
+    let calls = a.home_calls()
     pip(s, mut v, 0, y, at_home, over, calls > 0)
     tap(mut v, "home", 0, 13.0, y, 46.0, 46.0, ui.Style { animate: true, bg: .Some(if at_home { ui.Color.clear() } else if over { mix(s.card, s.love, 0.5) } else { s.card }) }, .Home) { mut v =>
         if at_home { stamped(mut v, 0.0, 0.0, 46.0, 46.0, s.love, 5) }
         v.canvas("drop", ui.Size { w: 46.0, h: 46.0 }) { mut c, t => paint_drop(mut c, 23.0, 26.5, 10.0, if at_home { s.back } else { s.love }, if at_home { s.love } else { s.back }, if over { 2 } else { 1 }, seconds(t)) }
     }
     if calls > 0 { rail_badge(s, mut v, 0, y, calls) }
-    plate(mut v, 25.0, y + 55.0, 22.0, 2.0, 1.0, s.raise)
-    y += 66.0
+    y = a.face_first()
+    for id in a.faces {
+        let over = on(mut v, "face", id)
+        pip(s, mut v, id, y, a.open == id, over, true)
+        tap_in(mut v, "face", id, 13.0, y, 46.0, 46.0, ui.Style { radius: 23.0, hover_opacity: .Some(0.85) }, .Open { id }, { move ev => menu_reply(a, .Rail, .Channel(id), move ev) }) { mut v => talk_face(a, s, mut v, id, 0.0, 0.0, 46.0) }
+        rail_badge(s, mut v, id, y, a.store.pings(id))
+        if over { shut = a.store.title(id); beside = y - up }
+        y += RUNG
+    }
+    y = a.rail_first()
+    plate(mut v, 25.0, y - 11.0, 22.0, 2.0, 1.0, s.raise)
     let n: u64 = 1
     for k in a.rail {
         if y > up - 60.0 && y < up + h {
@@ -198,9 +206,11 @@ priv fn rail_badge(s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, count: u64) {
 priv fn server(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, id: u64, name: str, art: str, up: bool) -> bool {
     let here = a.place == id
     let over = on(mut v, "server", n)
+    let what: Rung = .Guild { id, inside: false }
+    let gone = a.carried(what)
     let (news, pings) = a.store.guild_news(id)
     pip(s, mut v, n, y, here, over, news && up)
-    tap_in(mut v, "server", n, 13.0, y, 46.0, 46.0, ui.Style { animate: true, bg: .Some(s.card), border_w: if here { 2.0 } else { 0.0 }, border: .Some(if here { s.love } else { s.card }), opacity: if !up { 0.45 } else if here || over || news { 1.0 } else { 0.72 }, hover_opacity: .Some(if up { 1.0 } else { 0.45 }) }, .Guild { id }, { move ev => menu_reply(a, .Rail, .Guild(id), move ev) }) { mut v =>
+    tap_in(mut v, "server", n, 13.0, y, 46.0, 46.0, ui.Style { animate: true, bg: .Some(s.card), border_w: if here { 2.0 } else { 0.0 }, border: .Some(if here { s.love } else { s.card }), opacity: if gone { 0.3 } else if !up { 0.45 } else if here || over || news { 1.0 } else { 0.72 }, hover_opacity: .Some(if up { 1.0 } else { 0.45 }) }, .Guild { id }, { move ev => rung_reply(a, what, move ev) }) { mut v =>
         let shown = if art != "" { picture(mut v, a, "art", 0, server_pic(a, id, art), if here { 3.0 } else { 0.0 }, if here { 3.0 } else { 0.0 }, if here { 40.0 } else { 46.0 }, if here { 40.0 } else { 46.0 }, 0.0) } else { false }
         if !shown { say(mut v, initials(name), 0.0, 0.0, 46.0, 46.0, Pen { size: 24.0, face: FACE_TALL, color: s.text, mid: true }) }
     }
@@ -211,13 +221,14 @@ priv fn server(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, id: u64, na
 /// Servers put together: small pictures of the first four, or an open folder's sign.
 priv fn folder(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, f: Folder, open: bool) -> bool {
     let over = on(mut v, "folder", n)
+    let what: Rung = .Folder { id: f.id, open }
     let news = false
     let pings: u64 = 0
     let here = false
     for g in f.guilds { let (x, p) = a.store.guild_news(g); news = news || x; pings += p; if g == a.place { here = true } }
     let tint = if f.color != 0 { hue(f.color) } else { s.iris }
     if !open { pip(s, mut v, n, y, here, over, news) } else { plate(mut v, 9.0, y - 4.0, 54.0, 54.0, 0.0, s.fade(s.text, 0.045)) }
-    tap_in(mut v, "folder", n, 13.0, y, 46.0, 46.0, ui.Style { radius: 15.0, squircle: true, bg: .Some(mix(s.card, tint, if over { 0.38 } else { 0.24 })), clip_children: true }, .Folder { id: f.id }, { move ev => menu_reply(a, .Rail, .Folder(f.id), move ev) }) { mut v =>
+    tap_in(mut v, "folder", n, 13.0, y, 46.0, 46.0, ui.Style { radius: 15.0, squircle: true, bg: .Some(mix(s.card, tint, if over { 0.38 } else { 0.24 })), clip_children: true, opacity: if a.carried(what) { 0.3 } else { 1.0 } }, .Folder { id: f.id }, { move ev => rung_reply(a, what, move ev) }) { mut v =>
         if open { icon(mut v, "i", 0, .Folder, 12.0, 12.0, 22.0, mix(tint, s.text, 0.3)); return }
         for i in 0..std.num.min(f.guilds.len(), 4) {
             let x = 5.0 + (i % 2).to_f32() * 19.0
@@ -233,7 +244,7 @@ priv fn folder(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, y: f32, f: Folder, 
 }
 
 /// A label to the right of what it names, over everything.
-priv fn side_tip(a: App, s: Skin, mut v: ui.View<Msg>, name: str, x: f32, y: f32) {
+pub fn side_tip(a: App, s: Skin, mut v: ui.View<Msg>, name: str, x: f32, y: f32) {
     let w = width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD) + 22.0
     tip_at(a, s, mut v, name, x, y, w)
 }
@@ -546,6 +557,20 @@ priv fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
 priv fn draw_toasts(a: App, s: Skin, mut v: ui.View<Msg>) {
     // At the top: the box and the buttons of a form are at the bottom.
     let y: f32 = 14.0
+    // This one stays until it is answered, but not over something else that is open.
+    let newer = a.untold()
+    if newer != "" && a.over is .None {
+        let text = "bludcord $newer is out"
+        let tw = width_of(mut v, text, 13.0, ui.FACE_MEDIUM)
+        let w = tw + 41.0 + 18.0 + 116.0 + 44.0
+        put(mut v, "newer", 0, (a.w - w) * 0.5, y, w, 44.0, ui.Style { bg: .Some(s.raise), radius: 12.0, overlay: true, fade_enter: true, shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: 0.35 }) { mut v =>
+            icon(mut v, "i", 0, .Download, 13.0, 12.5, 19.0, s.iris)
+            say(mut v, text, 41.0, 0.0, tw + 8.0, 44.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text })
+            word_button(mut v, s, "look", 0, "What is new", tw + 59.0, 7.0, 108.0, 30.0, s.mark(), s.back, .PassRelease { look: true })
+            knob(mut v, s, "away", .Cross, w - 40.0, 6.0, 32.0, false, "", .PassRelease { look: false })
+        }
+        y += 52.0
+    }
     for i in 0..a.toasts.len() {
         let t = a.toasts[a.toasts.len() - 1 - i].clone()
         let text = cut(mut v, t.text, 13.0, ui.FACE_MEDIUM, std.num.min(a.w - 120.0, 560.0))

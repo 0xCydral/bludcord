@@ -13,7 +13,8 @@ release is fixed.
 
 - a token, message or file that reaches somebody it should not
 - something in a message, picture, film, sticker or server that makes bludcord run code, or read or write files it should not
-- a request to an address other than Discord's and those of the GIF search, without a click
+- a request to an address other than Discord's and those of the GIF search, without a click, but for the daily one to GitHub
+  described below
 - a call that is said to be encrypted and is not
 
 That Discord may limit or close an account used with another program is known, and said in the README.
@@ -26,6 +27,8 @@ That Discord may limit or close an account used with another program is known, a
   settings switches that off.
 - Pictures are only fetched from Discord and the GIF services it uses, so an address in a message does not tell its sender
   who read it.
+- Once a day GitHub is asked for the number of the last release, without anything of the account. Only a number is taken from the
+  answer; the page that a click then opens is always this repository's. **New versions** in the settings switches it off.
 - Vector stickers, films and calls are read by separate programs. On Linux the one for calls and films gives up new privileges and
   most of its access to files.
 - The releases are not signed. `SHA256SUMS.txt` shows whether a download is what the release has, not who made it.

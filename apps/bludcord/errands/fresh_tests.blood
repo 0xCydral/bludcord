@@ -1,0 +1,63 @@
+namespace bludcord
+
+const TODAY: i64 = 1_800_000_000_000
+
+priv fn asks(a: App) -> u64 { let n: u64 = 0; for w in a.wishes { if w is .SeekRelease { n += 1 } }; n }
+
+test "versions are told apart by their numbers" {
+    assert is_newer("0.2.0", "0.1.9") && is_newer("v0.10.0", "0.9.0") && is_newer("1.0.0", "0.99.99") && is_newer("0.1.1", "0.1.0")
+    assert !is_newer("0.1.0", "0.1.0") && !is_newer("0.1.0", "0.2.0")
+    // What is no version is not newer, and gets into no address.
+    for odd in ["", "v", "1.2", "1.2.3.4", "1.2.x", "1.2.3/../..", "1..3", "-1.2.3", "1.2.3-rc1", "9999999.0.0"] { assert !is_newer(odd, "0.0.1") }
+    assert release_in(std.bytes.of_str("{\"tag_name\":\"v0.2.0\",\"name\":\"bludcord 0.2.0\"}")) == "0.2.0"
+    assert release_in(std.bytes.of_str("{\"message\":\"Not Found\"}")) == "" && release_in(std.bytes.of_str("<html>")) == ""
+}
+
+test "the last release is asked for once a day, and sooner again when nobody answered" {
+    let a = App { now: TODAY }
+    a.seek_release()
+    a.seek_release()
+    assert asks(a) == 1
+    a.now += 3_600_000
+    a.seek_release()
+    assert asks(a) == 2
+    a.heard_release("0.1.0")
+    a.now += 23 * 3_600_000
+    a.seek_release()
+    assert asks(a) == 2
+    a.now += 3_600_000
+    a.seek_release()
+    assert asks(a) == 3
+    // The answer counts for the next start as well.
+    let b = App { now: TODAY + 1000, prefs: prefs_of(prefs_json(Prefs { asked: TODAY, newest: "0.2.0", passed: "0.1.5" })) }
+    b.seek_release()
+    assert asks(b) == 0 && b.prefs.newest == "0.2.0" && b.prefs.passed == "0.1.5"
+}
+
+test "nobody is asked when it is switched off, or for the made-up account" {
+    let a = App { now: TODAY, prefs: prefs_of(prefs_json(Prefs { fresh: false, newest: "99.0.0" })) }
+    a.seek_release()
+    assert asks(a) == 0 && a.newer() == ""
+    let b = App { now: TODAY, demo: true }
+    b.seek_release()
+    assert asks(b) == 0
+    // Settings from before there was a switch have it on.
+    assert prefs_of("{\"look\":1}").fresh
+}
+
+test "a newer version is told of once" {
+    let a = App { now: TODAY }
+    a.heard_release(VERSION)
+    assert a.untold() == ""
+    a.heard_release("99.0.0")
+    assert a.untold() == "99.0.0"
+    a.wishes.clear()
+    a.pass_release(true)
+    let went = ""
+    for w in a.wishes { if w is .Browse(url) { went = url.clone() } }
+    assert went == "https://github.com/binoverfl0w/bludcord/releases/tag/v99.0.0"
+    // The settings still have it; the next one is told of again.
+    assert a.untold() == "" && a.newer() == "99.0.0"
+    a.heard_release("99.0.1")
+    assert a.untold() == "99.0.1"
+}

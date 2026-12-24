@@ -2,6 +2,18 @@
 
 What people who use bludcord will notice, newest first.
 
+## Not released yet
+
+- Servers and folders can be dragged in the bar at the left: between others, onto a server to make a folder, into a folder and
+  out of it. Escape, or letting go beside the bar, leaves all as it was.
+- Unread private and group conversations show up with their faces above the servers.
+- Hidden words (spoilers) are drawn as bars that open with a click; before, there was only a gap. The preview of a hidden link is hidden too.
+- **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to
+  the message itself is now **Copy message link**.
+- Notifications from a group say which group it is.
+- bludcord says when a newer version is out, and opens the page that tells what is new. For that it asks GitHub once a day;
+  **New versions** in the settings switches it off. It does not install anything by itself.
+
 ## 0.1.0
 
 The first release, for Linux, macOS (Apple's processors) and Windows.

@@ -64,6 +64,7 @@ pub fn App.hear(mut a: App, move n: News) {
         }
         .Renewed { old, new } => if a.signed && a.token == old { a.token = new.clone(); a.wish(.Renew(new)) }
         .Note { text, bad } => a.say(text, bad)
+        .Release(version) => a.heard_release(version)
         .Av(x) => { let _ = a.heard_av(x) }
         .Dropped { paths } => {
             a.dragging = false
@@ -218,7 +219,8 @@ priv fn App.effect(mut a: App, move x: Effect) {
             // Sent quietly, it is not told of.
             if !loud || (message.flags & FLAG_SILENT) != 0 || !a.prefs.notify || a.store.status == "dnd" { return }
             let from = a.store.name_in(message.guild, message.author.id)
-            let where = if message.guild != 0 { " · #${a.store.title(message.channel)}" } else { "" }
+            let group = if a.store.channels.get_view(message.channel) is .Some(c) { c.kind is .Group } else { false }
+            let where = if message.guild != 0 { " · #${a.store.title(message.channel)}" } else if group { " · ${a.store.title(message.channel)}" } else { "" }
             let text = flat_text(a.store, message.guild, message.text)
             a.wish(.Notify { title: "$from$where", body: if text == "" { "sent a picture or a file" } else { text } })
         }
@@ -331,7 +333,7 @@ priv fn App.next_page(mut a: App, channel: u64, page: Page) -> bool {
 }
 
 /// Takes back what was shown before Discord refused it.
-priv fn App.mend(mut a: App, fix: Fix) {
+pub fn App.mend(mut a: App, fix: Fix) {
     match fix {
         .Keep { message, beside } => { a.chain.away.retain { x => x != message.id }; a.chain.turn += 1; a.store.put_back(message, beside) }
         .Text { channel, id, was, now, edited } => { let _ = a.store.touch(channel, id) { mut m => if m.text == now { m.text = was.clone(); m.edited = edited } } }
@@ -339,6 +341,7 @@ priv fn App.mend(mut a: App, fix: Fix) {
         .React { channel, id, emoji, add } => a.store.react(channel, id, emoji, true, add)
         .Vote { channel, id, was } => for (answer, on) in was { a.store.vote(channel, id, answer, true, on) }
         .Quiet { id, quiet } => { a.store.quiet.insert(id, quiet) }
+        .Folders { was, now } => if a.store.rail_folders() == now { a.store.sort_rail(was) }
     }
 }
 
@@ -392,6 +395,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
+            a.seek_release()
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
         }
         .Pet(what) => a.pet.touch(what)
@@ -409,7 +413,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Bar { pane, what, y, h } => a.pull_bar(pane, what, y, h)
         .Act { id, act } => a.act(id, act)
         .ReactBar { id } => a.open_emoji(.React { channel: a.open, message: id }, "")
-        .More { id, x, y } => a.menu_message(id, x, y, .None)
+        .More { id, x, y, link } => a.menu_message(id, x, y, .None, link)
         .InCall(what) => a.call_do(what)
         .Film(what) => a.film_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
@@ -423,7 +427,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if a.open != 0 { a.wish(.FocusBox) } }
         .All(all) => { for d in all { a.deed(d) }; if a.open != 0 { a.wish(.FocusBox) } }
         .Plus => a.menu_plus()
-        .Folder { id } => { if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }; a.wish(.Save) }
+        .Folder { id } => a.open_folder(id)
+        .Carry(what) => a.carry_on(what)
         .Veil { n } => if n < a.files.len() { let f = a.files[n].clone(); if a.veils.contains(f) { a.veils.retain { x => x != f } } else { a.veils.push(f) } }
         .Field { n, text } => a.write_field(n, text)
         .FieldOn { n } => if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on }
@@ -444,7 +449,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .SlipMenu { n, x, y } => if n < a.shelf.rows.len() { a.menu(x, y, a.shelf.rows[n].more.clone()); a.under = true }
         .TakeShelf => a.take_shelf()
         .Narrow(word) => { a.find = "${std.text.trim(a.find)}${if std.text.trim(a.find) == "" { "" } else { " " }}$word"; a.find_done = false; a.suggest_find(); a.wish(.FocusField) }
-        .Close => if a.over is .None && a.find_hints.len() > 0 { a.find_hints.clear(); a.find_at = .None } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
+        .Close => if a.over is .None && a.carry is .None && a.find_hints.len() > 0 { a.find_hints.clear(); a.find_at = .None } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
         .Panel(p) => a.toggle_panel(p)
         .OpenQuick => a.open_quick()
         .Quick(t) => { a.query = t.clone(); a.gather_leads() }
@@ -481,7 +486,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         }
         .Skin(n) => { a.prefs.skin = n; a.measure_anew(); a.wish(.Save) }
         .Flag { n } => {
-            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, _ => a.prefs.calm = !a.prefs.calm }
+            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, 5 => a.prefs.fresh = !a.prefs.fresh, _ => a.prefs.calm = !a.prefs.calm }
             a.wish(.Save)
         }
         .Token(t) => a.token_text = t.clone()
@@ -512,6 +517,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         }
         .Accept { user } => a.wish(.Ask(Job { tag: .Do("The request could not be accepted"), verb: .Put, path: "/users/@me/relationships/$user" }))
         .Browse(url) => a.browse(url)
+        .PassRelease { look } => a.pass_release(look)
         .Toastless { n } => { let _ = (try a.toasts.remove(n)).ok() }
         .Stop => quit = true
     }
@@ -522,6 +528,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
 pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.clone())) } }
 
 priv fn App.close_top(mut a: App) {
+    if a.carry is .Some(_) { a.carry = .None; return }
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
@@ -785,7 +792,7 @@ priv fn App.log_input(mut a: App, ev: ui.InputEvent) needs { Meter } {
             let hit = a.row_under(ev.y)
             let on = a.react_at(ev.x, ev.y)
             if button is .Right && on.message != 0 { a.open_shelf(.Reacted { channel: a.open, message: on.message, emoji: on.emoji.clone() }); return }
-            if button is .Right { if hit is .Some((id, _)) { a.menu_message(id, ev.rect.x + ev.x, ev.rect.y + ev.y - a.barred, a.shot_at(ev.x, ev.y)) }; return }
+            if button is .Right { if hit is .Some((id, _)) { a.menu_message(id, ev.rect.x + ev.x, ev.rect.y + ev.y - a.barred, a.shot_at(ev.x, ev.y), a.link_at(ev.x, ev.y)) }; return }
             if !(button is .Left) { return }
             a.grab = .None
             a.chain.last = false
@@ -1202,8 +1209,8 @@ pub fn App.menu(mut a: App, x: f32, y: f32, move items: Vec<Item>) {
     a.over = .Menu { x: std.num.max(std.num.min(x, a.w - 246.0), 6.0), y: std.num.max(std.num.min(y, a.h - tall - 6.0), 6.0), items }
 }
 
-/// `on` is the picture of it under the mouse.
-pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
+/// `on` is the picture of it under the mouse, `link` the link.
+pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>, link: str) {
     let m = a.find_message(id)
     a.menu_of = id
     let mine = m.author.id == a.store.me.id
@@ -1218,6 +1225,7 @@ pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
     if shot is .None && shots.len() > 1 { pic.0.push(Item { label: "Copy image", icon: .Copy, deed: .More([Item { label: saved_name(shots[i]), icon: .Copy, deed: .CopyPicture(shots[i].clone()) } for i in 0..shots.len()]) }) }
     if (m.flags & FLAG_ONLY_ME) != 0 {
         if m.text != "" { all.push(Item { label: "Copy text", icon: .Copy, deed: .CopyText { id } }) }
+        for i in link_items(m, link) { all.push(i.clone()) }
         for i in pic.0 { all.push(i.clone()) }
         all.push(Item { label: "Put away", icon: .Cross, deed: .Dismiss { id } })
         a.menu(x, y, all)
@@ -1233,8 +1241,9 @@ pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
         if !dm && m.thread is .None && a.store.can(here, PUBLIC_THREADS) { all.push(Item { label: "Start a thread", icon: .Thread, deed: .Thread { id } }) }
         all.push(Item { label: "Mark unread from here", icon: .Bell, deed: .Unread { id } })
         if m.text != "" { all.push(Item { label: "Copy text", icon: .Copy, deed: .CopyText { id } }) }
+        for i in link_items(m, link) { all.push(i.clone()) }
         for i in pic.0 { all.push(i.clone()) }
-        all.push(Item { label: "Copy link", icon: .Link, deed: .CopyLink { id } })
+        all.push(Item { label: "Copy message link", icon: .Chat, deed: .CopyLink { id } })
         let more: Vec<Item> = [i.clone() for i in pic.1]
         if m.reacts.len() > 0 { more.push(Item { label: "Who reacted", icon: .People, deed: .More([Item { label: "${r.emoji.name}  ${r.count}", icon: .Smile, deed: .List(.Reacted { channel: here, message: id, emoji: r.emoji.clone() }) } for r in m.reacts]) }) }
         if m.poll is .Some(p) {
@@ -1567,10 +1576,17 @@ priv fn App.quieten(mut a: App, g: u64, channel: u64, what: str, change: |mut Qu
     a.wish(.Mail(Job { tag: .Fix { what: "That could not be changed", fix: .Quiet { id, quiet: was } }, verb: .Patch, path: "/users/@me/guilds/${if g == 0 { "@me" } else { "$g" }}/settings", body }))
 }
 
+/// Opens a folder of the rail, or shuts it.
+pub fn App.open_folder(mut a: App, id: u64) {
+    if a.prefs.unfolded.contains(id) { a.prefs.unfolded.retain { x => x != id } } else { a.prefs.unfolded.push(id) }
+    a.wish(.Save)
+}
+
 /// Puts the servers into these folders, here and at Discord.
 pub fn App.set_folders(mut a: App, all: Vec<Folder>) {
+    let was = a.store.rail_folders()
     a.store.sort_rail(all)
-    if !a.store.bot { a.wish(.Mail(Job { tag: .Do("The folders could not be changed"), verb: .Patch, path: "/users/@me/settings-proto/1", body: "{\"settings\":${quoted(folders_proto(all))}}" })) }
+    if !a.store.bot { a.wish(.Mail(Job { tag: .Fix { what: "The servers could not be put there", fix: .Folders { was, now: a.store.rail_folders() } }, verb: .Patch, path: "/users/@me/settings-proto/1", body: "{\"settings\":${quoted(folders_proto(all))}}" })) }
 }
 
 priv fn last_word(url: str) -> str { let at = url.split("/"); at[at.len() - 1].split("-")[at[at.len() - 1].split("-").len() - 1].clone() }

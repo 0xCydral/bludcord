@@ -47,6 +47,8 @@ pub enum Fix {
     /// Which answers were on before.
     Vote { channel: u64, id: u64, was: Vec<(u64, bool)> }
     Quiet { id: u64, quiet: Quiet }
+    /// How the servers were put before; back to it if nobody changed them since.
+    Folders { was: Vec<Folder>, now: Vec<Folder> }
 }
 
 pub struct Job {

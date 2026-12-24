@@ -165,8 +165,10 @@ pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale:
         let p = k.spots[i].clone()
         if p.act is .Reveal { n } {
             if a.revealed(id, n) { continue }
-            let big = n >= 1000
-            tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(if big { s.raise } else { ui.Color.clear() }), hover_bg: .Some(if big { mix(s.raise, s.text, 0.08) } else { s.fade(s.text, 0.12) }) }, .Act { id, act: p.act.clone() }) { mut v =>
+            // Hidden words lie under a bar as long as they are, larger things under a lid with an eye.
+            let big = p.h > 40.0
+            let lid = if big { s.raise } else { mix(s.raise, s.text, 0.14) }
+            tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(lid), hover_bg: .Some(mix(lid, s.text, 0.12)), cursor: .Some(.Pointer) }, .Act { id, act: p.act.clone() }) { mut v =>
                 if big { icon(mut v, "eye", 0, .Eye, p.w * 0.5 - 13.0, p.h * 0.5 - 13.0, 26.0, s.dim) }
             }
             continue
@@ -222,7 +224,7 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
         if write { knob(mut v, s, "reply", .Reply, x, 2.0, 32.0, false, "", .Do(.Reply { id })); x += 32.0 }
         if chain { knob(mut v, s, "chain", .Chat, x, 2.0, 32.0, false, "", .Do(.Chain { id })); x += 32.0 }
         if mine { knob(mut v, s, "edit", .Edit, x, 2.0, 32.0, false, "", .Do(.Edit { id })); x += 32.0 }
-        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.main_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0 })
+        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.main_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0, link: "" })
     }
 }
 
