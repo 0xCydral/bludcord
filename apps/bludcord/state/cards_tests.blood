@@ -315,7 +315,7 @@ test "the way one is told is the user's choice" {
     a.prefs.told_words = false
     writes(mut a, 101, 11, "secret", false)
     let said: Vec<str> = []
-    for w in a.wishes { if w is .Notify { title, body } { said.push("$title: $body") } }
+    for w in a.wishes { if w is .Notify { title, body, .. } { said.push("$title: $body") } }
     assert a.cards.all.len() == 0 && said == ["u201 · #c101: wrote a message"]
     // Where there are no cards, the system's own are the next best.
     a.prefs.telling = .Cards

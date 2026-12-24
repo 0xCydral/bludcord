@@ -393,6 +393,18 @@ static void icon_size(int *cx, int *cy) {
 
 typedef struct { wchar_t title[64], body[256]; } Note;
 
+/// As much of a text as there is room for, never half of a sign that takes two places.
+static void fit_text(wchar_t *out, size_t room, const wchar_t *from) {
+    size_t n = wcslen(from);
+    if (n >= room) {
+        n = room - 2;
+        if (from[n - 1] >= 0xD800 && from[n - 1] < 0xDC00) n--;
+        out[n] = 0x2026;
+        out[n + 1] = 0;
+    } else out[n] = 0;
+    memcpy(out, from, n * sizeof *out);
+}
+
 /// One belongs to a sign beside the clock, so there is one for as long as the note is shown.
 static DWORD WINAPI show_note(void *arg) {
     Note *note = arg;
@@ -426,9 +438,9 @@ uint64_t desk_notify(const uint8_t *title, uint64_t title_len, const uint8_t *bo
     Note    *note = calloc(1, sizeof *note);
     HANDLE   thread = NULL;
     if (t && b && note) {
-        wcsncpy(note->title, t, 63);
+        fit_text(note->title, 64, t);
         // Without words there is no note.
-        wcsncpy(note->body, *b ? b : L" ", 255);
+        fit_text(note->body, 256, *b ? b : L" ");
         thread = CreateThread(NULL, 0, show_note, note, 0, NULL);
     }
     free(t);

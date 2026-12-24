@@ -29,6 +29,7 @@ struct Lines {
     secrets: view std.sync.Channel<Secret>
     knocks: view std.sync.Channel<Knock>
     av: view std.sync.Channel<desk.Child>
+    notes: view std.sync.Channel<Notice>
     news: view std.sync.Channel<News>
     key: view std.sync.Shared<std.sync.Mutex<Pass>>
 }
@@ -70,6 +71,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     let done = std.sync.Channel.unbounded<bool>()
     let knocks = std.sync.Channel.unbounded<Knock>()
     let av = std.sync.Channel.unbounded<desk.Child>()
+    let notes = std.sync.Channel.unbounded<Notice>()
     let news = std.sync.Channel.unbounded<News>()
     let key = std.sync.Shared.new_mutex<Pass>(Pass {})
     let gauge = std.sync.Shared.new_mutex<Gauge>(Gauge {})
@@ -94,9 +96,10 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         let vault = fork { secret_worker(home, secrets, done, news) }
         let door = fork { door_worker(site, home, knocks, news) }
         let ear = fork { av_worker(av, news) }
-        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, av, news, key })
+        let eye = fork { note_worker(notes, news) }
+        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, av, notes, news, key })
         let _ = orders.try_send(.Stop)
-        orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); av.close()
+        orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); av.close(); notes.close()
         // Whether the token stays is seen through, unless the keyring keeps everyone waiting.
         let by = std.sys.Clock.now() + 5_000_000_000
         while !(done.try_recv() is .Ok(_)) && std.sys.Clock.now() < by { std.sys.Clock.sleep(std.time.millis(10)) }
@@ -105,7 +108,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         std.tasks.Task.join_ok(move line); std.tasks.Task.join_ok(move post)
         std.tasks.Task.join_ok(move r1); std.tasks.Task.join_ok(move r2); std.tasks.Task.join_ok(move r3)
         std.tasks.Task.join_ok(move m1); std.tasks.Task.join_ok(move m2); std.tasks.Task.join_ok(move m3); std.tasks.Task.join_ok(move m4)
-        std.tasks.Task.join_ok(move h1); std.tasks.Task.join_ok(move h2); std.tasks.Task.join_ok(move l1); std.tasks.Task.join_ok(move l2); std.tasks.Task.join_ok(move vault); std.tasks.Task.join_ok(move door); std.tasks.Task.join_ok(move ear)
+        std.tasks.Task.join_ok(move h1); std.tasks.Task.join_ok(move h2); std.tasks.Task.join_ok(move l1); std.tasks.Task.join_ok(move l2); std.tasks.Task.join_ok(move vault); std.tasks.Task.join_ok(move door); std.tasks.Task.join_ok(move ear); std.tasks.Task.join_ok(move eye)
         code
     }
     std.sync.Channel.release(move orders)
@@ -118,6 +121,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     std.sync.Channel.release(move done)
     std.sync.Channel.release(move knocks)
     std.sync.Channel.release(move av)
+    std.sync.Channel.release(move notes)
     std.sync.Channel.release(move news)
     std.sync.Shared.release_mutex(move key)
     std.sync.Shared.release_mutex(move gauge)
@@ -266,8 +270,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             sh.on_change({ info => Msg.Info(info) })
             sh.on_close(.Stop)
             sh.every("beat", std.time.Duration { ns: if hid { play.beat(a) } else { a.beat() } }, .Tick)
-            if a.cards.here && a.cards.all.len() > 0 && a.cards.w > 0.0 {
-                sh.window_with(NEAR, SLIPS, ui.app.WindowSpec { kind: .OverlayHud { size: ui.app.Size { w: a.cards.w, h: a.cards.h }, visible: a.cards.up } })
+            if a.cards.here && a.cards.all.len() > 0 && a.cards.pane.0 > 0.0 {
+                sh.window_with(NEAR, SLIPS, ui.app.WindowSpec { kind: .OverlayHud { size: ui.app.Size { w: a.cards.pane.0, h: a.cards.pane.1 }, visible: a.cards.up } })
                 sh.on_change({ info => Msg.Told(.Keyed(info.focused)) })
                 sh.on_close(.Told(.Clear))
                 if a.cards_beat() is .Some(ns) { sh.every_own("cards", std.time.Duration { ns }, .Told(.Beat)) }
@@ -280,7 +284,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             a.cards.alone = if m is .Told(what) { what is .Beat } else { false }
             if a.cards.alone {
                 a.card_do(.Beat)
-                if a.cards.wants > 0 { for c in a.cards.all { if c.writing { cmds.focus(card_field(c.id)) } } }
+                if a.cards.wants >= CARD_ASKED { for c in a.cards.all { if c.writing { cmds.focus(card_field(c.id)) } } }
                 return
             }
             if !(m is .Tick) { a.stirred = true }
@@ -515,6 +519,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Renewed { old, new } => a.hear(.Renewed { old, new })
                 .Films(on) => a.hear(.Films(on))
                 .Newest(tag) => a.hear(.Newest(tag))
+                .Noticed { channel, message } => a.hear(.Noticed { channel, message })
             }
         }
         if left == 0 { let _ = desk.Native.wake() }
@@ -564,7 +569,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     if files.len() > 0 { a.note_sizes(files.clone()); a.hear(.Picked { paths: files }) } else if got != "" { if a.form.hold is .Some(n) && a.over is .Form { a.form.entries[n].edit.write(got.replace("\r", "")) } else { a.pasted(got) } } else if !(a.over is .Form) { let _ = k.chores.try_send(.PastePicture) }
                 }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
-                .Notify { title, body } => { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }
+                // On Linux the program that shows it can say that it was clicked.
+                .Notify { title, body, channel, message } => if channel != 0 && std.os.target() is .Linux { let _ = k.notes.try_send(Notice { title: title.clone(), body: body.clone(), channel, message }) }
+                    else { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }
                 .Enter { token, keep } => if demo { a.play_along(trial) } else {
                     k.enter(home, token, a.store.status)
                     if keep { let _ = k.secrets.try_send(.Keep(token.clone())) }
@@ -634,11 +641,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         }
         if a.cards.here {
             if a.cards.all.len() == 0 {
-                if a.cards.up { a.cards_gone(); a.cards.w = 0.0; slip = (0, 0, 0, 0); slip_part = (0, 0); trim_at = a.tick + 1_000_000_000 }
+                if a.cards.up { a.cards_gone(); a.cards.pane = (0.0, 0.0); slip = (0, 0, 0, 0); slip_part = (0, 0); trim_at = a.tick + 1_000_000_000 }
             } else {
                 if !hid && a.tick >= slip_asked { slip_asked = a.tick + 1_000_000_000; a.screen_is(if tested { .Free } else { around_of(desk.screen_busy()) }) }
                 // The screen with the clock, its size and its scale may change while they stand there.
-                if !hid && (a.cards.w == 0.0 || a.tick >= slip_looked) { slip_looked = a.tick + 1_000_000_000; slip_room = desk.clock_room() ?? slip_room }
+                if !hid && (a.cards.pane.0 == 0.0 || a.tick >= slip_looked) { slip_looked = a.tick + 1_000_000_000; slip_room = desk.clock_room() ?? slip_room }
                 let room = slip_room
                 let own = a.prefs.size.to_f32() / 100.0
                 let scale = room.scale * own
@@ -648,9 +655,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 let y = if a.prefs.nook.low() { room.y + room.h - ph } else { room.y }
                 if a.cards.scale != scale && a.cards.up { a.cards.pics = Map.new(); fresh = true }
                 a.cards.scale = scale
-                if a.cards.w == 0.0 { fresh = true; let _ = desk.Native.wake() }
-                a.cards.w = pw.to_f32() / room.scale
-                a.cards.h = ph.to_f32() / room.scale
+                if a.cards.pane.0 == 0.0 { fresh = true; let _ = desk.Native.wake() }
+                a.cards.pane = (pw.to_f32() / room.scale, ph.to_f32() / room.scale)
+                a.cards.w = pw.to_f32() / scale
+                a.cards.h = ph.to_f32() / scale
                 if r.is_open(NEAR) {
                     // A test's stand where nobody sees them.
                     let to: (i64, i64, i64, i64) = if tested { (0 - 30_000, 0 - 30_000, pw, ph) } else { (x, y, pw, ph) }
@@ -669,9 +677,6 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     let at = r.pointer_at(NEAR)
                     if a.cards_point(at.0, at.1) { fresh = true }
                 }
-                // In the points of the look it has.
-                a.cards.w /= own
-                a.cards.h /= own
                 if !a.cards.alone || fresh { provide { Meter.Host(known, a.look_no()) } { a.lay_cards() } }
                 if a.cards_paint() && r.is_open(NEAR) {
                     let _ = r.with_window(NEAR) { mut win =>
@@ -866,6 +871,8 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
             .None => .Lost(line)
         }
         "size" => .Post([spot(2, 0, w[1], w[2])])
+        // The window gets the keyboard.
+        "focus" => .Post([(13, 0, 0, 0)])
         "wheel" => { let d = spot(6, 0, "0", w[3]); .Post([spot(3, 0, w[1], w[2]), (d.0, d.1, 0, 0 - d.3)]) }
         "type" => {
             let text = part(line, 5, line.len())

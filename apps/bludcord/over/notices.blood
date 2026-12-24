@@ -24,7 +24,7 @@ const SLIP_READS: u64 = 700
 pub fn cards_room(high: f32) -> (f32, f32) { (SLIP_W + SLIP_EDGE + SLIP_SHADE, std.num.min(3.0 * 190.0 + 2.0 * SLIP_GAP + SLIP_EDGE + SLIP_SHADE, high)) }
 
 /// The field of one, for the keyboard.
-pub fn card_field(id: u64) -> ui.Id { ui.key("slip").index(id).child("in").child("answer").index(0).child("in").child("room").child("text") }
+pub fn card_field(id: u64) -> ui.Id { ui.key("slip").index(id).child("in").child("card").index(0).child("in").child("answer").index(0).child("in").child("room").child("text") }
 
 /// Where a field and a button are to be seen on it.
 pub fn App.card_open(a: App, c: Card) -> bool { c.stays() && (c.id == a.cards.on || c.writing || c.text != "" || c.wrong != "") && c.kind is .Words && !c.trial }
@@ -131,10 +131,10 @@ priv fn App.more_from(a: App, c: Card) -> str {
         names.push(if place != "" { place } else { a.store.title(p) })
     }
     let head = if c.meanwhile { "while you were away" } else { "" }
-    if names.len() == 0 { return if head != "" { head } else { "in several places" } }
+    if names.len() == 0 { return if head != "" { head } else { "from several places" } }
     let shown = std.text.join([names[i].clone() for i in 0..std.num.min(names.len(), 3)], ", ")
     if names.len() > 3 { shown.push(" and ${names.len() - 3} more") }
-    if head != "" { "$head: $shown" } else { "in $shown" }
+    if head != "" { "$head, from $shown" } else { "from $shown" }
 }
 
 /// The small picture of what was sent, unless it is covered or its words are not to be seen.
@@ -355,7 +355,7 @@ priv fn draw_notice(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
             }
         }
         if c.id == a.cards.on && !(c.kind is .Call) {
-            press(mut v, "away", 0, SLIP_W - 34.0, 10.0, 24.0, 24.0, s, .Lit, .Told(.Shut(id))) { mut v => icon(mut v, "i", 0, .Cross, 6.0, 6.0, 12.0, s.text) }
+            press(mut v, "away", 0, SLIP_W - 34.0, 10.0, 24.0, 24.0, s, if s.office { .Button } else { .Lit }, .Told(.Shut(id))) { mut v => icon(mut v, "i", 0, .Cross, 6.0, 6.0, 12.0, s.text) }
         }
     }
     // The middle button puts it away, also over its field and its buttons.
@@ -409,7 +409,7 @@ priv fn draw_answer_row(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, name: str
     let bw = width_of(mut v, "Read", 13.5, ui.FACE_SEMIBOLD) + 49.0
     let x = SLIP_W - SLIP_PAD - bw
     if c.wrong != "" { say(mut v, cut(mut v, c.wrong, 12.5, ui.FACE_MEDIUM, SLIP_W - SLIP_PAD * 2.0), SLIP_PAD, top - 24.0, SLIP_W - SLIP_PAD * 2.0, SLIP_LINE, Pen { size: 12.5, face: ui.FACE_MEDIUM, color: s.own(0xff9aa8, s.love) }) }
-    press(mut v, "read", 0, x, top, bw, SLIP_FIELD, s, .Lit, .Told(.Read(id))) { mut v =>
+    press(mut v, "read", 0, x, top, bw, SLIP_FIELD, s, if s.office { .Button } else { .Lit }, .Told(.Read(id))) { mut v =>
         icon(mut v, "i", 0, .Check, 13.0, 10.0, 16.0, s.hi)
         say(mut v, "Read", 36.0, 0.0, bw - 36.0, SLIP_FIELD, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.hi })
     }
@@ -440,7 +440,7 @@ priv fn draw_more(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
 
 /// What stands in the place of a face where there is none to show.
 priv fn draw_mark(s: Skin, mut v: ui.View<Msg>, i: Icon) {
-    slab(mut v, "mark", 0, SLIP_PAD, SLIP_PAD, SLIP_FACE, SLIP_FACE, s, .Lit) { mut v => icon(mut v, "i", 0, i, 11.0, 11.0, 22.0, s.own(0xff4a63, s.love)) }
+    slab(mut v, "mark", 0, SLIP_PAD, SLIP_PAD, SLIP_FACE, SLIP_FACE, s, if s.office { .Button } else { .Lit }) { mut v => icon(mut v, "i", 0, i, 11.0, 11.0, 22.0, s.own(0xff4a63, s.love)) }
 }
 
 /// A face, or the letter of who has none.
@@ -506,7 +506,7 @@ priv fn draw_caller(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
         }
         plate(mut v, x - 2.0, y - 2.0, RINGS_FACE + 4.0, RINGS_FACE + 4.0, RINGS_FACE, s.own(0xff4a63, s.love))
         card_face(mut v, a, s, "face", a.card_caller(c) ?? User { id: channel }, x, y, RINGS_FACE)
-    } else { slab(mut v, "mark", 0, x, y, RINGS_FACE, RINGS_FACE, s, .Lit) { mut v => icon(mut v, "i", 0, .Call, 18.0, 18.0, 24.0, s.own(0xff4a63, s.love)) } }
+    } else { slab(mut v, "mark", 0, x, y, RINGS_FACE, RINGS_FACE, s, if s.office { .Button } else { .Lit }) { mut v => icon(mut v, "i", 0, .Call, 18.0, 18.0, 24.0, s.own(0xff4a63, s.love)) } }
     let left = x + RINGS_FACE + 14.0
     let right = SLIP_W - 16.0 - 52.0 - 14.0 - BYE_W - 8.0
     let name = cut(mut v, if shows { a.store.title(channel) } else { "Someone" }, 17.0, ui.FACE_SEMIBOLD, right - left)

@@ -473,6 +473,7 @@ def try_cards(port, log, control, runs):
         return box.bottom - box.top if kind else None
 
     scale = user32.GetDpiForWindow(hwnd) / 96
+    w = cards_window(r.pid) or w
     all_of_it = w["rect"][3] - w["rect"][1]
     one = part()
     check("cards: beside the card the mouse goes to what lies below", one is not None and one < all_of_it * 0.35, (one, all_of_it))
@@ -500,6 +501,9 @@ def try_cards(port, log, control, runs):
     user32.PostMessageW(hwnd, 0x0200, 0, at(200, low))
     user32.PostMessageW(hwnd, 0x0207, 0x10, at(200, low))
     user32.PostMessageW(hwnd, 0x0208, 0, at(200, low))
+    # The mouse is gone again; the other card would open under it.
+    time.sleep(0.1)
+    user32.PostMessageW(hwnd, 0x02A3, 0, 0)
     check("cards: the middle button puts one away", until(lambda: cards_window(r.pid) is None or (part() or 0) < two - 40, 2), part())
     if cards_window(r.pid):
         user32.PostMessageW(hwnd, 0x02A3, 0, 0)

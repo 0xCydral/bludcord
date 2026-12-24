@@ -17,6 +17,37 @@ pub enum Chore {
     Newest
 }
 
+/// One of the system's own notices, and where a click on it leads.
+pub struct Notice { pub title: str, pub body: str, pub channel: u64, pub message: u64 }
+
+/// Shows notices on Linux and waits for a click on the newest, as long as such a notice usually stands. Between them it sleeps.
+pub fn note_worker(notes: std.sync.Channel<Notice>, news: std.sync.Channel<News>) needs { std.sys.Clock, desk.Desk, desk.Native } {
+    let room: Vec<u8> = Vec.filled(256, 0)
+    let next: Option<Notice> = .None
+    loop {
+        let n = if std.mem.replace(mut next, .None) is .Some(x) { x } else { notes.recv() catch { _ => return } }
+        let .Some(c) = desk.Child.start(["notify-send", "--app-name=bludcord", "--icon=user-available", "--action=default=Open", "--", desk.bare(n.title), desk.bare(n.body)], .Input) else {
+            desk.Desk.notify("bludcord", n.title, n.body)
+            continue
+        }
+        let began = std.sys.Clock.now()
+        let said = ""
+        let gone = false
+        while !gone && next is .None && std.sys.Clock.now() < began + 60_000_000_000 {
+            match c.hear(mut room, .Some(250)) {
+                .Some(k) => said.push(std.text.from_utf8_lossy(room.view_of()[0..k]))
+                .Gone => gone = true
+                .Quiet => if notes.try_recv() is .Ok(x) { next = .Some(x) }
+            }
+        }
+        let quick = std.sys.Clock.now() < began + 1_000_000_000
+        let well = c.end(if gone { 500 } else { 0 })
+        if said.contains("default") { tell(news, .Noticed { channel: n.channel, message: n.message }) }
+        // An older one does not know of clicks, and then shows nothing at all.
+        else if gone && !well && quick { desk.Desk.notify("bludcord", n.title, n.body) }
+    }
+}
+
 /// What to do with the token between runs. Done one after the other, so that signing out and in
 /// again does not end with the wrong one kept.
 pub enum Secret { Keep(str), Forget, Past(str), NoPast }

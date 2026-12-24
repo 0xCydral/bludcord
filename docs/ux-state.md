@@ -205,3 +205,21 @@ left off, uploads and favourites.
 yet: `do inbox mentions|unreads|look N|goto N|dismiss N|readall`, `do fav emoji ID`, `do fav gif
 URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|newest|read`. Keys
 `alt+left`/`alt+right` and `key esc` exercise the trail and the unread bar without a special door.
+
+## 11. The cards that tell of what came
+
+- Who is told of what: `Store.tells(m, ping)` in `state/told.blood`, with its table of cases in `told_tests.blood`; the words are
+  `told_words(store, m)`. Sound, flash, count and cards go by the same answer.
+- Their life: `a.cards` (`state/cards.blood`). `App.tell` puts one there, `App.cards_turn` takes time off and lets go, `App.cards_beat`
+  says when to look again (none while there is nothing), `App.card_do(CardDo)` is all a user does (`Msg.Told`).
+- `a.cards.here` says whether this system has them: Windows alone. Elsewhere `App.telling()` is `.System` and `Wish.Notify` goes to the
+  desktop; on Linux `note_worker` waits for a click on it.
+- How they are laid and look: `over/notices.blood`. `App.lay_cards` sets the words and says where each goes; `cards_turn` glides them there.
+- Their window (`Where.Cards` in `run.blood`) is made with the first card and closed with the last, and all its pictures with it. It is as
+  high as three cards; `desk.slip_cut` leaves only the part with cards to the mouse. Its timer is its own, so the page is not drawn for it.
+- `desk.screen_busy()` is asked at most once a second, and only when something is told, stands there or was missed. Windows does not tell
+  programs of its "do not disturb": no official way was found, only that a focus session runs, which is another thing.
+- With `BLUDCORD_TEST_SERVER` they stand off the screen, unless `BLUDCORD_TEST_CARDS` is set.
+- In a script: `do try cards` as if this system had them and the window were behind another, `do tell private|long|called|picture|many|rich|
+  emoji|wide|right|bare|call`, `do try clear`, `do around game` and `do around`, `do look N`, `do size N`, `do calm`; `near LINE` does a line in
+  the window of the cards (`near shot F`, `near move X Y`, `near click X Y`, `near focus`, `near type …`, `near key enter`).

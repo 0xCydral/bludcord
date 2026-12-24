@@ -96,6 +96,7 @@ pub fn App.hear(mut a: App, move n: News) {
         .Upload { id, file, bytes } => a.upload_progress(id, file, bytes)
         .Films(on) => a.filmed_by(on)
         .Newest(tag) => a.newer_came(tag)
+        .Noticed { channel, message } => a.go_told(channel, message)
     }
 }
 

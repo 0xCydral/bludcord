@@ -29,7 +29,7 @@ test "closing to the icon beside the clock hides once and says so once" {
     assert a.hidden && !a.focused && a.left_at == 500 && a.prefs.keep_told
     let notes: u64 = 0
     for w in a.wishes {
-        if w is .Notify { body } {
+        if w is .Notify { body, .. } {
             assert body == "bludcord is still running. Quit it from its icon beside the clock."
             notes += 1
         }

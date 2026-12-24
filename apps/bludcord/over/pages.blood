@@ -62,7 +62,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             if !(p.telling is .Nothing) {
                 f.entries.push(flag("told_words", "Show what was written", "Otherwise only who wrote, and where", p.told_words))
                 if a.telling() is .Cards { f.entries.push(pick("nook", "Where they stand", [("At the bottom right", "0"), ("At the top right", "1"), ("At the bottom left", "2"), ("At the top left", "3")], "${p.nook.code()}")) }
-                f.entries.push(way("See how it looks", "", "Show one", .TryCard))
+                f.entries.push(way("See how it looks", "Nobody else gets it", "Show one", .TryCard))
             }
             if windows {
                 f.entries.push(heading("Besides"))
@@ -184,8 +184,8 @@ pub fn App.settle(mut a: App, n: u64) {
         "past" => { a.prefs.past = e.on; if !e.on { a.wish(.NoPast) } }
         "keep" => a.prefs.keep = e.on
         "starts" => a.wish(.StartWith(e.on))
-        "notify" => { a.prefs.telling = if e.on { .Cards } else { .Nothing }; a.show_page_anew(.Told) }
-        "telling" => { a.prefs.telling = telling_of(num_in(first)); if !(a.prefs.telling is .Cards) { a.card_do(.Clear) }; a.show_page_anew(.Told) }
+        "notify" => { a.prefs.telling = if e.on { .Cards } else { .Nothing }; a.open_page(.Told) }
+        "telling" => { a.prefs.telling = telling_of(num_in(first)); if !(a.prefs.telling is .Cards) { a.card_do(.Clear) }; a.open_page(.Told) }
         "told_words" => a.prefs.told_words = e.on
         "nook" => { a.prefs.nook = nook_of(num_in(first)); a.card_do(.Clear); a.card_do(.Try) }
         "flash" => { a.prefs.flash = e.on; if !e.on { a.flashing = false } }

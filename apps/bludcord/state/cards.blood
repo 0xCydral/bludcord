@@ -83,6 +83,8 @@ pub struct Cards {
     pub up: bool = false
     pub w: f32 = 0.0
     pub h: f32 = 0.0
+    /// The same in the points of the screen, which are others where everything is shown larger.
+    pub pane: (f32, f32) = (0.0, 0.0)
     pub scale: f32 = 1.0
     /// It has the keyboard; and how often it still asks for the field to be written in.
     pub keyed: bool = false
@@ -137,6 +139,9 @@ const STAY_LONG: i64 = 8 * CARD_SEC
 /// Coming in and fading out.
 pub const CARD_COMES: u64 = 180_000_000
 pub const CARD_GOES: u64 = 140_000_000
+/// So many steps it is waited for the keyboard, and in the first few the field is asked for.
+pub const CARD_ASKS: u64 = 24
+pub const CARD_ASKED: u64 = 18
 /// How long a step lasts of what moves slowly on them.
 const CARD_STEP: i64 = 33_000_000
 /// As many of a place's messages are kept, for when the newest is deleted.
@@ -154,7 +159,7 @@ pub fn App.telling(a: App) -> Telling { if a.prefs.telling is .Cards && !a.cards
 pub fn App.tell(mut a: App, m: Message, ping: bool) {
     match a.telling() {
         .Nothing => {}
-        .System => if a.store.status != "dnd" { let (title, body) = a.told_plainly(a.store.told_by(m), a.words_of(m)); a.wish(.Notify { title, body }) }
+        .System => if a.store.status != "dnd" { let (title, body) = a.told_plainly(a.store.told_by(m), a.words_of(m)); a.wish(.Notify { title, body, channel: m.channel, message: m.id }) }
         .Cards => {
             if a.store.status == "dnd" || !(a.cards.around is .Free) { a.cards.missed += 1; note_place(mut a.cards.missed_at, m.channel); return }
             a.put_card(m, if ping { STAY_LONG } else { STAY })
@@ -349,7 +354,14 @@ pub fn App.card_answers(a: App, c: Card) -> bool {
 pub fn App.card_do(mut a: App, what: CardDo) {
     match what {
         .Over(on) => a.cards.over = on
-        .Beat => { if a.cards.wants > 0 { a.cards.wants -= 1 }; a.cards_turn() }
+        .Beat => {
+            if a.cards.wants > 0 {
+                a.cards.wants -= 1
+                // The system did not let it have the keyboard, so nobody can write there.
+                if a.cards.wants == 0 && !a.cards.keyed { a.card_do(.Leave) }
+            }
+            a.cards_turn()
+        }
         .Keyed(on) => { let had = a.cards.keyed; a.cards.keyed = on; if had && !on { a.card_do(.Leave) } }
         .Clear => for c in mut a.cards.all { c.gone = a.tick; c.writing = false }
         .Try => {
@@ -367,11 +379,8 @@ pub fn App.card_do(mut a: App, what: CardDo) {
             a.cards.all[i].gone = std.num.max(a.cards.all[i].gone, a.tick)
             a.cards.all[i].writing = false
             if trial { return }
-            a.wish(.Front)
-            a.over = .None
-            if kind is .More { a.inbox_do(.Open); return }
-            if !a.store.channels.contains(channel) { return }
-            if kind is .Call || message == 0 { a.enter(channel) } else { a.jump(channel, message) }
+            if kind is .More { a.wish(.Front); a.over = .None; a.inbox_do(.Open); return }
+            a.go_told(channel, if kind is .Call { 0 } else { message })
         }
         .Shut(id) => if a.card_at(id) is .Some(i) { a.cards.all[i].gone = a.tick; a.cards.all[i].writing = false }
         .Read(id) => {
@@ -387,7 +396,7 @@ pub fn App.card_do(mut a: App, what: CardDo) {
             let .Some(i) = a.card_at(id) else { return }
             if !a.cards.all[i].stays() { return }
             a.cards.all[i].writing = true
-            a.cards.wants = 4
+            a.cards.wants = CARD_ASKS
             // What is answered stays the same, whatever comes meanwhile.
             if a.cards.all[i].text == "" { a.cards.all[i].to = a.cards.all[i].newest() }
         }
@@ -397,6 +406,14 @@ pub fn App.card_do(mut a: App, what: CardDo) {
         .Take(channel) => { a.wish(.Front); a.join(channel); if !(a.call.state is .Off) { a.enter(channel) } }
         .Refuse(channel) => a.call_do(.Refuse(channel))
     }
+}
+
+/// Where a click on what was told leads: the window comes to the front, at that message.
+pub fn App.go_told(mut a: App, channel: u64, message: u64) {
+    a.wish(.Front)
+    a.over = .None
+    if !a.store.channels.contains(channel) { return }
+    if message == 0 { a.enter(channel) } else { a.jump(channel, message) }
 }
 
 /// Sends what was written on a card: in a server as an answer to the message, in private as a message of its own.

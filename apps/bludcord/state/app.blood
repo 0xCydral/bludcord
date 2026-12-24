@@ -21,7 +21,8 @@ pub enum Wish {
     CopyPicture(Vec<str>)
     Paste
     PickFiles
-    Notify { title: str, body: str }
+    /// `channel` and `message` are where a click on it leads, where the system tells of one.
+    Notify { title: str, body: str, channel: u64 = 0, message: u64 = 0 }
     Enter { token: str, keep: bool }
     /// Keeps the token Discord gave instead of the old one.
     Renew(str)

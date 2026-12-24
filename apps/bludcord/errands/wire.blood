@@ -62,6 +62,8 @@ pub enum News {
     /// Whether a program for streaming runs, and the newest release there is.
     Films(bool)
     Newest(str)
+    /// One of the system's own notices was clicked.
+    Noticed { channel: u64, message: u64 }
     /// A word for the user from a task.
     Note { text: str, bad: bool }
     /// Bytes of file `file` of an upload were handed to its request.
