@@ -299,6 +299,7 @@ pub fn demo_answer(j: Job, me: User, now: i64) -> Vec<News> {
 
 /// A picture made of nothing: soft discs whose colours and places follow from its address.
 pub fn demo_paint(url: str, w: u32, h: u32) -> Option<Film> {
+    if url.contains("/pick/") { return .Some(demo_window(url, w, h)) }
     if url.contains("/$HOME_OF_BLOOD/") { return .Some(demo_blood(w, h)) }
     let seed: u64 = 1469598103934665603
     for b in std.bytes.of_str(url.split("?")[0]) { seed = (seed ^ b.to_u64()).wrapping_mul(1099511628211) }

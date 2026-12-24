@@ -154,6 +154,8 @@ pub enum Over {
     Film
     /// The picture under `App.lens`, over the whole window.
     Wide
+    /// What to show the others in the call (`App.show`).
+    Screens
 }
 
 pub enum Msg {
@@ -254,6 +256,7 @@ pub enum Msg {
     InCall(CallDo)
     Film(FilmDo)
     Lens(LensDo)
+    Showing(ShowDo)
     /// Ends a voice message, to send it or not.
     Spoken { send: bool }
 }
@@ -511,6 +514,8 @@ pub struct App {
     pub stage_people: bool = false
     /// The moving picture that is looked at closer, and how large each was sent.
     pub lens: Lens = Lens {}
+    /// Choosing what to show, and what is shown.
+    pub show: Showing = Showing {}
     pub sent: Vec<(str, u32, u32)> = []
     /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
     pub trues: Vec<(str, u32)> = []
@@ -706,6 +711,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     }
     if a.side_caret() is .Some(at) { a.caret_spot = .Some(at) }
     a.arrange_form()
+    a.arrange_screens()
     a.rail = a.rail_marks()
     a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
     a.arrange_log()
@@ -1002,7 +1008,6 @@ priv fn App.arrange_slides(mut a: App) {
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.h - HEAD - 132.0)
     a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
     a.limit(.Emoji, emoji_height(a), a.emoji_room())
-    a.limit(.Settings, 620.0, 520.0)
 }
 
 priv fn App.limit(mut a: App, p: Pane, all: f32, room: f32) {
