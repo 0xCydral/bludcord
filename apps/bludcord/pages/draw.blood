@@ -557,6 +557,20 @@ priv fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
 priv fn draw_toasts(a: App, s: Skin, mut v: ui.View<Msg>) {
     // At the top: the box and the buttons of a form are at the bottom.
     let y: f32 = 14.0
+    // This one stays until it is answered, but not over something else that is open.
+    let newer = a.untold()
+    if newer != "" && a.over is .None {
+        let text = "bludcord $newer is out"
+        let tw = width_of(mut v, text, 13.0, ui.FACE_MEDIUM)
+        let w = tw + 41.0 + 18.0 + 116.0 + 44.0
+        put(mut v, "newer", 0, (a.w - w) * 0.5, y, w, 44.0, ui.Style { bg: .Some(s.raise), radius: 12.0, overlay: true, fade_enter: true, shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: 0.35 }) { mut v =>
+            icon(mut v, "i", 0, .Download, 13.0, 12.5, 19.0, s.iris)
+            say(mut v, text, 41.0, 0.0, tw + 8.0, 44.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text })
+            word_button(mut v, s, "look", 0, "What is new", tw + 59.0, 7.0, 108.0, 30.0, s.mark(), s.back, .PassRelease { look: true })
+            knob(mut v, s, "away", .Cross, w - 40.0, 6.0, 32.0, false, "", .PassRelease { look: false })
+        }
+        y += 52.0
+    }
     for i in 0..a.toasts.len() {
         let t = a.toasts[a.toasts.len() - 1 - i].clone()
         let text = cut(mut v, t.text, 13.0, ui.FACE_MEDIUM, std.num.min(a.w - 120.0, 560.0))

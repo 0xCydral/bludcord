@@ -11,6 +11,8 @@ What people who use bludcord will notice, newest first.
 - **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to
   the message itself is now **Copy message link**.
 - Notifications from a group say which group it is.
+- bludcord says when a newer version is out, and opens the page that tells what is new. For that it asks GitHub once a day;
+  **New versions** in the settings switches it off. It does not install anything by itself.
 
 ## 0.1.0
 

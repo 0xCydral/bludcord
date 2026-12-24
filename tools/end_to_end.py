@@ -83,7 +83,7 @@ class Run:
         os.makedirs(self.home)
         if before:
             before(self.home)
-        server = subprocess.Popen([sys.executable, f"{here}/fake_discord.py", str(self.port), self.log] + {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"]}.get(name, []))
+        server = subprocess.Popen([sys.executable, f"{here}/fake_discord.py", str(self.port), self.log] + {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "fresh": ["newer"]}.get(name, []))
         try:
             for _ in range(100):
                 try:
@@ -694,7 +694,20 @@ def main():
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}}),
             (2.8, {"say": "are you there", "in": "3001"})])
 
-    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail)]
+    def fresh():
+        # A newer bludcord is out: the word of it stands over the messages until its page is opened, and the settings keep it.
+        out["fresh"] = Run("fresh", """
+            wait 2000
+            shot 1.png
+            click 700 36
+            wait 500
+            shot 2.png
+            key ctrl+,
+            wait 500
+            shot 3.png
+        """, token="test-token", again="wait 1500\nshot 4.png")
+
+    all_ = [threading.Thread(target=f) for f in (shaky, day, acts, files, phone, page, left, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, rail, fresh)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -912,6 +925,16 @@ def main():
         # The server that came last stood first.
         check("rail: a server that is pulled under the next is put there at Discord, once", len(put) == 1 and 0 <= at(put[0], 2000) < at(put[0], 6000), put)
         check("rail: a click on the face opens the conversation, which is read then", any("/channels/3001/messages/" in l["path"] and l["path"].endswith("/ack") for l in c.lines if l.get("rest") == "POST"), [l for l in c.lines if l.get("rest") == "POST"])
+
+    if "fresh" in out:
+        c = out["fresh"]
+        page = "https://github.com/binoverfl0w/bludcord/releases/tag/v99.0.0"
+        asked = [l["release"] for l in c.lines if "release" in l]
+        check("fresh: the last release is asked for once", len(asked) == 1, asked)
+        check("fresh: nothing of the account goes along", all(not {"authorization", "cookie", "x-super-properties", "referer"} & {k.lower() for k in h} and h.get("User-Agent") == "bludcord" for h in asked), asked)
+        check("fresh: the page of the newer one opens in the browser", [l for l in c.called if "releases" in l] == [f"xdg-open|{page}|"], c.called)
+        kept = json.load(open(f"{c.home}/config/bludcord/prefs.json"))
+        check("fresh: it is remembered as told", (kept["newest"], kept["passed"]) == ("99.0.0", "99.0.0") and kept["asked"] > 0, kept)
 
     if "wrong" in out:
         w = out["wrong"]

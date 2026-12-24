@@ -9,6 +9,8 @@ pub struct Site {
     pub cdn: str = "https://cdn.discordapp.com"
     pub qr: str = "wss://remote-auth-gateway.discord.gg"
     pub web: str = "https://discord.com"
+    /// Where the last release of bludcord is told.
+    pub releases: str = "https://api.github.com/repos/binoverfl0w/bludcord/releases/latest"
     /// Allows addresses on this machine and connections without encryption.
     pub near: bool = false
 }
@@ -16,7 +18,7 @@ pub struct Site {
 pub fn Site.of_env() -> Site needs { std.sys.Env } {
     let s = Site {}
     if std.sys.Env.var_non_empty("BLUDCORD_TEST_SERVER") is .Some(at) {
-        s = Site { api: "http://$at/api", gateway: "ws://$at/gateway", cdn: "http://$at/cdn", qr: "ws://$at/qr", web: "http://$at", near: true }
+        s = Site { api: "http://$at/api", gateway: "ws://$at/gateway", cdn: "http://$at/cdn", qr: "ws://$at/qr", web: "http://$at", releases: "http://$at/releases/latest", near: true }
     }
     s
 }
@@ -59,6 +61,8 @@ pub enum News {
     Renewed { old: str, new: str }
     /// A word for the user from a task.
     Note { text: str, bad: bool }
+    /// The last release of bludcord, or nothing if that could not be learned.
+    Release(str)
 }
 
 /// How a program that helps this one is. `Missing` is for good: it cannot be started here.

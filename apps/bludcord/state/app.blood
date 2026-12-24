@@ -22,6 +22,7 @@ pub enum Wish {
     Paste
     PickFiles
     Notify { title: str, body: str }
+    SeekRelease
     Enter { token: str, keep: bool }
     /// Keeps the token Discord gave instead of the old one.
     Renew(str)
@@ -218,6 +219,8 @@ pub enum Msg {
     Accept { user: u64 }
     Browse(str)
     Toastless { n: u64 }
+    /// The word of a newer version is put away; `look` also opens its page.
+    PassRelease { look: bool }
     Stop
     All(Vec<Deed>)
     /// The menu of what else can be sent.
@@ -328,6 +331,11 @@ pub struct Prefs {
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
+    /// Whether newer versions are looked for; when the last answer came, which one it was, and which the user has been told of.
+    pub fresh: bool = true
+    pub asked: i64 = 0
+    pub newest: str = ""
+    pub passed: str = ""
     /// The list of channels folded away.
     pub folded: bool = false
     pub shut: Vec<u64> = []
@@ -563,6 +571,8 @@ pub struct App {
     pub turns: u64 = 0
     pub moving: bool = false
     pub toasts: Vec<Toast> = []
+    /// No looking for a newer version before then.
+    pub fresh_due: i64 = 0
     pub token_text: str = ""
     pub door: DoorState = .Closed
     pub wishes: Vec<Wish> = []

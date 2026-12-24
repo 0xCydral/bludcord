@@ -353,6 +353,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                     if a.heard_av(x) { fresh = true }
                 }
                 .Note { text, bad } => a.hear(.Note { text, bad })
+                .Release(version) => a.hear(.Release(version))
                 .Renewed { old, new } => a.hear(.Renewed { old, new })
             }
         }
@@ -378,6 +379,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, k: Lines) -> u8 ne
                 }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
                 .Notify { title, body } => { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }
+                .SeekRelease => { let _ = k.chores.try_send(.SeekRelease) }
                 .Enter { token, keep } => if demo { a.play_along() } else {
                     k.enter(home, token, a.store.status)
                     if keep { let _ = k.secrets.try_send(.Keep(token.clone())) }

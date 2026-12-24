@@ -53,6 +53,13 @@ which looks nothing like Chrome's. After the first “401” it stops asking and
 The token goes to the system's keyring. Without one it goes to
 `~/.config/bludcord/token`, which only you can read. `BLUDCORD_TOKEN` in the environment is used instead when it is set.
 
+## Newer versions
+
+Once a day bludcord asks GitHub (`api.github.com`) which release is the last, and says so when it is newer than the one you
+have. GitHub sees your address and that bludcord asks; nothing of your Discord account goes along. **What is new** opens the
+release's page in your browser, and the rest is up to you: nothing is fetched or replaced by itself. **New versions** in the
+settings switches the asking off, and `--demo` never asks.
+
 ## What stays on the disk
 
 So that a start shows something at once, the open channel's last messages, the names in them and the lists beside them
