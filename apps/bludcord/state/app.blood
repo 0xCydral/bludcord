@@ -985,7 +985,7 @@ priv fn App.arrange_slides(mut a: App) {
     let right: f32 = 24.0
     match a.panel_now() {
         .People => { for s in a.store.roll.seats { right += seat_h(s) }; if a.place == 0 { right = 600.0 } }
-        .Pins | .Find => { for s in a.hit_sheets { right += s.h + 12.0 }; if a.panel is .Find && a.hits_all > 0 { right += FOUND_H } }
+        .Pins | .Find => { for s in a.hit_sheets { right += s.h + HIT_FOOT + 12.0 }; if a.panel is .Find && a.hits_all > 0 { right += FOUND_H } }
         .Chain => { right = 8.0 + a.chain_more(); for s in a.hit_sheets { right += s.h } }
         .None => {}
     }
@@ -1031,6 +1031,8 @@ pub fn App.talks_from(a: App) -> f32 { 88.0 }
 pub const FIND_TOP: f32 = 86.0
 /// The line that says how many were found.
 pub const FOUND_H: f32 = 22.0
+/// The line under each of them, with where it was said and the way there.
+pub const HIT_FOOT: f32 = 30.0
 pub fn line_h(l: Line) -> f32 { match l { .Group { .. } => 34.0, .Item { deep, .. } => if deep { 30.0 } else { 34.0 }, .Voice { .. } => 28.0 } }
 pub fn seat_h(s: Seat) -> f32 { match s { .Head { .. } => 36.0, _ => 44.0 } }
 

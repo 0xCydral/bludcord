@@ -123,12 +123,17 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
         let y: f32 = 12.0
         if finding && a.hits_all > 0 { say(mut v, "${a.hits_all} found", 14.0, 6.0, w - 28.0, 22.0, Pen { size: 13.0, face: FACE_NOTE, color: s.dim }); y += FOUND_H }
         for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
-            let tall = a.hit_sheets[i].h
+            let tall = a.hit_sheets[i].h + HIT_FOOT
             if y + tall > up && y < up + room {
                 put(mut v, "hit", i, 12.0, y, a.hit_w(), tall + 4.0, ui.Style { radius: 11.0, bg: .Some(s.card), clip_children: true }) { mut v =>
                     draw_sheet(a, s, mut v, a.hit_sheets[i], a.hits[i].id, false)
                     face(mut v, a, s, "f", 0, a.hits[i].author, seat(.Beside), avatar_top_alone(a.hits[i]), seat_w(.Beside), AVATAR)
-                    tap(mut v, "go", 0, a.hit_w() - 66.0, 8.0, 58.0, 28.0, ui.Style { radius: 7.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.14)) }, .Act { id: a.hits[i].id, act: .Jump { channel: a.hits[i].channel, message: a.hits[i].id } }) { mut v => say(mut v, "Go to", 0.0, 0.0, 58.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
+                    if finding {
+                        icon(mut v, "where", 0, channel_icon(a, a.hits[i].channel), 14.0, tall - 24.0, 15.0, s.faint)
+                        let name = cut(mut v, a.store.title(a.hits[i].channel), 13.0, 0, a.hit_w() - 110.0)
+                        tell_line(mut v, a, name, 34.0, tall - 30.0, a.hit_w() - 106.0, 28.0, Pen { size: 13.0, color: s.faint })
+                    }
+                    tap(mut v, "go", 0, a.hit_w() - 66.0, tall - 30.0, 58.0, 28.0, ui.Style { radius: 7.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.14)) }, .Act { id: a.hits[i].id, act: .Jump { channel: a.hits[i].channel, message: a.hits[i].id } }) { mut v => say(mut v, "Go to", 0.0, 0.0, 58.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
                 }
             }
             y += tall + 12.0
