@@ -109,6 +109,8 @@ pub enum AvNews {
     Film { key: str, path: str }
     Frame { key: str, w: u32, h: u32 }
     Dark(str)
+    /// How large what somebody shows is sent, or that they stopped.
+    Sent { id: str, user: u64, is: bool, w: u32, h: u32 }
     Time { id: str, at: f32, of: f32, held: bool }
     End { id: str, why: str }
     Level(f32)
@@ -148,6 +150,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
         "film" => .Some(.Film { key: jstr(n, "key"), path: jstr(n, "path") })
         "frame" => .Some(.Frame { key: jstr(n, "key"), w: jnum(n, "w").to_u32(), h: jnum(n, "h").to_u32() })
         "dark" => .Some(.Dark(jstr(n, "key")))
+        "video" => .Some(.Sent { id, user: jid(n, "user"), is: jbool(n, "is"), w: jnum(n, "w").to_u32(), h: jnum(n, "h").to_u32() })
         "time" => .Some(.Time { id, at: jreal(n, "at"), of: jreal(n, "of"), held: jbool(n, "held") })
         "end" => .Some(.End { id, why: jstr(n, "why") })
         "level" => .Some(.Level(jreal(n, "to")))
@@ -241,6 +244,10 @@ pub fn App.hang_up(mut a: App, tell: bool) {
     if tell { a.tell_place(0, 0) }
     a.call = Call {}
     a.looks.clear()
+    a.sent.clear()
+    a.trues.clear()
+    a.lens = Lens {}
+    if a.over is .Wide { a.over = .None }
     a.stage_big = false
 }
 
@@ -442,7 +449,7 @@ pub fn App.call_do(mut a: App, what: CallDo) {
             a.shares.push(Share { key, user: me, own: true })
             a.wish(.Say("{\"op\":18,\"d\":{\"type\":\"${if a.call.guild != 0 { "guild" } else { "call" }}\",\"guild_id\":${or_null(a.call.guild)},\"channel_id\":\"${a.call.channel}\",\"preferred_region\":null}}"))
         }
-        .Big => a.stage_big = !a.stage_big
+        .Big => { a.stage_big = !a.stage_big; a.stage_people = false; a.lens.alone = false }
         .Watch(user) => a.watch_screen(user)
         .Unwatch(user) => a.drop_share(user, true)
         .Refuse(id) => {
@@ -500,7 +507,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             true
         }
         .Call { id, state, secure, why, code } => { a.call_said(id, state, secure, why, code); true }
-        .Ping { ms } => { a.call.ms = ms; true }
+        .Ping { ms } => { let news = a.call.ms != ms; a.call.ms = ms; news }
         .Talk { user, is } => {
             let had = a.call.talking.contains(user)
             if had == is { return false }
@@ -540,7 +547,9 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
         }
         .Devices(d) => { a.devices = Devices { inputs: [c.clone() for c in d.inputs], outputs: [c.clone() for c in d.outputs], cameras: [c.clone() for c in d.cameras] }; a.name_devices(); true }
         .Trouble(text) => { a.fail(text); true }
-        .Film { .. } | .Frame { .. } | .Dark(_) => true
+        .Sent { id, user, is, w, h } => { a.sent_as(id, user, is, w, h); true }
+        .Frame { key, w, h } => { a.frame_came(key, w, h); true }
+        .Film { .. } | .Dark(_) => true
     }
 }
 

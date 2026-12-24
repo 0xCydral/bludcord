@@ -152,6 +152,8 @@ pub enum Over {
     Shelf
     /// The film of `App.reel`.
     Film
+    /// The picture under `App.lens`, over the whole window.
+    Wide
 }
 
 pub enum Msg {
@@ -216,6 +218,8 @@ pub enum Msg {
     Browse(str)
     Toastless { n: u64 }
     Stop
+    /// Ends the program now, whatever closing the window would do.
+    Quit
     All(Vec<Deed>)
     /// The menu of what else can be sent.
     Plus
@@ -249,6 +253,7 @@ pub enum Msg {
     Narrow(str)
     InCall(CallDo)
     Film(FilmDo)
+    Lens(LensDo)
     /// Ends a voice message, to send it or not.
     Spoken { send: bool }
 }
@@ -325,6 +330,10 @@ pub struct Prefs {
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
+    /// On Windows, closing the window leaves the program running beside the clock.
+    pub keep: bool = true
+    /// The word about that was said once already.
+    pub keep_told: bool = false
     /// The list of channels folded away.
     pub folded: bool = false
     pub shut: Vec<u64> = []
@@ -364,6 +373,10 @@ pub struct App {
     pub cold: bool = false
     /// The account shown is made up and nothing leaves the program.
     pub demo: bool = false
+    /// There is an icon beside the clock for this run.
+    pub tray: bool = false
+    /// Closing the window left it hidden beside the clock.
+    pub hidden: bool = false
     pub link: Link = .Joining
     pub trouble: str = ""
     pub now: i64 = 0
@@ -426,6 +439,8 @@ pub struct App {
     pub stills: Wettings = Wettings {}
     pub pour: Pour = Pour {}
     pub heave: Heave = Heave {}
+    /// What rises where someone speaks.
+    pub rises: Rises = Rises {}
     /// The title over the door, and the blood on it.
     pub gore: Gore = Gore {}
     pub react_due: i64 = 0
@@ -492,6 +507,14 @@ pub struct App {
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
     pub stage_big: bool = false
+    /// Whether the people stand beside the full stage, which has the room for itself unless asked.
+    pub stage_people: bool = false
+    /// The moving picture that is looked at closer, and how large each was sent.
+    pub lens: Lens = Lens {}
+    pub sent: Vec<(str, u32, u32)> = []
+    /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
+    pub trues: Vec<(str, u32)> = []
+    pub looked: u64 = 0
     pub offer_key: str = ""
     pub offer_nonce: str = ""
     /// The commands of bots, by server or conversation.
@@ -562,9 +585,13 @@ pub struct App {
     pub toasts: Vec<Toast> = []
     pub token_text: str = ""
     pub door: DoorState = .Closed
+    /// Why the last try to come in went wrong, other than by the code.
+    pub door_why: str = ""
     pub wishes: Vec<Wish> = []
     /// The keyboard goes to the box for writing at the next turn.
     wants_box: bool = false
+    /// Whether the keyboard has been in the box once.
+    box_met: bool = false
     /// Turns left in which the caret is put into the field that opened. While a sheet fades in it
     /// is not there for the keyboard yet, so once is not enough.
     wants_field: u8 = 0
@@ -589,10 +616,13 @@ pub fn App.forum_h(a: App) -> f32 { if a.store.can_send(a.open) { a.log_h } else
 pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Forum } else { false } }
 
 /// The panel on the right that is really there: private talks between two have no list of people.
+/// Whether the call has the page for itself.
+pub fn App.full_stage(a: App) -> bool { a.stage_big && a.in_call(a.open) }
+
 pub fn App.panel_now(a: App) -> Panel {
     if a.open == 0 || a.is_forum() { return .None }
     if a.panel is .People {
-        if !a.prefs.people || a.is_narrow() { return .None }
+        if !(if a.full_stage() { a.stage_people } else { a.prefs.people }) || a.is_narrow() { return .None }
         if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm { return .None } }
     }
     a.panel
@@ -955,7 +985,7 @@ priv fn App.arrange_slides(mut a: App) {
     let right: f32 = 24.0
     match a.panel_now() {
         .People => { for s in a.store.roll.seats { right += seat_h(s) }; if a.place == 0 { right = 600.0 } }
-        .Pins | .Find => for s in a.hit_sheets { right += s.h + 12.0 }
+        .Pins | .Find => { for s in a.hit_sheets { right += s.h + 12.0 }; if a.panel is .Find && a.hits_all > 0 { right += FOUND_H } }
         .Chain => { right = 8.0 + a.chain_more(); for s in a.hit_sheets { right += s.h } }
         .None => {}
     }
@@ -970,7 +1000,7 @@ priv fn App.arrange_slides(mut a: App) {
     } else { a.limit(.Side2, right, a.h - 8.0 - HEAD - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
     a.limit(.Forum, a.posts.len().to_f32() * 84.0 + 40.0, a.forum_h())
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.h - HEAD - 132.0)
-    a.limit(.Quick, a.leads.len().to_f32() * 44.0, 396.0)
+    a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
     a.limit(.Emoji, emoji_height(a), a.emoji_room())
     a.limit(.Settings, 620.0, 520.0)
 }
@@ -999,6 +1029,8 @@ pub fn App.talk_h(a: App) -> f32 { if a.office() { 32.0 } else { TALK_H } }
 pub fn App.talks_from(a: App) -> f32 { 88.0 }
 /// The room above what a search found: its field, and the words that narrow it.
 pub const FIND_TOP: f32 = 86.0
+/// The line that says how many were found.
+pub const FOUND_H: f32 = 22.0
 pub fn line_h(l: Line) -> f32 { match l { .Group { .. } => 34.0, .Item { deep, .. } => if deep { 30.0 } else { 34.0 }, .Voice { .. } => 28.0 } }
 pub fn seat_h(s: Seat) -> f32 { match s { .Head { .. } => 36.0, _ => 44.0 } }
 

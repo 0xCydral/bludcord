@@ -178,7 +178,8 @@ pub fn draw_form(a: App, s: Skin, mut v: ui.View<Msg>) {
             slider(a, s, mut v, .Form, FORM_W, 2.0, room - 4.0)
         }
         v.end(move hold)
-        let by = h - 54.0
+        let by = h - 52.0
+        sheet_foot(mut v, s, FORM_W, h, 66.0)
         if f.wrong != "" { let t = cut(mut v, f.wrong, 13.5, ui.FACE_MEDIUM, FIELD_W - 226.0); tell_line(mut v, a, t, FORM_PAD, by, FIELD_W - 220.0, 38.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: if s.blood { s.rose } else { s.love } }) }
         else { for i in 0..f.also.len() { word_button(mut v, a, s, "also", i, f.also[i].label, FORM_PAD + i.to_f32() * 104.0, by, 96.0, 38.0, if s.blood { mix(s.raise, s.text, 0.08) } else { s.fade(s.love, 0.16) }, if s.blood { s.rose } else { s.love }, .Do(f.also[i].deed.clone())) } }
         word_button(mut v, a, s, "no", 0, "Never mind", FORM_W - FORM_PAD - 112.0 - 8.0 - 102.0, by, 102.0, 38.0, s.raise, s.text, .Close)
@@ -375,7 +376,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
         v.end(move hold)
         if foot > 20.0 {
             let by = h - 48.0
-            plate(mut v, 0.0, h - foot, SHELF_W, 1.0, 0.0, s.raise)
+            sheet_foot(mut v, s, SHELF_W, h, foot)
             let bx: f32 = 16.0
             for i in 0..k.also.len() {
                 let w = width_of(mut v, k.also[i].label, 14.0, ui.FACE_SEMIBOLD) + 46.0

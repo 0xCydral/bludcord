@@ -16,13 +16,13 @@ pub fn App.hear(mut a: App, move n: News) {
                     // is asked with it. The door says why.
                     if a.signed { a.sign_out(true) }
                     a.trouble = why.clone()
-                    a.door = .Failed(why.clone())
+                    a.door_why = why.clone()
                 }
                 .Barred(why) => {
                     // The token may still do next time, so it stays where it is kept.
                     if a.signed { a.sign_out(false) }
                     a.trouble = why.clone()
-                    a.door = .Failed(why.clone())
+                    a.door_why = why.clone()
                 }
                 .Down(why) => a.trouble = why.clone()
                 .Up => {
@@ -56,11 +56,13 @@ pub fn App.hear(mut a: App, move n: News) {
         .Reply(r) => a.answer(move r)
         .Image { key, film } => { let _ = key; let _ = film }
         .Door(d) => match d {
-            .Code(c) => a.door = .Code(c.clone())
-            .Seen(name) => a.door = .Seen(name.clone())
-            .Token(t) => { a.door = .Closed; a.sign_in(t, true) }
+            // What comes for a code nobody waits for any more is dropped.
+            .Code(c) => if a.door is .Opening { a.door = .Code(c.clone()) }
+            .Seen(name) => if a.door is .Code(_) { a.door = .Seen(name.clone()) }
+            .Late => if a.coded() { a.door = .Closed }
+            .Token(t) => if !a.signed { a.door = .Closed; a.sign_in(t, true) }
             .Said(what) => if a.door is .Page(_) { a.door = .Page(what.clone()) }
-            .Ended(why) => if !(a.door is .Closed) { a.door = .Failed(why.clone()) }
+            .Ended(why) => if a.door is .Page(_) { a.door = .Closed; a.door_why = why.clone() } else if a.coded() { a.door = .Failed(why.clone()) }
         }
         .Renewed { old, new } => if a.signed && a.token == old { a.token = new.clone(); a.wish(.Renew(new)) }
         .Note { text, bad } => a.say(text, bad)
@@ -92,10 +94,32 @@ pub fn App.hear(mut a: App, move n: News) {
     }
 }
 
+/// Whether a code for the phone is shown or on its way.
+pub fn App.coded(a: App) -> bool { a.door is .Opening | .Code(_) | .Seen(_) }
+
+/// The page at the door shows a code from the start, but only asks for one while somebody looks at it. Tells whether it did.
+pub fn App.door_turn(mut a: App) -> bool {
+    if a.signed || !a.focused || !(a.door is .Closed) { return false }
+    a.door = .Opening
+    a.wish(.Knock(.Phone))
+    true
+}
+
+/// What someone at the door wants. Only one way in is open at a time.
+priv fn App.knock(mut a: App, on: Knock) {
+    a.door_why = ""
+    if on is .Page && a.coded() { a.wish(.Knock(.Leave)) }
+    a.door = match on { .Phone => DoorState.Opening, .Page => DoorState.Page(""), .Leave => DoorState.Closed }
+    a.wish(.Knock(on))
+}
+
 pub fn App.sign_in(mut a: App, token: str, keep: bool) {
     let t = std.text.trim(token)
     if t == "" { return }
-    if t.contains(" ") && !t.starts_with("Bot ") { a.door = .Failed("That does not look like a token"); return }
+    if t.contains(" ") && !t.starts_with("Bot ") { a.door_why = "That does not look like a token"; return }
+    if a.coded() { a.wish(.Knock(.Leave)) }
+    a.door = .Closed
+    a.door_why = ""
     a.token = t.clone()
     a.token_text = ""
     a.trouble = ""
@@ -378,7 +402,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
     match move m {
         .Info(i) => {
             let was = a.focused
-            a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused
+            a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused && !a.hidden
             if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
             if a.focused && !was { a.read_here() }
             if was && !a.focused { a.left_at = a.now }
@@ -392,6 +416,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
+            a.lens_turn()
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
         }
         .Pet(what) => a.pet.touch(what)
@@ -412,6 +437,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .More { id, x, y } => a.menu_message(id, x, y, .None)
         .InCall(what) => a.call_do(what)
         .Film(what) => a.film_do(what)
+        .Lens(what) => a.lens_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
         .Do(d) => {
             // The picture is looked at again after what was done with it.
@@ -453,7 +479,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.lead_at = ((a.lead_at.to_i64() + by + n) % n).to_u64()
             let y = a.lead_at.to_f32() * 44.0
             let top = a.slides[Pane.Quick.ix()]
-            if y < top { a.slides[Pane.Quick.ix()] = y } else if y + 44.0 > top + 396.0 { a.slides[Pane.Quick.ix()] = y + 44.0 - 396.0 }
+            if y < top { a.slides[Pane.Quick.ix()] = y } else if y + 44.0 > top + a.quick_room() { a.slides[Pane.Quick.ix()] = y + 44.0 - a.quick_room() }
         }
         .QuickGo => a.take_lead(a.lead_at)
         .QuickTake { n } => a.take_lead(n)
@@ -481,12 +507,12 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         }
         .Skin(n) => { a.prefs.skin = n; a.measure_anew(); a.wish(.Save) }
         .Flag { n } => {
-            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, _ => a.prefs.calm = !a.prefs.calm }
+            match n { 0 => a.prefs.notify = !a.prefs.notify, 1 => a.prefs.people = !a.prefs.people, 2 => a.prefs.calm = !a.prefs.calm, 3 => { a.prefs.letters = !a.prefs.letters; a.measure_anew() }, 4 => { a.prefs.past = !a.prefs.past; if !a.prefs.past { a.wish(.NoPast) } }, 5 => a.prefs.keep = !a.prefs.keep, _ => {} }
             a.wish(.Save)
         }
         .Token(t) => a.token_text = t.clone()
         .TokenGo => { let t = a.token_text.clone(); a.sign_in(t, true) }
-        .Knock(on) => { a.door = match on { .Phone => DoorState.Opening, .Page => DoorState.Page(""), .Leave => DoorState.Closed }; a.wish(.Knock(on)) }
+        .Knock(on) => a.knock(on)
         .Attach => a.wish(.PickFiles)
         .Detach { n } => { let _ = (try a.files.remove(n)).ok() }
         .Unreply => { a.chain.last = false; if a.editing != 0 { a.stop_edit() }; a.reply_to = 0; a.wish(.FocusBox) }
@@ -513,18 +539,36 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Accept { user } => a.wish(.Ask(Job { tag: .Do("The request could not be accepted"), verb: .Put, path: "/users/@me/relationships/$user" }))
         .Browse(url) => a.browse(url)
         .Toastless { n } => { let _ = (try a.toasts.remove(n)).ok() }
-        .Stop => quit = true
+        .Stop => {
+            if desk.closes_to_tray(a.prefs.keep, std.os.target(), a.tray) { a.hide_to_tray() } else { quit = true }
+        }
+        .Quit => quit = true
     }
     quit
+}
+
+/// Closing the window hides it beside the clock, the first time saying where it went.
+pub fn App.hide_to_tray(mut a: App) {
+    if a.hidden { return }
+    a.hidden = true
+    a.focused = false
+    a.left_at = a.now
+    a.ooze.last = 0
+    if !a.prefs.keep_told {
+        a.prefs.keep_told = true
+        a.wish(.Save)
+        a.wish(.Notify { title: "bludcord", body: "bludcord is still running. Quit it from its icon beside the clock." })
+    }
 }
 
 /// Only web addresses are handed to the desktop; anything else could start a program.
 pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.clone())) } }
 
-priv fn App.close_top(mut a: App) {
+pub fn App.close_top(mut a: App) {
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
+    if a.lens_back() { return }
     if a.hints.len() > 0 { if a.edit.hint() is .Some(h) { a.hint_off = "${h.1}" }; a.hints.clear(); return }
     if a.grab is .Some(_) { a.grab = .None; return }
     if a.editing != 0 { a.stop_edit(); return }
@@ -549,6 +593,7 @@ priv fn App.toggle_panel(mut a: App, p: Panel) {
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
     }
     if p is .People {
+        if a.panel is .People && a.full_stage() { a.stage_people = !a.stage_people; return }
         if a.panel is .People { a.prefs.people = !a.prefs.people } else { a.panel = .People; a.prefs.people = true }
         a.wish(.Save)
         return
@@ -898,6 +943,9 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
             'm' | 'M' if m.shift => { a.call_do(.Mic); true }
             'd' | 'D' if m.shift => { a.call_do(.Ears); true }
             ',' => { a.over = .Settings; true }
+            '+' | '=' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(1)); true }
+            '-' | '_' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(-1)); true }
+            '0' if a.lens_ready() is .Some(_) => { a.lens_do(.Fit); true }
             _ => false
         }
         _ => false
@@ -1399,7 +1447,7 @@ priv fn App.front_room(a: App, g: u64) -> u64 {
 pub fn App.show_card(mut a: App, user: u64, x: f32, y: f32) {
     if user == 0 { return }
     a.under = false
-    a.over = .Card { user, x: std.num.max(std.num.min(x, a.w - 312.0), 6.0), y: std.num.max(std.num.min(y, a.h - 400.0), 6.0) }
+    a.over = .Card { user, x: std.num.max(std.num.min(x, a.w - 338.0), 6.0), y: std.num.max(std.num.min(y, a.h - 400.0), 6.0) }
     if !a.profiles.contains(user) { a.ask_profile(user) }
     if !a.notes.contains(user) && !a.store.bot && user != a.store.me.id { a.notes.insert(user, ""); a.wish(.Ask(Job { tag: .Note { user }, path: "/users/@me/notes/$user" })) }
 }

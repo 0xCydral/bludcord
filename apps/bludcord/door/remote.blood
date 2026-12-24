@@ -6,6 +6,8 @@ namespace bludcord
 pub fn door_worker(site: Site, home: Home, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>) needs {
     std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, std.sys.Fs, desk.Native,
 } {
+    // A browser profile that a run which ended badly has left behind; removed at every start.
+    if home.cache != "" { std.sys.Fs.remove_tree("${home.cache}/sign-in") catch { _ => {} } }
     loop {
         let want = knocks.recv() catch { _ => return }
         let open = !(want is .Leave)
@@ -13,8 +15,8 @@ pub fn door_worker(site: Site, home: Home, knocks: std.sync.Channel<Knock>, news
             let seed: Vec<u8> = std.sys.Random.bytes(48) catch { _ => Vec.filled(48, 7) }
             let face = face_for(load_guise(home), seed)
             let end = if want is .Page { visit_page(site, home, knocks, news) } else { invite(site, face, knocks, news) }
-            // A code lives a few minutes; then there is a new one.
-            if end is .Late { continue }
+            // A code lives a few minutes; whoever still looks at the page asks for the next one.
+            if end is .Late { if want is .Page { continue }; tell(news, .Door(.Late)) }
             if end is .Failed(why) { tell(news, .Door(.Ended(why))) }
             open = false
         }
@@ -128,7 +130,7 @@ priv fn exchange(site: Site, face: Face, key: Rsa, ticket: str) -> Result<str, s
     let n = doc.root()
     if resp.status != 200 {
         // Nothing here gets around a check for people; it has to be done with Discord's own app.
-        return .Err(if jget(n, "captcha_key") is .Some(_) { "Discord wants a captcha solved first. Use “Sign in” above: its own page can show one." } else { "Discord did not let the phone's sign-in through" })
+        return .Err(if jget(n, "captcha_key") is .Some(_) { "Discord wants a captcha solved first, which only its own page can show. Sign in with your browser." } else { "Discord did not let the phone's sign-in through" })
     }
     let .Some(token) = opened(key, jstr(n, "encrypted_token")) else { return .Err("Discord's answer could not be read") }
     .Ok(std.text.from_utf8_lossy(token))

@@ -1,0 +1,53 @@
+/// Which way in is open at the door, and what is asked of Discord for it.
+namespace bludcord
+
+priv fn knocked(a: App) -> Vec<Knock> {
+    let out: Vec<Knock> = []
+    for w in a.wishes { if w is .Knock(k) { out.push(k) } }
+    out
+}
+
+test "a code is asked for once somebody looks, and anew when it ran out" {
+    provide { Meter.Fixed } {
+        let a = App { focused: false }
+        assert !a.door_turn() && knocked(a).len() == 0
+        a.focused = true
+        assert a.door_turn() && knocked(a) == [Knock.Phone] && !a.door_turn()
+        a.hear(.Door(.Code("one")))
+        assert a.door is .Code(_) && !a.door_turn()
+        a.wishes.clear()
+        a.hear(.Door(.Late))
+        a.focused = false
+        assert !a.door_turn() && knocked(a).len() == 0
+        a.focused = true
+        assert a.door_turn() && knocked(a) == [Knock.Phone]
+        // What went wrong is said, and not tried again by itself.
+        a.hear(.Door(.Ended("Discord wants a captcha")))
+        assert a.door is .Failed(_) && !a.door_turn()
+        // An account that is signed in needs no door.
+        let b = App { signed: true }
+        assert !b.door_turn()
+    }
+}
+
+test "the browser and a token put the code away first" {
+    provide { Meter.Fixed } {
+        let a = App {}
+        let _ = a.door_turn()
+        a.wishes.clear()
+        let _ = a.update(.Knock(.Page))
+        assert knocked(a) == [Knock.Leave, Knock.Page]
+        // A code that was still on its way does not hide the page.
+        a.hear(.Door(.Code("late")))
+        assert a.door is .Page(_)
+        a.hear(.Door(.Ended("No browser")))
+        assert a.door is .Closed && a.door_why == "No browser" && a.door_turn()
+        a.wishes.clear()
+        a.sign_in("two words", true)
+        assert !a.signed && a.door_why != "" && a.door is .Opening
+        a.sign_in("one", true)
+        assert a.signed && knocked(a) == [Knock.Leave] && a.door_why == ""
+        a.hear(.Door(.Token("other")))
+        assert a.token == "one"
+    }
+}

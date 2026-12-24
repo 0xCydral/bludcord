@@ -43,13 +43,13 @@ pub fn skin_of(n: u8) -> Skin {
     if n == 1 {
         office_skin()
     } else if n == 2 {
-        Skin { dark: true, rail: hue(0x100e18), back: hue(0x15131f), ground: hue(0x1d1b2a), card: hue(0x272438), raise: hue(0x373350), line: hue(0x2c2940), faint: hue(0x736e8c), dim: hue(0x9893b5), text: hue(0xe0def4),
+        Skin { dark: true, rail: hue(0x100e18), back: hue(0x15131f), ground: hue(0x1d1b2a), card: hue(0x272438), raise: hue(0x373350), line: hue(0x2c2940), faint: hue(0x8f8ba4), dim: hue(0xaca8c4), text: hue(0xe0def4),
             love: hue(0xeb6f92), gold: hue(0xf6c177), rose: hue(0xebbcba), pine: hue(0x31748f), foam: hue(0x9ccfd8), iris: hue(0xc4a7e7), link: hue(0x9ccfd8), wet: hue(0xeb6f92), on_wet: hue(0x15131f) }
     } else if n == 3 {
-        Skin { dark: true, rail: hue(0x1c1a2b), back: hue(0x232136), ground: hue(0x2a273f), card: hue(0x35314f), raise: hue(0x44415a), line: hue(0x3b3757), faint: hue(0x7d789b), dim: hue(0xa19dbd), text: hue(0xe0def4),
+        Skin { dark: true, rail: hue(0x1c1a2b), back: hue(0x232136), ground: hue(0x2a273f), card: hue(0x35314f), raise: hue(0x44415a), line: hue(0x3b3757), faint: hue(0x9d9ab4), dim: hue(0xb8b5cd), text: hue(0xe0def4),
             love: hue(0xeb6f92), gold: hue(0xf6c177), rose: hue(0xea9a97), pine: hue(0x3e8fb0), foam: hue(0x9ccfd8), iris: hue(0xc4a7e7), link: hue(0x9ccfd8), wet: hue(0xeb6f92), on_wet: hue(0x15131f) }
     } else if n == 4 {
-        Skin { dark: false, rail: hue(0xe9ded5), back: hue(0xf2e9e1), ground: hue(0xfffaf3), card: hue(0xf6eee6), raise: hue(0xe6dcd6), line: hue(0xeae1d9), faint: hue(0x8f8a9e), dim: hue(0x6e6a86), text: hue(0x464261),
+        Skin { dark: false, rail: hue(0xe9ded5), back: hue(0xf2e9e1), ground: hue(0xfffaf3), card: hue(0xf6eee6), raise: hue(0xe6dcd6), line: hue(0xeae1d9), faint: hue(0x656074), dim: hue(0x545069), text: hue(0x464261),
             love: hue(0xb4637a), gold: hue(0xc97f16), rose: hue(0xc9655d), pine: hue(0x286983), foam: hue(0x3f7f8a), iris: hue(0x7f679c), link: hue(0x3f7f8a), wet: hue(0xb4637a), on_wet: hue(0xfffaf3) }
     } else {
         Skin { dark: true, blood: true, rail: hue(0x050404), back: hue(0x0c0a0a), ground: hue(0x151211), card: hue(0x1f1b1a), raise: hue(0x2e2927), line: hue(0x2b2624), faint: hue(0x978c87), dim: hue(0xb9afaa), text: hue(0xf1ece8),

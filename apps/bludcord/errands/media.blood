@@ -34,7 +34,7 @@ pub fn media_worker(site: Site, cache: str, key: std.sync.Shared<std.sync.Mutex<
         let p = asks.recv() catch { _ => return }
         let film = match p {
             .Glyph { text, size } => glyph(text, size)
-            .Net { url, w, h, cover } => if site.cdn == "demo:" { demo_paint(url, w, h) } else {
+            .Net { url, w, h, cover } => if site.cdn == "demo:" { if url.ends_with(HAZE) { hazed(demo_paint(part(url, 0, url.len() - HAZE.len()), 64, 64), w, h) } else { demo_paint(url, w, h) } } else {
                 let face = key.with_mutex { mut p => p.face.clone() }
                 fetched(site, cache, face, url, w, h, cover)
             }
@@ -73,6 +73,7 @@ pub fn lasting(url: str) -> str {
 }
 
 priv fn fetched(site: Site, cache: str, face: Face, named: str, w: u32, h: u32, cover: bool) -> Option<Film> needs { http.Client, std.sys.Clock, std.sys.Fs, desk.Native } {
+    if named.ends_with(HAZE) { return hazed(fetched(site, cache, face, part(named, 0, named.len() - HAZE.len()), 64, 64, true), w, h) }
     let still = named.ends_with(STILL)
     let url = if still { part(named, 0, named.len() - STILL.len()) } else { named.clone() }
     if !trusted(site, url) { return .None }
@@ -107,6 +108,109 @@ priv fn played(url: str, data: [u8], w: u32, h: u32, cover: bool, still: bool) -
     let first: Vec<Pixels> = []
     for p in f.frames { first.push(p.clone()); break }
     .Some(Film { frames: move first, waits: [0] })
+}
+
+/// Behind an address: not the picture, but the light it would throw on a wall.
+pub const HAZE: str = "#haze"
+/// How much of its light is left. White then still lets bone be read on it.
+const HAZE_LIGHT: f32 = 0.34
+
+priv fn hazed(film: Option<Film>, w: u32, h: u32) -> Option<Film> {
+    let .Some(f) = film else { return .None }
+    if f.frames.len() == 0 { return .None }
+    let p = f.frames[0]
+    let few = image.resample(image.Image { w: p.w, h: p.h, pixels: p.rgba.clone() }, LAMPS_W, LAMPS_H, .Lanczos) catch { _ => return .None }
+    let wall: [f32; 3] = [16.0, 13.0, 12.0]
+    let lamps: Vec<f32> = []
+    for i in 0..(LAMPS_W * LAMPS_H).to_u64() {
+        let k = HAZE_LIGHT * few.pixels[i * 4 + 3].to_f32() / 255.0
+        for c in 0..3 { lamps.push(few.pixels[i * 4 + c].to_f32() * k + wall[c] * (1.0 - k)) }
+    }
+    .Some(Film { frames: [Pixels { w, h, rgba: glow(spill(spill(lamps)), w.to_u64(), h.to_u64()) }], waits: [0] })
+}
+
+/// Each lamp shines on its neighbours, or an edge that stood upright in the picture would still do so on the wall.
+priv fn spill(lamps: Vec<f32>) -> Vec<f32> {
+    let lw = LAMPS_W.to_i64()
+    let lh = LAMPS_H.to_i64()
+    let out: Vec<f32> = Vec.filled(lamps.len(), 0.0)
+    for y in 0i64..lh {
+        for x in 0i64..lw {
+            for dy in 0i64..3 {
+                for dx in 0i64..3 {
+                    let k = (if dx == 1 { 0.5f32 } else { 0.25 }) * if dy == 1 { 0.5 } else { 0.25 }
+                    let from = (std.num.clamp(y + dy - 1, 0, lh - 1) * lw + std.num.clamp(x + dx - 1, 0, lw - 1)).to_u64() * 3
+                    for c in 0..3 { out[(y * lw + x).to_u64() * 3 + c] += lamps[from + c] * k }
+                }
+            }
+        }
+    }
+    out
+}
+
+const LAMPS_W: u32 = 7
+const LAMPS_H: u32 = 5
+
+/// How much each of the four nearest of a row counts at a place between them, so that no edge is seen where they change.
+priv fn bend(f: f32) -> [f32; 4] {
+    let g = 1.0 - f
+    [g * g * g / 6.0, (3.0 * f * f * f - 6.0 * f * f + 4.0) / 6.0, (3.0 * g * g * g - 6.0 * g * g + 4.0) / 6.0, f * f * f / 6.0]
+}
+
+@overflow(wrap)
+priv fn grain(x: u64, y: u64, c: u64) -> f32 {
+    let k = (x * 374_761_393 + y * 668_265_263 + c * 1_442_695_040_888_963) & 0xffffffff
+    k = ((k ^ (k >> 13)) * 1_274_126_177) & 0xffffffff
+    k = k ^ (k >> 16)
+    ((k & 0xffff).to_f32() + ((k >> 16) & 0xffff).to_f32()) / 65_535.0 - 1.0
+}
+
+/// A few lamps as one soft light. In the dark a step from one colour to the next is wide enough to be seen as a stripe, so
+/// a grain finer than such a step goes over it before it is rounded.
+priv fn glow(lamps: Vec<f32>, w: u64, h: u64) -> Vec<u8> {
+    let lw = LAMPS_W.to_i64()
+    let lh = LAMPS_H.to_i64()
+    let out: Vec<u8> = Vec.filled(w * h * 4, 255u8)
+    for y in 0..h {
+        let ty = (y.to_f32() + 0.5) / h.to_f32() * LAMPS_H.to_f32() - 0.5
+        let iy = std.f32.floor(ty)
+        let by = bend(ty - iy)
+        for x in 0..w {
+            let tx = (x.to_f32() + 0.5) / w.to_f32() * LAMPS_W.to_f32() - 0.5
+            let ix = std.f32.floor(tx)
+            let bx = bend(tx - ix)
+            let sum: [f32; 3] = [0.0, 0.0, 0.0]
+            for j in 0..4 {
+                let ly = std.num.clamp(iy.to_i64() + j.to_i64() - 1, 0, lh - 1)
+                for i in 0..4 {
+                    let lx = std.num.clamp(ix.to_i64() + i.to_i64() - 1, 0, lw - 1)
+                    let k = by[j] * bx[i]
+                    let at = (ly * lw + lx).to_u64() * 3
+                    for c in 0..3 { sum[c] += lamps[at + c] * k }
+                }
+            }
+            let o = (y * w + x) * 4
+            for c in 0..3 { out[o + c] = std.num.clamp(sum[c] + grain(x, y, c) + 0.5, 0.0, 255.0).to_u8() }
+        }
+    }
+    out
+}
+
+test "the light on a wall is even: what it shines on neither jumps nor ends in stripes" {
+    let one: Vec<f32> = []
+    for _ in 0..(LAMPS_W * LAMPS_H) { one.push(40.4); one.push(20.0); one.push(30.0) }
+    let flat = glow(one, 96, 54)
+    let sum: f32 = 0.0
+    for i in 0u64..5184 { assert flat[i * 4] >= 39 && flat[i * 4] <= 42 && flat[i * 4 + 3] == 255; sum += flat[i * 4].to_f32() }
+    // The rounding is gone on the whole.
+    assert (sum / (96.0 * 54.0) - 40.4).abs() < 0.1
+    for f in [0.0f32, 0.3, 1.0] { let b = bend(f); assert (b[0] + b[1] + b[2] + b[3] - 1.0).abs() < 0.001 }
+}
+
+/// The light of someone's own picture, for the wall behind them.
+pub fn haze_pic(u: User, wide: f32, g: Scene) -> Option<Pic> {
+    if u.avatar == "" { return .None }
+    .Some(.Net { url: "${g.cdn}/avatars/${u.id}/${u.avatar}.png?size=64$HAZE", w: if wide > 480.0 { 320 } else { 160 }, h: if wide > 480.0 { 180 } else { 90 }, cover: true })
 }
 
 /// Decodes a picture and makes it the size it is shown at.

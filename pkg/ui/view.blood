@@ -2616,6 +2616,12 @@ pub fn View.image<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, image: ui.I
     v.image_styled(key, size, image, ui.StyleId.none())
 }
 
+/// Like `View.image`, showing only `part` of it: its corner and size, from 0 to 1 each way.
+pub fn View.image_part<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, image: ui.ImageId, part: ui.Rect) {
+    let node = put_styled(mut v, key, ui.engine.Kind.Spacer, ui.Sizing.Fixed { pt: size.w }, ui.Sizing.Fixed { pt: size.h }, 0.0, Option<u32>.None, "", ui.StyleId.none())
+    v.decl.images.push(ui.engine.ImageAt { node, image, part })
+}
+
 /// Like `View.image`, attaching `style` upfront.
 pub fn View.image_styled<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, image: ui.ImageId, style: ui.StyleId) {
     let node = put_styled(mut v, key, ui.engine.Kind.Spacer, ui.Sizing.Fixed { pt: size.w }, ui.Sizing.Fixed { pt: size.h }, 0.0, Option<u32>.None, "", style)

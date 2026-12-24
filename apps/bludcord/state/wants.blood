@@ -111,8 +111,19 @@ priv fn gather(a: App, mut n: Needs) {
         for h in a.hit_sheets { for w in h.words { if w.size > 0.0 { n.text(w.text) } } }
         n.text(shown_text(a.edit))
         for h in a.hints { if h.user != 0 { n.user(a, h.user) }; n.text(h.label); n.text(h.note) }
+        for t in a.tiles {
+            n.user(a, t.user)
+            if t.seat { continue }
+            let u = a.store.user(t.user)
+            if avatar_pic(u, face_step(t.w, t.h), n.g) is .Some(p) { n.pics.push(p.clone()) }
+            if haze_pic(u, t.w, n.g) is .Some(p) { n.pics.push(p.clone()) }
+        }
         if a.is_forum() { for p in a.posts { n.user(a, p.who); n.text(p.first); n.text(a.store.title(p.channel)) } }
     } else if a.place == 0 { for id in a.friends() { n.user(a, id) } }
+    for r in a.ringing {
+        if a.store.channels.get_view(r.0) is .Some(c) { if c.people.len() > 0 { if avatar_pic(a.store.user(c.people[0]), 128.0, n.g) is .Some(p) { n.pics.push(p.clone()) } } }
+        n.text(a.store.title(r.0))
+    }
     for t in a.toasts { n.text(t.text) }
     match a.over {
         .Quick => for k in a.leads {
@@ -137,7 +148,8 @@ priv fn gather(a: App, mut n: Needs) {
         }
         .Card { user, .. } => {
             n.user(a, user)
-            if avatar_pic(a.store.user(user), 72.0, n.g) is .Some(p) { n.pics.push(p.clone()) }
+            if avatar_pic(a.store.user(user), 96.0, n.g) is .Some(p) { n.pics.push(p.clone()) }
+            if haze_pic(a.store.user(user), CARD_W, n.g) is .Some(p) { n.pics.push(p.clone()) }
             if a.profiles.get_view(user) is .Some(p) { n.text(flat_text(a.store, a.guild(), p.bio)) }
             if a.store.guilds.get_view(a.guild()) is .Some(k) { for r in k.roles { n.text(r.name) } }
             n.text(a.notes.get_cloned(user) ?? ""); n.text(a.own_status)

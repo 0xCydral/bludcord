@@ -748,6 +748,7 @@ pub fn CursorIntent.to_pointer_cursor(c: ui.CursorIntent) -> ui.PointerCursor {
         ui.CursorIntent.Text => ui.PointerCursor.Text
         ui.CursorIntent.ResizeEW | ui.CursorIntent.ColResize => ui.PointerCursor.ResizeEW
         ui.CursorIntent.ResizeNS | ui.CursorIntent.RowResize => ui.PointerCursor.ResizeNS
+        ui.CursorIntent.Move | ui.CursorIntent.Grab | ui.CursorIntent.Grabbing => ui.PointerCursor.Move
         _ => ui.PointerCursor.Default
     }
 }
@@ -761,6 +762,7 @@ pub fn CursorIntent.from_pointer_cursor(p: ui.PointerCursor) -> ui.CursorIntent 
         ui.PointerCursor.Text => ui.CursorIntent.Text
         ui.PointerCursor.ResizeEW => ui.CursorIntent.ResizeEW
         ui.PointerCursor.ResizeNS => ui.CursorIntent.ResizeNS
+        ui.PointerCursor.Move => ui.CursorIntent.Move
     }
 }
 
