@@ -162,6 +162,8 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, knocks: std.
     let count: u64 = 1
     let seen = false
     let page = ""
+    // The question for the network, until it is answered.
+    let asked: u64 = 0
     let lost: Option<u64> = .None
     let reloads: u64 = 0
     let guise: Option<Guise> = .None
@@ -209,6 +211,16 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, knocks: std.
             if b != 0 { rest.push(b); continue }
             let whole = std.mem.replace(mut rest, [])
             let doc = std.json.Doc.parse(std.text.from_utf8_lossy(whole)) catch { _ => continue }
+            // The page is opened once the browser says that it watches: asked for both at once it may open the page
+            // first, and a script that fails then is never told of.
+            if asked != 0 && !done && jnum(doc.root(), "id") == asked {
+                asked = 0
+                count += 1
+                if !order(c, "{\"id\":$count,\"sessionId\":${quoted(page)},\"method\":\"Page.navigate\",\"params\":{\"url\":${quoted("${site.web}/login")}}}") {
+                    note_down(log, "The browser did not take the address of Discord's sign-in page.")
+                    return .Failed("The browser window could not open Discord's page. Use the QR code or a token instead.")
+                }
+            }
             // How Discord's page describes the browser, for bludcord to look the same afterwards.
             if page_guise(doc.root(), site.api) is .Some(g) { guise = .Some(g) }
             match page_news(doc.root(), site.api) {
@@ -222,12 +234,7 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, knocks: std.
                         note_down(log, "The browser did not take the command to watch its network traffic.")
                         return .Failed("The browser did not answer. Use the QR code or a token instead.")
                     }
-                    let address = "${site.web}/login"
-                    count += 1
-                    if !order(c, "{\"id\":$count,\"sessionId\":${quoted(session)},\"method\":\"Page.navigate\",\"params\":{\"url\":${quoted(address)}}}") {
-                        note_down(log, "The browser did not take the address of Discord's sign-in page.")
-                        return .Failed("The browser window could not open Discord's page. Use the QR code or a token instead.")
-                    }
+                    asked = count
                 }
                 .Token(t) => if !done {
                     if guise is .Some(g) { save_guise(home, g) }
