@@ -423,6 +423,7 @@ def main():
         tr = until(lambda: r.tray(), 3)
         check(f"keep: window is there after {time.monotonic() - start:.1f} s with the icon beside the clock", tr is not None, windows_of(r.pid))
         if tr:
+            until(lambda: in_notification_area(tr["hwnd"])[0], 6)
             ok, hr, where = in_notification_area(tr["hwnd"])
             check("keep: the icon is in the notification area", ok, f"Shell_NotifyIconGetRect: 0x{hr & 0xFFFFFFFF:08x}")
             taskbar = user32.RegisterWindowMessageW("TaskbarCreated")
@@ -577,13 +578,15 @@ def main():
             os.makedirs(cfg, exist_ok=True)
             json.dump({"keep": True, "keep_told": True, "place": 2000, "last": {"2000": "2001"}}, open(os.path.join(cfg, "prefs.json"), "w"))
 
-        rn = Run("notice", port, notice_prefs, extra_env={"BLUDCORD_TEST_UI": ui, "BLUDCORD_TEST_CHIME": wave, "BLUDCORD_TEST_RUN": notice_name}, args=["--hidden"])
+        rn = Run("notice", port, notice_prefs, extra_env={"BLUDCORD_TEST_UI": ui, "BLUDCORD_TEST_CHIME": wave, "BLUDCORD_TEST_RUN": notice_name, "BLUDCORD_TEST_TRAY_LATE": "1"}, args=["--hidden"])
         runs.append(rn)
         rn.launch()
         hidden_w = until(lambda: ui_window(rn.p.pid), 12)
         now_w = ui_window(rn.p.pid)
         check("hidden: the window is made and not shown", hidden_w is not None and now_w is not None and not now_w["visible"], (now_w and now_w["visible"], rn.said_text()))
         check("hidden: the icon beside the clock is there", until(lambda: rn.tray(), 4) is not None)
+        # Explorer did not answer the first time, as may be right after signing in to Windows: without the icon nobody could reach a hidden bludcord.
+        check("hidden: the icon comes when Explorer was too busy at first", until(lambda: rn.tray() and in_notification_area(rn.tray()["hwnd"])[0], 9))
         check("startup: off by default, read from the registry", until(lambda: "startup 0" in ui_lines(ui), 3), ui_lines(ui)[-6:])
         check("hidden: signs in", until(lambda: signed_in(log), 10), rn.said_text())
         time.sleep(0.5)
