@@ -362,7 +362,7 @@ test "what came while one was farther up is read once the list is down again" {
     provide { Meter.Fixed } {
         let a = ux_app()
         a.w = 1240.0
-        a.h = 480.0
+        a.h = 320.0
         a.enter(201)
         a.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: ux_page(Vec.from_fn(40) { i => 5000 + i }) }))
         a.arrange()
