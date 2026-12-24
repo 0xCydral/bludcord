@@ -44,6 +44,7 @@ user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 user32.GetDpiForWindow.restype = wintypes.UINT
 user32.GetSystemMetricsForDpi.argtypes = [ctypes.c_int, wintypes.UINT]
 user32.GetSystemMetricsForDpi.restype = ctypes.c_int
@@ -136,6 +137,23 @@ def windows_of(pid):
     cb = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(look)
     user32.EnumWindows(cb, 0)
     return out
+
+
+def covered(hwnd):
+    """Whether one other window covers all of this one. Which one is nobody's business."""
+    mine, other = wintypes.RECT(), wintypes.RECT()
+    user32.GetWindow.restype = wintypes.HWND
+    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowRect(hwnd, ctypes.byref(mine))
+    over = user32.GetWindow(hwnd, 3)
+    while over:
+        if user32.IsWindowVisible(over) and not user32.IsIconic(over) and not user32.GetWindowLongW(over, -20) & 0x80020:
+            user32.GetWindowRect(over, ctypes.byref(other))
+            if other.left <= mine.left + 8 and other.top <= mine.top + 8 and other.right >= mine.right - 8 and other.bottom >= mine.bottom - 8:
+                return True
+        over = user32.GetWindow(over, 3)
+    return False
 
 
 def main_window(pid):
@@ -298,7 +316,7 @@ class Run:
         env.update(APPDATA=self.config, LOCALAPPDATA=self.cache, USERPROFILE=self.user, HOME=self.user, TEMP=self.run_dir, TMP=self.run_dir,
                    PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
         env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", BLUDCORD_TEST_SERVER=f"127.0.0.1:{port}",
-                   BLUDCORD_TEST_TRAY=self.tag, BLUDCORD_TOKEN="test-token", TZ="Asia/Kolkata")
+                   BLUDCORD_TEST_TRAY=self.tag, BLUDCORD_TOKEN="test-token", BLUDCORD_TIMES="1", TZ="Asia/Kolkata")
         self.env = env
 
     def launch(self):
@@ -367,6 +385,33 @@ def main():
             time.sleep(0.25)
             ok2, hr2, where2 = in_notification_area(tr["hwnd"])
             check("keep: the icon is there again after Explorer starts anew", ok2 and r.p.poll() is None, f"Shell_NotifyIconGetRect: 0x{hr2 & 0xFFFFFFFF:08x}")
+
+        # Behind another window, as behind a game, or minimised it stops drawing, and goes on when it can be seen again.
+        told = lambda: [l for l in open(os.path.join(r.home, "said.txt"), encoding="utf-8", errors="replace") if "sight" in l]
+        # Idle it looks only every ten seconds, since it draws nothing then anyway. SW_SHOWMINNOACTIVE, and back with SW_SHOWNOACTIVATE: after that it has not got the focus.
+        user32.ShowWindow(hwnd, 7)
+        check("sight: it notices that it is minimised", until(lambda: told() and "out of sight" in told()[-1], 12), told())
+        user32.ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+        check("sight: and that it is back", until(lambda: told() and "in sight" in told()[-1], 3), told())
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD] + [ctypes.c_int] * 4 + [wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+        # A plain one on top that takes no focus: WS_POPUP | WS_VISIBLE, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE.
+        over = user32.CreateWindowExW(0x08000088, "Static", "", 0x90000000, rect.left - 8, rect.top - 8, rect.right - rect.left + 16, rect.bottom - rect.top + 16, None, None, None, None)
+        try:
+            noticed = until(lambda: told() and "out of sight" in told()[-1], 12)
+            if not noticed and user32.GetForegroundWindow() == hwnd:
+                skip("sight: it notices that another window hides it", "Windows gave it the focus, and then it counts as seen")
+            else:
+                check("sight: it notices that another window hides it", noticed, told())
+        finally:
+            user32.DestroyWindow(wintypes.HWND(over))
+        # Without the focus it may lie under what the desktop had there before; then there is nothing to see again.
+        if covered(hwnd):
+            user32.SetWindowPos(hwnd, wintypes.HWND(-1), 0, 0, 0, 0, 0x13)
+        check("sight: and that it can be seen again", until(lambda: told() and "in sight" in told()[-1], 3), (covered(hwnd), told()))
+        user32.SetWindowPos(hwnd, wintypes.HWND(-2), 0, 0, 0, 0, 0x13)
 
         # The small and the big icon are the exe's resource 1, at the window's DPI.
         dpi = user32.GetDpiForWindow(hwnd)

@@ -360,7 +360,7 @@ def screens():
         shot 2.png
         move 650 150
         wait 200
-        click 828 79
+        click UNWATCH
         wait 1200
         click 211 720
         wait 2500
@@ -374,7 +374,7 @@ def screens():
         click STOP
         wait 2500
         shot 4.png
-    """.replace("STOP", STOP), told).go(during)
+    """.replace("STOP", STOP).replace("UNWATCH", UNWATCH), told).go(during)
 
 
 def share_screen():
@@ -454,6 +454,8 @@ def share_screen():
 
 # Where the panel for the user's own screen has its button to stop: it is smaller where the desktop asks by itself.
 STOP = "1049 158" if WINDOWS else "849 300"
+# A watched screen has its buttons at its upper right; the window that is shown here on Windows is less wide than the picture elsewhere.
+UNWATCH, LOUDER = ("779 79", "703 79") if WINDOWS else ("828 79", "752 79")
 
 
 def zoom():
@@ -545,7 +547,7 @@ def zoom():
         shot 8.png
     """, told).go(during)
     see = lambda n, colour, box: share(os.path.join(shots, f"zoom-{n}.png"), colour, box)
-    tile = (486, 84, 841, 228)
+    tile = (530, 84, 792, 228) if WINDOWS else (486, 84, 841, 228)
     r.check("the whole screen is there at first", see(1, RED, tile) > 0.3 and see(1, BLUE, tile) > 0.3, (see(1, RED, tile), see(1, BLUE, tile)))
     r.check("the wheel goes to what is under the mouse", see(2, RED, tile) > 0.75 and see(2, BLUE, tile) < 0.05, (see(2, RED, tile), see(2, BLUE, tile)))
     r.check("it can be pulled to the other side", see(3, BLUE, tile) > 0.75 and see(3, RED, tile) < 0.05, (see(3, RED, tile), see(3, BLUE, tile)))
@@ -589,7 +591,7 @@ def loudness():
         wait 3500
         move 650 150
         wait 200
-        click 752 79
+        click LOUDER
         wait 500
         shot 1.png
         pick 25 %
@@ -602,7 +604,7 @@ def loudness():
         shot 3.png
         key esc
         wait 700
-    """, told).go(during)
+    """.replace("LOUDER", LOUDER), told).go(during)
     kept = json.load(open(os.path.join(r.home, "config", "bludcord", "prefs.json")))["ears"]
     r.check("the screen has a loudness of its own", kept.get("shown") == {ANA: 25} and kept.get("loud") == {}, (kept.get("shown"), kept.get("loud")))
     return r
