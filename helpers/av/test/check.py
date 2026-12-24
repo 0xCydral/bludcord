@@ -856,6 +856,37 @@ def stream_sound():
         sh = a.wait(on="sharing", what="screen", id="mine", timeout=6)
         ok(sh["is"] and sh["why"] == "", sh)
         hears(b, 700, 2300, seconds=1.0, pure=0.9)
+        # A parent on the heard output that started a child on the other output: taking the parent's
+        # whole tree would bring that child along. The parent is lost, the clean child on the heard
+        # output is still taken, and the child on the other output never is.
+        P, pi = tone_player("DELL U2417H", 900, "--window", "--spawn", "Q27GAZD,1500", "--spawn", "DELL U2417H,600")
+        tones.append(P)
+        hears(b, 700, 2300, 600, seconds=1.0, pure=0.9)
+        got = sounding(b, 1.0)
+        ok(tone(got, 600)[0] > 0.2 and tone(got, 900)[0] < 0.03 and tone(got, 1500)[0] < 0.03,
+           "a tree holding a child on another output was taken, or its clean child was lost",
+           tone(got, 600), tone(got, 900), tone(got, 1500), tone(got, 700), tone(got, 2300))
+        # The same for a window of that parent: only its clean child is heard.
+        set_source(f"w:{pi['hwnd']}")
+        a.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{second.hwnd}", w=400, h=300, fps=1, sound=True)
+        sh = a.wait(on="sharing", what="screen", id="mine", timeout=6)
+        ok(sh["is"] and sh["why"] == "", sh)
+        hears(b, 600, seconds=1.0, pure=0.95)
+        got = sounding(b, 1.0)
+        ok(tone(got, 600)[0] > 0.8 and max(tone(got, 900)[0], tone(got, 1500)[0], tone(got, 700)[0], tone(got, 2300)[0]) < 0.03,
+           "a tainted window did not fall back to its clean child alone", tone(got, 600), tone(got, 900), tone(got, 1500),
+           tone(got, 700), tone(got, 2300))
+        set_source("m:")
+        a.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{first.hwnd}", w=400, h=300, fps=1, sound=True)
+        sh = a.wait(on="sharing", what="screen", id="mine", timeout=6)
+        ok(sh["is"] and sh["why"] == "", sh)
+        stop_tones([P]); tones.remove(P)
+        hears(b, 700, 2300, seconds=1.0, pure=0.9)
+        got = sounding(b, 1.0)
+        ok(max(tone(got, 600)[0], tone(got, 900)[0], tone(got, 1500)[0]) < 0.03,
+           "a child outlived the parent that started it", tone(got, 600), tone(got, 900), tone(got, 1500))
         # Six programs at once on the heard output: little of a core. Nobody looks at the picture, so
         # the video encoder is quiet and the number is the sound's.
         b.do("look", id="theirs", user="1", on=False)
@@ -888,6 +919,86 @@ def stream_sound():
         stop_tones(tones)
         close_helper(a); close_helper(b)
         first.close(); second.close()
+
+@test
+def sound_choices():
+    """Linux: only streams on an output the person listens with are taken; a moved stream follows; Discord and other outputs are left out."""
+    from desk import Desk
+    d = Desk(sinks=("speakers", "other", "cable"))
+    try:
+        d.ctl("set-default-sink", "speakers")
+        s = server(); s.groups["900"] = 899
+        a, b = person("1", desk=d), person("2")
+        join(a, s, room="900", kind="stream", own=True, group="899")
+        join(b, s, room="900", kind="stream", group="899")
+        a.do("output", device="speakers", gain=100)
+        def tone_to(name, sink, hz, extra=()):
+            path = FOLDER + "/" + name + ".f32"
+            array.array("f", [0.1 * math.sin(2 * math.pi * hz * i / 48000) for i in range(48000 * 25)]).tofile(open(path, "wb"))
+            where = ["-d", sink] if sink else []
+            return d.run("pacat", *where, "--format=float32le", "--channels=1", "--rate=48000", *extra, path)
+        # On the default sink (speakers) without a -d target: WirePlumber 0.4 sometimes puts back a
+        # moved stream that asked for a sink by name.
+        p700 = tone_to("s700", None, 700)
+        p1500 = tone_to("s1500", "other", 1500)
+        a.do("screen", id="c", on=True, w=320, h=180, fps=30, sound=True)
+        ok(a.wait(on="sharing")["is"]); b.wait(on="video", user="1", timeout=6)
+        hears(b, 700, seconds=1.0, pure=0.95)
+        got = sounding(b, 0.8)
+        ok(tone(got, 700)[0] > 0.9 and tone(got, 1500)[0] < 0.03, "not only the chosen output", tone(got, 700), tone(got, 1500))
+        spk, oth = d.sink("speakers"), d.sink("other")
+        time.sleep(0.3)
+        inputs = [l.split() for l in d.ctl("list", "short", "sink-inputs").splitlines() if l.strip()]
+        id700 = next(int(x[0]) for x in inputs if x[1] == spk)
+        def move(sink, index):
+            # PipeWire's pactl wants the sink's name (a number is taken for a name and does nothing),
+            # and WirePlumber sometimes drops a move, so look until the stream is really there.
+            for _ in range(30):
+                d.ctl("move-sink-input", str(id700), sink)
+                time.sleep(0.1)
+                rows = [l.split() for l in d.ctl("list", "short", "sink-inputs").splitlines() if l.strip()]
+                if any(x[0] == str(id700) and x[1] == index for x in rows): return
+            raise Fail(f"the sink input did not move to {sink}")
+        # Moved to an output not listened with: let go of; moved back: taken again.
+        move("other", oth)
+        hears(b, seconds=1.0, pure=0.95)
+        move("speakers", spk)
+        hears(b, 700, seconds=1.0, pure=0.95)
+        # A chosen output that is a virtual sink is heard too.
+        p2300 = tone_to("s2300", "cable", 2300)
+        time.sleep(0.3)
+        a.do("output", device="cable", gain=100)
+        hears(b, 2300, seconds=1.0, pure=0.95, tries=8)
+        got = sounding(b, 0.8)
+        ok(tone(got, 2300)[0] > 0.9 and tone(got, 700)[0] < 0.03 and tone(got, 1500)[0] < 0.03, "virtual output not heard alone",
+           tone(got, 2300), tone(got, 700), tone(got, 1500))
+        for p in (p700, p1500, p2300):
+            p.terminate(); p.wait()
+        # With no output chosen, the server's default sink is heard.
+        d.ctl("set-default-sink", "other")
+        p1500 = tone_to("s1500b", "other", 1500)
+        p2300 = tone_to("s2300b", "cable", 2300)
+        a.do("output", device="", gain=100)
+        hears(b, 1500, seconds=1.0, pure=0.95, tries=8)
+        got = sounding(b, 0.8)
+        ok(tone(got, 1500)[0] > 0.9 and tone(got, 2300)[0] < 0.03, "default sink not heard alone",
+           tone(got, 1500), tone(got, 2300))
+        for p in (p1500, p2300):
+            p.terminate(); p.wait()
+        # Official Discord is left out, on the heard output too.
+        d.ctl("set-default-sink", "speakers")
+        p700 = tone_to("s700c", "speakers", 700)
+        time.sleep(0.3)
+        a.do("output", device="speakers", gain=100)
+        hears(b, 700, seconds=1.0, pure=0.95, tries=8)
+        p1900 = tone_to("s1900", "speakers", 1900, ("--property=application.process.binary=Discord",))
+        time.sleep(0.8)
+        got = sounding(b, 0.8)
+        ok(tone(got, 1900)[0] < 0.03 and tone(got, 700)[0] > 0.9, "Discord was taken", tone(got, 1900), tone(got, 700))
+        a.do("screen", id="c", on=False); a.wait(on="sharing", **{"is": False})
+        a.close(); b.close()
+    finally:
+        d.close()
 
 @test
 def screen_refused():
@@ -1317,6 +1428,7 @@ def main():
     if WINDOWS:
         skip.update({"sound_server": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "screen_and_its_sound": "needs Linux's desktop (portal, PipeWire and PipeWire-Pulse)",
+                     "sound_choices": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)",
                      "asks": "needs Linux's desktop (the portal asks)"})
         tests["screen_refused"] = screen_refused_windows

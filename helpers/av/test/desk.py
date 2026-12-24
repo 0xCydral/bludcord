@@ -17,9 +17,16 @@ class Desk:
         self.log, self.ps = open(f"{d}/log", "wb"), []
         self.run("dbus-daemon", f"--config-file={d}/bus.conf", "--nofork"); self.until(f"{d}/bus")
         self.run("pipewire"); self.until(f"{d}/pipewire-0")
-        self.run("wireplumber", "-p", "policy")
+        # WirePlumber 0.4 has no -p option and runs its policy by default; 0.5 does the same without it.
+        self.run("wireplumber")
         self.run("pipewire", "-c", "pipewire-pulse.conf"); self.until(f"{d}/pulse/native")
         for s in sinks: self.ctl("load-module", "module-null-sink", f"sink_name={s}", "rate=48000", "channels=2")
+        # WirePlumber takes a moment before it follows a stream's chosen sink; a stream started at once
+        # can land on any sink. Wait until the default sink is known, and a little longer.
+        for _ in range(100):
+            if "@DEFAULT_SINK@" not in self.ctl("info"): break
+            time.sleep(0.05)
+        time.sleep(0.4)
         if portal:
             self.portal = self.run(*portal, stdout=subprocess.PIPE)
             if self.portal.stdout.readline().strip() != b"ready": raise RuntimeError("no portal: " + open(f"{d}/log").read()[-2000:])

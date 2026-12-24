@@ -636,7 +636,9 @@ struct ProcSnap {
 
 struct Player {
     uint32_t pid = 0;
-    bool active = false;
+    bool active = false;  // playing now on an output the person listens with
+    bool heard = false;   // has a session on an output the person listens with
+    bool other = false;   // has a session on an output they do not listen with
 };
 
 struct Choice {
@@ -716,37 +718,56 @@ int root_rule(const std::vector<ProcRow>& rows, uint32_t root, uint32_t self, ui
     return 0;
 }
 
-// The program trees a screen share takes: those playing on an output the person listens with, never
-// our own, the program that started us and its tree, or official Discord. Active players first, an
-// ancestor instead of its descendant, at most `most` together.
-Choice choose_screen(const std::vector<ProcRow>& rows, const std::vector<Player>& players, uint32_t self, uint32_t parent,
-                     size_t most = kDesktopMost)
+// Processes that play only on outputs the person does not listen with. A tree holding one cannot be
+// taken whole: process loopback follows a whole tree and would bring that sound along.
+std::set<uint32_t> only_elsewhere(const std::vector<Player>& players)
 {
-    Choice out;
-    std::map<uint32_t, bool> want;
-    for (auto& p : players) {
-        if (!p.pid || !row_of(rows, p.pid)) continue;
-        uint32_t root = tree_root(rows, p.pid);
-        if (!root) continue;
-        auto [it, added] = want.try_emplace(root, false);
-        if (p.active) it->second = true;
+    std::set<uint32_t> bad;
+    for (auto& p : players)
+        if (p.pid && p.other && !p.heard) bad.insert(p.pid);
+    return bad;
+}
+
+bool holds_bad(const std::vector<ProcRow>& rows, const std::set<uint32_t>& bad, uint32_t root)
+{
+    for (uint32_t p : subtree(rows, root))
+        if (bad.contains(p)) return true;
+    return false;
+}
+
+bool clean_tree(const std::vector<ProcRow>& rows, const std::set<uint32_t>& bad, uint32_t root, uint32_t self, uint32_t parent)
+{
+    return root_rule(rows, root, self, parent) == 0 && !holds_bad(rows, bad, root);
+}
+
+// The highest ancestor of `pid` (no higher than `stop`, the tainted root it must stay under) whose own
+// tree is clean and allowed; 0 when not even `pid`'s own tree can be separated.
+uint32_t clean_height(const std::vector<ProcRow>& rows, const std::set<uint32_t>& bad, uint32_t pid, uint32_t stop, uint32_t self,
+                      uint32_t parent)
+{
+    if (!clean_tree(rows, bad, pid, self, parent)) return 0;
+    uint32_t cur = pid;
+    for (int n = 0; n < 64; ++n) {
+        const ProcRow* r = row_of(rows, cur);
+        if (!r || !r->parent || r->parent == r->pid) break;
+        uint32_t up = r->parent;
+        if (up != stop && !is_ancestor(rows, stop, up)) break;
+        if (!clean_tree(rows, bad, up, self, parent)) break;
+        cur = up;
     }
+    return cur;
+}
+
+// Active trees first, an ancestor instead of its descendant, at most `most` together.
+void select_targets(const std::vector<ProcRow>& rows, const std::vector<std::pair<uint32_t, bool>>& targets, size_t most, Choice& out)
+{
     struct Item {
         uint32_t root;
         bool active;
         int depth;
     };
     std::vector<Item> items;
-    for (auto& [root, active] : want) {
-        int rule = root_rule(rows, root, self, parent);
-        if (rule == 1) {
-            ++out.own;
-            continue;
-        }
-        if (rule == 2) {
-            ++out.discord;
-            continue;
-        }
+    for (auto& [root, active] : targets) {
         int depth = 0;
         for (const ProcRow* r = row_of(rows, root); r && r->parent && r->parent != r->pid && depth < 64; ++depth)
             r = row_of(rows, r->parent);
@@ -775,15 +796,95 @@ Choice choose_screen(const std::vector<ProcRow>& rows, const std::vector<Player>
         chosen.push_back(it);
     }
     for (auto& c : chosen) out.roots.push_back(c.root);
+}
+
+// The program trees a screen share takes: those playing on an output the person listens with, never
+// our own, the program that started us and its tree, or official Discord. A tree that holds a program
+// playing only where the person does not listen is replaced by the clean smaller trees of the players
+// in it, and a player whose own tree is not clean is left out. Active players first, an ancestor
+// instead of its descendant, at most `most` together.
+Choice choose_screen(const std::vector<ProcRow>& rows, const std::vector<Player>& players, uint32_t self, uint32_t parent,
+                     size_t most = kDesktopMost)
+{
+    Choice out;
+    auto bad = only_elsewhere(players);
+    std::map<uint32_t, std::vector<const Player*>> by_root;
+    for (auto& p : players) {
+        if (!p.pid || !p.heard || !row_of(rows, p.pid)) continue;
+        uint32_t root = tree_root(rows, p.pid);
+        if (root) by_root[root].push_back(&p);
+    }
+    std::map<uint32_t, bool> want;
+    auto add = [&](uint32_t root, bool active) {
+        auto [it, added] = want.try_emplace(root, false);
+        if (active) it->second = true;
+    };
+    for (auto& [root, ps] : by_root) {
+        int rule = root_rule(rows, root, self, parent);
+        if (rule == 1) {
+            ++out.own;
+            continue;
+        }
+        if (rule == 2) {
+            ++out.discord;
+            continue;
+        }
+        bool active = false;
+        for (auto* p : ps) active = active || p->active;
+        if (!holds_bad(rows, bad, root)) {
+            add(root, active);
+            continue;
+        }
+        for (auto* p : ps) {
+            uint32_t target = clean_height(rows, bad, p->pid, root, self, parent);
+            if (!target) continue;  // cannot be separated from what plays only elsewhere: lost
+            bool act = false;
+            for (auto* q : ps)
+                if (q->pid == target || is_ancestor(rows, target, q->pid)) act = act || q->active;
+            add(target, act);
+        }
+    }
+    std::vector<std::pair<uint32_t, bool>> targets(want.begin(), want.end());
+    select_targets(rows, targets, most, out);
     return out;
 }
 
-// The program tree that owns a window, or 0 when it is one we never take.
-uint32_t choose_window(const std::vector<ProcRow>& rows, uint32_t window_pid, uint32_t self, uint32_t parent)
+// The program trees a window share takes: the window's own program tree, or, when that tree holds a
+// program playing only where the person does not listen, the clean smaller trees of the heard players
+// in it. A window of something we never take gives nothing.
+Choice choose_window(const std::vector<ProcRow>& rows, uint32_t window_pid, const std::vector<Player>& players, uint32_t self,
+                     uint32_t parent, size_t most = kDesktopMost)
 {
-    if (!window_pid || !row_of(rows, window_pid)) return 0;
+    Choice out;
+    if (!window_pid || !row_of(rows, window_pid)) return out;
     uint32_t root = tree_root(rows, window_pid);
-    return root && root_rule(rows, root, self, parent) == 0 ? root : 0;
+    if (!root) return out;
+    int rule = root_rule(rows, root, self, parent);
+    if (rule == 1) {
+        out.own = 1;
+        return out;
+    }
+    if (rule == 2) {
+        out.discord = 1;
+        return out;
+    }
+    auto bad = only_elsewhere(players);
+    if (!holds_bad(rows, bad, root)) {
+        out.roots.push_back(root);
+        return out;
+    }
+    std::map<uint32_t, bool> want;
+    for (auto& p : players) {
+        if (!p.pid || !p.heard || !row_of(rows, p.pid)) continue;
+        if (p.pid != root && !is_ancestor(rows, root, p.pid)) continue;
+        uint32_t target = clean_height(rows, bad, p.pid, root, self, parent);
+        if (!target) continue;
+        auto [it, added] = want.try_emplace(target, false);
+        if (p.active) it->second = true;
+    }
+    std::vector<std::pair<uint32_t, bool>> targets(want.begin(), want.end());
+    select_targets(rows, targets, most, out);
+    return out;
 }
 
 // ---- one loopback client for each chosen program
@@ -1292,18 +1393,36 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
         if (!output.empty()) named(output);
         return out;
     };
+    auto all_render = [&]() {
+        std::vector<Endpoint> out;
+        Com<IMMDeviceCollection> all;
+        if (FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, all.out())) || !all) return out;
+        UINT n = 0;
+        if (FAILED(all->GetCount(&n))) return out;
+        for (UINT i = 0; i < n; ++i) {
+            Com<IMMDevice> d;
+            if (FAILED(all->Item(i, d.out())) || !d) continue;
+            std::string id = device_id(d.get());
+            if (id.empty()) continue;
+            devices[id] = d;
+            out.push_back({std::move(d), std::move(id)});
+        }
+        return out;
+    };
     ProcSnap snap;
     std::vector<uint32_t> snap_players;
     uint32_t snap_window = 0;
     bool snap_for_window = false;
     int64_t snap_at = 0;
+    std::vector<Endpoint> all_eps;
+    int64_t all_eps_at = 0;
     auto apply = [&](const DesktopWish& raw, bool first) -> bool {
         DesktopWish wish = wish_now(raw);
+        int64_t now = now_ms();
         uint32_t self = GetCurrentProcessId();
         std::vector<uint32_t> want;
         bool window = wish.source.rfind("w:", 0) == 0;
         uint32_t window_pid = 0;
-        std::map<uint32_t, bool> heard;
         if (window) {
             char* end = nullptr;
             unsigned long long number = strtoull(wish.source.c_str() + 2, &end, 10);
@@ -1312,24 +1431,50 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
             if (hwnd) GetWindowThreadProcessId(hwnd, &pid);
             window_pid = uint32_t(pid);
         }
-        else {
-            for (auto& ep : heard_now(wish.output)) {
-                auto& manager = managers[ep.id];
-                if (!manager && (FAILED(ep.device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.out_void())) || !manager))
-                    continue;
-                read_sessions(manager.get(), heard);
+        // Every output is looked at: the ones the person listens with say who may be taken, and the
+        // others say whose processes play only elsewhere, which taints a whole program tree. The list
+        // of outputs is kept a few seconds, since a device appearing is not a second's news.
+        if (all_eps.empty() || now - all_eps_at >= 5000) {
+            all_eps = all_render();
+            all_eps_at = now;
+        }
+        std::set<std::string> heard_ids, seen;
+        std::vector<Endpoint> scan = all_eps;
+        for (auto& ep : heard_now(wish.output)) {
+            heard_ids.insert(ep.id);
+            scan.push_back(ep);
+        }
+        std::map<uint32_t, Player> found;
+        for (auto& ep : scan) {
+            if (!seen.insert(ep.id).second) continue;
+            bool heard = heard_ids.contains(ep.id);
+            auto& manager = managers[ep.id];
+            if (!manager && (FAILED(ep.device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, manager.out_void())) || !manager))
+                continue;
+            std::map<uint32_t, bool> there;
+            read_sessions(manager.get(), there);
+            for (auto& [pid, active] : there) {
+                auto& pl = found[pid];
+                pl.pid = pid;
+                if (heard) {
+                    pl.heard = true;
+                    pl.active = pl.active || active;
+                }
+                else pl.other = true;
             }
         }
+        std::vector<Player> players;
         std::vector<uint32_t> player_pids;
-        for (auto& [pid, active] : heard) player_pids.push_back(pid);
+        for (auto& [pid, pl] : found) {
+            players.push_back(pl);
+            player_pids.push_back(pid);
+        }
         bool missing = snap.rows.empty();
         if (!missing) {
-            if (window) missing = window_pid && !snap.index.contains(window_pid);
-            else
-                for (uint32_t pid : player_pids)
-                    if (!snap.index.contains(pid)) missing = true;
+            if (window && window_pid && !snap.index.contains(window_pid)) missing = true;
+            for (uint32_t pid : player_pids)
+                if (!snap.index.contains(pid)) missing = true;
         }
-        int64_t now = now_ms();
         bool same = window ? (snap_for_window && snap_window == window_pid)
                            : (!snap_for_window && snap_players == player_pids);
         if (missing || !same || now - snap_at >= 5000) {
@@ -1340,17 +1485,14 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
             snap_window = window ? window_pid : 0;
         }
         uint32_t parent = parent_of(snap.rows, self);
+        for (uint32_t pid : player_pids) resolve_program(snap, pid);
         if (window) {
-            if (window_pid) resolve_program(snap, window_pid);
-            uint32_t root = window_pid ? choose_window(snap.rows, window_pid, self, parent) : 0;
-            if (root) want.push_back(root);
+            if (window_pid) {
+                resolve_program(snap, window_pid);
+                want = choose_window(snap.rows, window_pid, players, self, parent).roots;
+            }
         }
         else {
-            std::vector<Player> players;
-            for (auto& [pid, active] : heard) {
-                resolve_program(snap, pid);
-                players.push_back({pid, active});
-            }
             want = choose_screen(snap.rows, players, self, parent, kDesktopMost).roots;
         }
         for (auto it = workers.begin(); it != workers.end();) {
@@ -1497,12 +1639,23 @@ void count_check()
         }
         ProcSnap snap = take_procs();
         uint32_t self = GetCurrentProcessId(), parent = parent_of(snap.rows, self);
-        std::vector<Player> list;
+        std::map<uint32_t, Player> everyone;
         for (auto& [pid, active] : players) {
-            resolve_program(snap, pid);
-            list.push_back({pid, active});
+            auto& p = everyone[pid];
+            p.pid = pid;
+            p.heard = true;
+            p.active = active;
         }
-        for (auto& [pid, active] : elsewhere) resolve_program(snap, pid);
+        for (auto& [pid, active] : elsewhere) {
+            auto& p = everyone[pid];
+            p.pid = pid;
+            p.other = true;
+        }
+        std::vector<Player> list;
+        for (auto& [pid, p] : everyone) {
+            resolve_program(snap, pid);
+            list.push_back(p);
+        }
         Choice choice = choose_screen(snap.rows, list, self, parent, kDesktopMost);
         taken = choice.roots.size();
         discord = choice.discord;
@@ -1825,40 +1978,76 @@ bool choose_test(std::string& why)
         {810, 800, "c:\\windows\\cmd.exe"},
         {900, 800, "c:\\bludcord\\bludcord-av.exe"},
         {901, 900, "c:\\bludcord\\bludcord-av.exe"},
+        {1000, 10, "c:\\launcher\\launcher.exe"},
+        {1001, 1000, "c:\\tool\\tool.exe"},
+        {1010, 10, "c:\\app\\app.exe"},
+        {1011, 1010, "c:\\tool\\tool.exe"},
+        {1012, 1010, "c:\\app\\app.exe"},
+        {1013, 1012, "c:\\tool\\tool.exe"},
+        {1020, 10, "c:\\launcher\\launcher.exe"},
+        {1021, 1020, "c:\\tool\\tool.exe"},
+        {1022, 1021, "c:\\game\\game.exe"},
+        {1030, 10, "c:\\mix\\mix.exe"},
+        {1031, 1030, "c:\\mix\\mix.exe"},
+        {1040, 10, "c:\\runner\\runner.exe"},
+        {1041, 1040, "c:\\tool\\tool.exe"},
+        {1042, 1040, "c:\\runner\\runner.exe"},
+        {1050, 10, "c:\\other\\other.exe"},
+        {1051, 1050, "c:\\tool\\tool.exe"},
     };
     const uint32_t self = 900, parent = 800;
+    auto H = [](uint32_t pid, bool active = true) { return Player{pid, active, true, false}; };
+    auto O = [](uint32_t pid) { return Player{pid, false, false, true}; };
+    auto B = [](uint32_t pid) { return Player{pid, true, true, true}; };  // plays on heard and elsewhere
+    auto win = [&](uint32_t pid, std::vector<Player> ps = {}) { return choose_window(rows, pid, ps, self, parent).roots; };
     if (tree_root(rows, 102) != 100) fail("a child's root is not the top process of its program");
-    if (choose_window(rows, 101, self, parent) != 100) fail("a browser window did not take the whole browser");
-    if (choose_window(rows, 200, self, parent) != 200) fail("a window's own program was not taken");
-    if (!same(choose_screen(rows, {{102, true}}, self, parent).roots, {100}))
+    if (!same(win(101), {100})) fail("a browser window did not take the whole browser");
+    if (!same(win(200), {200})) fail("a window's own program was not taken");
+    if (!same(choose_screen(rows, {H(102)}, self, parent).roots, {100}))
         fail("a player below the program's top was not taken once");
-    if (!same(choose_screen(rows, {{200, true}, {202, false}}, self, parent).roots, {200}))
+    if (!same(choose_screen(rows, {H(200), H(202, false)}, self, parent).roots, {200}))
         fail("a program and a program it started were both taken");
-    if (!same(choose_screen(rows, {{200, false}, {202, true}}, self, parent).roots, {200}))
+    if (!same(choose_screen(rows, {H(200, false), H(202)}, self, parent).roots, {200}))
         fail("an ancestor was not taken once instead of its child");
     {
-        auto c = choose_screen(rows, {{301, true}, {310, true}, {320, true}}, self, parent);
+        auto c = choose_screen(rows, {H(301), H(310), H(320)}, self, parent);
         if (!c.roots.empty() || c.discord != 3) fail("official Discord was not left out");
     }
     {
-        auto c = choose_screen(rows, {{400, true}}, self, parent);
+        auto c = choose_screen(rows, {H(400)}, self, parent);
         if (!c.roots.empty() || c.discord != 1) fail("a program that holds official Discord was not left out");
     }
-    if (choose_window(rows, 301, self, parent) != 0) fail("a Discord window was taken");
+    if (!win(301).empty()) fail("a Discord window was taken");
     {
-        auto c = choose_screen(rows, {{900, true}, {800, true}, {801, true}, {901, true}, {810, true}}, self, parent);
+        auto c = choose_screen(rows, {H(900), H(800), H(801), H(901), H(810)}, self, parent);
         if (!c.roots.empty() || c.own != 3) fail("our own process or the tree that started us was taken");
     }
-    if (choose_window(rows, 801, self, parent) != 0 || choose_window(rows, 901, self, parent) != 0)
-        fail("a window of our own was taken");
-    if (!same(choose_screen(rows, {{700, true}, {0, true}}, self, parent).roots, {700}))
+    if (!win(801).empty() || !win(901).empty()) fail("a window of our own was taken");
+    if (!same(choose_screen(rows, {H(700), H(0)}, self, parent).roots, {700}))
         fail("another program was left out with our own, or system sounds were taken");
+    // A tree holding a program that plays only where the person does not listen: the clean smaller
+    // trees of the heard players are taken instead, and what cannot be separated is left out.
+    if (!choose_screen(rows, {H(1000), O(1001)}, self, parent).roots.empty())
+        fail("a tree holding a program playing only elsewhere was taken whole");
+    if (!same(choose_screen(rows, {H(1010), O(1011), H(1012)}, self, parent).roots, {1012}))
+        fail("a clean player beside a program playing only elsewhere was not taken on its own");
+    if (!same(choose_screen(rows, {H(1010), H(1012), O(1011), O(1013)}, self, parent).roots, {}))
+        fail("a player whose own tree holds a program playing only elsewhere was taken");
+    if (!same(choose_screen(rows, {H(1020), O(1021), H(1022)}, self, parent).roots, {1022}))
+        fail("a player below a program playing only elsewhere was not taken on its own");
+    if (!same(choose_screen(rows, {B(1030), H(1031)}, self, parent).roots, {1030}))
+        fail("a program playing on a heard output as well was left out");
+    if (!same(choose_screen(rows, {H(1010), B(1011), H(1012)}, self, parent).roots, {1010}))
+        fail("a program playing on a heard output as well made its tree unsafe");
+    if (!same(win(1040, {H(1040), O(1041), H(1042)}), {1042}))
+        fail("a tainted window did not fall back to its clean player");
+    if (!win(1050, {O(1051)}).empty()) fail("a tainted window with no heard player took something");
     {
         std::vector<ProcRow> many = {{10, 0, "c:\\windows\\explorer.exe"}};
         std::vector<Player> players;
         for (uint32_t i = 0; i < 17; ++i) {
             many.push_back({1000 + i, 10, "c:\\apps\\p" + std::to_string(i) + ".exe"});
-            players.push_back({1000 + i, i != 0});
+            players.push_back(H(1000 + i, i != 0));
         }
         auto c = choose_screen(many, players, self, parent);
         if (c.roots.size() != 16) fail("not at most 16 programs were taken");
