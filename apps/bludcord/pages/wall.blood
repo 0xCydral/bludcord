@@ -318,7 +318,7 @@ priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near
             let left_only = ui.CornerRadii.new(7.0, 0.0, 0.0, 7.0)
             let told = false
             if a.sent_size(film_name(t.user, true)) is .Some((_, h)) {
-                let fine = "${h.to_u64()}p"
+                let fine = if me && a.show.smooth > 0 { "${h.to_u64()}p ${a.show.smooth}" } else { "${h.to_u64()}p" }
                 let w = width_of(mut v, fine, 13.0, FACE_NOTE) + 16.0
                 told = true
                 put(mut v, "fine", 0, right - w, 10.0, w, 22.0, ui.Style { radii: .Some(ui.CornerRadii.new(0.0, 7.0, 7.0, 0.0)), bg: .Some(fade(hue(0x0c090a), 0.92)), blocks_input: false }) { mut _ => }

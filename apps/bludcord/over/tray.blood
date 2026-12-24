@@ -341,7 +341,7 @@ pub fn draw_emoji(a: App, s: Skin, mut v: ui.View<Msg>) {
                                 let lock = a.emoji_locks[i]
                                 let cx = 12.0 + (i - from).to_f32() * EMOJI_CELL
                                 let st = if lock == .None { soft(s, 9.0) } else { ui.Style { opacity: FADED, hover_opacity: .Some(FADED), cursor: .Some(.Default) } }
-                                tap_in(mut v, "cell", i, cx, cy, EMOJI_CELL, EMOJI_CELL, st, .TakeEmoji { n: i, stay: false }, { move ev => cell_reply(i, move ev) }) { mut v => let _ = picture(mut v, a, "e", 0, emoji_pic(e, 26.0, g), 6.0, 6.0, 26.0, 26.0, 0.0) }
+                                tap_in(mut v, "cell", i, cx, cy, EMOJI_CELL, EMOJI_CELL, st, .TakeEmoji { n: i, stay: false }, { move ev => cell_reply(i, move ev) }) { mut v => emoji_in(mut v, a, s, emoji_pic(e, 26.0, g), 6.0, 6.0, 26.0) }
                                 if a.star_shows(i) { icon(mut v, "fav", i, .Star, cx + 26.0, cy + 1.0, 11.0, s.gold) }
                                 if on(mut v, "cell", i) { said = (a.cell_said(i), cx + 19.0, cy - up) }
                             }
@@ -380,6 +380,13 @@ pub fn App.jumps(a: App) -> Vec<u64> {
 }
 
 /// The way to each group of the emoji, by its first one.
+/// An emoji in its place. Until its picture is here a quiet disc stands there, and where the font has none, one with a question mark.
+pub fn emoji_in(mut v: ui.View<Msg>, a: App, s: Skin, p: Pic, x: f32, y: f32, size: f32) {
+    if picture(mut v, a, "e", 0, p, x, y, size, size, 0.0) { return }
+    plate(mut v, x + 2.0, y + 2.0, size - 4.0, size - 4.0, (size - 4.0) * 0.5, s.fade(s.text, 0.08))
+    if a.pics.get_view(p.key()) is .Some(k) { if k.failed { say(mut v, "?", x, y, size, size, Pen { size: size * 0.52, face: ui.FACE_SEMIBOLD, color: s.dim, mid: true }) } }
+}
+
 priv fn draw_groups(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
     if s.office { plate(mut v, 0.0, y, w, 1.0, 0.0, s.raise) } else { sheet_foot(mut v, s, w, y + GROUPS_H, GROUPS_H) }
     let all = a.jumps()
@@ -393,7 +400,7 @@ priv fn draw_groups(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
         let e = a.emoji_hits[from].clone()
         tap(mut v, "group", i, 8.0 + i.to_f32() * step, y + 4.0, step, 33.0, soft(s, 8.0), .EmojiGroup { n: h }) { mut v =>
             if locked || name == RECENT || name == STARRED { icon(mut v, "i", 0, if locked { .Lock } else if name == STARRED { .Star } else { .Clock }, (step - 18.0) * 0.5, 7.5, 18.0, s.dim) }
-            else { let _ = picture(mut v, a, "e", 0, emoji_pic(e, 26.0, g), (step - 20.0) * 0.5, 6.5, 20.0, 20.0, 0.0) }
+            else { emoji_in(mut v, a, s, emoji_pic(e, 26.0, g), (step - 20.0) * 0.5, 6.5, 20.0) }
         }
         if on(mut v, "group", i) {
             let t = if locked { "Locked" } else { name }

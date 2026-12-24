@@ -118,6 +118,11 @@ address. A click on a voice channel joins it, as in Discord: a second click open
 or that is full only opens and says why, and a stage is joined as a listener. On Windows the
 microphone can open only while a key is held (settings, Voice and video).
 
+Once a day bludcord asks GitHub for the number of the newest release, and says so when there is one. It sends the name
+`bludcord` and no more, and never fetches or starts anything by itself. **Tell of a new version** in the settings, under
+About, turns it off. While **Streamer mode** may come on by itself, bludcord looks every 15 seconds whether a program
+called OBS or Streamlabs runs; nothing of that is kept or sent.
+
 ## Chains
 
 A chain is found from who answered whom. It begins with two people: whoever wrote the message you opened it at, and
@@ -139,6 +144,7 @@ else speaks meanwhile. The bell says whether they are pinged. Escape closes the 
 | Shift+click | in there: take one and keep it open for more; Enter then sends |
 | Alt+Left, Alt+Right | back and forward, as the two buttons at the thumb of a mouse do |
 | Ctrl+I | the inbox: mentions and what is unread; in the box, with something marked, italic |
+| Ctrl +, Ctrl -, Ctrl 0 | everything larger, smaller, as it was; while you watch a screen, that |
 | Ctrl+/ | all of these, in the settings |
 | Ctrl+L | put the list of channels away, or back |
 | Alt+Up, Alt+Down | next channel; with Shift, the next unread one |

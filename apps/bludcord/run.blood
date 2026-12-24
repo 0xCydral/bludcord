@@ -739,11 +739,11 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
         "thumb" => { let b = if w[1] == "back" { RIGHT_BUTTON * 3 } else { RIGHT_BUTTON * 4 }; .Post([spot(3, 0, w[2], w[3]), spot(4, b, w[2], w[3]), spot(5, b, w[2], w[3])]) }
         "drag" => .Post([spot(3, 0, w[1], w[2]), spot(4, 0, w[1], w[2]), spot(3, 0, w[3], w[4]), spot(5, 0, w[3], w[4])])
         "more" => match a.spot_of(part(line, 5, line.len())) {
-            .Some(at) => { let x = "${at.0.to_i64()}"; let y = "${at.1.to_i64()}"; .Post([spot(3, 0, x, y), spot(4, RIGHT_BUTTON, x, y), spot(5, RIGHT_BUTTON, x, y)]) }
+            .Some(at) => { let x = "${at.0.to_i64()}"; let y = "${(at.1 + a.barred).to_i64()}"; .Post([spot(3, 0, x, y), spot(4, RIGHT_BUTTON, x, y), spot(5, RIGHT_BUTTON, x, y)]) }
             .None => .Lost(line)
         }
         "pick" => match a.spot_of(part(line, 5, line.len())) {
-            .Some(at) => { let x = "${at.0.to_i64()}"; let y = "${at.1.to_i64()}"; .Post([spot(3, 0, x, y), spot(4, 0, x, y), spot(5, 0, x, y)]) }
+            .Some(at) => { let x = "${at.0.to_i64()}"; let y = "${(at.1 + a.barred).to_i64()}"; .Post([spot(3, 0, x, y), spot(4, 0, x, y), spot(5, 0, x, y)]) }
             .None => .Lost(line)
         }
         "size" => .Post([spot(2, 0, w[1], w[2])])

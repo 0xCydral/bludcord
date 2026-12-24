@@ -182,7 +182,24 @@ left off, uploads and favourites.
   home; `blood/wet.blood`) and `a.vein` (the pool under the open channel). `a.glow` is the light of the stream on the wall of a call,
   taken from its picture at most every half second, not with Calm (`App.glow_due`, `take_glow` in `pages/wall.blood`).
 
+## 10. Size, streamer mode, a new version
+
+- Size (`look/size.blood`): `Prefs.size` is what was asked for, `App.size_now()` what the window has room for (at least 620x400 points
+  stay). `App.resize(by)` goes a step, `Msg.Resize(1 | -1 | 0)`. The runner gives it to the window (`set_ui_scale`); `a.w` and `a.h` are
+  points after that, `a.out_w` and `a.out_h` before. `App.lens_ready()` has the keys first.
+- `Prefs.tight`: `App.tight()` tells where it holds, `Scene.tight` and `in_by` carry it into laying messages out.
+- Streamer mode (`state/streamer.blood`): `Prefs.stream` is whether it is on, `stream_self` whether it came on by itself, `stream_auto`
+  whether it may; `hide_names`, `hide_codes`, `hide_told` what it hides. Whatever shows the name of an account asks `App.account(name)`,
+  an invitation asks `App.hides_codes()`, a notification goes through `App.told_plainly`. Chore `.Films` looks at the names of what runs
+  (`errands/running.blood`), and only while `App.film_due()`.
+- A new version (`state/newer.blood`): `App.newer_due()` once in 24 hours, chore `.Newest` asks, `App.newer_word()` is what is told until
+  `Msg.PutNewer`. `App.newer_h()` is the room it takes from the list.
+
 ## Trying it by script
+
+`do try filming` and `do try newer` show streamer mode and the word about a version in the made-up account. In a test
+`BLUDCORD_TEST_PROGRAMS` names a file with the programs that are to run, one a line; without it none does.
+
 
 `tools/end_to_end.py` uses `do …` script lines (`state/script.blood`) to reach what has no button
 yet: `do inbox mentions|unreads|look N|goto N|dismiss N|readall`, `do fav emoji ID`, `do fav gif

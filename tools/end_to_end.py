@@ -988,7 +988,7 @@ def main():
             wait 1800
             click 40 105
             wait 700
-            shot filmed-on.png
+            shot 1.png
             key ctrl+=
             key ctrl++
             key ctrl++
@@ -997,12 +997,12 @@ def main():
             key ctrl+0
             key ctrl++
             wait 600
-            shot filmed-110.png
+            shot 2.png
             key ctrl+0
             wait 300
             key ctrl++
             wait 14500
-            shot filmed-off.png
+            shot 3.png
             wait 2500
             key ctrl+,
             wait 400
@@ -1012,7 +1012,7 @@ def main():
             controls=[(3.2, {"say": "the first secret", "in": "3001"}), (4.0, lambda: open(os.path.join(home, "programs"), "w").write("explorer.exe\n")),
                       (19.0, {"say": "the second secret", "in": "3001"})], again="""
             wait 1500
-            shot filmed-again.png
+            shot 4.png
         """)
 
     all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, calls, inbox, unread, uploads, favs)]

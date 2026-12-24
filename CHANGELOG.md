@@ -42,6 +42,7 @@ What people who use bludcord will notice, newest first.
 - Files held over the window say where they would go, and how large they may be.
 - Favourite emoji and GIFs, shared with Discord's own apps. A right click on an emoji or the star on a GIF makes it one; the emoji have
   a group of their own, the GIFs a star beside the search.
+- An emoji that is still coming, or that your system's letters do not have, no longer leaves a hole among the others.
 
 **Order**
 
@@ -50,7 +51,14 @@ What people who use bludcord will notice, newest first.
 
 **Settings**
 
-- They have pages now: Look, Habits, Notifications, Voice and video, Keys, About. What you change holds at once.
+- They have pages now: Look, Habits, Notifications, Voice and video, Keys, Streamer mode, About. What you change holds at once.
+- Everything can be larger or smaller, from 80 to 200 %: Ctrl +, Ctrl - and Ctrl 0, or under Look. The window stays as large as it
+  is, and nothing gets larger than it has room for. While you watch a screen in a call these keys zoom that.
+- **Messages close together** puts each on a line with its name and time, without pictures of people.
+- Streamer mode hides account names, invitations and what notifications say. It comes on by itself while OBS or Streamlabs runs and
+  goes off after it; what you set by hand stays.
+- A quiet line over your name says when a new version is out, and leads to its page. GitHub is asked at most once a day and told
+  nothing about you; nothing is fetched or started. It can be turned off under About.
 - Ctrl+/ shows every key.
 
 **Signing in**
