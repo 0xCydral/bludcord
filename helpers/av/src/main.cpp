@@ -68,6 +68,11 @@ static void command(const Json& c)
     else if (what == "recorded") sound::recorded(c.flag("keep"));
     else if (what == "sound") players::sound(c.str("url"), c.num("gain", 100));
     else if (what == "chime") sound::chime(c.str("what"));
+    else if (what == "sound_choose" && testing()) {
+        std::string why;
+        bool good = pulse::choose_test(why);
+        emit(Obj().s("on", "sound_choose").b("ok", good).s("why", why).done());
+    }
 }
 
 int main()

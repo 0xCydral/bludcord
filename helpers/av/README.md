@@ -76,7 +76,9 @@ The checks that need Linux's own desktop (`sound_server`, `screen_and_its_sound`
 left out there. The others use made-up sound devices; screen sharing and the panel's list use windows
 of the test's own (`test/window.py`, through `BLUDCORD_AV_TEST_WINDOW`), never the desktop's. As `test/README.md` says,
 they need Python 3.13, `ffmpeg` and `ffprobe` on the path, and `libdave.dll` beside `bludcord-av.exe`;
-the voice checks need ffmpeg's `flite` filter, and pass with a word about it without them.
+the voice checks need ffmpeg's `flite` filter, and pass with a word about it without them. The
+`stream_sound` check plays sines of its own on the two monitors `DELL U2417H` and `Q27GAZD` only, at
+most 0.01; without both of them it says so and runs nothing.
 
 With `BLUDCORD_AV_TEST=1` the program takes made-up devices (`tone:440`, `quiet:`, `raw:/file`, …) and
 plays from `http://` too.
@@ -91,6 +93,11 @@ plays from `http://` too.
   and nobody has yet shared a desktop or a window against Discord in a real call. The helper's tests use
   made-up sound devices and cameras. A window that is minimised, a tool window or hidden from capture is
   left out of the list; windows are named by their version resource's FileDescription when they have one.
+- With sound on Windows, a shared window sends the sound of its program and the programs it started. A
+  shared screen sends the sound of programs playing on the output bludcord uses or the default console
+  and multimedia outputs; never bludcord itself, the programs that started it, or official Discord
+  (`Discord.exe`, `DiscordPTB.exe`, `DiscordCanary.exe`). A program that plays on a heard output and on
+  a virtual cable at once is sent whole, because process loopback cannot tell its outputs apart.
 - A priority speaker does not make the others softer. One camera or screen for each call at a time.
 - libdave 1.3.0 crashes on some empty fields inside encryption messages. Empty messages are kept
   from it; a member of the same call could still craft one that ends the helper.

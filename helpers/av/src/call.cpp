@@ -227,7 +227,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     void send_video(const uint8_t* p, size_t n, bool key, int64_t at);
     void send_video_packet(const Out::Kept& k, bool again);
     void send_rtcp(Bytes b);
-    void start_desktop_sound();
+    void start_desktop_sound(const std::string& source);
     void stop_desktop_sound();
 
     const std::string id_;
@@ -1139,7 +1139,7 @@ void Call::share(Share::Plan plan, bool on)
             post([this, what, number] {
                 if (number != share_number_ || !share_) return;
                 sharing(what, true);
-                if (share_->plan().sound) start_desktop_sound();
+                if (share_->plan().sound) start_desktop_sound(share_->plan().source);
             });
         },
         [this, what, number](std::string why) {
@@ -1157,7 +1157,7 @@ void Call::share(Share::Plan plan, bool on)
                 if (why.empty()) {
                     if (step_ == Step::Up) announce_video();
                     sharing(what, true);
-                    if (share_->plan().sound) start_desktop_sound();
+                    if (share_->plan().sound) start_desktop_sound(share_->plan().source);
                 }
                 else sharing(what, true, why);
             });
@@ -1166,10 +1166,12 @@ void Call::share(Share::Plan plan, bool on)
     if (step_ == Step::Up) announce_video();
 }
 
-// The desktop's sound beside a shared screen: 20 ms at a time by our own clock.
-void Call::start_desktop_sound()
+// The desktop's sound beside a shared screen: 20 ms at a time by our own clock. A live share whose
+// source changed only tells the sound where to take it from.
+void Call::start_desktop_sound(const std::string& source)
 {
-    if (sound_thread_.joinable() || !pulse::open_desktop()) return;
+    if (!pulse::open_desktop({source, sound::output_device()})) return;
+    if (sound_thread_.joinable()) return;
     sound_stop_ = false;
     sound_thread_ = std::thread([this] {
         name_thread("av-desktop");

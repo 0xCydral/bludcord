@@ -715,6 +715,180 @@ def screen_and_its_sound():
         a.close(); b.close()
     finally: d.close()
 
+def tone_player(device, hz, *extra):
+    """A sine of our own (test/tone.py) under cmd.exe, so its parent is cmd.exe and not our python."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    args = [sys.executable, os.path.join(here, "tone.py"), device, str(hz), "--amp", "0.01", *extra]
+    p = subprocess.Popen(subprocess.list2cmdline(["cmd.exe", "/d", "/c", *args]), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding="utf-8", creationflags=0x08000000)
+    line = p.stdout.readline()
+    if not line:
+        err = p.stderr.read()
+        raise Fail(f"the tone player of {hz} Hz did not start: {err[:400]}")
+    return p, json.loads(line)
+
+def stop_tones(procs):
+    for p in procs:
+        if p.poll() is None:
+            try:
+                p.stdin.write("stop\n"); p.stdin.flush(); p.stdin.close()
+            except OSError:
+                pass
+    for p in procs:
+        try:
+            p.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+            try: p.wait(timeout=3)
+            except subprocess.TimeoutExpired: pass
+        for s in (p.stdin, p.stdout, p.stderr):
+            try: s.close()
+            except OSError: pass
+
+def sounding(h, seconds=1.0):
+    at = h.heard_from()
+    time.sleep(seconds)
+    return h.heard(at)
+
+def heard_within(h, pitches, within, pure=0.9):
+    """How long until half a second of sound is these tones and nothing else; fails after `within`."""
+    began = time.monotonic(); end = began + within
+    while True:
+        at = h.heard_from(); time.sleep(0.45); got = h.heard(at)
+        parts = [tone(got, hz)[0] for hz in pitches]
+        if sum(parts) > pure and min(parts) > 0.5 / len(pitches) * pure:
+            return time.monotonic() - began
+        if time.monotonic() + 0.45 > end:
+            raise Fail(f"{h.name} does not hear {pitches} within {within}s: {parts} loud {tone(got, 1)[1]}")
+
+def close_helper(h):
+    if h is None: return
+    if h.p.poll() is None: h.close()
+    else:
+        try: h.log.close()
+        except OSError: pass
+
+def stream_sound():
+    """Windows: a shared window takes its own program's sound; a shared screen only programs on heard outputs."""
+    from helper import helper_pid, process_cpu
+    # The choosing itself, on a made-up process table.
+    h = Helper(BINARY, FOLDER)
+    try:
+        h.mark(); h.do("sound_choose")
+        e = h.wait(on="sound_choose", timeout=5)
+        ok(e["ok"], "the choosing of programs:", e.get("why"))
+    finally:
+        h.close()
+    # Two outputs of the test's own choosing: the two monitors the owner allows, and nothing else.
+    probe = Helper(BINARY, FOLDER)
+    try:
+        probe.do("devices"); devices = probe.wait(on="devices")
+    finally:
+        probe.close()
+    def output(sub):
+        for d in devices["outputs"]:
+            if sub.lower() in d["name"].lower(): return d
+        return None
+    heard, other = output("DELL U2417H"), output("Q27GAZD")
+    listed = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tone.py"), "--list"],
+                            capture_output=True, text=True)
+    wave_names = json.loads(listed.stdout) if listed.returncode == 0 and listed.stdout.strip() else []
+    if not heard or not other or not any("DELL U2417H" in n for n in wave_names) or not any("Q27GAZD" in n for n in wave_names):
+        print("left out: the two test monitors DELL U2417H and Q27GAZD are not both there", flush=True)
+        return
+    from window import TestWindow
+    first = TestWindow(title="bludcord-av sound one", x=80, y=80)
+    second = TestWindow(title="bludcord-av sound two", x=520, y=80)
+    src = os.path.join(FOLDER, "sound_source.txt")
+    def set_source(text):
+        tmp = src + ".tmp"
+        with open(tmp, "w") as f: f.write(text + "\n")
+        os.replace(tmp, src)
+    set_source("m:")                                   # what a screen share hears; only a test can choose it
+    s = server(); s.groups["900"] = 899
+    env_a = {"BLUDCORD_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}", "BLUDCORD_AV_TEST_SOUND": heard["id"],
+             "BLUDCORD_AV_TEST_SOUND_SOURCE": src}
+    a = b = None
+    tones = []
+    try:
+        a = person("1", env=env_a, decoy=True); b = person("2")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, source=f"w:{first.hwnd}", w=400, h=300, fps=1, sound=True)
+        ok(a.wait(on="sharing", what="screen", id="mine", timeout=6)["is"])
+        join(b, s, room="900", kind="stream", id="theirs", group="899")
+        b.wait(on="video", user="1", timeout=6)
+        b.do("look", id="theirs", user="1", on=True, w=400, h=300)
+        b.wait(on="frame", w=400, h=300, timeout=6)
+        A, ai = tone_player("DELL U2417H", 700, "--window"); tones.append(A)
+        B, _ = tone_player("Q27GAZD", 1500); tones.append(B)
+        # A screen: the program on the heard output is heard, the one on the other output is not.
+        hears(b, 700, seconds=1.0, pure=0.95)
+        got = sounding(b, 1.0)
+        ok(tone(got, 700)[0] > 0.9 and tone(got, 1500)[0] < 0.03 and tone(got, 700)[1] > 0.001,
+           "a screen share did not take just the heard output", tone(got, 700), tone(got, 1500))
+        # A program started later is heard within 2 s, and let go of after it ends.
+        C, _ = tone_player("DELL U2417H", 2300, "--seconds", "7"); tones.append(C)
+        took = heard_within(b, (700, 2300), within=2.0)
+        print(f"note: a program started later is heard after {took:.2f}s", flush=True)
+        C.wait(timeout=15)
+        ended = time.monotonic(); deadline = ended + 2.5
+        while True:
+            got = sounding(b, 0.4)
+            if tone(got, 2300)[0] < 0.03 and tone(got, 700)[0] > 0.9: break
+            ok(time.monotonic() < deadline, "a program that ended was still heard", tone(got, 2300), tone(got, 700))
+        print(f"note: a program that ended is let go of after {time.monotonic() - ended:.2f}s", flush=True)
+        # A window of A: only A, though C plays on the heard output as well.
+        C2, _ = tone_player("DELL U2417H", 2300); tones.append(C2)
+        hears(b, 700, 2300, seconds=1.0, pure=0.9)
+        set_source(f"w:{ai['hwnd']}")
+        a.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{second.hwnd}", w=400, h=300, fps=1, sound=True)
+        sh = a.wait(on="sharing", what="screen", id="mine", timeout=6)
+        ok(sh["is"] and sh["why"] == "", sh)
+        hears(b, 700, seconds=1.0, pure=0.95)
+        got = sounding(b, 1.0)
+        ok(tone(got, 2300)[0] < 0.03 and tone(got, 1500)[0] < 0.03 and tone(got, 700)[0] > 0.9,
+           "a window share took another program's sound", tone(got, 700), tone(got, 2300), tone(got, 1500))
+        # Back to the screen: C comes back with it. Changing the source changes the sound.
+        set_source("m:")
+        a.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{first.hwnd}", w=400, h=300, fps=1, sound=True)
+        sh = a.wait(on="sharing", what="screen", id="mine", timeout=6)
+        ok(sh["is"] and sh["why"] == "", sh)
+        hears(b, 700, 2300, seconds=1.0, pure=0.9)
+        # Six programs at once on the heard output: little of a core. Nobody looks at the picture, so
+        # the video encoder is quiet and the number is the sound's.
+        b.do("look", id="theirs", user="1", on=False)
+        for hz in (1100, 1300, 1700, 1900):
+            p, _ = tone_player("DELL U2417H", hz); tones.append(p)
+        time.sleep(1.6)                                # a scan or two, until all six are taken
+        pid = helper_pid(a.p.pid)
+        ok(pid, "the helper under cmd.exe was not found")
+        from helper import named_threads_cpu
+        c0, t0, th0 = process_cpu(pid), time.monotonic(), named_threads_cpu(pid)
+        time.sleep(5.0)
+        used, secs, th1 = process_cpu(pid) - c0, time.monotonic() - t0, named_threads_cpu(pid)
+        sound_used = sum(th1.get(n, 0.0) - th0.get(n, 0.0) for n in ("av-dsound", "av-desktop"))
+        print(f"note: six programs take {sound_used / secs * 100:.2f}% of a core for sound ({used / secs * 100:.2f}% whole helper)", flush=True)
+        ok(sound_used / secs < 0.04, "too much of a core with six programs", sound_used / secs)
+        # Sound off: silence at once, while all six still play.
+        b.do("look", id="theirs", user="1", on=True, w=400, h=300)
+        a.mark()
+        a.do("screen", id="mine", on=True, source=f"w:{second.hwnd}", w=400, h=300, fps=1, sound=False)
+        sh = a.wait(on="sharing", what="screen", id="mine", timeout=6)
+        ok(sh["is"] and sh["why"] == "", sh)
+        deadline = time.monotonic() + 3.0
+        while True:
+            got = sounding(b, 0.5)
+            if tone(got, 1)[1] < 0.0005 and max(map(abs, got), default=0.0) < 0.003: break
+            ok(time.monotonic() < deadline, "sound off was not silence", tone(got, 1)[1], max(map(abs, got), default=0.0))
+        a.do("screen", id="mine", on=False)
+        a.wait(on="sharing", what="screen", **{"is": False})
+    finally:
+        stop_tones(tones)
+        close_helper(a); close_helper(b)
+        first.close(); second.close()
+
 @test
 def screen_refused():
     from desk import Desk
@@ -1152,6 +1326,7 @@ def main():
         tests["window_still"] = window_still
         tests["window_bad_source"] = window_bad_source
         tests["window_auto"] = window_auto
+        tests["stream_sound"] = stream_sound
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
@@ -1167,7 +1342,7 @@ def main():
     room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
     heavy_room = threading.Semaphore(1) if WINDOWS else None
     heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share",
-             "choosing", "window_change", "window_still", "window_bad_source", "window_auto"}
+             "choosing", "window_change", "window_still", "window_bad_source", "window_auto", "stream_sound"}
     def go(name):
         if name in skip:
             print(f"skip {name} ({skip[name]})", flush=True)
@@ -1201,6 +1376,10 @@ def main():
             if "tok-" in text or "secret_key" in text:
                 good, why = False, why + "a secret in " + log
         name_said = " (left out: no speech on this computer to try with)" if "no speech on" in why else ""
+        notes = re.findall(r"^note: (.*)$", why, re.M)
+        if notes: name_said += " [" + "; ".join(notes) + "]"
+        left = re.findall(r"^left out: (.*)$", why, re.M)
+        if left: name_said += " (left out: " + "; ".join(left) + ")"
         print(("ok   " if good else "FAIL ") + f"{name} ({time.monotonic() - t:.1f}s)" + name_said + ("" if good else "\n" + why), flush=True)
         if good:
             passed.append(name)

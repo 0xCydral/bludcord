@@ -456,6 +456,12 @@ void set_output(const std::string& device, double gain)
     tick();
 }
 
+std::string output_device()
+{
+    std::lock_guard lock(m);
+    return out_device;
+}
+
 void set_mute(bool on)
 {
     {
