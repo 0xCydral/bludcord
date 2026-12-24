@@ -131,7 +131,12 @@ pub fn named_emoji_of(e: Emoji) -> str {
 /// How high a menu's line is, and all of it. What is pulled needs room for its track, and that of the microphone for how loud it is.
 pub fn item_h(k: Item) -> f32 { if k.dial is .Some(d) { if d is .Mic { 74.0 } else { 56.0 } } else { 34.0 } }
 pub fn menu_h(items: Vec<Item>) -> f32 { let h: f32 = 12.0; for k in items { h += item_h(k) }; h }
-pub fn App.menu_w(a: App) -> f32 { if a.gear is .Some(_) { 320.0 } else { 240.0 } }
+pub fn App.menu_w(a: App) -> f32 {
+    if a.gear is .Some(_) { return 320.0 }
+    // The menu of the server hangs under its name, and is as wide.
+    if a.over is .Menu { x, .. } { if x == RAIL + 8.0 && !a.office() && a.place != 0 { return a.side_w() - 16.0 } }
+    240.0
+}
 
 priv fn draw_menu(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, items: Vec<Item>) {
     let w = a.menu_w()

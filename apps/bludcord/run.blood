@@ -2,6 +2,8 @@
 namespace bludcord
 
 const FRAME: i64 = 16_000_000
+/// What the eye follows, such as a list that glides, is drawn twice as often: many screens can show it.
+const QUICK_FRAME: i64 = 8_000_000
 const FAR: ui.app.Main = ui.app.MAIN
 const TRIM_AFTER: u64 = 3_000_000_000
 /// How often what is on screen is written down for the next start, when it changed.
@@ -145,7 +147,8 @@ pub fn App.beat(a: App) -> i64 {
     // Beside the clock nothing is drawn and the liquid stands still.
     if a.hidden || !a.seen { return 10_000_000_000 }
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
-    if a.vein.moves() || a.newline.moves() || a.glide != 0.0 || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
+    if a.vein.moves() || a.glides() { return QUICK_FRAME }
+    if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return a.swell_step().to_i64() }
     // Three marks that go on by a step.
     if a.store.typists(a.open, a.now).len() > 0 && a.focused { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
@@ -253,7 +256,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             a.tell_time()
             let handle = known
             if !(m is .Tick) { a.stirred = true }
-            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.newline.moves() || a.swells_move()) && a.glide == 0.0 && a.now >= a.flash_until
+            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.newline.moves() || a.swells_move()) && !a.glides() && a.now >= a.flash_until
             provide { Meter.Host(handle, a.look_no()) } { if a.update(move m) { cmds.quit() } }
             // Nothing can be measured before there is a window; and it is measured in the letters of the look it has now.
             // Where nothing but blood moves, everything else stays where it is.

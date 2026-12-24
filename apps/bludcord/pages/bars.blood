@@ -110,9 +110,11 @@ pub fn draw_slow(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
 
 // ---- a server's banner ----
 
-/// How high the picture with the server's name on it is, in a window with room for it, in a lower one, and where only the name fits.
-const BANNER: f32 = 124.0
-const BANNER_LOW: f32 = 84.0
+/// How high the server's name with its picture is, in a window with room for it, in a lower one, and where only the name fits.
+const BANNER: f32 = 148.0
+const BANNER_LOW: f32 = 104.0
+/// Where the picture begins: under the name, since many a banner has the server's name in it already.
+const BANNER_PIC: f32 = 36.0
 pub const BANNER_BARE: f32 = 52.0
 
 /// How high what stands above the list of channels is.
@@ -127,21 +129,20 @@ pub fn App.banner_pic(a: App) -> Option<Pic> {
     let .Some(g) = a.store.guilds.get_view(a.place) else { return .None }
     if g.banner == "" { return .None }
     let w = px(a.side_w() - 16.0, a.scale)
-    .Some(.Net { url: "${a.site.cdn}/banners/${a.place}/${g.banner}.png?size=${up_to(w)}", w, h: px(BANNER, a.scale), cover: true })
+    .Some(.Net { url: "${a.site.cdn}/banners/${a.place}/${g.banner}.png?size=${up_to(w)}", w, h: px(BANNER - BANNER_PIC, a.scale), cover: true })
 }
 
-/// The picture above the list of channels, darker where the name stands, so that it can be read on any picture.
+/// The picture above the list of channels. The name stands over it on the plain card, and the picture comes out of that.
 pub fn draw_banner(a: App, s: Skin, mut v: ui.View<Msg>) {
     let .Some(p) = a.banner_pic() else { return }
     let w = a.side_w() - 16.0
     let h = a.banner_h()
     put(mut v, "banner", 0, RAIL + 8.0, a.lip(), w, h, ui.Style { radius: 14.0, bg: .Some(s.card), shadow_blur: 12.0, shadow_dy: 8.0, shadow_alpha: 0.7 }) { mut v =>
         // It is laid for its full height; in a lower window its foot is cut off.
-        put(mut v, "cut", 0, 0.0, 0.0, w, h, ui.Style { radius: 14.0, clip_children: true }) { mut v => let _ = picture(mut v, a, "p", 0, p, 0.0, 0.0, w, BANNER, 0.0) }
-        let dark = hue(0x0a0506)
-        let over = v.style(ui.Style { radii: .Some(ui.CornerRadii.new(14.0, 14.0, 0.0, 0.0)), gradient: .Some(ui.Gradient { from: fade(dark, 0.86), to: fade(dark, 0.0), vertical: true }) })
-        v.rect("dark", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: std.num.min(h, 76.0) }, style: over })
-        if h > 100.0 { put(mut v, "foot", 0, 0.0, h - 50.0, w, 50.0, ui.Style { radii: .Some(ui.CornerRadii.new(0.0, 0.0, 14.0, 14.0)), gradient: .Some(ui.Gradient { from: fade(dark, 0.0), to: fade(dark, 0.9), vertical: true }) }) { mut _ => } }
+        put(mut v, "cut", 0, 0.0, 0.0, w, h, ui.Style { radius: 14.0, clip_children: true }) { mut v =>
+            let _ = picture(mut v, a, "p", 0, p, 0.0, BANNER_PIC, w, BANNER - BANNER_PIC, 0.0)
+            put(mut v, "edge", 0, 0.0, BANNER_PIC, w, 26.0, ui.Style { gradient: .Some(ui.Gradient { from: s.card, to: fade(s.card, 0.0), vertical: true }) }) { mut _ => }
+        }
         glass(mut v, s, w, h, 14.0, 0.28, 0.08)
     }
 }

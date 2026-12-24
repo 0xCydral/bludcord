@@ -33,6 +33,8 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
   point is one and a half pixels
 - `Window.set_ui_scale` goes to 2.0 on every system and leaves the window, and the least size it may have, as large as they
   are; the original goes to 1.6 on Linux and Windows and makes the window larger with it
+- `ui` scrolls on Windows by as many lines a notch as are set there, 100 points at first; the original always takes 24. And it
+  waits there by an exact timer: Windows' own timeouts are up to 15 ms late, and what moves stutters
 - `ui` can tell whether anybody can see a window (`Window.in_sight`): put away, on another desktop or wholly behind another one,
   on Windows and macOS; on Linux it always says yes
 

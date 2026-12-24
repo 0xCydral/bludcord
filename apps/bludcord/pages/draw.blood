@@ -345,10 +345,10 @@ priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
     }
     let pictured = a.banner_pic() is .Some(_)
     let shown = cut(mut v, s.head(name), 24.0, FACE_TALL, w - 52.0)
-    let ink = if pictured { hue(0xf8f5f3) } else { s.hi }
-    tap(mut v, "sidehead", 0, RAIL + 8.0, a.lip(), w, a.banner_h(), if pictured { ui.Style { radius: 14.0 } } else { soft(s, 12.0) }, .MenuAt { what: .Guild(a.place), x: RAIL + 8.0, y: a.lip() + BANNER_BARE + 4.0 }) { mut v =>
-        tell_line(mut v, a, shown, 15.0, 0.0, w - 44.0, 50.0, Pen { size: 24.0, face: FACE_TALL, color: ink })
-        icon(mut v, "i", 0, .Down, w - 32.0, 13.0, 18.0, ink)
+    let ink = s.hi
+    tap(mut v, "sidehead", 0, RAIL + 8.0, a.lip(), w, a.banner_h(), if pictured { ui.Style { radius: 14.0 } } else { soft(s, 12.0) }, .MenuAt { what: .Guild(a.place), x: RAIL + 8.0, y: a.lip() + a.banner_h() + 6.0 }) { mut v =>
+        tell_line(mut v, a, shown, 15.0, 0.0, w - 44.0, if pictured { 42.0 } else { 50.0 }, Pen { size: 24.0, face: FACE_TALL, color: ink })
+        icon(mut v, "i", 0, .Down, w - 32.0, if pictured { 11.0 } else { 13.0 }, 18.0, ink)
     }
 }
 

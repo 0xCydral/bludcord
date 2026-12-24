@@ -60,6 +60,7 @@ pub enum Rung { Guild { id: u64, inside: bool }, Folder { id: u64, open: bool } 
 pub enum Pane { Rail, Side, Side2, Forum, Emoji, Friends, Quick, Settings, Form, Shelf, Log, Inbox }
 
 pub const PANES: u64 = 12
+priv const ALL_PANES: [Pane; 12] = [.Rail, .Side, .Side2, .Forum, .Emoji, .Friends, .Quick, .Settings, .Form, .Shelf, .Log, .Inbox]
 pub fn Pane.ix(p: Pane) -> u64 { match p { .Rail => 0, .Side => 1, .Side2 => 2, .Forum => 3, .Emoji => 4, .Friends => 5, .Quick => 6, .Settings => 7, .Form => 8, .Shelf => 9, .Log => 10, .Inbox => 11 } }
 
 @derive(Copy, Eq, Show)
@@ -504,6 +505,10 @@ pub struct App {
     pub log_w: f32 = 0.0
     /// How far the list still has to glide.
     pub glide: f32 = 0.0
+    /// The same for the other lists, down is positive; the share of all that this turn takes, and when the last one was.
+    pub eases: [f32; 12] = [0.0; 12]
+    pub ease: f32 = 0.0
+    pub eased_at: u64 = 0
     pub flash: u64 = 0
     pub flash_until: i64 = 0
     /// A message to go to once it is loaded.
@@ -876,6 +881,7 @@ pub fn App.compose_more(a: App) -> f32 { (if a.reply_to != 0 || a.editing != 0 {
 pub fn App.arrange(mut a: App) needs { Meter } {
     a.turns += 1
     a.arranged = a.tick
+    a.ease_turn()
     let bar = a.bar()
     if a.barred != bar { a.h += a.barred - bar; a.barred = bar }
     a.log_w = if a.is_narrow() { a.main_w() } else { a.main_w() - a.panel_w() }
@@ -1066,12 +1072,48 @@ pub fn App.row_at_height(a: App, y: f32) -> u64 {
 
 pub fn App.box_dragged(a: App) -> bool { a.box_held }
 
-/// This frame's part of a glide, down is negative.
+/// Whether a list is on its way.
+pub fn App.glides(a: App) -> bool { if a.glide != 0.0 { return true }; for e in a.eases { if e != 0.0 { return true } }; false }
+
+/// So many seconds after a turn of the wheel about two thirds of its way are done.
+const EASE: f32 = 0.045
+
+/// How much of the way that is left goes by in this turn: by the clock, so that it is as fast on every screen and however often
+/// something else is drawn meanwhile.
+priv fn App.ease_turn(mut a: App) {
+    if !a.glides() { a.eased_at = 0; return }
+    let gone = if a.eased_at == 0 { 0.008 } else { std.num.min((a.tick - std.num.min(a.eased_at, a.tick)).to_f32() / 1.0e9, 0.05) }
+    a.eased_at = a.tick
+    a.ease = if a.prefs.calm { 1.0 } else { 1.0 - std.f32.exp(0.0 - gone / EASE) }
+}
+
+/// What is left of a way after this turn's part, and that part.
+priv fn App.ease_part(a: App, left: f32) -> f32 { if left.abs() < 0.5 { left } else { left * a.ease } }
+
+/// This turn's part of a glide, down is negative.
 priv fn App.glide_step(mut a: App) -> f32 {
     if a.glide == 0.0 { return 0.0 }
-    let part = if a.glide.abs() < 1.0 || a.prefs.calm { a.glide } else { a.glide * 0.28 }
+    let part = a.ease_part(a.glide)
     a.glide -= part
     part
+}
+
+/// The wheel was turned over a list other than the messages: it goes there smoothly, and no farther than its end.
+pub fn App.ease_by(mut a: App, pane: Pane, by: f32) {
+    let i = pane.ix()
+    if a.prefs.calm { a.slide_by(pane, by); return }
+    if pane is .Side2 && by < 0.0 { a.chain.stick = false }
+    a.eases[i] = std.num.min(std.num.max(a.eases[i] + by, 0.0 - a.slides[i]), std.num.max(a.slide_most[i] - a.slides[i], 0.0))
+}
+
+priv fn App.ease_lists(mut a: App) {
+    for p in ALL_PANES {
+        let i = p.ix()
+        if a.eases[i] == 0.0 { continue }
+        let part = a.ease_part(a.eases[i])
+        a.eases[i] -= part
+        a.slide_by(p, part)
+    }
 }
 
 /// The message that must stay loaded: the one gone to, or the topmost in sight.
@@ -1203,6 +1245,7 @@ priv fn App.arrange_slides(mut a: App) {
     a.arrange_inbox()
     a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
     a.limit(.Emoji, emoji_height(a), a.emoji_room())
+    a.ease_lists()
 }
 
 pub fn App.limit(mut a: App, p: Pane, all: f32, room: f32) {
@@ -1393,4 +1436,35 @@ pub fn App.read_here(mut a: App) {
 pub fn App.ack(mut a: App, channel: u64, message: u64) {
     if a.store.bot || message == 0 { return }
     a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/channels/$channel/messages/$message/ack", body: "{\"token\":null}" }))
+}
+
+test "a list glides by the clock, comes to rest, and goes no farther than its end" {
+    let i = Pane.Side.ix()
+    let new = { let a = App { signed: true, place: 1, tick: 1_000_000_000 }; a.slide_most[i] = 150.0; a }
+    // The same time in few long turns or many short ones: the same way.
+    let few = new
+    few.ease_by(.Side, 100.0)
+    few.ease_turn()
+    few.ease_lists()
+    for _ in 0..5 { few.tick += 16_000_000; few.ease_turn(); few.ease_lists() }
+    let many = App { signed: true, place: 1, tick: 1_000_000_000 }
+    many.slide_most[i] = 150.0
+    many.ease_by(.Side, 100.0)
+    many.ease_turn()
+    many.ease_lists()
+    for _ in 0..20 { many.tick += 4_000_000; many.ease_turn(); many.ease_lists() }
+    assert few.slides[i] > 80.0 && (few.slides[i] - many.slides[i]).abs() < 0.5
+    // Something else that is drawn at the same moment takes nothing of it.
+    let was = many.slides[i]
+    many.ease_turn()
+    many.ease_lists()
+    assert many.slides[i] == was && many.glides()
+    // Three notches more, and it stops at the end.
+    for _ in 0..3 { many.ease_by(.Side, 100.0) }
+    for _ in 0..60 { many.tick += 8_000_000; many.ease_turn(); many.ease_lists() }
+    assert many.slides[i] == 150.0 && !many.glides()
+    // With Calm it is there at once.
+    many.prefs.calm = true
+    many.ease_by(.Side, -60.0)
+    assert many.slides[i] == 90.0 && !many.glides()
 }

@@ -10,7 +10,8 @@ What people who use bludcord will notice, newest first.
   to them, and who is in a voice channel stands under it.
 - It has depth. The page lies on a dark ground, the people beside it on the page, and light comes from above: buttons and cards
   stand out, what you write or search in is sunken, and corners are soft.
-- Blood is only where it says something. The open channel lies in a pool: it lets go, runs down to the next one and gathers there.
+- Blood is only where it says something. The open channel lies in a pool: it pours
+  to the next one behind a heavy drop, up or down.
   The line over what is new hangs in three drops, counts are beads, and the button that hangs up is one large drop. In a call it
   rises behind whoever speaks, as high as they are loud. **Calm** shows all of it at rest.
 - What you watch in a call lights the wall behind it.
@@ -26,13 +27,16 @@ What people who use bludcord will notice, newest first.
 
 **Reading**
 
+- All lists glide when the wheel is turned, by the clock and up to 120 times a second. On Windows a notch goes as far as in
+  browsers and as many lines as are set in Windows; before, it was a quarter of that.
 - A bar over the messages says how many are new and since when. A click goes to the first of them; at its end you mark them as read.
   Farther up, a bar at the foot says what came meanwhile and leads back.
 - The inbox at the top right (Ctrl+I) has who mentioned you and what is unread in all servers, with a look at the last words of a
   channel. Mark one channel, one server or everything as read.
 - Back and forward work everywhere, with the buttons at the thumb or Alt+Left and Alt+Right.
 - Slow mode counts down under the box for writing.
-- A server's banner stands above its channels again, with the name on it; in a low window it is lower.
+- A server's banner stands above its channels again, under the server's name; in a low window it is lower. The server's menu opens
+  below it.
 
 **Sending**
 

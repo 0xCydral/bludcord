@@ -1,26 +1,28 @@
-/// Where one is: a pool of blood under the open line, hanging over its edge a little at two places. Going to a line further down
-/// it lets go, runs there and gathers. Blood does not run uphill: for one further up the old pool drains away, and a new one
-/// gathers. It rests as one small picture and costs nothing then.
+/// Where one is: a pool of blood under the open line, hanging over its edge a little at two places. Going to another line it
+/// pours there: a heavy drop pulls a thread behind it, and one pool empties while the other fills. There is always about as much
+/// of it, so that nothing blinks. It rests as one small picture and costs nothing then.
 namespace bludcord
 
 /// The room around the pool in its picture, for the light it throws, and how far a drop hangs below it.
 const VEIN_PAD: f32 = 16.0
 const VEIN_FOOT: f32 = 24.0
-/// How long it takes, in seconds: at least, at most, and to gather where nothing runs.
-const VEIN_LEAST: f32 = 0.24
-const VEIN_MOST: f32 = 0.36
-const VEIN_TIME: f32 = 0.26
+/// How long it takes, in seconds, at least and at most; and how far it goes. Farther off it is just there.
+const VEIN_LEAST: f32 = 0.38
+const VEIN_MOST: f32 = 0.52
+const VEIN_FAR: f32 = 1_200.0
+/// Where it leaves a pool and comes into the next, from the left of the list.
+const VEIN_X: f32 = 27.0
 
 @derive(Copy, Eq, Show)
-pub enum Veins { Rest, Run, Gather }
+pub enum Veins { Rest, Run }
 
-/// A pool at a line: how much of its width it has, how thick it stands, and how much hangs from it.
+/// A pool at a line: how much of its width it has, how much thicker it stands than at rest, and how much hangs from it.
 @derive(Copy, Eq, Show)
-struct Lies { y: f32 = 0.0, h: f32 = 34.0, wide: f32 = 1.0, full: f32 = 1.0, hangs: f32 = 1.0 }
+struct Lies { y: f32 = 0.0, h: f32 = 34.0, wide: f32 = 1.0, swell: f32 = 0.0, hangs: f32 = 1.0 }
 
-/// All there is of it at a moment: what is left where it was, what runs, and what has gathered.
+/// All there is of it at a moment: the pool it leaves, the one it fills, and what runs between them, from `tail` to the drop.
 @derive(Copy, Eq, Show)
-struct Reach2 { old: Lies = Lies { full: 0.0 }, new: Lies = Lies { full: 0.0 }, tail: f32 = 0.0, head: f32 = 0.0, runs: f32 = 0.0 }
+struct Reach2 { old: Lies = Lies { wide: 0.0 }, new: Lies = Lies { wide: 0.0 }, tail: f32 = 0.0, head: f32 = 0.0, neck: f32 = 0.0, bead: f32 = 0.0 }
 
 pub struct Vein {
     place: u64 = 0
@@ -30,6 +32,8 @@ pub struct Vein {
     how: Veins = .Rest
     /// The line it came from.
     from: ui.Rect = ui.Rect.zero()
+    /// How wide the pool there was when it left.
+    had: f32 = 1.0
     since: u64 = 0
     span: f32 = 0.0
     pub now: Sheen = Sheen {}
@@ -54,44 +58,51 @@ pub fn App.chosen_line(a: App) -> Option<ui.Rect> {
     .None
 }
 
+/// How far between two moments it is, evenly.
+@inline
+priv fn leg_of(a: f32, b: f32, t: f32) -> f32 { ui.clamp01((t - a) / (b - a)) }
+
 /// How it lies after so many seconds.
 priv fn Vein.reach(v: Vein, secs: f32) -> Reach2 {
     let .Some(r) = v.line else { return Reach2 {} }
     let t = ui.clamp01(secs / std.num.max(v.span, 0.01))
     let rest = Lies { y: r.y, h: r.h }
-    match v.how {
-        .Rest => Reach2 { new: rest }
-        .Gather => {
-            // The old one drains off to its left, the new one comes from there.
-            let e = 1.0 - std.f32.pow(1.0 - t, 2.4)
-            let gone = ramp_up(0.0, 0.7, t)
-            Reach2 { old: Lies { y: v.from.y, h: v.from.h, wide: 1.0 - gone, full: 1.0 - ramp_up(0.35, 0.85, t), hangs: 1.0 - gone }, new: Lies { wide: e, full: ramp_up(0.0, 0.3, t), hangs: ramp_up(0.7, 1.0, t), ..rest } }
-        }
-        .Run => {
-            let gone = ramp_up(0.0, 0.42, t)
-            // It holds on for a moment, falls with its weight, and lands softly.
-            let head = v.from.y + v.from.h * 0.6 + (r.y + r.h * 0.5 - v.from.y - v.from.h * 0.6) * ramp_up(0.06, 0.70, t)
-            let tail = v.from.y + v.from.h * 0.5 + (r.y + r.h * 0.5 - v.from.y - v.from.h * 0.5) * ramp_up(0.30, 0.86, t)
-            let come = ramp_up(0.56, 1.0, t)
-            Reach2 { old: Lies { y: v.from.y, h: v.from.h, wide: 1.0 - gone, full: 1.0 - ramp_up(0.28, 0.52, t), hangs: 1.0 - gone }, new: Lies { wide: come, full: ramp_up(0.52, 0.72, t), hangs: ramp_up(0.8, 1.0, t), ..rest }, tail, head, runs: ramp_up(0.02, 0.2, t) * (1.0 - ramp_up(0.8, 1.0, t)) }
-        }
+    if v.how is .Rest || t >= 1.0 { return Reach2 { new: rest } }
+    let y0 = v.from.y + v.from.h * 0.5
+    let y1 = r.y + r.h * 0.5
+    // The drop holds on for a moment, then goes with its weight.
+    let fall = leg_of(0.05, 0.48, t)
+    let head = y0 + (y1 - y0) * fall * fall * (1.6 - 0.6 * fall)
+    // The end of the thread stays for as long as something comes after.
+    let off = leg_of(0.62, 0.92, t)
+    let tail = y0 + (y1 - y0) * off * off
+    let left = 1.0 - std.f32.pow(leg_of(0.0, 0.68, t), 1.25)
+    let come = leg_of(0.47, 1.0, t)
+    let into = 1.0 - std.f32.pow(1.0 - come, 2.3)
+    Reach2 {
+        old: Lies { y: v.from.y, h: v.from.h, wide: v.had * left, hangs: 1.0 - ramp_up(0.0, 0.35, t) }
+        new: Lies { wide: into, swell: 1.7 * std.f32.sin(come * PI), hangs: ramp_up(0.72, 1.0, t), ..rest }
+        tail, head, neck: 3.3 * (1.0 - 0.45 * leg_of(0.5, 0.92, t)), bead: 8.8 * std.f32.sqrt(leg_of(0.0, 0.2, t)) * (1.0 - leg_of(0.6, 0.95, t))
     }
 }
 
-/// How far a place is from a pool, `x` and `y` in the list.
+/// How far a place is from a pool, `x` and `y` in the list. A small one draws together where it runs out or comes in.
 @inline
 priv fn far_pool(p: Lies, w: f32, x: f32, y: f32) -> f32 {
-    if p.full <= 0.01 { return 1.0e3 }
+    if p.wide <= 0.004 { return 1.0e3 }
     let e = 0.55 * std.f32.sin(x / 19.0) + 0.45 * std.f32.sin(x / 8.3 + 1.2)
-    let low = p.y + p.h
-    let sink = (1.0 - p.full) * p.h * 0.5
-    let right = 9.2 + 34.0 + (w - 1.2 - 35.2) * p.wide
-    let d = far_box(x, y, 9.2, p.y + 1.2 + e * 0.5 + sink, right, low - 2.0 + e * 0.7 - sink, std.num.min(9.5, std.num.max(p.h * 0.5 - sink - 1.0, 1.0)))
+    let whole = ramp_up(0.0, 0.2, p.wide)
+    let mid = p.y + p.h * 0.5 - 0.4
+    let half = 4.0 + (p.h * 0.5 - 5.6) * whole
+    let top = mid - half - p.swell + e * 0.5 * whole
+    let low = mid + half + p.swell + e * 0.7 * whole
+    let d = far_box(x, y, VEIN_X - 4.0 - (VEIN_X - 13.2) * whole, top, VEIN_X + 4.0 + (w + 2.8 - VEIN_X) * p.wide, low, std.num.min(9.5, std.num.max(half - 0.6, 1.0)))
     if p.hangs <= 0.01 { return d }
     // It hangs over a little at two places.
-    if (x - 38.0).abs() < 14.0 { d = flow_into(d, hanging_from(x - 38.0, y - low, 8.0 * p.hangs, 3.2), 6.0) }
+    let foot = p.y + p.h
+    if (x - 38.0).abs() < 14.0 { d = flow_into(d, hanging_from(x - 38.0, y - foot, 8.0 * p.hangs, 3.2), 6.0) }
     let far = 8.0 + w - 62.0
-    if p.wide > 0.95 && (x - far).abs() < 13.0 { d = flow_into(d, hanging_from(x - far, y - low, 4.4 * p.hangs, 2.6), 6.0) }
+    if p.wide > 0.95 && (x - far).abs() < 13.0 { d = flow_into(d, hanging_from(x - far, y - foot, 4.4 * p.hangs, 2.6), 6.0) }
     d
 }
 
@@ -102,25 +113,27 @@ priv fn hanging_from(x: f32, y: f32, long: f32, r: f32) -> f32 {
     std.f32.sqrt(x * x + ey * ey) - r * (0.7 + 0.5 * t)
 }
 
-/// Paints it as it is at this moment, in as small a picture as holds it.
+/// Paints it as it is at this moment. While it runs the picture holds both lines, and stays as large as it is.
 priv fn paint_vein(g: Gem, r: Reach2, w: f32, mut out: Sheen) {
-    let top: f32 = 1.0e6
-    let foot: f32 = -1.0e6
-    for p in [r.old, r.new] { if p.full > 0.01 { top = std.num.min(top, p.y); foot = std.num.max(foot, p.y + p.h) } }
-    if r.runs > 0.01 { top = std.num.min(top, r.tail - 8.0); foot = std.num.max(foot, r.head + 10.0) }
-    if top > foot { out.w = 0; return }
+    let runs = r.bead > 0.0 || r.neck > 0.0
+    let top = if runs { std.num.min(r.old.y, r.new.y) } else { r.new.y }
+    let foot = if runs { std.num.max(r.old.y + r.old.h, r.new.y + r.new.h) } else { r.new.y + r.new.h }
     let up = std.f32.floor((top - VEIN_PAD) * g.k) / g.k
-    let rests = r.runs == 0.0 && r.old.full <= 0.01 && r.new.wide >= 1.0
     let old = r.old
     let new = r.new
-    let blow = Blow { depth: 7.0, soft: 1.7, base: 0.50, dark: 0.0, tall: 34.0, glow: if rests { 0.42 } else { 0.0 }, glow_dy: 4.0, glow_soft: 6.0 }
+    let a = std.num.min(r.tail, r.head)
+    let b = std.num.max(r.tail, r.head)
+    let blow = Blow { depth: 7.0, soft: 1.7, base: 0.50, dark: 0.0, tall: 34.0, glow: 0.42, glow_dy: 4.0, glow_soft: 6.0 }
     g.paint_wet(0.0, up, w + 16.0, foot + VEIN_FOOT - up, blow, mut out) { x, y =>
-        let d = std.num.min(far_pool(old, w, x, y), far_pool(new, w, x, y))
-        if r.runs > 0.01 && x < 60.0 {
-            let ty = std.num.clamp(y, r.tail, std.num.max(r.head, r.tail))
-            let t = (ty - r.tail) / std.num.max(r.head - r.tail, 1.0)
-            let dx = x - 27.0 - 1.4 * std.f32.sin(y / 21.0)
-            d = flow_into(d, std.f32.sqrt(dx * dx + (y - ty) * (y - ty)) - (3.0 + 5.0 * t * t) * r.runs, 12.0)
+        let d = far_pool(new, w, x, y)
+        if !runs { return d }
+        d = flow_into(d, far_pool(old, w, x, y), 8.0)
+        if x < 60.0 {
+            // The thread, thicker towards the drop at its end.
+            let ty = std.num.clamp(y, a, b)
+            let dx = x - VEIN_X - 1.1 * std.f32.sin(y / 23.0)
+            let near = std.num.max(1.0 - (r.head - ty).abs() / 34.0, 0.0)
+            d = flow_into(d, std.f32.sqrt(dx * dx + (y - ty) * (y - ty)) - r.neck - std.num.max(r.bead - r.neck, 0.0) * near * near, 11.0)
         }
         d
     }
@@ -138,23 +151,30 @@ pub fn App.vein_turn(mut a: App) -> bool {
     if other {
         let had = a.vein.line is .Some(_) && a.vein.place == a.place && a.vein.now.w > 0
         let was = a.vein.line ?? ui.Rect.zero()
+        // Whoever clicks again before it has arrived sees it go on from where most of it is.
+        let mid = a.vein.reach(secs)
+        let back = a.vein.moves() && mid.new.wide < mid.old.wide
         a.vein.place = a.place
         a.vein.open = a.open
         a.vein.line = line
         a.vein.how = .Rest
         let .Some(r) = line else { a.vein.now.w = 0; return true }
         a.vein.since = a.tick
-        if had && !a.prefs.calm && a.focused && (r.y - was.y).abs() > 4.0 {
-            a.vein.from = was
-            a.vein.how = if r.y > was.y { .Run } else { .Gather }
-            a.vein.span = if r.y > was.y { std.num.min(VEIN_LEAST + (r.y - was.y) * 0.0002, VEIN_MOST) } else { VEIN_TIME }
+        let from = if back { a.vein.from } else { was }
+        let far = (r.y - from.y).abs()
+        if had && !a.prefs.calm && a.focused && far > 4.0 && far < VEIN_FAR {
+            a.vein.from = from
+            a.vein.had = if back { mid.old.wide } else { mid.new.wide }
+            a.vein.how = .Run
+            a.vein.span = std.num.min(VEIN_LEAST + far * 0.0002, VEIN_MOST)
         }
         a.paint_veins(0.0)
         return true
     }
     if a.vein.moves() {
-        // The line moved in its list meanwhile: it is just there.
-        if line != a.vein.line { a.vein.line = line; a.vein.how = .Rest }
+        // The line may move in its list meanwhile, as when somebody comes into a call: it pours to where that is now.
+        if line != a.vein.line { a.vein.line = line }
+        if line is .None { a.vein.how = .Rest; a.vein.now.w = 0; return true }
         if secs >= a.vein.span { a.vein.how = .Rest }
         a.paint_veins(secs)
         return true
@@ -192,33 +212,54 @@ pub fn draw_vein(a: App, mut v: ui.View<Msg>, room: f32) {
     put(mut v, "vein", 0, p.x, y + off, w, h - off, ui.Style { blocks_input: false }) { mut v => v.image_part("p", ui.Size { w, h: h - off }, p.image, ui.Rect.new(0.0, off / h, 1.0, 1.0 - off / h)) }
 }
 
-test "it runs down, never up, and a second click does not wait" {
-    let v = Vein { line: .Some(ui.Rect.new(8.0, 900.0, 264.0, 34.0)), how: .Run, from: ui.Rect.new(8.0, 30.0, 264.0, 34.0), span: VEIN_MOST }
-    let last: f32 = 0.0
-    for i in 0u64..37 {
-        let r = v.reach(i.to_f32() * 0.01)
-        assert r.head >= last && r.tail <= r.head + 0.01
-        last = r.head
-    }
-    let end = v.reach(1.0)
-    assert end.new.wide == 1.0 && end.new.full == 1.0 && end.new.y == 900.0 && end.old.full < 0.01 && end.runs < 0.01
+test "it pours both ways, a second click does not wait, and calm shows only the end" {
     let a = App { signed: true, place: 1, open: 11, w: 1240.0, h: 800.0, tick: 1_000_000_000, list: [Line.Item { id: 11, deep: false }, .Item { id: 12, deep: false }, .Item { id: 13, deep: false }] }
     let _ = a.vein_turn()
     assert a.vein.how is .Rest && a.vein.now.w > 0 && !a.vein_turn()
     let small = a.vein.now.h
     a.open = 13
     assert a.vein_turn() && a.vein.how is .Run
+    let large = a.vein.now.h
     a.tick += 100_000_000
-    assert a.vein_turn() && a.vein.now.h > small
-    // Up again before it has arrived: it drains where it is.
-    a.open = 11
-    assert a.vein_turn() && a.vein.how is .Gather
-    a.tick += 500_000_000
+    assert a.vein_turn() && a.vein.now.h == large && large > small
+    // Up again before much has arrived: it goes on from where most of it is.
+    a.open = 12
+    assert a.vein_turn() && a.vein.how is .Run && a.vein.from.y == SIDE_TOP && a.vein.had < 1.0
+    a.tick += 900_000_000
     assert a.vein_turn() && !a.vein.moves() && !a.vein_turn() && a.vein.now.h == small
-    // Calm shows only where it ends.
+    a.open = 11
+    assert a.vein_turn() && a.vein.how is .Run
+    a.tick += 900_000_000
+    assert a.vein_turn() && !a.vein_turn()
     a.prefs.calm = true
     a.open = 13
     assert a.vein_turn() && !a.vein.moves() && !a.vein_turn()
+}
+
+/// How much of a picture is covered.
+priv fn covered(p: Sheen) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..p.w * p.h { sum += p.rgba[i * 4 + 3].to_f32() / 255.0 }
+    sum
+}
+
+test "there is always enough of it, it never jumps, and it begins and ends as it lies" {
+    let g = gem_of(0, 1.0)
+    // The next line, some lines on, far down, and up again.
+    for (y0, y1) in [(8.0f32, 42.0f32), (8.0, 178.0), (8.0, 700.0), (178.0, 8.0)] {
+        let v = Vein { line: .Some(ui.Rect.new(8.0, y1, 264.0, 34.0)), how: .Run, from: ui.Rect.new(8.0, y0, 264.0, 34.0), span: 0.4 }
+        let p = Sheen {}
+        paint_vein(g, Reach2 { new: Lies { y: y0 } }, 264.0, mut p)
+        let rest = covered(p)
+        let last = rest
+        for i in 0u64..26 {
+            paint_vein(g, v.reach(i.to_f32() * 0.016), 264.0, mut p)
+            let now = covered(p)
+            assert now > rest * 0.42 && (now - last).abs() < rest * 0.2
+            last = now
+        }
+        assert (last - rest).abs() < rest * 0.03
+    }
 }
 
 test "what is written on the pool can be read in every look" {
