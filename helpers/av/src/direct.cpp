@@ -21,6 +21,8 @@ enum Type : uint8_t { kHello = 1, kJoin = 2, kAccept = 3 };  // and kSealedType
 constexpr int64_t kSecond = 1000000;
 constexpr int64_t kHelloEvery = 2 * kSecond;
 constexpr int64_t kPeerGone = 10 * kSecond;
+// Who has not answered so many hellos is greeted only every so many turns: each goes to all the ports.
+constexpr int kEager = 5;
 constexpr int64_t kOldKeyMs = 10000;
 
 // The viewer's side.
@@ -128,6 +130,23 @@ void fill(Bytes& b, int bps, int fps, bool key)
     b.push_back(0x80);
 }
 
+SocketId open_port(const std::string& address)
+{
+#ifdef _WIN32
+    // Windows gives them in turn, so one of ours comes within 1024. Where somebody has set another range
+    // it takes a few rounds; the caller comes back.
+    for (int i = 0; i < 2048; ++i) {
+        SocketId s = open_udp_bound(address, 0, 1 << 20);
+        if (s == kNoSocket || is_our_port(port_of(s))) return s;
+        close_socket(s);
+    }
+#else
+    for (int i = 0; i < kPorts; ++i)
+        if (SocketId s = open_udp_bound(address, port_at(i), 1 << 20); s != kNoSocket) return s;
+#endif
+    return kNoSocket;
+}
+
 // One UDP socket for the whole helper, bound to our own Overlan address, and the thread that sends
 // and listens. Only alive while some stream call is.
 class Engine {
@@ -177,7 +196,7 @@ class Engine {
         int64_t now = now_ms();
         if (now < bind_at_) return;
         close();
-        sock_ = open_udp_bound(snap.self_address, kPort, 1 << 20);
+        sock_ = open_port(snap.self_address);
         if (sock_ != kNoSocket) bound_ = snap.self_address;
         bind_at_ = now + 2000;
         say("direct: our Overlan address %s", sock_ != kNoSocket ? "is listened on" : "cannot be listened on");
@@ -215,8 +234,8 @@ class Engine {
                 int port = 0;
                 long n = recv_from(sock_, b, sizeof b, ip, port);
                 if (n < 0) break;
-                if (n < 32 || port != kPort || b[0] != 'K' || b[1] != 'D' || b[3] != kVersion) continue;
-                for (auto& d : all) d->packet(b, size_t(n), ip, snap, now_us(), send);
+                if (n < 32 || !is_our_port(port) || b[0] != 'K' || b[1] != 'D' || b[3] != kVersion) continue;
+                for (auto& d : all) d->packet(b, size_t(n), ip, port, snap, now_us(), send);
             }
             int64_t wait = 50000;
             for (auto& d : all) {
@@ -282,6 +301,7 @@ void Direct::set(View v)
         if (!keys_.empty()) keys_.front().until = now_ms() + kOldKeyMs;
         keys_.insert(keys_.begin(), {v.keys.front(), 0});
         next_hello_ = 0;
+        greeted_.clear();
     }
     if (v.feed != view_.feed) next_hello_ = 0;
     view_ = std::move(v);
@@ -374,7 +394,7 @@ Bytes Direct::handshake(uint8_t type, uint32_t from, uint32_t to, uint32_t tag, 
     return greet(type, b, sizeof b);
 }
 
-void Direct::packet(const uint8_t* p, size_t n, const std::string& ip, const overlan::Snapshot& snap, int64_t now, const Send& send)
+void Direct::packet(const uint8_t* p, size_t n, const std::string& ip, int port, const overlan::Snapshot& snap, int64_t now, const Send& send)
 {
     std::lock_guard lock(m_);
     if (closing_) return;
@@ -391,12 +411,12 @@ void Direct::packet(const uint8_t* p, size_t n, const std::string& ip, const ove
     }
     const overlan::Member* from = snap.at(ip);
     if (!from || from->node_id == snap.self_id || !from->online) return;
-    if (p[2] == kHello) on_hello(p, n, *from, snap, send);
-    else if (p[2] == kJoin) on_join(p, n, *from, snap, send);
+    if (p[2] == kHello) on_hello(p, n, *from, port, snap, send);
+    else if (p[2] == kJoin) on_join(p, n, *from, port, snap, send);
     else if (p[2] == kAccept) on_accept(p, n, *from, snap);
 }
 
-void Direct::on_hello(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap, const Send& send)
+void Direct::on_hello(const uint8_t* p, size_t n, const overlan::Member& from, int port, const overlan::Snapshot& snap, const Send& send)
 {
     uint8_t b[kHelloBody];
     if (!ungreet(p, n, b, sizeof b) || be32(b + 2) != from.node_id || be32(b + 6) != snap.self_id || b[10] > kUserRoom) return;
@@ -413,6 +433,9 @@ void Direct::on_hello(const uint8_t* p, size_t n, const overlan::Member& from, c
     }
     peer.name = from.name;
     peer.address = from.address;
+    // Another one than before when their Krew was started again: they do not know ours yet.
+    fresh |= peer.port != port;
+    peer.port = port;
     peer.codecs = b[0];
     bool sharing = b[1] & 1;
     if (sharing && !peer.sharing)
@@ -422,11 +445,11 @@ void Direct::on_hello(const uint8_t* p, size_t n, const overlan::Member& from, c
     if (!fresh) return;
     // Heard for the first time: answer at once, so that they need not wait for our next hello.
     Bytes answer = hello(snap.self_id, from.node_id);
-    if (!answer.empty()) send(from.address, kPort, answer.data(), answer.size());
+    if (!answer.empty()) send(from.address, port, answer.data(), answer.size());
 }
 
 // Somebody wants to watch directly. They are in the call, or they could not have sealed this.
-void Direct::on_join(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap, const Send& send)
+void Direct::on_join(const uint8_t* p, size_t n, const overlan::Member& from, int port, const overlan::Snapshot& snap, const Send& send)
 {
     uint8_t b[kHandshakeBody];
     if (!own_ || !view_.feed || !ungreet(p, n, b, sizeof b) || be32(b) != from.node_id || be32(b + 4) != snap.self_id) return;
@@ -450,6 +473,7 @@ void Direct::on_join(const uint8_t* p, size_t n, const overlan::Member& from, co
         v = std::make_unique<Viewer>(from.path == "relay" && !g_relay_freely ? kRelayedMost : kSizes[0].most);
         v->member = from.node_id;
         v->address = from.address;
+        v->port = port;
         v->user = peer->second.user;
         v->codecs = peer->second.codecs;
         v->theirs = theirs;
@@ -461,7 +485,7 @@ void Direct::on_join(const uint8_t* p, size_t n, const overlan::Member& from, co
     }
     // Also when the first answer was lost and they ask once more.
     Bytes answer = handshake(kAccept, snap.self_id, from.node_id, tag, v->ours);
-    if (!answer.empty()) send(from.address, kPort, answer.data(), answer.size());
+    if (!answer.empty()) send(from.address, port, answer.data(), answer.size());
 }
 
 void Direct::on_accept(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap)
@@ -491,7 +515,7 @@ size_t Direct::say_to(Viewer& v, const Bytes& plain, const Send& send)
     uint16_t number;
     Bytes b = v.session->seal(plain, number);
     int64_t now = now_us();
-    send(v.address, kPort, b.data(), b.size());
+    send(v.address, v.port, b.data(), b.size());
     v.out.sent(number, b.size(), now);
     return b.size();
 }
@@ -752,7 +776,7 @@ void Direct::say_to(Watching& w, const Bytes& plain, const Send& send)
 {
     uint16_t number;
     Bytes b = w.session->seal(plain, number);
-    send(w.address, kPort, b.data(), b.size());
+    send(w.address, w.port, b.data(), b.size());
 }
 
 void Direct::go(const std::string& user, Watching& w, Way way)
@@ -825,6 +849,7 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
         if (!here || !view_.up || now_ < w.rest_until) return 50000;
         w.member = peer->member;
         w.address = peer->address;
+        w.port = peer->port;
         randombytes_buf(w.secret.data(), w.secret.size());
         crypto_scalarmult_base(w.ours.data(), w.secret.data());
         w.tag = randombytes_random();
@@ -851,7 +876,7 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
         if (now_ - w.joined_at > 400000) {
             w.joined_at = now_;
             Bytes b = handshake(kJoin, snap.self_id, w.member, w.tag, w.ours);
-            if (!b.empty()) send(w.address, kPort, b.data(), b.size());
+            if (!b.empty()) send(w.address, w.port, b.data(), b.size());
         }
         return 20000;
     }
@@ -1030,8 +1055,14 @@ int64_t Direct::tick(int64_t now, const overlan::Snapshot& snap, const Send& sen
         next_hello_ = now + kHelloEvery;
         for (auto& m : snap.members) {
             if (!m.online || m.address == snap.self_address || m.node_id == snap.self_id) continue;
+            auto peer = peers_.find(m.node_id);
+            bool known = peer != peers_.end();
+            if (int& turns = greeted_[m.node_id]; known) turns = 0;
+            else if (turns++ >= kEager && turns % kEager) continue;
             Bytes b = hello(snap.self_id, m.node_id);
-            if (!b.empty()) send(m.address, kPort, b.data(), b.size());
+            if (b.empty()) continue;
+            if (known) send(m.address, peer->second.port, b.data(), b.size());
+            else for (int i = 0; i < kPorts; ++i) send(m.address, port_at(i), b.data(), b.size());
         }
     }
     int64_t wait = own_ ? serve(snap, send) : 50000;

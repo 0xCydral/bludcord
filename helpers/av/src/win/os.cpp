@@ -251,6 +251,13 @@ SocketId open_udp_bound(const std::string& ip, int port, int sndbuf)
     return SocketId(s);
 }
 
+int port_of(SocketId s)
+{
+    sockaddr_in a{};
+    int len = sizeof a;
+    return getsockname(SOCKET(s), reinterpret_cast<sockaddr*>(&a), &len) == 0 ? ntohs(a.sin_port) : 0;
+}
+
 bool send_to(SocketId s, const std::string& ip, int port, const void* data, size_t size)
 {
     sockaddr_in a{};

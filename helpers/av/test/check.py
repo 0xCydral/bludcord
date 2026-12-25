@@ -1771,6 +1771,7 @@ def direct_hello():
     """Two helpers in one stream call find each other over Overlan; who is who is asked once."""
     import socket
     from directkit import StreamRoom, loopback
+    from overline import PORTS
     folder = os.path.join(FOLDER, "dhello")
     os.makedirs(folder, exist_ok=True)
     r = StreamRoom(BINARY, folder, count=2, group=1)
@@ -1793,24 +1794,25 @@ def direct_hello():
         # A member of the network who is not in the call hears only that this PC runs Krew.
         spy_addr = loopback(9, group=1)[-1]
         spy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        spy.bind((spy_addr, 47800))
+        spy.bind((spy_addr, PORTS[3]))
         spy.settimeout(0.3)
         a.set_members(a.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
-        got = []
-        end = time.monotonic() + 2.6
-        while time.monotonic() < end and not got:
-            try: got.append(spy.recvfrom(4096)[0])
-            except socket.timeout: pass
-        ok(got, "the member not in the call got no hello")
-        hello = got[0]
+        def heard(party):
+            end = time.monotonic() + 2.6
+            while time.monotonic() < end:
+                try: p, who = spy.recvfrom(4096)
+                except socket.timeout: continue
+                if who[0] == party.address: return p, who
+            raise Fail("the member not in the call got no hello")
+        hello, port_a = heard(a)
         ok(hello[:4] == b"KD\x01\x01" and len(hello) == 75, hello[:8], len(hello))
         ok(b"Friend1" not in hello[4:] and b"900" not in hello[4:], "readable hello")
 
         # Nor can that member send it on as their own: to neither of the two is "Spy" ever anybody.
         b.set_members(b.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
-        time.sleep(0.4)
+        port_b = heard(b)[1]
         for _ in range(3):
-            for who in (a, b): spy.sendto(hello, (who.address, 47800))
+            for who in (port_a, port_b): spy.sendto(hello, who)
             time.sleep(0.1)
         time.sleep(0.4)
         for who in (a, b):

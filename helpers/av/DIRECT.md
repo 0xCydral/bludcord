@@ -20,8 +20,15 @@ unexpected, reads as "not there". Only addresses of private networks are believe
 
 ## Finding each other
 
-One UDP socket, port 47800, bound to the own Overlan address and to no other, only during a call. A
-hello goes to every member online every 2 seconds. It holds what can be decoded, whether a screen is shared,
+One UDP socket, bound to the own Overlan address and to no other, only during a call. Its port is one of 16
+(49800, 50824 and so on in steps of 1024). A fixed port will not do on Windows: its firewall asks the user about
+every program that takes a port of its own choice, even with a rule that allows the whole network, and until they
+answer it blocks. It does not ask about a port that Windows itself gives. So the helper takes ports from Windows
+until it gets one of the 16, at most 1024 as a rule, which takes some milliseconds. Nothing of the firewall is
+passed by: with no rule for the network only answers come in, and both sides greet.
+
+A hello goes to every member online every 2 seconds: to all 16 ports until they have answered, then to theirs
+alone; after five turns without an answer only every fifth. It holds what can be decoded, whether a screen is shared,
 the Overlan numbers of sender and receiver, and the Discord user id, all of it sealed (XChaCha20-Poly1305).
 In the voice call people only find each other, so that who shares knows whom it reaches; the stream call has
 hellos of its own, and lines are made there alone. The key comes from the DAVE epoch authenticator of that call, which only the members of the call's MLS

@@ -25,7 +25,13 @@ class Share;
 
 namespace direct {
 
-constexpr int kPort = 47800;  // the UDP port on our Overlan address
+// The UDP port on our Overlan address is one of these. Not a fixed one: for a program that takes a port
+// of its own choice Windows' firewall asks "Do you want to allow ... networks to access this app?", in
+// the middle of the call, whatever rule there is for the network. For a port that Windows gives it never
+// asks. So ports are taken from Windows until it gives one of these, and who looks for us tries them all.
+constexpr int kPorts = 16;
+constexpr int port_at(int i) { return 49800 + 1024 * i; }
+constexpr bool is_our_port(int port) { return port >= port_at(0) && port <= port_at(kPorts - 1) && (port - port_at(0)) % 1024 == 0; }
 
 // What the call tells its direct side, a few times a second.
 struct View {
@@ -72,7 +78,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
     void sound(const uint8_t* opus, size_t size, int64_t at_us);
 
     // On the engine's thread. tick() says how long it can wait in microseconds, or -1 once it is over.
-    void packet(const uint8_t* p, size_t n, const std::string& ip, const overlan::Snapshot& snap, int64_t now_us, const Send& send);
+    void packet(const uint8_t* p, size_t n, const std::string& ip, int port, const overlan::Snapshot& snap, int64_t now_us, const Send& send);
     int64_t tick(int64_t now_us, const overlan::Snapshot& snap, const Send& send);
 
   private:
@@ -83,6 +89,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
     struct Peer {
         uint32_t member = 0;
         std::string name, address, user;
+        int port = 0;
         uint8_t codecs = 0;
         bool sharing = false, ok = false, refused = false;
         int64_t heard_at = 0;
@@ -91,6 +98,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         explicit Viewer(int ceiling) : out(ceiling) {}
         uint32_t member = 0;
         std::string address, user;
+        int port = 0;
         std::array<uint8_t, 32> theirs{}, ours{};  // the public halves of the handshake
         std::unique_ptr<Session> session;
         Outlet out;
@@ -105,6 +113,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         Way way = Way::Discord;
         uint32_t member = 0, tag = 0;
         std::string address;
+        int port = 0;
         std::array<uint8_t, 32> secret{}, ours{};
         std::unique_ptr<Session> session;
         std::unique_ptr<Inlet> in;
@@ -127,8 +136,8 @@ class Direct : public std::enable_shared_from_this<Direct> {
     bool ungreet(const uint8_t* p, size_t n, uint8_t* body, size_t size) const;
     Bytes hello(uint32_t from, uint32_t to) const;
     Bytes handshake(uint8_t type, uint32_t from, uint32_t to, uint32_t tag, const std::array<uint8_t, 32>& half) const;
-    void on_hello(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap, const Send& send);
-    void on_join(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap, const Send& send);
+    void on_hello(const uint8_t* p, size_t n, const overlan::Member& from, int port, const overlan::Snapshot& snap, const Send& send);
+    void on_join(const uint8_t* p, size_t n, const overlan::Member& from, int port, const overlan::Snapshot& snap, const Send& send);
     void on_accept(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap);
     void from_viewer(Viewer& v, const Bytes& b, const Send& send);
     void from_sharer(const std::string& user, Watching& w, const Bytes& b, uint64_t number);
@@ -170,6 +179,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
     int64_t now_ = 0;        // of this turn, microseconds
     std::vector<Key> keys_;  // newest first; the one before for a few seconds more
     std::map<uint32_t, Peer> peers_;
+    std::map<uint32_t, int> greeted_;  // how often members were greeted who have not answered
     int64_t next_hello_ = 0, told_at_ = 0;
     std::string told_;
     bool closing_ = false;
