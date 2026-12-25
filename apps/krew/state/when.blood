@@ -41,6 +41,13 @@ pub fn stamp_of(ms: i64, now: i64, zone: i64) -> str {
     if ago == 0 { clock_of(ms, zone) } else if ago == 1 { "Yesterday ${clock_of(ms, zone)}" } else { "${two(d.day)}.${two(d.month)}.${d.year} ${clock_of(ms, zone)}" }
 }
 
+/// When something ends: the hour, and the day if it is another.
+pub fn until_of(ms: i64, now: i64, zone: i64) -> str {
+    let d = day_of(ms, zone)
+    let on = d.number - day_of(now, zone).number
+    if on <= 0 { clock_of(ms, zone) } else if on == 1 { "tomorrow ${clock_of(ms, zone)}" } else if on < 7 { "${WEEK[d.week.to_u64()]} ${clock_of(ms, zone)}" } else { date_of(ms, zone) }
+}
+
 /// The same as Discord says it on a page.
 pub fn said_at(ms: i64, now: i64, zone: i64) -> str {
     let ago = day_of(now, zone).number - day_of(ms, zone).number
@@ -97,5 +104,6 @@ test "moments in words" {
     assert whole_time(now, 3600) == "Friday, 2 January 2026 at 04:04"
     assert relative(now - 60_000, now) == "1 minute ago"
     assert relative(now + 2 * DAY, now) == "in 2 days"
+    assert until_of(now + 3_600_000, now, 0) == "04:04" && until_of(now + DAY, now, 0) == "tomorrow 03:04" && until_of(now + 3 * DAY, now, 0) == "Monday 03:04"
     assert size_of(3_400_000) == "3.4 MB"
 }

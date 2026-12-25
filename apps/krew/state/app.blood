@@ -94,6 +94,14 @@ pub enum Deed {
     Thread { id: u64 }
     ReadAll { channel: u64 }
     ReadGuild { guild: u64 }
+    /// Every server and every private chat.
+    ReadWorld
+    ToInbox
+    About { channel: u64 }
+    /// Folds all categories of a server, or opens them.
+    FoldAll { guild: u64, on: bool }
+    /// Leaves muted channels out of the list of a server, or not any more.
+    HideMuted { guild: u64 }
     Unmute { guild: u64, channel: u64 }
     Each(Vec<Deed>)
     CopyId { id: u64 }
@@ -191,6 +199,8 @@ pub enum Over {
     Screens
     /// Who called, and what is unread.
     Inbox
+    /// All of what a channel is about.
+    About { channel: u64 }
 }
 
 pub enum Msg {
@@ -315,6 +325,14 @@ pub enum Msg {
     Inbox(InboxDo)
     Back
     Forward
+    /// The next channel, or the next with something new; the next server; and a page up or down in the messages.
+    Walk { by: i64, news: bool }
+    Hop { by: i64 }
+    Leaf { by: f32 }
+    /// All of the open server is read.
+    ReadPlace
+    /// Shows all of what a channel is about.
+    About { channel: u64 }
     /// Goes to the first unread message of the open channel.
     JumpUnread
     /// Goes to the newest message and marks the channel read.
@@ -329,7 +347,7 @@ pub enum Msg {
 
 @derive(Copy, Eq, Show)
 /// What a menu is about. `Gear`: which microphone or speakers. `Loud`: the sound of the screen someone shows. `Told`: what one is told of a channel.
-pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add, Loud(u64), Told(u64), Gear(Gear) }
+pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add, Loud(u64), Told(u64), Gear(Gear), Home }
 
 /// Where a channel's list stands: at the newest message, or with the top of one message at a
 /// height, so nothing jumps when others are loaded above or grow.
@@ -432,6 +450,8 @@ pub struct Prefs {
     /// The list of channels folded away.
     pub folded: bool = false
     pub shut: Vec<u64> = []
+    /// The servers in whose list muted channels are left out.
+    pub thin: Vec<u64> = []
     /// The server folders that are open.
     pub unfolded: Vec<u64> = []
     /// The channel last open in each server, 0 for private ones.
@@ -715,6 +735,10 @@ pub struct App {
     pub expect: u64 = 0
     pub expect_room: u64 = 0
     pub rail: Vec<Rung> = []
+    /// Private chats in which something is unread, above the servers.
+    pub rail_talks: Vec<u64> = []
+    /// What the open channel is about, laid out, while all of it is shown.
+    pub about: Sheet = Sheet {}
     /// The files that are sent covered.
     pub veils: Vec<str> = []
     pub panel: Panel = .People
@@ -910,7 +934,7 @@ pub fn App.side_room(a: App) -> f32 { a.side_h() }
 
 /// How tall the bar over everything is.
 /// How far down in the rail the first server is.
-pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 76.0 } }
+pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 76.0 + a.rail_talks.len().to_f32() * a.rung() } }
 pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = BODY
@@ -953,8 +977,10 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_form()
     a.arrange_mic()
     a.arrange_screens()
+    a.rail_talks = a.calling_talks()
     a.rail = a.rail_marks()
     a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
+    if a.prefs.thin.contains(a.place) { a.list = a.without_muted() }
     if !a.office() { let n = if a.store.guilds.get_view(a.place) is .Some(g) { g.plans } else { 0 }; if n > 0 { let _ = a.list.insert(0, .Plans { count: n }) catch { _ => {} } } }
     a.arrange_log()
     a.arrange_bars()
@@ -964,6 +990,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     if a.roll_old && (a.store.bot || a.store.roll.list == "") && a.place != 0 { a.store.roll = a.store.own_roll(a.place, 2_000) }
     a.roll_old = false
     a.arrange_slides()
+    a.arrange_about()
     a.arrange_corner()
     a.want_around()
     a.run_clips()
@@ -1300,6 +1327,47 @@ pub fn App.limit(mut a: App, p: Pane, all: f32, room: f32) {
     let i = p.ix()
     a.slide_most[i] = std.num.max(all - room, 0.0)
     a.slides[i] = std.num.min(a.slides[i], a.slide_most[i])
+}
+
+/// So many private chats stand above the servers at most.
+const RAIL_TALKS: u64 = 5
+
+/// The private chats in which something waits, the latest first, as Discord has them above the servers.
+priv fn App.calling_talks(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if a.office() || a.store.direct_pings() == 0 { return out }
+    for id in a.store.talks() { if out.len() < RAIL_TALKS && a.store.pings(id) > 0 && id != a.open { out.push(id) } }
+    out
+}
+
+/// The list of the open server without what is muted there, apart from what is open or calls the user. Who is in a call goes with it.
+pub fn App.without_muted(a: App) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let gone = false
+    for l in a.list {
+        match l {
+            .Item { id, .. } => { gone = a.store.is_muted(id) && id != a.open && a.store.pings(id) == 0; if !gone { out.push(l) } }
+            .Voice { .. } => if !gone { out.push(l) }
+            _ => { gone = false; out.push(l) }
+        }
+    }
+    out
+}
+
+/// How wide the sheet is with what a channel is about, and how high its words may be before they scroll.
+pub const ABOUT_W: f32 = 560.0
+pub fn App.about_room(a: App) -> f32 { std.num.min(a.about.h + 24.0, std.num.max(a.h - 190.0, 120.0)) }
+
+priv fn App.arrange_about(mut a: App) needs { Meter } {
+    let .About { channel } = a.over else { return }
+    let g = Scene { guild: a.guild(), cast: .Beside, ..a.scene() }
+    let topic = if a.store.channels.get_view(channel) is .Some(c) { c.topic.clone() } else { "" }
+    a.about = set_mark(a.store, g, mut a.widths, read_mark(topic), 24.0, std.num.min(ABOUT_W, a.w - 40.0) - 28.0, 0.0, 15.0, "")
+    let room = a.about_room()
+    a.limit(.Form, a.about.h + 24.0, room)
+    let need: Vec<Pic> = []
+    for p in a.about.pics { if p.what is .Pic(x) { need.push(x.clone()) } }
+    for p in need { a.want(p) }
 }
 
 /// The rail from top to bottom.

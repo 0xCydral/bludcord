@@ -31,6 +31,15 @@ What people who use Krew will notice, newest first.
   tabs say how many people they have.
 - The card of a person says since when they are on Discord and in this server, and a click on the name of their account copies it.
 - A menu that is higher than a small window puts what does not fit behind "More".
+- **Private chats in which something waits stand above the servers**, with who writes and how much, until they are read.
+- What a channel is about opens whole with a click, with its lines and links; it is in the menu of the channel too.
+- A right click on the sign at the top left marks everything as read, in all servers and private chats. Shift+Esc does it for the open server.
+- The menu of a server can leave its muted channels out of the list; one that calls you is there all the same. That of a category folds
+  every category or opens them, and marks what is in it as read.
+- What is muted says until when. In the menu of a channel "Delete" stands at the end, away from what one uses every day.
+- A voice channel with room for only so many says how full it is.
+- Ctrl+Alt+Up and Ctrl+Alt+Down go from server to server, and Ctrl+P opens what is pinned. The keys for the next channel and for a page
+  up or down work where there is no box to write in too.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.

@@ -1150,7 +1150,73 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    def daily():
+        # A private chat that waits stands above the servers; its menu names a friend anew and blocks only after a question; one key reads a server.
+        out["daily"] = Run("daily", """
+            wait 1500
+            shot 0.png
+            wait 700
+            move 700 300
+            wait 200
+            shot 1.png
+            move 36 95
+            wait 400
+            shot 2.png
+            click 36 95
+            wait 900
+            shot 3.png
+            click 36 34
+            wait 500
+            click 160 88
+            wait 500
+            right 170 170
+            wait 400
+            pick What you call
+            wait 400
+            key ctrl+a
+            type Sprout
+            wait 100
+            pick Save
+            wait 900
+            shot 4.png
+            click 700 102
+            wait 200
+            type sprou
+            wait 400
+            shot 5.png
+            key enter
+            wait 700
+            click 36 34
+            wait 500
+            right 170 170
+            wait 400
+            pick Block
+            wait 400
+            shot 6.png
+            key esc
+            wait 300
+            right 170 170
+            wait 400
+            pick Block
+            wait 300
+            key enter
+            wait 700
+            click 40 105
+            wait 900
+            key ctrl+k
+            wait 200
+            type pict
+            wait 200
+            key enter
+            wait 900
+            key shift+esc
+            wait 700
+            key ctrl+alt+up
+            wait 500
+            shot 7.png
+        """, token="test-token", controls=[(1.8, {"say": "psst, look", "in": "3001"}), (13.6, {"say": "to all"})])
+
+    all_ = [threading.Thread(target=f) for f in (daily, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1472,6 +1538,20 @@ def main():
         check("unread: opening far behind asks after the read mark", len([q for q in after if q.startswith("after=")]) == 1, after)
         check("unread: the first unread is loaded around, when one wants to go there", len(around) == 1, around)
         check("unread: opening it marks it read", len(acks) >= 1, [l.get("path") for l in c.lines if "ack" in l.get("path", "")])
+
+    if "daily" in out:
+        c = out["daily"]
+        rail, tip = "60x56+6+70", "140x34+72+78"
+        check("daily: who writes in private comes up above the servers", differ("daily", "0", "1", rail) > 0.05, differ("daily", "0", "1", rail))
+        check("daily: the mouse on it says who that is", differ("daily", "1", "2", tip) > 0.1, differ("daily", "1", "2", tip))
+        check("daily: a click opens the chat, and it leaves the rail", any("/channels/3001/messages" in l["path"] for l in c.lines if l.get("rest") == "GET") and differ("daily", "0", "3", rail) < 0.12, differ("daily", "0", "3", rail))
+        named = [l["body"] for l in c.rest("PATCH", "/relationships/1000002")]
+        check("daily: a friend is called what one likes", named == [{"nickname": "Sprout"}], named)
+        check("daily: and is found by that name", differ("daily", "4", "5", "500x40+400+140") < 0.02 and not c.rest("POST", "/users/@me/relationships"), differ("daily", "4", "5", "500x40+400+140"))
+        blocks = [l["body"] for l in c.rest("PUT", "/relationships/1000002")]
+        check("daily: blocking asks, and does it once that is answered", blocks == [{"type": 2}] and differ("daily", "4", "6", "400x160+420+300") > 0.02, blocks)
+        bulk = [i["channel_id"] for l in c.rest("POST", "/read-states/ack-bulk") for i in l["body"]["read_states"]]
+        check("daily: one key marks a server as read", bulk == ["2001"], bulk)
 
     if "drafts" in out:
         c = out["drafts"]

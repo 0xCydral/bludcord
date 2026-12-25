@@ -51,6 +51,19 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     if std.os.target() is .MacOs { v.key(.Char { ch: '[' }, ui.Mods { cmd: true }, .Back); v.key(.Char { ch: ']' }, ui.Mods { cmd: true }, .Forward) }
     else { v.key(.Left, ui.Mods { opt: true }, .Back); v.key(.Right, ui.Mods { opt: true }, .Forward) }
     if !a.signed { v.key(.Enter, ui.Mods {}, .TokenGo); return }
+    if a.over is .None {
+        // Also where there is no box to write in, which has them otherwise.
+        for down in [false, true] {
+            let by: i64 = if down { 1 } else { -1 }
+            v.key(if down { .Down } else { .Up }, ui.Mods { opt: true }, .Walk { by, news: false })
+            v.key(if down { .Down } else { .Up }, ui.Mods { opt: true, shift: true }, .Walk { by, news: true })
+            v.key(if down { .Down } else { .Up }, ui.Mods { opt: true, cmd: true }, .Hop { by })
+        }
+        v.key(.PageUp, ui.Mods {}, .Leaf { by: 0.85 })
+        v.key(.PageDown, ui.Mods {}, .Leaf { by: -0.85 })
+        v.key(.Escape, ui.Mods { shift: true }, .ReadPlace)
+        v.key(.Char { ch: 'p' }, ui.Mods { cmd: true }, .Panel(.Pins))
+    }
     // A shared screen that is watched has these keys for itself.
     if !(a.over is .Wide) && a.lens_ready() is .None { size_keys(mut v) }
     v.key(.Char { ch: 'k' }, ui.Mods { cmd: true }, .OpenQuick)
@@ -195,12 +208,20 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
     let over = on(mut v, "home", 0)
     let asks: u64 = 0
     a.store.bonds.for_each { _, b => if b is .Asking { asks += 1 } }
-    let calls = a.store.direct_pings() + asks
+    // What stands below by itself is not counted here once more.
+    let shown: u64 = 0
+    for id in a.rail_talks { shown += a.store.pings(id) }
+    let calls = a.store.direct_pings() + asks - shown
     pip(s, mut v, 0, 12.0, at_home, over, calls > 0)
     if at_home { ring_around(mut v, s, 0, 12.0) }
-    press(mut v, "home", 0, 13.0, 12.0, ICO, ICO, s, .Home, .Home) { mut v => draw_home(a, mut v) }
+    tap_in(mut v, "home", 0, 13.0, 12.0, ICO, ICO, s.make(.Home), .Home, { move ev => menu_reply(a, .Rail, .Home, move ev) }) { mut v => coat(mut v, s, .Home, ICO, ICO); draw_home(a, mut v) }
     if calls > 0 { rail_badge(a, s, mut v, 0, 12.0, calls) }
-    plate(mut v, 20.0, 66.0, 32.0, 1.0, 0.0, s.fade(s.text, 0.12))
+    for i in 0..a.rail_talks.len() {
+        let id = a.rail_talks[i]
+        let ty = 72.0 + i.to_f32() * a.rung()
+        if rail_talk(a, s, mut v, id, ty) { shut = a.store.title(id); beside = ty - up }
+    }
+    plate(mut v, 20.0, a.rail_first() - 10.0, 32.0, 1.0, 0.0, s.fade(s.text, 0.12))
     let y = a.rail_first()
     let n: u64 = 1
     for k in a.rail {
@@ -219,6 +240,19 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
     if a.store.ready && !a.store.bot && y < up + h { if rail_tool(s, mut v, "add", y, .Plus, .MenuAt { what: .Add, x: 66.0, y: y - up }) { shut = "Make or join a server"; beside = y - up }; y += a.rung() }
     if a.store.ready && y < up + h { if rail_tool(s, mut v, "go", y, .Compass, .OpenQuick) { shut = "Go anywhere  $CTRL K"; beside = y - up } }
     (named, shut, beside)
+}
+
+/// A private chat in which something waits. Answers whether the mouse is over it.
+priv fn rail_talk(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) -> bool {
+    let over = on(mut v, "calls", id)
+    let who = if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Dm && c.people.len() > 0 { c.people[0] } else { 0 } } else { 0 }
+    pip(s, mut v, id, y, false, over, true)
+    tap_in(mut v, "calls", id, 13.0, y, ICO, ICO, ui.Style { radius: ICO * 0.5, shadow_blur: 6.0, shadow_dy: 4.0, shadow_alpha: 0.7, bg: .Some(s.raise) }, .Open { id }, { move ev => menu_reply(a, .Rail, .Channel(id), move ev) }) { mut v =>
+        if who != 0 { face(mut v, a, s, "f", 0, a.store.user(who), 0.0, 0.0, ICO, AVATAR) } else { icon(mut v, "i", 0, .People, 12.0, 12.0, 22.0, s.text) }
+        glint(mut v, s, ICO, ICO, ICO * 0.5)
+    }
+    rail_badge(a, s, mut v, id, y, a.store.pings(id))
+    over
 }
 
 /// Something to do, below the servers. Answers whether the mouse is over it.
@@ -426,6 +460,13 @@ priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, 
             right -= width_of(mut v, time, 13.0, FACE_NOTE) + 8.0
         }
         if !here { let bw = badge(mut v, a, s, pings, right, 17.0); if bw > 0.0 { right -= bw + 8.0 } }
+        // How full a call is that has room for only so many.
+        let most = if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Voice { c.limit } else { 0 } } else { 0 }
+        if !mine && most > 0 {
+            let full = "${a.callers(id).len()}/$most"
+            say(mut v, full, right - 70.0, 0.0, 70.0, 34.0, Pen { size: 13.0, face: if here { FACE_SIGN } else { FACE_NOTE }, color: if here { s.on_wet } else { s.faint }, end: true })
+            right -= width_of(mut v, full, 13.0, FACE_NOTE) + 8.0
+        }
         let heavy: u8 = if here || news { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }
         let left = x + k + 8.0
         let name = cut(mut v, a.store.title(id), 15.5, heavy, right - left)
@@ -717,7 +758,13 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     if topic != "" && room > 80.0 {
         plate(mut v, x + nw + 16.0, 18.0, 1.0, 20.0, 0.0, s.fade(s.text, 0.14))
         let t = cut(mut v, topic, 14.0, 0, room)
-        tell_line(mut v, a, t, x + nw + 33.0, 0.0, room + 4.0, high, Pen { size: 14.0, color: s.dim })
+        if c.kind is .Dm { tell_line(mut v, a, t, x + nw + 33.0, 0.0, room + 4.0, high, Pen { size: 14.0, color: s.dim }) }
+        else {
+            // A click shows all of it, with its lines and links.
+            let near = on(mut v, "topic", 0)
+            let tw = width_of(mut v, t, 14.0, 0)
+            tap(mut v, "topic", 0, x + nw + 25.0, 12.0, tw + 16.0, 32.0, soft(s, 8.0), .About { channel: a.open }) { mut v => tell_line(mut v, a, t, 8.0, 0.0, tw + 6.0, 32.0, Pen { size: 14.0, color: if near { s.text } else { s.dim } }) }
+        }
     }
 }
 

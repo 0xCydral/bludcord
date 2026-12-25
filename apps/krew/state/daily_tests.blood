@@ -87,3 +87,98 @@ test "while streaming the menu does not hand out the name of an account" {
         assert !daily_menu(a).contains("Copy username")
     }
 }
+
+/// Two servers; in the first a category with a muted channel, one with news, a full call, and a muted one that calls the user.
+priv fn two_servers() -> App {
+    let a = among_friends()
+    let all: Vec<Role> = [Role { id: 70, name: "@everyone", perms: VIEW | SEND | HISTORY | CONNECT }]
+    let rooms: Vec<Channel> = [Channel { id: 700, guild: 70, kind: .Category, name: "Rooms" }, Channel { id: 701, guild: 70, kind: .Text, name: "news", parent: 700, last: 9, position: 1 }
+        Channel { id: 702, guild: 70, kind: .Text, name: "noise", parent: 700, last: 9, position: 2 }, Channel { id: 703, guild: 70, kind: .Text, name: "calls", parent: 700, last: 9, position: 3 }, Channel { id: 704, guild: 70, kind: .Voice, name: "talk", parent: 700, position: 4, limit: 3 }]
+    let other: Vec<Role> = [Role { id: 80, name: "@everyone", perms: VIEW | SEND }]
+    let _ = a.store.apply(.Start(Start { me: User { id: 1, name: "me" }, people: [User { id: DAILY_ANA, name: "ana_b", global: "Ana" }], direct: [Channel { id: 300, kind: .Dm, people: [DAILY_ANA], last: 5 }]
+        guilds: [Arrival { guild: Guild { id: 70, name: "One", owner: 9, roles: all }, channels: rooms }, Arrival { guild: Guild { id: 80, name: "Two", owner: 9, roles: other }, channels: [Channel { id: 801, guild: 80, kind: .Text, name: "general", last: 9 }] }]
+        reads: [(701, Read { last: 3 }), (702, Read { last: 3 }), (703, Read { last: 3, pings: 1 }), (801, Read { last: 3 }), (300, Read { last: 2, pings: 2 })] }), 0)
+    a.store.quiet.insert(702, Quiet { muted: true })
+    a.store.quiet.insert(703, Quiet { muted: true })
+    a
+}
+
+priv fn in_list(a: App, id: u64) -> bool { for l in a.list { if l is .Item { id: x, .. } { if x == id { return true } } }; false }
+
+test "a private chat that waits stands above the servers until it is read" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.arrange()
+        assert a.rail_talks == [300] && a.rail_first() == 76.0 + a.rung()
+        let _ = a.update(.Open { id: 300 })
+        a.arrange()
+        assert a.rail_talks == [] && a.rail_first() == 76.0
+        // In Teams' look the rail stays as it is there.
+        let b = two_servers()
+        b.prefs.skin = OFFICE
+        b.arrange()
+        assert b.rail_talks == []
+    }
+}
+
+test "muted channels can be left out of the list, but not what calls the user or is open" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.go(70)
+        a.arrange()
+        assert in_list(a, 702)
+        let _ = a.update(.Do(.HideMuted { guild: 70 }))
+        a.arrange()
+        assert !in_list(a, 702) && in_list(a, 703) && in_list(a, 701)
+        a.enter(702)
+        a.arrange()
+        assert in_list(a, 702)
+        let _ = a.update(.Do(.HideMuted { guild: 70 }))
+        a.enter(701)
+        a.arrange()
+        assert in_list(a, 702)
+    }
+}
+
+test "one server, or all there is, can be marked as read at once" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.go(70)
+        let _ = a.update(.ReadPlace)
+        assert !a.store.unread(701) && !a.store.unread(703) && a.store.unread(801) && a.store.unread(300)
+        let _ = a.update(.Do(.ReadWorld))
+        assert !a.store.unread(801) && !a.store.unread(300)
+    }
+}
+
+test "keys go from server to server and fold all categories" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.arrange()
+        assert a.place == 0
+        let _ = a.update(.Hop { by: 1 })
+        let first = a.place
+        a.arrange()
+        let _ = a.update(.Hop { by: 1 })
+        assert first != 0 && a.place != 0 && a.place != first
+        a.arrange()
+        let _ = a.update(.Hop { by: 1 })
+        assert a.place == 0
+        let _ = a.update(.Hop { by: -1 })
+        assert a.place != 0
+        let _ = a.update(.Do(.FoldAll { guild: 70, on: true }))
+        assert a.prefs.shut == [700]
+        let _ = a.update(.Do(.FoldAll { guild: 70, on: false }))
+        assert a.prefs.shut == []
+    }
+}
+
+test "the menu of what is muted says for how long" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.now = 1767323045678
+        a.store.quiet.insert(702, Quiet { muted: true, until: a.now + 3_600_000 })
+        let _ = a.update(.MenuAt { what: .Channel(702), x: 10.0, y: 10.0 })
+        assert daily_menu(a).contains("Unmute · 04:04")
+    }
+}
