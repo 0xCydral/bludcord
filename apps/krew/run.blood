@@ -155,7 +155,9 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
 }
 
 /// How long until the window has something new to show by itself.
-pub fn App.beat(a: App) -> i64 {
+pub fn App.beat(a: App) -> i64 { std.num.min(a.beat_seen(), if a.has_icon { a.tray_beat() ?? 10_000_000_000 } else { 10_000_000_000 }) }
+
+priv fn App.beat_seen(a: App) -> i64 {
     if a.hidden || !a.seen { return a.beat_of() }
     std.num.min(std.num.min(a.beat_of(), a.sign_beat() ?? 10_000_000_000), std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
 }
@@ -247,6 +249,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let last_badge: (u64, str) = (0, "")
     let last_flash = false
     let last_dot = false
+    // Whether the icon may move now, and when that is asked again.
+    let icon_may = false
+    let icon_asked: u64 = 0
+    a.has_icon = windows && !hid
     let was_settings = false
     // Whose colours the sleeping drop has and how fine it is.
     let napped: (u64, f32) = (99, 0.0)
@@ -661,6 +667,15 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             if tray_started {
                 let dot = !badge_none
                 if dot != last_dot { last_dot = dot; let _ = desk.tray_dot(dot) }
+            }
+        }
+        // The blood in the icon beside the clock and on the taskbar, while a message is told or somebody calls.
+        if a.has_icon && known != 0 && a.tray_wants() {
+            if a.tick >= icon_asked { icon_asked = a.tick + 500_000_000; icon_may = desk.animates() && (tested || desk.screen_busy() == 0) }
+            match a.tray_step(icon_may) {
+                .Moves => if desk.icon_sizes() is .Some((small, big)) { desk.icon_show(a.tray_picture(small), a.tray_picture(big)) }
+                .Rests => desk.icon_show([], [])
+                .Stays => {}
             }
         }
         if a.cards.here {

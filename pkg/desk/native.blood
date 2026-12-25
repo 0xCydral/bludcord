@@ -77,6 +77,14 @@ pub shareable extern service Native {
     priv fn task_flash(on: u64) -> u64 = "desk_task_flash"
     @target(os = "windows")
     priv fn tray_dot(on: u64) -> u64 = "desk_tray_dot"
+    /// How large the icons beside the clock and on the taskbar are, other pictures for both (none: the program's own again), and
+    /// whether Windows lets things move.
+    @target(os = "windows")
+    priv fn icon_sizes() -> u64 = "desk_icon_sizes"
+    @target(os = "windows")
+    priv fn icon_show(small: [u8], big: [u8]) -> u64 = "desk_icon_show"
+    @target(os = "windows")
+    priv fn animates() -> u64 = "desk_animates"
     /// Starting with Windows, as the registry itself has it.
     @target(os = "windows")
     priv fn start_get() -> u64 = "desk_start_get"

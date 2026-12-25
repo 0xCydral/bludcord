@@ -425,6 +425,18 @@ def picture_of(hwnd):
     return im
 
 
+def taskbar_answers():
+    """Whether Explorer lets a program that is not Krew reach the taskbar's buttons."""
+    import uuid
+    ole, made = ctypes.windll.ole32, ctypes.c_void_p()
+    guid = lambda s: ctypes.byref((ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(s).bytes_le))
+    ole.CoInitializeEx(None, 2)
+    if ole.CoCreateInstance(guid("56fdf344-fd6d-11d0-958a-006097c9a090"), None, 1, guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), ctypes.byref(made)) < 0:
+        return False
+    table = ctypes.cast(ctypes.cast(made, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(table[3])(made) >= 0
+
+
 def processor_ms(pid):
     """How long a program has kept the processor busy."""
     kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -607,7 +619,7 @@ def main():
                   ww == want_w and hh == want_h, (ww, hh, want_w, want_h, dpi))
             res, mod = resource_icon(ww, hh)
             same = res is not None and icon_picture(res) == pic
-            check(f"icon: the {what} icon is the exe's red drop, as resource 1 at {ww}x{hh}", same)
+            check(f"icon: the {what} icon is the exe's own, as resource 1 at {ww}x{hh}", same)
             if res:
                 user32.DestroyIcon(res)
             if mod:
@@ -725,10 +737,33 @@ def main():
         control({"say": "and again <@1000001>", "in": "2001", "with": mention})
         check("badge: the taskbar button says 2 mentions", until(lambda: any(l.startswith("overlay 2 mentions ") for l in ui_lines(ui)), 5), ui_lines(ui)[-10:])
         shown = [(l, int(l.split("red=")[1].split()[0]), int(l.split("white=")[1].split()[0]), l.split("hr=")[1].split()[0]) for l in ui_lines(ui) if l.startswith("overlay 2 mentions ") and "red=" in l]
-        check("badge: the taskbar took the icon, red with white ink", any(r > 0 and w > 0 and hr == "00000000" for _, r, w, hr in shown), shown[:2])
+        if taskbar_answers():
+            check("badge: the taskbar took the icon, red with white ink", any(r > 0 and w > 0 and hr == "00000000" for _, r, w, hr in shown), shown[:2])
+        else:
+            skip("badge: the taskbar took the icon, red with white ink", "Windows gives its taskbar to no program at the moment")
         check("flash: a mention while the window is not in front flashes", until(lambda: "flash on" in ui_lines(ui), 2), ui_lines(ui)[-8:])
         check("dot: the icon beside the clock gets the dot", until(lambda: "traydot 1" in ui_lines(ui), 2), ui_lines(ui)[-8:])
         check("dot: the dotted icon is made", until(lambda: "traydot icon ok" in ui_lines(ui), 2), ui_lines(ui)[-8:])
+        # The blood in the icon moves for two seconds, and then the program's own icon stands there again.
+        still = until(lambda: [l for l in ui_lines(ui) if l.startswith("icon still after ")], 5)
+        n = int(still[0].split()[-1]) if still else 0
+        check(f"icon: a message moves it, {n} pictures in two seconds, and then it is still", "icon moves" in ui_lines(ui) and 14 <= n <= 25, ui_lines(ui)[-8:])
+        big, small = (user32.SendMessageW(ui_window(rn.p.pid)["hwnd"], 0x007F, k, 0) & 0xFFFFFFFFFFFFFFFF for k in (1, 0))
+        pic = icon_picture(big)
+        res, mod = resource_icon(pic[0], pic[1]) if pic else (None, None)
+        check("icon: afterwards the taskbar button has the program's own", pic and res and icon_picture(res) == pic and small != 0, (hex(big), pic and pic[:2]))
+        if res:
+            user32.DestroyIcon(res)
+        if mod:
+            kernel32.FreeLibrary(mod)
+        # Measured once the card of the message is gone, which moves by itself.
+        until(lambda: cards_window(rn.p.pid) is None, 14)
+        time.sleep(1)
+        lines = len(ui_lines(ui))
+        before = processor_ms(rn.p.pid)
+        time.sleep(5)
+        spent = (processor_ms(rn.p.pid) - before) / 5
+        check(f"icon: standing still costs nothing ({spent:.1f} ms of the processor in a second, everything together)", spent < 12 and len(ui_lines(ui)) == lines, ui_lines(ui)[lines:])
         check("sound: a message meant for the user sounds without the helper", until(lambda: "chime message" in ui_lines(ui), 2), ui_lines(ui)[-8:])
         wpath = wave + ".message"
         ok_wave = os.path.exists(wpath) and open(wpath, "rb").read(4) == b"RIFF"

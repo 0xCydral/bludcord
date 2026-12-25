@@ -7,6 +7,8 @@ What people who use Krew will notice, newest first.
 - Krew has an icon of its own: a glass speech bubble, half full of blood.
 - And the blood in it moves. On the page for signing in, while everything is fetched, on the page About and at the top of the servers it
   sways when the mouse comes near or a message for you arrives, as liquid does, and comes to rest again. With **Calm** it lies still.
+- On Windows the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently while somebody
+  calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
 - Leaving a channel while the drops under **New** were still coming no longer keeps the window drawing 60 times a second.
 - The soundboard's shelf: its slider says **How loud**, the sounds stand under their server's name and under "From Discord", and those at
   hand above them. A star on each sound keeps it at hand with a click. A sound lights up while somebody plays it, sounds with a picture of

@@ -265,4 +265,8 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   `Cut.paint` lays the blood in between. Light looks have it on the icon's dark plate.
 - `Slosh` is the liquid: four standing waves, each with its own time and loss, for the surface in front and for the one behind, which goes the other way.
   They add to the wave the icon has, so that at rest it is the icon. `Slosh.push(high, from)` stirs it: the mouse beside it, a message (`App.stir_sign`).
+- `blood/sign_small.blood` paints the same for the icon beside the clock and the taskbar button, as `small()` in `tools/icon.py` draws it: for 2 s after a
+  message that is told (`App.tell`), and while `a.ringing` is not empty. `App.tray_step` says when a picture is due (88 ms apart) and when the program's
+  own icon has to stand there again; `desk.icon_show` puts them there, with the red dot. Asked of Windows only while it wants to move: `desk.animates`
+  and `desk.screen_busy`.
 - `App.sign_turn` runs in every turn of the loop, `App.sign_beat` says when the next picture is due: nothing at all while it lies still.

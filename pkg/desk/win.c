@@ -465,6 +465,7 @@ static struct {
     HICON   icon;
     bool    icon_owned;
     HICON   icon_dot;
+    HICON   frame;
     bool    dot;
     bool    added;
     UINT    taskbar;
@@ -478,6 +479,7 @@ static volatile LONG tray_pending;
 
 /// The icon beside the clock as it looks now: with the small red dot when something is unread.
 static HICON tray_icon_now(void) {
+    if (tray.frame) return tray.frame;
     if (tray.dot && !tray.icon_dot && tray.icon) {
         int cx = 16, cy = 16;
         icon_size(&cx, &cy);
@@ -713,6 +715,8 @@ uint64_t desk_tray_stop(void) {
     }
     if (tray.icon_owned && tray.icon) DestroyIcon(tray.icon);
     if (tray.icon_dot) DestroyIcon(tray.icon_dot);
+    if (tray.frame) DestroyIcon(tray.frame);
+    tray.frame = NULL;
     tray.icon = NULL;
     tray.icon_dot = NULL;
     tray.icon_owned = false;
@@ -1443,7 +1447,61 @@ uint64_t desk_tray_dot(uint64_t on) {
     return 1;
 }
 
-/// The same small red dot, put on a copy of the icon: bottom right, smoothed at twice its size.
+/// An icon of so many pixels, each blue, green, red and how much of it is there.
+static HICON icon_of(const uint8_t *px, int cx, int cy) {
+    BITMAPINFO out;
+    memset(&out, 0, sizeof out);
+    out.bmiHeader.biSize = sizeof out.bmiHeader;
+    out.bmiHeader.biWidth = cx;
+    out.bmiHeader.biHeight = -cy;
+    out.bmiHeader.biPlanes = 1;
+    out.bmiHeader.biBitCount = 32;
+    out.bmiHeader.biCompression = BI_RGB;
+    void   *bits = NULL;
+    HDC     screen = GetDC(NULL);
+    HBITMAP color = screen ? CreateDIBSection(screen, &out, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    if (screen) ReleaseDC(NULL, screen);
+    HICON icon = NULL;
+    if (color && bits) {
+        memcpy(bits, px, (size_t)cx * cy * 4);
+        HBITMAP mask = CreateBitmap(cx, cy, 1, 1, NULL);
+        ICONINFO ii;
+        memset(&ii, 0, sizeof ii);
+        ii.fIcon = TRUE;
+        ii.hbmMask = mask;
+        ii.hbmColor = color;
+        if (mask) icon = CreateIconIndirect(&ii);
+        if (mask) DeleteObject(mask);
+    }
+    if (color) DeleteObject(color);
+    return icon;
+}
+
+/// The small red dot at the bottom right of such a picture.
+static void put_dot(uint8_t *px, int cx, int cy) {
+    const double radius = (cx < cy ? cx : cy) * 0.30;
+    const double ox = cx - radius - 0.5, oy = cy - radius - 0.5;
+    for (int y = 0; y < cy; y++) {
+        for (int x = 0; x < cx; x++) {
+            const double dx = x + 0.5 - ox, dy = y + 0.5 - oy;
+            double       sa = radius + 0.5 - sqrt(dx * dx + dy * dy);
+            if (sa <= 0.0) continue;
+            if (sa > 1.0) sa = 1.0;
+            uint8_t *p = px + ((size_t)y * cx + x) * 4;
+            const double da = p[3] / 255.0;
+            const double oa = sa + da * (1.0 - sa);
+            if (oa <= 0.0) continue;
+            const double sr = 237.0, sg = 66.0, sb = 69.0;
+            const double dr = p[2], dg = p[1], db = p[0];
+            p[0] = (uint8_t)((sb * sa + db * da * (1.0 - sa)) / oa + 0.5);
+            p[1] = (uint8_t)((sg * sa + dg * da * (1.0 - sa)) / oa + 0.5);
+            p[2] = (uint8_t)((sr * sa + dr * da * (1.0 - sa)) / oa + 0.5);
+            p[3] = (uint8_t)(oa * 255.0 + 0.5);
+        }
+    }
+}
+
+/// The same small red dot, put on a copy of the icon.
 static HICON dotted_icon(HICON base, int cx, int cy) {
     ICONINFO info;
     memset(&info, 0, sizeof info);
@@ -1467,54 +1525,73 @@ static HICON dotted_icon(HICON base, int cx, int cy) {
     DeleteObject(info.hbmMask);
     DeleteObject(info.hbmColor);
     if (!px || lines != cy) { free(px); return NULL; }
-    const double radius = (cx < cy ? cx : cy) * 0.30;
-    const double ox = cx - radius - 0.5, oy = cy - radius - 0.5;
-    for (int y = 0; y < cy; y++) {
-        for (int x = 0; x < cx; x++) {
-            const double dx = x + 0.5 - ox, dy = y + 0.5 - oy;
-            double       sa = radius + 0.5 - sqrt(dx * dx + dy * dy);
-            if (sa <= 0.0) continue;
-            if (sa > 1.0) sa = 1.0;
-            uint8_t *p = px + ((size_t)y * cx + x) * 4;
-            const double da = p[3] / 255.0;
-            const double oa = sa + da * (1.0 - sa);
-            if (oa <= 0.0) continue;
-            const double sr = 237.0, sg = 66.0, sb = 69.0;
-            const double dr = p[2], dg = p[1], db = p[0];
-            p[0] = (uint8_t)((sb * sa + db * da * (1.0 - sa)) / oa + 0.5);
-            p[1] = (uint8_t)((sg * sa + dg * da * (1.0 - sa)) / oa + 0.5);
-            p[2] = (uint8_t)((sr * sa + dr * da * (1.0 - sa)) / oa + 0.5);
-            p[3] = (uint8_t)(oa * 255.0 + 0.5);
-        }
-    }
-    BITMAPINFO out;
-    memset(&out, 0, sizeof out);
-    out.bmiHeader.biSize = sizeof out.bmiHeader;
-    out.bmiHeader.biWidth = cx;
-    out.bmiHeader.biHeight = -cy;
-    out.bmiHeader.biPlanes = 1;
-    out.bmiHeader.biBitCount = 32;
-    out.bmiHeader.biCompression = BI_RGB;
-    void *bits = NULL;
-    screen = GetDC(NULL);
-    HBITMAP color = screen ? CreateDIBSection(screen, &out, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
-    if (screen) ReleaseDC(NULL, screen);
-    HICON icon = NULL;
-    if (color && bits) {
-        memcpy(bits, px, (size_t)cx * cy * 4);
-        HBITMAP mask = CreateBitmap(cx, cy, 1, 1, NULL);
-        ICONINFO ii;
-        memset(&ii, 0, sizeof ii);
-        ii.fIcon = TRUE;
-        ii.hbmMask = mask;
-        ii.hbmColor = color;
-        if (mask) icon = CreateIconIndirect(&ii);
-        if (mask) DeleteObject(mask);
-    }
-    if (color) DeleteObject(color);
+    put_dot(px, cx, cy);
+    HICON icon = icon_of(px, cx, cy);
     free(px);
     ui_log(icon ? "traydot icon ok" : "traydot icon failed");
     return icon;
+}
+
+// ---- the icon while the blood in it moves ----
+
+static HICON    task_frame, task_still;
+static unsigned moved_times;
+
+/// How large the icon beside the clock is, and that of the taskbar button (in the upper half).
+uint64_t desk_icon_sizes(void) {
+    int cx = 16, cy = 16;
+    icon_size(&cx, &cy);
+    UINT dpi = ui_window ? GetDpiForWindow(ui_window) : 0;
+    if (dpi < 48) dpi = 96;
+    return (uint64_t)cx | (uint64_t)GetSystemMetricsForDpi(SM_CXICON, dpi) << 32;
+}
+
+/// Whether Windows itself lets things move.
+uint64_t desk_animates(void) {
+    BOOL on = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) && !on ? 0 : 1;
+}
+
+static HICON frame_of(const uint8_t *rgba, uint64_t len, bool dot) {
+    int side = 0;
+    while ((uint64_t)side * side * 4 < len) side++;
+    if (side < 4 || side > 256 || (uint64_t)side * side * 4 != len) return NULL;
+    uint8_t *px = malloc(len);
+    if (!px) return NULL;
+    for (uint64_t i = 0; i < len; i += 4) { px[i] = rgba[i + 2]; px[i + 1] = rgba[i + 1]; px[i + 2] = rgba[i]; px[i + 3] = rgba[i + 3]; }
+    if (dot) put_dot(px, side, side);
+    HICON icon = icon_of(px, side, side);
+    free(px);
+    return icon;
+}
+
+/// Another picture beside the clock and on the taskbar button; with nothing the program's own icon stands there again.
+uint64_t desk_icon_show(const uint8_t *near_clock, uint64_t near_len, const uint8_t *on_bar, uint64_t bar_len) {
+    const bool still = near_len == 0 && bar_len == 0;
+    if (tray.hwnd) {
+        HICON was = tray.frame;
+        tray.frame = still ? NULL : frame_of(near_clock, near_len, tray.dot);
+        if (was || tray.frame) tray_refresh_icon();
+        if (was) DestroyIcon(was);
+    }
+    if (!ui_window) ui_ensure_attached();
+    if (ui_window) {
+        HICON next = still ? NULL : frame_of(on_bar, bar_len, false);
+        HICON had = (HICON)SendMessageW(ui_window, WM_GETICON, ICON_BIG, 0);
+        // The window's own may have become another one meanwhile, for another screen.
+        if (had != task_frame) task_still = had;
+        if (next) SendMessageW(ui_window, WM_SETICON, ICON_BIG, (LPARAM)next);
+        else if (task_frame && had == task_frame) SendMessageW(ui_window, WM_SETICON, ICON_BIG, (LPARAM)task_still);
+        if (task_frame) DestroyIcon(task_frame);
+        task_frame = next;
+    }
+    if (still) {
+        char line[64];
+        snprintf(line, sizeof line, "icon still after %u", moved_times);
+        ui_log(line);
+        moved_times = 0;
+    } else if (moved_times++ == 0) ui_log("icon moves");
+    return 1;
 }
 
 // ---- starting with Windows ----

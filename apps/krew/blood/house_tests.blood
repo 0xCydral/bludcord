@@ -115,3 +115,63 @@ test "drops that were still coming when one left their channel keep nothing awak
     let _ = a.fresh_turn()
     assert !a.newline.moves()
 }
+
+test "the icon beside the clock moves for two seconds, under twelve times a second, and then asks for nothing" {
+    let a = inside()
+    assert !a.tray_wants() && a.tray_beat() is .None
+    a.stir_tray()
+    let painted: u64 = 0
+    let rests: u64 = 0
+    let began = a.tick
+    let last = small_picture(16, Slosh {}, 0.0)
+    let others: u64 = 0
+    while a.tray_wants() {
+        match a.tray_step(true) {
+            .Moves => { painted += 1; let now = a.tray_picture(16); if now != last { others += 1 }; last = now }
+            .Rests => rests += 1
+            .Stays => {}
+        }
+        a.tick += (a.tray_beat() ?? 1_000_000).to_u64()
+        assert painted < 40
+    }
+    let took = (a.tick - began) / 1_000_000
+    assert rests == 1 && took >= 1_990 && took < 2_200 && painted * 1000 < took * 12 && painted >= 20 && others > 14
+    // The last one before it rests is all but the icon itself, so that nothing jumps.
+    let still = small_picture(16, Slosh {}, 0.0)
+    let far: u64 = 0
+    for i in 0..still.len() { far += if still[i] > last[i] { (still[i] - last[i]).to_u64() } else { (last[i] - still[i]).to_u64() } }
+    assert far / still.len() < 4
+    assert a.tray_beat() is .None && a.tray_step(true) == .Stays
+}
+
+test "the icon stands still with Calm, where nothing may move, and moves for as long as somebody calls" {
+    let a = inside()
+    a.prefs.calm = true
+    a.stir_tray()
+    a.ringing.push((300, a.now))
+    assert !a.tray_wants() && a.tray_beat() is .None
+    a.prefs.calm = false
+    assert a.tray_wants() && a.tray_step(false) == .Stays
+    let n: u64 = 0
+    for _ in 0u64..100 { a.tick += 100_000_000; if a.tray_step(true) == .Moves { n += 1 } }
+    assert n == 100
+    // A game takes the screen: it is still at once.
+    assert a.tray_step(false) == .Rests && a.tray_step(false) == .Stays
+    a.ringing.clear()
+    assert !a.tray_wants()
+}
+
+test "the small sign is whole at every size" {
+    for size in [16u64, 20, 24, 28, 32, 40, 48, 64] {
+        let p = small_picture(size, Slosh {}, 0.0)
+        assert p.len() == size * size * 4
+        let mid = (size * 9 / 16 * size + size / 2) * 4
+        let air = (size * 5 / 16 * size + size * 5 / 8) * 4
+        assert p[mid + 3] == 255 && p[mid] > 190 && p[mid + 1] < 70 && p[air] < 120 && p[3] < 40
+        // Around the bubble there is the dark plate, below it, at its right and beside its tail.
+        for (x, y) in [(13u64, 14u64), (15, 8), (1, 8), (1, 13), (11, 13)] {
+            let at = ((y * 2 + 1) * size / 32 * size + (x * 2 + 1) * size / 32) * 4
+            assert p[at] < 130 && p[at + 1] < 70
+        }
+    }
+}
