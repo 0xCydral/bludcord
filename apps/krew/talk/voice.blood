@@ -60,6 +60,8 @@ pub struct Share {
     pub endpoint: str = ""
     pub token: str = ""
     pub up: bool = false
+    /// The helper has begun with it. What it said before that was about the one before, which has the same name.
+    pub begun: bool = false
 }
 
 /// How the user wants to hear and be heard.
@@ -856,6 +858,8 @@ priv fn App.call_said(mut a: App, id: str, state: str, secure: bool, why: str, c
         for i in 0..a.shares.len() {
             if id != "s${a.shares[i].user}" { continue }
             let own = a.shares[i].own
+            if state == "joining" { a.shares[i].begun = true }
+            if state == "ended" && !a.shares[i].begun && !a.shares[i].up { return }
             if state == "up" {
                 let first = !a.shares[i].up
                 a.shares[i].up = true

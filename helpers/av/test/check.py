@@ -717,6 +717,46 @@ def screen_share():
     finally:
         if win: win.close()
 
+@test
+def comes_back():
+    """Who leaves a stream in which nothing moves and comes back sees it again soon: every time, and when the first key picture is lost."""
+    slow = []
+    def round(keys, times, pauses):
+        win = desk = None
+        s = server(); s.groups["900"] = 899; s.deaf_keys = keys; s.pauses = pauses
+        if WINDOWS:
+            from window import TestWindow
+            win = TestWindow(title="krew-av still")
+            env, source = {"KREW_AV_TEST_WINDOW": str(win.hwnd)}, {"source": f"w:{win.hwnd}", "w": 400, "h": 300}
+        else:
+            from desk import Desk
+            desk = Desk(portal=["env", "PORTAL_STILL=1", tool("portal"), "yes"]); desk.env["KREW_AV_TEST_PORTAL"] = "1"
+            env, source = None, {"w": 1280, "h": 720}
+        a = b = None
+        try:
+            a, b = person("1", env=env, desk=desk), person("2")
+            join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+            a.do("screen", id="mine", on=True, fps=30, sound=False, **source)
+            ok(a.wait(on="sharing", what="screen", id="mine")["is"])
+            for n in range(times):
+                b.mark(); start = time.monotonic()
+                b.do("call", id="s1", kind="stream", endpoint=s.endpoint, server="900", channel="77", user="2", session=f"n{n}", token="tok-2", group="899", own=False)
+                b.do("look", id="s1", user="1", on=True, w=480, h=270)
+                try: b.wait(on="frame", key="call:s1:1", timeout=10); took = time.monotonic() - start
+                except Fail: took = 99
+                if took > 1.5 * SLOW: slow.append((f"{keys} lost", n, took if took == 99 else int(took * 1000)))
+                time.sleep((n * 7 % 10) / 10)          # at every moment of what goes on in there
+                b.do("hang", id="s1")
+                time.sleep((n * 3 % 5) / 10)
+        finally:
+            for x in (a, b):
+                if x: x.close()
+            s.close()
+            if win: win.close()
+            if desk: desk.close()
+    round(0, 20, True); round(1, 20, True)
+    ok(not slow, "came late, in ms:", slow)
+
 # ---- the desktop
 
 @test

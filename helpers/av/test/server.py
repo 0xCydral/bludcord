@@ -322,6 +322,8 @@ class Server(asyncio.DatagramProtocol):
         self._by_addr = {}
         self.revoke_first, self.spoil = False, None
         self.loss, self.reorder = 0.0, 0.0
+        self.deaf_keys = 0       # so many key pictures are lost on the way to each viewer who comes
+        self.pauses = False      # tells who shows something when nobody watches any more, as Discord does
         self.refuse = None       # a close code for every identify
         self.silent = False      # take connections and say nothing
         self.rooms, self.sessions = {}, {}
@@ -461,6 +463,7 @@ class Server(asyncio.DatagramProtocol):
             del self._by_addr[c.addr]
         for o in c.room.conns.values(): o.text(13, {"user_id": c.user})
         c.room.left(c.user)
+        if self.pauses: self._wants(c.room)
 
     def _command(self, c, op, d):
         room = c.room
@@ -684,10 +687,23 @@ class Server(asyncio.DatagramProtocol):
         for o in c.room.others(c):
             # What is wanted goes for sound as much as for pictures.
             if not o.wants.get(str(video or c.ssrc), o.wants.get("any", 100)): continue
+            if video and self._lost_key(o, clear, body): continue
             if self.loss and self.random.random() < self.loss: continue
             if self.reorder and self.random.random() < self.reorder:
                 self.loop.call_later(self.random.uniform(0.005, 0.035), self._send, o, clear, body)
             else: self._send(o, clear, body)
+
+    def _lost_key(self, o, clear, body):
+        """Loses the pictures a newcomer gets until so many key pictures are gone, and everything between them."""
+        if getattr(o, "keys_lost", 0) >= self.deaf_keys: return False
+        ext = 4 * struct.unpack_from(">H", clear, 14)[0] if clear[0] & 16 else 0
+        nal = body[ext] & 31 if len(body) > ext else 0
+        key = nal in (24, 7) or nal == 28 and body[ext + 1] & 31 == 5
+        time_ = clear[4:8]
+        if key: o.key_time = time_
+        # Gone once its last packet is.
+        if clear[1] & 128 and getattr(o, "key_time", None) == time_: o.keys_lost = getattr(o, "keys_lost", 0) + 1
+        return True
 
     def _rtcp(self, c, p):
         while len(p) >= 8:

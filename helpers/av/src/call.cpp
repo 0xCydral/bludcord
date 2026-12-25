@@ -361,7 +361,8 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
         std::unique_ptr<VideoIn> in;
         Codec codec = Codec::None;
         std::unique_ptr<Watcher> watcher;
-        int64_t asked = 0, since = 0;
+        int64_t asked = 0;  // for a key picture, when last
+        int asks = 0;       // and how often since the last picture that could be shown
         std::shared_ptr<std::atomic<bool>> bad = std::make_shared<std::atomic<bool>>(false);
     };
 
@@ -386,6 +387,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     void talking(const std::string& user, bool on);
     void choose(const std::string& user);
     void send_wants();
+    void ask_anew();
     void announce_video();
     void sharing(const std::string& what, bool on, const std::string& why = "");
     void send_rtp(Out::Stream& s, int type, bool marker, uint16_t seq, uint32_t time, const uint8_t* ext, size_t ext_size,
@@ -807,7 +809,10 @@ void Call::handle(const Json& j)
         break;
     }
     case 21: if (dave_) dave_->prepare_transition(d.integer("transition_id", 0, 0, 65535), d.integer("protocol_version", 0, 0, 65535)); break;
-    case 22: if (dave_) dave_->execute_transition(d.integer("transition_id", 0, 0, 65535)); break;
+    case 22:
+        if (dave_) dave_->execute_transition(d.integer("transition_id", 0, 0, 65535));
+        ask_anew();
+        break;
     case 24: if (dave_) dave_->prepare_epoch(int64_t(d.num("epoch", 1)), d.integer("protocol_version", 1, 0, 65535)); break;
     default: break;
     }
@@ -837,6 +842,7 @@ void Call::handle_binary(const uint8_t* p, size_t n)
     else if (op == 27) dave_->proposals(p, n);
     else if (op == 29 && n >= 2) dave_->commit(be16(p), p + 2, n - 2);
     else if (op == 30 && n >= 2) dave_->welcome(be16(p), p + 2, n - 2);
+    if (op >= 29) ask_anew();
     if (step_ == Step::Up && dave_->secure() != secure_) state("up");
 }
 
@@ -997,13 +1003,21 @@ void Call::choose(const std::string& user)
     k.ssrc = best->ssrc;
     k.rtx = best->rtx;
     k.in.reset();
-    k.since = now_ms();
+    k.asks = 0;
+    k.asked = 0;
     if (k.watcher) return;
     auto bad = k.bad;
     k.watcher = std::make_unique<Watcher>("call:" + id_ + ":" + user, k.w, k.h, [bad] { *bad = true; },
         [id = id_, user](int w, int h) {
             emit(Obj().s("on", "video").s("id", id).s("user", user).b("is", true).i("w", w).i("h", h).done());
         });
+}
+
+// What came until now could perhaps not be read; now it can.
+void Call::ask_anew()
+{
+    for (auto& [user, k] : looks_)
+        if (!k.in || k.in->waiting()) k.asks = 0;
 }
 
 void Call::send_wants()
@@ -1717,8 +1731,12 @@ void Call::timers()
             if (auto m = k.in->missing(now, rtt_); !m.empty()) send_rtcp(rtcp_nack(self, k.ssrc, m));
         }
         bool wants = !k.in || k.in->take_wants_key() || k.in->waiting();
-        int64_t pause = now - k.since < 10000 ? 500 : 2000;
-        if (wants && now - k.asked > pause) {
+        if (!wants) k.asks = 0;
+        // In a stream in which nothing moves all hangs on one key picture, and the first is easily lost: it may even
+        // come before the key to read it. So it is asked for again soon, and more and more seldom while none comes.
+        static constexpr int64_t kPauses[] = {0, 200, 300, 450, 700, 1000, 1000, 1000, 1000, 1000};
+        if (wants && now - k.asked >= (k.asks < 10 ? kPauses[k.asks] : 2000)) {
+            ++k.asks;
             k.asked = now;
             send_rtcp(rtcp_pli(self, k.ssrc));
         }
