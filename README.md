@@ -1,5 +1,5 @@
 <p align="center"><img src="assets/icon/krew.svg" width="128" alt="Krew's icon: a red drop with a face, shaped as a speech bubble"></p>
-<h1 align="center">krew</h1>
+<h1 align="center">Krew</h1>
 
 A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and
 window, one program of about 16 MB (9 MB on Windows) without a browser in it. Calls, films and voice messages are handled by a small C++ program beside it,

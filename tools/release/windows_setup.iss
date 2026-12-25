@@ -65,7 +65,7 @@ Name: "{autoprograms}\{#Name}"; Filename: "{app}\krew.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#Name}"; Filename: "{app}\krew.exe"; WorkingDir: "{app}"; Tasks: desktop
 
 [Run]
-Filename: "{app}\krew.exe"; Description: "Start krew"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\krew.exe"; Description: "Start Krew"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function IsProcessorFeaturePresent(Feature: DWORD): BOOL;
@@ -78,6 +78,51 @@ begin
   if not Result then
     SuppressibleMsgBox('Krew needs a processor with AVX2 (Intel from 2013, AMD from 2015).', mbError, MB_OK, IDOK);
 end;
+
+#ifndef Try
+{ Krew was called bludcord before. The new one takes its place: the program with the old name is closed and taken away, and what it kept
+  (the sign-in, settings, last messages) stays for Krew, which fetches it at its first start. }
+const
+  OldRun = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  OldKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\bludcord_is1';
+
+function OldDir: String;
+begin
+  Result := ExpandConstant('{localappdata}\Programs\bludcord');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  if FileExists(OldDir + '\bludcord.exe') then begin
+    SuppressibleMsgBox('bludcord is called Krew now.' #13#10#13#10 'The old program is closed and removed. Your sign-in and your settings come along.', mbInformation, MB_OK, IDOK);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM bludcord.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM bludcord-av.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Sleep(500);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Line: String;
+  Code: Integer;
+begin
+  if CurStep <> ssPostInstall then exit;
+  if RegValueExists(HKEY_CURRENT_USER, OldRun, 'bludcord') then begin
+    RegWriteStringValue(HKEY_CURRENT_USER, OldRun, 'krew', '"' + ExpandConstant('{app}\krew.exe') + '" --hidden');
+    RegDeleteValue(HKEY_CURRENT_USER, OldRun, 'bludcord');
+  end;
+  if RegQueryStringValue(HKEY_CURRENT_USER, OldKey, 'UninstallString', Line) then
+    Exec(RemoveQuotes(Line), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  { Files that were renamed while in use are not on its list. Only the folder of the program goes, never one the person chose. }
+  if FileExists(OldDir + '\bludcord-sticker.exe') or FileExists(OldDir + '\bludcord.exe.old-1') or DirExists(OldDir + '\fonts') then
+    DelTree(OldDir, True, True, True);
+  DeleteFile(ExpandConstant('{autoprograms}\bludcord.lnk'));
+  DeleteFile(ExpandConstant('{autodesktop}\bludcord.lnk'));
+end;
+#endif
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin

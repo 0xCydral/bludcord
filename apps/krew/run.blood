@@ -77,6 +77,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     let gauge = std.sync.Shared.new_mutex<Gauge>(Gauge {})
     let jar = std.sync.Shared.new_mutex<http.CookieJar>(http.CookieJar.new() catch { _ => http.CookieJar.with_key(std.crypto.SipKey.from_bytes([7u8; 16])) })
     let home = Home.find()
+    if !demo { move_in(home) }
     let cache = if demo { "" } else { home.cache.clone() }
     if cache != "" { std.sys.Fs.make_dir_all(cache) catch { _ => {} }; let _ = chores.try_send(.Sweep) }
     let code = scope {

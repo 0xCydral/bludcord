@@ -3,6 +3,8 @@ namespace krew
 
 /// Under what name the token is kept in the desktop's keyring.
 const VAULT: str = "krew"
+/// What this program was called before. What it kept under that name comes along once, and stays there as well.
+const BEFORE: str = "bludcord"
 
 /// The folders the program uses, and the browsers there may be. Looked up once: the environment is not
 /// for tasks to read.
@@ -118,6 +120,21 @@ pub fn save_prefs(home: Home, p: Prefs) needs { std.sys.Fs } {
     } catch { _ => {} }
 }
 
+/// The folder beside this one that goes by the name before.
+fn before_of(dir: str) -> str { if dir.ends_with("/$VAULT") { "${part(dir, 0, dir.len() - VAULT.len())}$BEFORE" } else { "" } }
+
+/// Takes over the settings, the browser's description and the last messages of the name before, unless there are settings already.
+pub fn move_in(home: Home) needs { std.sys.Fs } {
+    let old = before_of(home.config)
+    if old == "" || std.sys.Fs.exists("${home.config}/prefs.json") catch { _ => true } { return }
+    let text = std.sys.Fs.read_text("$old/prefs.json") catch { _ => return }
+    for name in ["guise.json", "token"] { if std.sys.Fs.read_text("$old/$name") is .Ok(x) { let _ = write_own(home.config, name, x) } }
+    let cache = before_of(home.cache)
+    if cache != "" { if std.sys.Fs.read_text("$cache/$PAST_FILE") is .Ok(x) { let _ = write_own(home.cache, PAST_FILE, x) } }
+    // Last, for it says that all is here.
+    let _ = write_own(home.config, "prefs.json", text)
+}
+
 // ---- the token ----
 
 /// From the environment, the keyring, or the file that stands in for one.
@@ -125,6 +142,8 @@ pub fn load_token(home: Home) -> str needs { std.sys.Env, std.sys.Fs, desk.Desk 
     if std.sys.Env.var_non_empty("KREW_TOKEN") is .Some(t) { return std.text.trim(t) }
     let kept = if home.near { "" } else { std.text.trim(desk.Desk.read_secret(VAULT)) }
     if kept != "" { return kept }
+    let old = if home.near { "" } else { std.text.trim(desk.Desk.read_secret(BEFORE)) }
+    if old != "" { let _ = desk.Desk.keep_secret(VAULT, old); return old }
     std.text.trim(std.sys.Fs.read_text("${home.config}/token") catch { _ => "" })
 }
 
@@ -149,7 +168,8 @@ pub fn write_own(dir: str, name: str, text: str) -> bool needs { std.sys.Fs } {
 }
 
 pub fn forget_token(home: Home) needs { std.sys.Fs, desk.Desk } {
-    if !home.near { desk.Desk.forget_secret(VAULT) }
+    // Under the name before too, or it would be signed in again at the next start.
+    if !home.near { desk.Desk.forget_secret(VAULT); desk.Desk.forget_secret(BEFORE) }
     std.sys.Fs.remove("${home.config}/token") catch { _ => {} }
 }
 
@@ -204,4 +224,10 @@ pub fn sweep(cache: str) needs { std.sys.Fs, std.sys.Clock } {
         let st = std.sys.Fs.stat("$cache/pasted/${e.name}") catch { _ => continue }
         if now - st.modified.ns > 3 * DAY_NS { std.sys.Fs.remove("$cache/pasted/${e.name}") catch { _ => {} } }
     }
+}
+
+test "what was kept under the name before stands beside this one's folder" {
+    assert before_of("C:\\Users\\Jöhn\\AppData\\Roaming/krew") == "C:\\Users\\Jöhn\\AppData\\Roaming/bludcord"
+    assert before_of("/home/ana/.config/krew") == "/home/ana/.config/bludcord"
+    assert before_of("/home/ana/elsewhere") == "" && before_of("") == ""
 }
