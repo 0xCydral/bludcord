@@ -374,7 +374,7 @@ def main():
             wait 200
             type number 77
             key enter
-            wait 700
+            wait 1700
             shot 4.png
             key esc
             wait 100
