@@ -20,6 +20,8 @@ class Congestion {
     void reset(int natural_ceiling);
     void set_ceiling(int natural_ceiling);
     void set_rtt(int rtt_ms);
+    // False: what the arrivals show as lost is left alone; on_loss() tells of loss instead.
+    void loss_from_arrivals(bool on) { loss_from_arrivals_ = on; }
 
     // Called by the pacer right as a packet goes onto the UDP socket.
     void on_sent(uint16_t transport_seq, int64_t sent_us, size_t wire_bytes);
@@ -66,6 +68,7 @@ class Congestion {
     int64_t unwrap_recv(int64_t raw_us);
 
     mutable std::mutex m_;
+    bool loss_from_arrivals_ = true;
     static constexpr size_t kHistory = 4096;
     std::array<Sent, kHistory> history_{};
 

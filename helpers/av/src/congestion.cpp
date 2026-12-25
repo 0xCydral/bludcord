@@ -298,7 +298,7 @@ void Congestion::on_twcc(const std::vector<Feedback::Arrival>& arrivals, int64_t
     if (got_signal) apply_signal(worst, now_us);
     else if (seen > 0) apply_signal(Signal::Normal, now_us);
 
-    if (seen >= 20) {
+    if (seen >= 20 && loss_from_arrivals_) {
         double frac = double(lost) / double(seen);
         if (frac > 0.10 && now_us - last_loss_drop_us_ > 500000) {
             double acked = acked_bps_locked();
