@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds what krew-av needs on Windows, cross-built on Ubuntu 24.04 with llvm-mingw, into
-# .libs/windows/out, to be linked in: FFmpeg with no more than is played here, dav1d, OpenH264, curl
+# .libs/windows/out, to be linked in: FFmpeg with no more than is played and sent here, dav1d, OpenH264, curl
 # with WebSockets and Schannel, RNNoise, WebRTC's audio processing, opus, libsodium and OpenSSL's
 # libcrypto. For the release; who builds for themselves uses what is installed.
 set -eu
@@ -174,14 +174,23 @@ build_webrtc() {
     cp subprojects/abseil-cpp-*/LICENSE "$out/licenses/abseil"
     echo "Libs.private: -labsl_log -labsl_flags -labsl_container -labsl_status -labsl_synchronization -labsl_debugging -labsl_random -labsl_time -labsl_crc -labsl_strings -labsl_hash -labsl_profiling -labsl_numeric -labsl_types -labsl_base" >> "$out/lib/pkgconfig/webrtc-audio-processing-1.pc"
 }
+# Only headers: how to talk to the encoders that come with the drivers of NVIDIA and AMD, loaded when they are there.
+# Not newer than needed: the version decides how old a driver may be (NVIDIA 551.76).
+build_card_headers() {
+    take nv-codec-headers c295a2ba8a06434d4bdc5c2208f8a825285210d71d91d572329b2c51fd0d4d03 https://github.com/FFmpeg/nv-codec-headers/releases/download/n12.2.72.0/nv-codec-headers-12.2.72.0.tar.gz README
+    quiet nv-codec-headers make -C "$win/src/nv-codec-headers" PREFIX="$out" install
+    take amf 0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be https://github.com/GPUOpen-LibrariesAndSDKs/AMF/releases/download/v1.5.3/AMF-headers-v1.5.3.tar.gz AMF/core/Version.h
+    cp -R "$win/src/amf/AMF" "$out/include/"
+}
 build_ffmpeg() {
     take ffmpeg 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz COPYING.LGPLv2.1
     cd "$win/src/ffmpeg"
     quiet ffmpeg ./configure --prefix="$out" --enable-static --disable-shared --disable-programs --disable-doc --disable-autodetect \
         --target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32- --pkg-config=pkg-config \
         --disable-network --disable-avdevice --disable-avfilter --disable-everything --enable-libdav1d --enable-libopenh264 --pkg-config-flags=--static \
+        --extra-cflags="-I$out/include" --enable-ffnvcodec --enable-nvenc --enable-amf --enable-mediafoundation --enable-d3d11va \
         --enable-decoder=h264,hevc,vp8,vp9,mpeg4,mjpeg,gif,opus,vorbis,aac,mp3,mp3float,flac,alac,ac3,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8,pcm_s16be,libdav1d \
-        --enable-encoder=libopenh264 --enable-demuxer=mov,matroska,ogg,mp3,wav,flac,aac,gif --enable-parsers --enable-bsfs
+        --enable-encoder=libopenh264,h264_nvenc,hevc_nvenc,av1_nvenc,h264_amf,hevc_amf,av1_amf,h264_mf,hevc_mf,av1_mf --enable-demuxer=mov,matroska,ogg,mp3,wav,flac,aac,gif --enable-parsers --enable-bsfs
     quiet ffmpeg make -j"$jobs"
     quiet ffmpeg make install
 }
@@ -211,6 +220,7 @@ pids="$pids $!"
 wait_all
 
 echo "FFmpeg"
+build_card_headers
 build_ffmpeg
 
 # The output may be moved as a whole: pkg-config files find their prefix from where they are.

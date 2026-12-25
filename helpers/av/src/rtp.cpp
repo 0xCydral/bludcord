@@ -15,6 +15,13 @@ const CodecInfo kVideoCodecs[5] = {
     {Codec::VP9, "VP9", 109, 110, false},
 };
 
+const CodecInfo& codec_info(Codec codec)
+{
+    for (auto& c : kVideoCodecs)
+        if (c.codec == codec) return c;
+    return kVideoCodecs[0];
+}
+
 Codec codec_of_type(int type)
 {
     if (type == kOpusType) return Codec::Opus;
@@ -442,7 +449,7 @@ void VideoIn::packet(const Rtp& h, const uint8_t* payload, int64_t now)
     packets_[seq] = {h.time, h.marker, Bytes(payload, payload + h.size)};
 }
 
-bool VideoIn::next(Frame& out, int64_t now)
+bool VideoIn::next(Frame& out, int64_t now, int rtt)
 {
     while (!packets_.empty()) {
         std::vector<const Packet*> parts;
@@ -493,7 +500,7 @@ bool VideoIn::next(Frame& out, int64_t now)
             return false;
         }
         if (!stuck_) stuck_ = now;
-        if (now - stuck_ < (waiting_ ? 300 : 600)) return false;
+        if (now - stuck_ < std::clamp(rtt * 5 / 2 + 60, 120, waiting_ ? 300 : 350)) return false;
         // Given up on: go on at the first frame that begins after the hole.
         stuck_ = 0;
         auto from = it;
@@ -533,12 +540,15 @@ std::vector<uint16_t> VideoIn::missing(int64_t now, int rtt)
 
 // ---- frames out
 
-std::vector<Piece> packetize_h264(const uint8_t* d, size_t n, size_t limit)
+namespace {
+struct Unit {
+    const uint8_t* p;
+    size_t n;
+};
+
+// What stands between the start codes.
+std::vector<Unit> units_of(const uint8_t* d, size_t n)
 {
-    struct Unit {
-        const uint8_t* p;
-        size_t n;
-    };
     std::vector<Unit> units;
     size_t from = 0;
     for (size_t i = 0; i + 3 <= n; ++i) {
@@ -549,7 +559,13 @@ std::vector<Piece> packetize_h264(const uint8_t* d, size_t n, size_t limit)
         i += 2;
     }
     if (from && from < n) units.push_back({d + from, n - from});
+    return units;
+}
+} // namespace
 
+std::vector<Piece> packetize_h264(const uint8_t* d, size_t n, size_t limit)
+{
+    auto units = units_of(d, n);
     std::vector<Piece> out;
     for (size_t u = 0; u < units.size();) {
         // Small units (the parameter sets before a key frame) share a packet.
@@ -585,6 +601,107 @@ std::vector<Piece> packetize_h264(const uint8_t* d, size_t n, size_t limit)
         }
     }
     if (!out.empty()) out.back().last = true;
+    return out;
+}
+
+std::vector<Piece> packetize_h265(const uint8_t* d, size_t n, size_t limit)
+{
+    auto units = units_of(d, n);
+    std::vector<Piece> out;
+    for (size_t u = 0; u < units.size();) {
+        if (units[u].n < 3) {
+            ++u;
+            continue;
+        }
+        size_t end = u, sum = 2;
+        while (end < units.size() && units[end].n >= 3 && sum + 2 + units[end].n <= limit) sum += 2 + units[end++].n;
+        if (end > u + 1) {
+            Bytes b{48 << 1, 1};
+            for (; u < end; ++u) {
+                b.push_back(uint8_t(units[u].n >> 8));
+                b.push_back(uint8_t(units[u].n));
+                b.insert(b.end(), units[u].p, units[u].p + units[u].n);
+            }
+            out.push_back({std::move(b)});
+            continue;
+        }
+        auto [p, size] = units[u++];
+        if (size <= limit) {
+            out.push_back({Bytes(p, p + size)});
+            continue;
+        }
+        size_t body = size - 2, count = (body + limit - 4) / (limit - 3);
+        for (size_t k = 0, at = 2; k < count; ++k) {
+            size_t part = (size - at) / (count - k);
+            Bytes b(3 + part);
+            b[0] = uint8_t((p[0] & 0x81) | 49 << 1);
+            b[1] = p[1];
+            b[2] = uint8_t((k == 0 ? 128 : 0) | (k + 1 == count ? 64 : 0) | (p[0] >> 1 & 63));
+            memcpy(&b[3], p + at, part);
+            at += part;
+            out.push_back({std::move(b)});
+        }
+    }
+    if (!out.empty()) out.back().last = true;
+    return out;
+}
+
+// Each unit goes out without its own size, the last of a packet without any (W says how many there are).
+std::vector<Piece> packetize_av1(const uint8_t* d, size_t n, size_t limit, bool key)
+{
+    std::vector<Bytes> units;
+    for (size_t i = 0; i < n;) {
+        uint8_t h = d[i];
+        size_t head = h & 4 ? 2 : 1, at = i + head, len = 0;
+        if (at > n) return {};
+        if (h & 2) {
+            if (!leb(d, n, at, len) || len > n - at) return {};
+        }
+        else len = n - at;
+        int type = h >> 3 & 15;
+        if (type != 2 && type != 8 && type != 15) {  // delimiters, tile lists and padding stay here
+            Bytes b{uint8_t(h & ~2)};
+            if (head == 2) b.push_back(d[i + 1]);
+            b.insert(b.end(), d + at, d + at + len);
+            units.push_back(std::move(b));
+        }
+        i = at + len;
+    }
+    std::vector<Piece> out;
+    // One unit or a part of one in each packet, but the small ones before a picture share one.
+    for (size_t u = 0; u < units.size();) {
+        size_t end = u, sum = 1;
+        while (end < units.size() && end < u + 3 && sum + 2 + units[end].size() <= limit) sum += 2 + units[end++].size();
+        if (end > u + 1) {
+            Bytes b{uint8_t((end - u) << 4)};
+            for (; u < end; ++u) {
+                if (u + 1 < end) {
+                    size_t len = units[u].size();
+                    do {
+                        b.push_back(uint8_t((len & 127) | (len > 127 ? 128 : 0)));
+                        len >>= 7;
+                    } while (len);
+                }
+                b.insert(b.end(), units[u].begin(), units[u].end());
+            }
+            out.push_back({std::move(b)});
+            continue;
+        }
+        auto& whole = units[u++];
+        size_t count = std::max<size_t>(1, (whole.size() + limit - 2) / (limit - 1));
+        for (size_t k = 0, at = 0; k < count; ++k) {
+            size_t part = (whole.size() - at) / (count - k);
+            Bytes b(1 + part);
+            b[0] = uint8_t((k ? 128 : 0) | (k + 1 < count ? 64 : 0) | 1 << 4);
+            memcpy(&b[1], whole.data() + at, part);
+            at += part;
+            out.push_back({std::move(b)});
+        }
+    }
+    if (!out.empty()) {
+        if (key) out.front().data[0] |= 8;
+        out.back().last = true;
+    }
     return out;
 }
 

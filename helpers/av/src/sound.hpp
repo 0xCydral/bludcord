@@ -62,6 +62,11 @@ void chime(const std::string& what);
 // Plays decoded sound once. `deafens`: not heard while deaf.
 void play_once(std::vector<float> stereo, float gain, bool deafens);
 
+// How many frames were played before those that mix() is asked for now.
+int64_t played();
+// What the microphone sent, as `frames` stereo frames in step with what is played; silence without it.
+void said(std::vector<float>& stereo, int frames);
+
 // How long until what mix() returns now is heard.
 int64_t latency_us();
 
@@ -92,6 +97,11 @@ bool in_good();
 bool out_good();
 bool devices(std::vector<Device>& inputs, std::vector<Device>& outputs);
 void close();  // lets go of the server when nothing is open
+
+// Programs whose sound a share never takes, by their file without the folder: Discord and other
+// programs for its calls, this one too, whichever copy. They play the voices of the call, and who
+// watches would hear everybody twice.
+bool plays_calls(std::string file);
 
 // What the sound of a share is taken from.
 struct DesktopWish {

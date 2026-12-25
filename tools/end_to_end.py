@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"], "strand": ["strand"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -464,13 +464,13 @@ def main():
             wait 200
             key enter
             wait 700
+            pick New post
+            wait 500
             type A new *post*
-            key shift+enter
+            key tab
             type with more to it
             wait 100
             shot 10.png
-            key enter
-            wait 400
             pick Marks
             wait 300
             pick Help
@@ -1001,8 +1001,10 @@ def main():
             wheel 700 500 6000
             wait 900
             seen
-            key ctrl+f
-            wait 100
+            pick Newest
+            wait 300
+            pick Last active
+            wait 700
             type part 3
             wait 60
             seen
@@ -1113,6 +1115,78 @@ def main():
             seen
             shot 7.png
         """, token="test-token")
+
+    def strand():
+        # A thread beside its channel: opened under its message, both written in, answered, reacted to and deleted in, the way back.
+        out["strand"] = Run("strand", """
+            window 1920 1080
+            wait 1500
+            click 40 105
+            wait 1300
+            seen
+            shot 1.png
+            pick Release notes
+            wait 1300
+            seen
+            shot 2.png
+            type said in the strand
+            key enter
+            wait 700
+            type a draft for the strand
+            wait 200
+            pick message number 119
+            wait 300
+            type said in the hall
+            key enter
+            wait 700
+            type a draft for the hall
+            wait 300
+            seen
+            shot 3.png
+            more Reply 2 to
+            wait 400
+            pick Reply
+            wait 400
+            type , answered
+            key enter
+            wait 800
+            seen
+            more said in the hall
+            wait 400
+            pick Delete
+            wait 400
+            key enter
+            wait 700
+            seen
+            shot 4.png
+            wait 1500
+            shot 5.png
+            pick Pins of the post
+            wait 700
+            pick Pins of the post
+            wait 500
+            down 1253 500
+            wait 100
+            move 1040 500
+            wait 100
+            up 1040 500
+            wait 500
+            seen
+            key esc
+            wait 700
+            seen
+            shot 6.png
+            key alt+right
+            wait 900
+            seen
+            pick Open whole
+            wait 700
+            seen
+            shot 7.png
+            key alt+left
+            wait 900
+            seen
+        """, token="test-token", controls=[(10.2, {"say": "ana in the hall"}), (10.4, {"say": "ana in the strand", "in": "strand"})])
 
     def found():
         # The search in what was written, from a forum, a channel and a private chat; and going to posts, people and settings by name.
@@ -1633,7 +1707,7 @@ def main():
                                                       ("6020", 4, "Quiet", 1, None, [{"id": "6000", "type": 0, "allow": "0", "deny": "1024"}]), ("6021", 0, "attic", 3, "6020", []))],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift)]
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1717,7 +1791,7 @@ def main():
         check("forum: open and old posts both, without a word on it", "archived" not in asked[0] and "Old bug from last year" in end["posts"] and "How does it work?" in end["posts"], (asked[0], end["posts"]))
         check("forum: goes on at the end of the list", len(end["posts"]) == 31 and any("offset=25" in q for q in asked), (len(end["posts"]), asked[:4]))
         check("forum: five followed posts under it, and how many more", start["under"] == first["under"] and len(first["under"]) == 6 and first["under"][-1] == "2 more", (start["under"], first["under"]))
-        check("forum: finds titles at once", typed["posts"][:1] == ["Question about part 3"] or "Question about part 3" in typed["posts"], typed)
+        check("forum: what one types is looked for, also after a click on the order, and titles are found at once", typed["posts"][:1] == ["Question about part 3"] or "Question about part 3" in typed["posts"], typed)
         check("forum: finds them again after being told to wait", sum("name=part%203" in q for q in asked) == 2 and "Question about part 30" in part["posts"] and part["word"] == f"{len(part['posts'])} posts", (part, asked))
         check("forum: Escape brings the whole forum back", len(whole["posts"]) == 31 and whole["word"] == "", (len(whole["posts"]), whole["word"]))
         check("forum: shows what Discord finds by another word", other["posts"] == ["Old bug from last year"] and other["word"] == "1 post", other)
@@ -1728,6 +1802,24 @@ def main():
         check("forum: the way back leads to the same place", back["posts"] == marked["posts"] and back["at"] == keyed["at"], back)
         kept = json.load(open(f"{f.home}/config/krew/prefs.json"))
         check("forum: remembers marks and order", kept["forum_tags"] == {"2003": ["302"]} and kept["forum_order"] == {"2003": 1}, (kept.get("forum_tags"), kept.get("forum_order")))
+
+    if "strand" in out:
+        f = out["strand"]
+        blank = {"beside": "", "page": "", "open": "", "w": 0, "text": "", "other": ""}
+        alone, one, both, answered, gone, pulled, closed, again, whole, back = (f.seen + [blank] * 10)[:10]
+        said = [(l["path"].split("/")[4], l["body"]["content"], (l["body"].get("message_reference") or {}).get("message_id")) for l in f.rest("POST", "/messages")]
+        check("strand: a click under a message opens the thread beside the channel", alone["beside"] == "" and one["beside"] == "Release notes" and one["page"] == "general" and one["open"] == "Release notes", (alone, one))
+        check("strand: each box sends to its own list", [(c == "2001", t) for c, t, _ in said[:2]] == [(False, "said in the strand"), (True, "said in the hall")], said)
+        check("strand: each box keeps what is written in it", both["open"] == "general" and both["text"] == "a draft for the hall" and both["other"] == "a draft for the strand", both)
+        check("strand: an answer goes to the thread it was asked in", len(said) == 3 and said[2][0] == said[0][0] and said[2][1] == "a draft for the strand, answered" and said[2][2], said)
+        deleted = [l["path"].split("/")[4] for l in f.lines if l.get("rest") == "DELETE" and "/messages/" in l["path"]]
+        check("strand: deleting is done in the channel it was asked in", deleted == ["2001"] and gone["beside"] == "Release notes", deleted)
+        acks = {l["path"].split("/")[4] for l in f.rest("POST", "/ack")}
+        check("strand: both are marked as read, each by itself", {"2001", said[0][0] if said else ""} <= acks, acks)
+        check("strand: the pin over the thread asks for what is pinned in it", [l["path"].split("/")[4] for l in f.rest("GET", "/pins")] == [said[0][0] if said else ""], [l["path"] for l in f.rest("GET", "/pins")])
+        check("strand: the edge is pulled", pulled["w"] > one["w"] + 150, (one["w"], pulled["w"]))
+        check("strand: Escape closes the thread, and the channel keeps its draft", closed["beside"] == "" and closed["open"] == "general" and closed["text"] == "a draft for the hall", closed)
+        check("strand: forward again, open whole, and back", again["beside"] == "Release notes" and whole["beside"] == "" and whole["open"] == "Release notes" and back["open"] == "general" and back["beside"] == "", (again, whole, back))
 
     if "beside" in out:
         f = out["beside"]

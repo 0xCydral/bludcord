@@ -42,7 +42,7 @@ pub fn whose(token: str) -> u64 { std.hash.xxh64(std.bytes.of_str(token), PAST_F
 /// The open channel and its last messages, what its server's list shows, and the names in it all.
 pub fn App.recap(a: App) -> Past {
     let s = a.store
-    let p = Past { form: PAST_FORM, who: whose(a.token), me: s.me.clone(), nitro: s.nitro, status: s.status.clone(), place: a.place, open: a.open }
+    let p = Past { form: PAST_FORM, who: whose(a.token), me: s.me.clone(), nitro: s.nitro, status: s.status.clone(), place: a.place, open: a.page_open() }
     let named: Map<u64, bool> = Map.new()
     for id in s.order {
         let .Some(g) = s.guilds.get_view(id) else { continue }
@@ -61,7 +61,7 @@ pub fn App.recap(a: App) -> Past {
         for u in c.people { named.insert(u, true) }
         p.channels.push(move c)
     }
-    if s.logs.get_view(a.open) is .Some(l) {
+    if s.logs.get_view(a.page_open()) is .Some(l) {
         if l.tail {
             let kept = [m.clone() for m in l.msgs if m.delivery is .Sent && (m.flags & FLAG_ONLY_ME) == 0]
             let cut = if kept.len() > PAST_MESSAGES { kept.len() - PAST_MESSAGES } else { 0 }
@@ -111,4 +111,4 @@ pub fn App.recall(mut a: App, text: str) -> bool {
 }
 
 pub fn App.keeps_past(a: App) -> bool { a.signed && !a.demo && a.prefs.past && a.store.ready && !a.cold && a.link is .Up }
-pub fn App.past_ends(a: App) -> (u64, u64) { (a.open, if a.store.logs.get_view(a.open) is .Some(l) { l.newest() } else { 0 }) }
+pub fn App.past_ends(a: App) -> (u64, u64) { (a.page_open(), if a.store.logs.get_view(a.page_open()) is .Some(l) { l.newest() } else { 0 }) }

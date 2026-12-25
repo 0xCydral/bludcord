@@ -294,6 +294,8 @@ Panel& panel()
 void screens_command(const Json& c)
 {
     bool on = c.flag("on");
+    // Somebody is about to share: what the card can is known by then.
+    if (on) card_codecs_look();
     int w = c.integer("w", 320, 0, 4096), h = c.integer("h", 180, 0, 4096);
     if (w <= 0) w = 320;
     if (h <= 0) h = 180;

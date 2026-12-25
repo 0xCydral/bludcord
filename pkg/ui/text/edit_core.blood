@@ -26,7 +26,7 @@ pub enum EditKey {
 
 /// The shortcut table both `TextField.key` and `View.field` read. `Mods.cmd` is Command on
 /// macOS and Control on Linux/Windows (`ui.mac_mods`); macOS adds the Emacs Control chords.
-/// Option (or Control off macOS) steps words and Command on macOS steps line edges.
+/// Option on macOS and Control elsewhere steps words and Command on macOS steps line edges.
 @budget(max_heap_allocs: 0)
 pub fn edit_key(key: ui.KeyIn, mods: ui.Mods) -> ui.EditKey {
     edit_key_on(key, mods, std.os.macos())
@@ -55,6 +55,8 @@ pub fn edit_key_on(key: ui.KeyIn, mods: ui.Mods, mac: bool) -> ui.EditKey {
     }
     // Control on macOS (outside the Emacs chords above) and Super/Win elsewhere never edit text.
     if mods.ctrl { return .Pass }
+    // Alt with an arrow is the way back and forward there, also while a field has the keyboard.
+    if !mac && mods.opt && !mods.cmd && key is .Left | .Right { return .Pass }
     let unit: ui.CaretUnit = if mods.cmd && mac { .Line } else if mods.opt || mods.cmd { .Word } else { .Grapheme }
     match key {
         ui.KeyIn.Left => .Move { unit, right: false, extend: mods.shift }
