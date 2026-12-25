@@ -115,6 +115,25 @@ if WINDOWS and not runner:
     check("forget: and the sign-in is gone all the same", not [x for x in left() if x.endswith("token")], left())
     q = subprocess.run([main, "--quit"], env=env, timeout=20).returncode
     check("quit: from its own folder it is found and ends well", q == 10 and p.wait(5) == 0, (q, p.poll()))
+    # Whoever quits Krew and starts it at once: the one that goes has no window any more, but its name still lies there for a moment.
+    import ctypes
+    from ctypes import wintypes
+    k32, u32 = ctypes.WinDLL("kernel32"), ctypes.WinDLL("user32")
+    k32.CreateMutexW.restype, k32.CloseHandle.argtypes = wintypes.HANDLE, [wintypes.HANDLE]
+    u32.FindWindowW.argtypes, u32.FindWindowW.restype = [wintypes.LPCWSTR] * 2, wintypes.HWND
+    name = f"krew-test-{tag}-{os.environ['USERNAME']}"
+    held = k32.CreateMutexW(None, True, "Local\\" + name)
+    p = subprocess.Popen([main, "--hidden"], env={**env, "KREW_TEST_TRAY": tag, "KREW_TEST_RUN": tag})
+    time.sleep(3)
+    waits = p.poll() is None and not u32.FindWindowW("KrewTrayWindow", name)
+    k32.CloseHandle(held)
+    end = time.monotonic() + 8
+    while not (up := u32.FindWindowW("KrewTrayWindow", name)) and time.monotonic() < end:
+        time.sleep(0.05)
+    check("start: waits for one that is just quitting, and then comes up", waits and up, (waits, up, p.poll()))
+    if p.poll() is None:
+        q = subprocess.run([main, "--quit"], env=env, timeout=20).returncode
+        p.wait(5)
 
 shutil.rmtree(work, ignore_errors=True)
 print("all well" if not wrong else f"{wrong} wrong")

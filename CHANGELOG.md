@@ -5,6 +5,7 @@ What people who use Krew will notice, newest first.
 ## Unreleased
 
 - Quitting Krew in a call, also for an update, tells Discord first, so the others see you leave at once.
+- On Windows, Krew that is started again right after it was quit comes up. Before, nothing happened.
 
 ## 0.7.0
 

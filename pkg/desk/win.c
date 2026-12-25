@@ -751,17 +751,21 @@ uint64_t desk_one_start(void) {
     instance_key(key, sizeof key / sizeof key[0]);
     wcscpy(name, L"Local\\");
     wcscat(name, key);
-    HANDLE m = CreateMutexW(NULL, TRUE, name);
-    DWORD  err = GetLastError();
-    if (m && err == ERROR_ALREADY_EXISTS) {
+    // One that is quitting has no window any more but still holds the name: then this one waits for its turn. Else whoever quits Krew and
+    // starts it again at once would get nothing at all.
+    for (int i = 0; i < 1000; i++) {
+        HANDLE m = CreateMutexW(NULL, TRUE, name);
+        // The handle stays open for as long as the program, which is the name's life.
+        if (!m || GetLastError() != ERROR_ALREADY_EXISTS) return 1;
         CloseHandle(m);
-        HWND w = NULL;
-        for (int i = 0; i < 200 && !(w = FindWindowW(TRAY_CLASS, key)); i++) Sleep(10);
-        if (w) PostMessageW(w, RegisterWindowMessageW(L"KrewTrayShow"), 0, 0);
-        return 0;
+        HWND w = FindWindowW(TRAY_CLASS, key);
+        if (w) {
+            PostMessageW(w, RegisterWindowMessageW(L"KrewTrayShow"), 0, 0);
+            return 0;
+        }
+        Sleep(10);
     }
-    // The handle stays open for as long as the program, which is the name's life.
-    return 1;
+    return 0;
 }
 
 /// Whether a window of that program can be seen: else it is beside the clock.
