@@ -805,12 +805,15 @@ def board():
         r.place(ANA)
         r.ana()
         r.check("goes to the voice server", until(lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns, 8))
-        heard = until(lambda: tone(r.own_sound(96000), 880)[0] > 0.2, 14)
-        r.check("hears the sound someone plays", heard, tone(r.own_sound(96000), 880))
-        r.check("the sound ends", until(lambda: tone(r.own_sound(48000), 880)[0] < 0.03, 6), tone(r.own_sound(48000), 880))
+        # The other one's own tone goes on all the time, and is louder: a quarter of a second is looked at by itself.
+        played = lambda since=0: max([tone(a[i:i + 12000], 880)[0] for a in [r.own_sound()[since:]] for i in range(0, len(a) - 11999, 12000)] or [0])
+        r.check("hears the sound someone plays", until(lambda: played() > 0.03, 14), played())
+        time.sleep(1)
+        after = len(r.own_sound())
+        r.check("the sound ends", until(lambda: len(r.own_sound()) > after + 48000, 4) and played(after) < 0.003, played(after))
         r.check("the call still goes on", ME in r.voice.rooms[HALL].conns)
-        silent = not until(lambda: tone(r.own_sound(48000), 880)[0] > 0.05, 11)
-        r.check("a sound from someone muted here is not heard", silent, tone(r.own_sound(48000), 880))
+        time.sleep(10)
+        r.check("a sound from someone muted here is not heard", len(r.own_sound()) > after + 7 * 48000 and played(after) < 0.003, (len(r.own_sound()) - after, played(after)))
 
     r = Run("board", """
         wait 1200
@@ -841,6 +844,7 @@ def board():
         do played 701
         wait 500
         shot 7.png
+        wait 2500
     """, told).go(during)
     shot = lambda n: os.path.join(shots, f"board-{n}.png")
     tile, panel, line = (665, 78, 770, 112), (110, 656, 250, 682), (95, 208, 280, 230)
