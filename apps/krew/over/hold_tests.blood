@@ -171,16 +171,18 @@ priv fn pressed(n: u32, c: [u8; 4]) -> Vec<u8> {
 priv fn word4(n: u32) -> Vec<u8> { [((n >> 24) & 255).to_u8(), ((n >> 16) & 255).to_u8(), ((n >> 8) & 255).to_u8(), (n & 255).to_u8()] }
 
 /// A moving PNG 8 wide: (side, place, what is done after, laid over, colour) for each frame.
-priv fn moving_png(frames: Vec<(u32, u32, u8, u8, [u8; 4])>) -> Vec<u8> {
+priv fn moving_png(frames: Vec<(u32, u32, u8, u8, [u8; 4])>, tenths: u8 = 1) -> Vec<u8> {
     let out: Vec<u8> = [137, 80, 78, 71, 13, 10, 26, 10]
     png_piece(mut out, "IHDR", [0, 0, 0, 8, 0, 0, 0, 8, 8, 6, 0, 0, 0])
-    png_piece(mut out, "acTL", [0, 0, 0, frames.len().to_u8(), 0, 0, 0, 0])
+    let many: Vec<u8> = word4(frames.len().to_u32())
+    for _ in 0..4 { many.push(0) }
+    png_piece(mut out, "acTL", many)
     for i in 0..frames.len() {
         let (n, at, after, over, c) = frames[i]
         let t: Vec<u8> = []
         for v in [i.to_u32(), n, n, at, at] { for b in word4(v) { t.push(b) } }
-        // A tenth of a second each.
-        for b in [0u8, 1, 0, 10, after, over] { t.push(b) }
+        // A tenth of a second each, unless it is said otherwise.
+        for b in [0u8, tenths, 0, 10, after, over] { t.push(b) }
         png_piece(mut out, "fcTL", t)
         let d = pressed(n, c)
         if i == 0 { png_piece(mut out, "IDAT", d) } else { let e: Vec<u8> = [0, 0, 0, 1]; for b in d { e.push(b) }; png_piece(mut out, "fdAT", e) }
@@ -209,6 +211,15 @@ test "a moving PNG is put together frame by frame" {
     assert spot_of_film(f, 3, 0, 0) == red && spot_of_film(f, 3, 7, 7) == blue && spot_of_film(f, 3, 3, 3) == none
     // `shaped` shows them all, and a still PNG as ever.
     assert shaped(d, 8, 8, false, 1_000) is .Some(g) && g.frames.len() == 4
+}
+
+test "a moving PNG of thousands of frames without a wait is not all opened" {
+    let all: Vec<(u32, u32, u8, u8, [u8; 4])> = [(8, 0, 0, 0, [(i & 255).to_u8(), 0, 0, 255]) for i in 0..5_000]
+    let d = moving_png(all, 0)
+    let .Some(f) = png_film(d, 8, 8, false, 1_000) else { assert false; return }
+    // 120 of them are opened, five make one picture that stays long enough to be seen.
+    assert f.frames.len() == 24 && spot_of_film(f, 1, 0, 0)[0] == 5
+    for w in f.waits { assert w >= 45 }
 }
 
 test "a moving PNG that is not whole does no harm" {

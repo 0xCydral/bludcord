@@ -15,6 +15,12 @@ test "it is there until everything is, and leaves nothing" {
     let air = false
     for _ in 0..1_800 { pass(mut a, 0.0167); air = air || !a.pet.stuck; top = std.num.min(top, a.pet.d.y) }
     assert a.pet.here && a.pet.waits && a.pet.lively() && air && top > 200.0
+    // In another window nobody watches it: four pictures a second.
+    a.seen = true
+    a.focused = true
+    assert a.beat() < 20_000_000
+    a.focused = false
+    assert a.beat() == 250_000_000
     // Then it goes at once, and nothing falls anywhere.
     a.store.ready = true
     // Told once that it has to be drawn anew, and then never again.

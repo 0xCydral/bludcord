@@ -12,6 +12,7 @@ What people who use Krew will notice, newest first.
   ignore or blocked, on Do not disturb, while you are deaf, or in streamer mode while it hides notifications.
 - When your settings, your drafts or the last messages cannot be saved, because the disk is full or the folder is locked, one line says so, and
   Krew tries again every 30 seconds until it works. Before, they were lost without a word.
+- Moving stickers made of thousands of frames no longer hold Krew up, and the drop that waits for Discord hops slowly while you are in another window.
 
 ## 0.5.0
 

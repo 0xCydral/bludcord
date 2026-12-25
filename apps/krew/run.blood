@@ -16,6 +16,8 @@ const TRIM_AFTER: u64 = 3_000_000_000
 const PAST_EVERY: u64 = 30_000_000_000
 const PAST_SOON: u64 = 1_500_000_000
 /// How often drafts are written down while they change.
+/// How often the drop that waits for Discord is drawn while the window has not got the focus.
+const SLOW_HOP: i64 = 250_000_000
 const DRAFTS_EVERY: u64 = 3_000_000_000
 /// So many pictures let go of at once are worth a trim.
 const TRIM_DROPS: u64 = 24
@@ -181,9 +183,13 @@ priv fn App.beat_of(a: App) -> i64 {
     if a.auto_idle { return 250_000_000 }
     // Beside the clock nothing is drawn and the liquid stands still.
     if a.hidden || !a.seen { return 10_000_000_000 }
-    if a.pet.lively() && (a.focused || a.signed) { return FRAME }
+    let hops = a.pet.lively() && (a.focused || a.signed)
+    // Nobody watches it wait for Discord while they are in another window: then a few pictures a second are enough.
+    let slow = hops && a.pet.waits && !a.focused
+    if hops && !slow { return FRAME }
     if a.vein.moves() || a.glides() { return QUICK_FRAME }
     if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
+    if slow { return SLOW_HOP }
     if a.swells_move() { return a.swell_step().to_i64() }
     // Three marks that go on by a step.
     if a.store.typists(a.open, a.now).len() > 0 && a.focused { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
