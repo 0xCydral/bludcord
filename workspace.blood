@@ -1,3 +1,8 @@
 Workspace {
     members: ["apps/*", "pkg/**"]
+    // What Blood's own `http` brings along.
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
 }
