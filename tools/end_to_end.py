@@ -104,6 +104,12 @@ def free_port():
 
 def dark_share(path):
     """How much of the middle of a picture is bare ground."""
+    if WINDOWS:
+        from PIL import Image    # pip install pillow
+        im = Image.open(path).convert("L")
+        w, h = im.size
+        middle = im.crop((w // 4, h // 5, w - w // 4, h - h // 5)).histogram()
+        return sum(middle[:77]) / sum(middle)
     out = subprocess.run(["magick", path, "-gravity", "center", "-crop", "50%x60%+0+0", "+repage", "-colorspace", "Gray", "-threshold", "30%", "-format", "%[fx:1-mean]", "info:"], capture_output=True, text=True).stdout
     return float(out or 1)
 
@@ -259,7 +265,7 @@ class Run:
             check(f"{name}: ends well after {time.time() - start:.1f} s", p.returncode == 0, open(f"{self.home}/said").read()[-1500:])
             if again:
                 self.past = f"{self.home}/cache/bludcord/past.json"
-                self.kept = (open(self.past).read(), os.stat(self.past).st_mode & 0o777) if os.path.exists(self.past) else ("", 0)
+                self.kept = (open(self.past, encoding="utf-8").read(), os.stat(self.past).st_mode & 0o777) if os.path.exists(self.past) else ("", 0)
                 server.kill()
                 server.wait()
                 env.pop("BLUDCORD_TOKEN", None)  # with the token it kept
@@ -1099,7 +1105,9 @@ def main():
         posts = [l["body"] for l in c.rest("POST", "/channels/2003/threads")]
         check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it", posts)
 
-    if "noticed" in out:
+    if "noticed" in out and WINDOWS:
+        skip("noticed: a click on the desktop's own notice", "there the program has cards of its own; tools/tray.py tries them")
+    elif "noticed" in out:
         c = out["noticed"]
         told = [x for x in c.called if x.startswith("notify-send|")]
         check("noticed: the notice offers a click", len(told) == 1 and "--action=default=Open" in told[0] and "open me" in told[0], c.called)
@@ -1260,7 +1268,7 @@ def main():
         n = out["names"]
         asked = [l for l in n.lines if l.get("rest") == "GET" and "/reactions/" in l["path"]]
         check("asks who reacted once the mouse rests there, and for the full list", len(asked) == 2 and asked[0]["query"] == "limit=12&type=0" and asked[0]["path"].endswith("/reactions/%F0%9F%91%8D"), asked)
-        check("keeps the last page for its owner alone", n.kept[1] == 0o600 and "look at this" in n.kept[0] and "test-token" not in n.kept[0], (n.kept[0][:300], oct(n.kept[1])))
+        check("keeps the last page for its owner alone", (WINDOWS or n.kept[1] == 0o600) and "look at this" in n.kept[0] and "test-token" not in n.kept[0], (n.kept[0][:300], oct(n.kept[1])))
         check("and shows it before Discord answers", dark_share(f"{shots}/names-3.png") < 0.97, dark_share(f"{shots}/names-3.png") if os.path.exists(f"{shots}/names-3.png") else "no picture")
         check("signing out takes it away", not os.path.exists(n.past), n.past)
 
