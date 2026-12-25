@@ -918,6 +918,14 @@ pub struct App {
     /// The other list of messages while two are open beside each other, and whether the one at the right is worked in.
     pub rest: Room = Room {}
     pub turned: bool = false
+    /// The list that asked for what stands in the panel, by its channel.
+    pub panel_of: u64 = 0
+    /// A thread that had to take the page for want of room, and goes back beside its channel once there is some.
+    aside_was: u64 = 0
+    /// Turns left in which the keyboard goes to a box that has only just opened.
+    box_waits: u8 = 0
+    /// Whether a thread is opened beside its channel.
+    beside_too: bool = false
 }
 
 pub fn App.wish(mut a: App, move w: Wish) { a.wishes.push(move w) }
@@ -948,7 +956,7 @@ pub fn App.full_stage(a: App) -> bool { !a.chat_shown() }
 pub fn App.panel_now(a: App) -> Panel {
     if a.open == 0 || a.is_forum() && !(a.panel is .Find) { return .None }
     if a.panel is .People {
-        if a.stage_large() || a.chat_at() is .Over { if !a.stage_people { return .None } } else if !a.prefs.people || a.is_narrow() { return .None }
+        if a.two() || a.stage_large() || a.chat_at() is .Over { if !a.stage_people { return .None } } else if !a.prefs.people || a.is_narrow() { return .None }
         if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm { return .None } }
     }
     a.panel
@@ -981,7 +989,7 @@ pub fn App.rung(a: App) -> f32 { if a.office() { 54.0 } else { 56.0 } }
 
 pub fn App.panel_w(a: App) -> f32 {
     // Beside a call there is one thing at a time: what is opened stands where the messages are.
-    if a.chat_at() is .Beside { return if a.panel_now() is .None { 0.0 } else { a.chat_w() } }
+    if a.two() || a.chat_at() is .Beside { return if a.panel_now() is .None { 0.0 } else { a.chat_w() } }
     match a.panel_now() { .None => 0.0, .People => if a.w >= 1_200.0 && !a.office() { 264.0 } else { 232.0 }, .Chain => if a.is_narrow() { a.main_w() } else { CHAIN_W }, _ => if a.is_narrow() { a.main_w() } else { 350.0 } }
 }
 
@@ -1047,38 +1055,29 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.ease_turn()
     let bar = a.bar()
     if a.barred != bar { a.h += a.barred - bar; a.barred = bar }
-    a.log_w = a.chat_log_w()
-    a.lines = rows_of(mut a.widths, shown_text(a.edit), COMPOSE, std.num.max(a.box_w(), 60.0))
-    a.box_h = std.num.min(a.lines.len(), 12).to_f32() * LINE + a.box_edge()
-    let extra = a.compose_more()
-    a.arrange_chat(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() - a.low() - a.head())
-    a.log_w = a.chat_log_w()
-    a.log_h = std.num.max(a.h - a.lip() - a.log_top() - a.box_h - extra - FOOT - a.low() - a.chat_foot(), 40.0)
-    a.caret_spot = .None
+    a.fit_lists()
+    // The other list first: what both share is left as the one that is worked in has it.
+    if a.two() { a.turn(); a.arrange_box(); a.turn() }
+    a.arrange_box()
     if !a.signed { return }
-    if a.box_on && a.focused && a.over is .None && a.chat_shown() {
-        let text = shown_text(a.edit)
-        let (from, _) = a.edit.span()
-        let caret = if a.edit.draft != "" { from } else { a.edit.at }
-        let row = row_at(a.lines, caret)
-        let r = a.lines[row]
-        let before = part(text, std.num.min(r.from, text.len()), std.num.min(std.num.max(caret, r.from), text.len()))
-        a.caret_spot = .Some((a.log_x() + a.box_x() + a.box_in() + a.widths.of(before, COMPOSE, 0), a.lip() + a.log_top() + a.log_h + extra + a.box_edge() * 0.5 + (row - std.num.min(a.first_line(), row)).to_f32() * LINE))
-    }
     if a.side_caret() is .Some(at) { a.caret_spot = .Some(at) }
     a.arrange_form()
     a.arrange_mic()
     a.arrange_screens()
     a.rail = a.rail_marks()
     a.faces = a.faces_now()
-    a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open, a.unrolled) }
+    a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.page_open(), a.unrolled) }
     if a.prefs.thin.contains(a.place) { a.list = a.without_muted() }
     if !a.office() { let n = if a.store.guilds.get_view(a.place) is .Some(g) { g.plans } else { 0 }; if n > 0 { let _ = a.list.insert(0, .Plans { count: n }) catch { _ => {} } } }
+    if a.two() { a.turn(); a.arrange_log(); a.arrange_bars(); a.seek_names(); a.turn() }
     a.arrange_log()
     a.arrange_bars()
+    // What was opened beside the messages belongs to the list it was asked in.
+    let was = a.turn_to_panel()
     a.arrange_chain()
     a.arrange_find()
     a.arrange_hits()
+    a.turn_to(was)
     a.seek_names()
     // Until Discord hands out its list, and if it never does, the people known so far.
     if a.roll_old && (a.store.bot || a.store.roll.list == "") && a.place != 0 { a.store.roll = a.store.own_roll(a.place, 2_000) }
@@ -1088,8 +1087,30 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_corner()
     a.arrange_peeps()
     a.arrange_spell()
+    if a.two() { a.turn(); a.want_around(); a.turn() }
     a.want_around()
     a.run_clips()
+}
+
+/// The box for writing of one list, and how much room is left for its messages.
+priv fn App.arrange_box(mut a: App) needs { Meter } {
+    a.log_w = a.chat_log_w()
+    a.lines = rows_of(mut a.widths, shown_text(a.edit), COMPOSE, std.num.max(a.box_w(), 60.0))
+    a.box_h = std.num.min(a.lines.len(), 12).to_f32() * LINE + a.box_edge()
+    let extra = a.compose_more()
+    a.arrange_chat(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() - a.low() - a.head())
+    a.log_w = a.chat_log_w()
+    a.log_h = std.num.max(a.h - a.lip() - a.log_top() - a.box_h - extra - FOOT - a.low() - a.chat_foot(), 40.0)
+    a.caret_spot = .None
+    if a.signed && a.box_on && a.focused && a.over is .None && a.chat_shown() {
+        let text = shown_text(a.edit)
+        let (from, _) = a.edit.span()
+        let caret = if a.edit.draft != "" { from } else { a.edit.at }
+        let row = row_at(a.lines, caret)
+        let r = a.lines[row]
+        let before = part(text, std.num.min(r.from, text.len()), std.num.min(std.num.max(caret, r.from), text.len()))
+        a.caret_spot = .Some((a.log_x() + a.box_x() + a.box_in() + a.widths.of(before, COMPOSE, 0), a.lip() + a.log_top() + a.log_h + extra + a.box_edge() * 0.5 + (row - std.num.min(a.first_line(), row)).to_f32() * LINE))
+    }
 }
 
 /// So long after the last key the caret stops blinking, and stays.
@@ -1244,7 +1265,7 @@ pub fn App.row_at_height(a: App, y: f32) -> u64 {
 pub fn App.box_dragged(a: App) -> bool { a.box_held }
 
 /// Whether a list is on its way.
-pub fn App.glides(a: App) -> bool { if a.glide != 0.0 || a.chat_glides() { return true }; for e in a.eases { if e != 0.0 { return true } }; false }
+pub fn App.glides(a: App) -> bool { if a.glide != 0.0 || a.rest.glide != 0.0 || a.chat_glides() { return true }; for e in a.eases { if e != 0.0 { return true } }; false }
 
 /// So many seconds after a turn of the wheel about two thirds of its way are done.
 const EASE: f32 = 0.045
@@ -1431,7 +1452,7 @@ pub fn App.without_muted(a: App) -> Vec<Line> {
     let gone = false
     for l in a.list {
         match l {
-            .Item { id, .. } => { gone = a.store.is_muted(id) && id != a.open && a.store.pings(id) == 0; if !gone { out.push(l) } }
+            .Item { id, .. } => { gone = a.store.is_muted(id) && id != a.page_open() && a.store.pings(id) == 0; if !gone { out.push(l) } }
             .Voice { .. } => if !gone { out.push(l) }
             _ => { gone = false; out.push(l) }
         }
@@ -1533,6 +1554,7 @@ pub fn App.load(mut a: App, channel: u64, page: Page) {
 
 /// Goes to a message, loading the stretch around it when it is not here.
 pub fn App.jump(mut a: App, channel: u64, message: u64) {
+    if a.two() && channel == a.rest.open { a.turn(); a.wish(.FocusBox) }
     // What covers the messages would cover the one that is gone to.
     if channel != a.open { a.enter(channel) } else if a.chat_covered() { a.chat_do(.Turn) }
     a.seek = message
@@ -1576,7 +1598,7 @@ pub fn App.side_calls(a: App) -> f32 {
     let y = SIDE_TOP
     for l in a.list {
         let h = a.line_h(l)
-        if l is .Item { id, .. } { if a.store.pings(id) > 0 && id != a.open {
+        if l is .Item { id, .. } { if a.store.pings(id) > 0 && id != a.page_open() {
             if y + h * 0.5 > up + room { return y - up - room * 0.5 }
             if y + h * 0.5 < up { above = y - up - room * 0.5 }
         } }
@@ -1586,6 +1608,7 @@ pub fn App.side_calls(a: App) -> f32 {
 }
 
 pub fn App.enter(mut a: App, channel: u64) {
+    a.seat(channel)
     let same = channel != 0 && channel == a.open
     let beside = a.post_beside()
     a.place_post(channel)
@@ -1614,12 +1637,12 @@ pub fn App.enter(mut a: App, channel: u64) {
     // What was found in a server stays beside what one opens of it.
     let stays = a.panel is .Find && a.find_asked && !a.find_here && a.place != 0 && a.store.home_of(channel) == a.place && !a.is_narrow() && a.chat_at() is .Below | .Shut
     if a.panel is .Pins | .Find && !stays { a.panel = .People; a.find_rest() }
-    a.store.tidy(channel)
+    a.store.tidy(channel, a.rest.open)
     if channel == 0 { a.prefs.last.insert(0, 0); a.remember(a.place, 0); a.wish(.Save); a.wish(.Title("Krew")); return }
     let .Some(c) = a.store.channels.get_cloned(channel) else { return }
     if c.guild != a.place { a.turn_side(c.guild); a.place = c.guild }
     a.prefs.place = a.place
-    a.prefs.last.insert(a.place, channel)
+    a.prefs.last.insert(a.place, a.page_open())
     a.remember(a.place, channel)
     a.wish(.Save)
     a.wish(.FocusBox)
@@ -1634,7 +1657,8 @@ pub fn App.enter(mut a: App, channel: u64) {
         if a.left.waiting && a.left.channel == channel { a.settle_left_off() }
         a.read_here()
     }
-    a.watch()
+    // Beside its channel a thread leaves that one watched.
+    if !a.two() { a.watch() }
     // Discord tells of a call that is already going on in a direct chat only when it is asked.
     if c.guild == 0 && !a.store.bot { a.wish(.Say("{\"op\":13,\"d\":{\"channel_id\":\"$channel\"}}")) }
 }
@@ -1684,7 +1708,7 @@ pub fn App.watch(mut a: App) {
     if a.store.bot {
         let known = if a.store.members.get_view(guild) is .Some(m) { m.len() } else { 0 }
         if known < 3 || known < std.num.min(a.store.roll.total, 50) { a.wish(.Say(members_json(guild, "", 0))) }
-    } else { a.wish(.Say(subscribe_json(guild, a.open, 0))) }
+    } else { a.wish(.Say(subscribe_json(guild, a.page_open(), 0))) }
 }
 
 /// Messages that are loaded do not say what their people are called in the server, nor their roles. Discord is asked about those
@@ -1714,7 +1738,7 @@ priv fn App.seek_names(mut a: App) {
 
 /// Notes the open channel as read, here and at Discord, if its newest message is in view.
 pub fn App.read_here(mut a: App) {
-    if a.open == 0 || !a.focused || !a.at_bottom() || !a.chat_shown() { return }
+    if a.open == 0 || !a.focused || !a.at_bottom() || !a.log_seen() { return }
     let last = if a.store.channels.get_view(a.open) is .Some(c) { c.last } else { 0 }
     let loaded = if a.store.logs.get_view(a.open) is .Some(l) { l.tail } else { false }
     if !loaded || !a.store.mark_read(a.open) { return }

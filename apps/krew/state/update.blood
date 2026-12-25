@@ -40,12 +40,14 @@ pub fn App.hear(mut a: App, move n: News) {
             a.cards_hear(e)
             if e is .Members { .. } | .Seen { .. } | .MemberSet { .. } | .MemberGone { .. } | .Arrive(_) { a.roll_old = true }
             let named = e is .Members { .. }
-            for x in move what { a.effect(move x) }
-            if a.at_bottom() { a.store.shorten(a.open) } else {
-                let near = a.near()
-                a.store.bound(a.open, near, true)
-                a.store.bound(a.open, near, false)
+            for x in move what {
+                let was = a.turned
+                if x is .Heard { message, .. } { a.turn_for(message.channel) }
+                a.effect(move x)
+                a.turn_to(was)
             }
+            if a.two() { a.turn(); a.keep_short(); a.turn() }
+            a.keep_short()
             // A part of the member list that Discord stopped telling about is asked for again when it is in sight.
             if e is .Seats { moves, .. } {
                 let lost = false
@@ -54,7 +56,12 @@ pub fn App.hear(mut a: App, move n: News) {
             }
             if named { a.suggest_again() }
         }
-        .Reply(r) => a.answer(move r)
+        .Reply(r) => {
+            // An answer about the other list is heard there.
+            let was = a.turned
+            a.turn_for(asked_in(r))
+            if a.turned == was { a.answer(move r) } else { a.answer(move r); a.turn_to(was) }
+        }
         .Image { key, film } => { let _ = key; let _ = film }
         .Door(d) => match d {
             // What comes for a code nobody waits for any more is dropped.
@@ -145,6 +152,7 @@ pub fn App.sign_in(mut a: App, token: str, keep: bool) {
 pub fn App.measure_anew(mut a: App) {
     a.widths = Widths {}
     a.laid.clear()
+    a.rest.laid.clear()
     a.hit_sheets.clear()
 }
 
@@ -155,6 +163,10 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.speech_stop()
     a.wish(.Leave { forget })
     a.store = Store.new()
+    a.rest = Room {}
+    a.turned = false
+    a.panel_of = 0
+    a.aside_was = 0
     a.laid.clear()
     a.holds.clear()
     a.drafts.clear()
@@ -267,6 +279,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
         .Fresh => {
             a.link = .Up
             a.laid.clear()
+            a.rest.laid.clear()
             a.roll_old = true
             if !a.store.bot { a.load_favorites() }
             let cold = std.mem.replace(mut a.cold, false)
@@ -274,7 +287,9 @@ priv fn App.effect(mut a: App, move x: Effect) {
                 a.place = if a.prefs.place == 0 || a.store.guilds.contains(a.prefs.place) { a.prefs.place } else { 0 }
                 let last = a.prefs.last.get_cloned(a.place) ?? 0
                 if last != 0 && a.store.channels.contains(last) { a.enter(last) } else { let p = a.place; a.place = 0; if p != 0 { a.go(p) } }
-            } else if !a.store.channels.contains(a.open) { a.enter(0) } else {
+            } else if !a.store.channels.contains(a.page_open()) { a.enter(0) } else {
+                if a.two() && !a.store.channels.contains(a.aside_open()) { let _ = a.close_post() }
+                if a.two() { a.turn(); a.load(a.open, .Latest); a.turn() }
                 // What came since the window was last open is marked off, as on entering.
                 if cold && a.store.unread(a.open) {
                     if a.store.reads.get_view(a.open) is .Some(r) { a.mark = r.last }
@@ -290,12 +305,12 @@ priv fn App.effect(mut a: App, move x: Effect) {
             a.speech_hear(message.clone())
             if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
             a.chat_heard(message)
-            if message.channel == a.open && a.focused && a.at_bottom() && a.chat_shown() {
+            if message.channel == a.open && a.focused && a.at_bottom() && a.log_seen() {
                 if a.store.mark_read(a.open) { a.left_on = false; a.ack(a.open, message.id) }
                 return
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
-            let here = message.channel == a.open && a.focused && a.chat_shown()
+            let here = message.channel == a.open && a.focused && a.log_seen()
             // The blood in the program's own sign sways once, harder for what is meant for the user.
             if loud { a.stir_sign(if ping { 78.0 } else { 46.0 }) }
             if ping {
@@ -312,7 +327,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
             // Over a window in front nothing is put: the count and the inbox say it there.
             if loud && !a.focused { a.tell(message, ping) }
         }
-        .ChannelLost { id } => { a.trim_trail(); if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
+        .ChannelLost { id } => { a.trim_trail(); if a.two() && id == a.aside_open() { a.enter(a.page_open()) } else if id == a.page_open() { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
         .GuildLost { id } => { a.trim_trail(); if id == a.place { a.place = 0; a.open = 0; a.enter(0) } }
     }
 }
@@ -368,7 +383,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
         }
         .Reactors { message, emoji, people } => a.take_reactors(message, emoji, people)
         .Chain { channel, from, messages } => a.chain_came(channel, from, messages)
-        .Pins { channel, messages } => if channel == a.open && a.panel is .Pins { a.hits = messages.clone(); a.hit_sheets.clear(); a.hits_busy = false }
+        .Pins { channel, messages } => if channel == a.panel_of && a.panel is .Pins { a.hits = messages.clone(); a.hit_sheets.clear(); a.hits_busy = false }
         .Found { turn, messages, rooms, total } => a.found(turn, messages, rooms, total)
         .Titles { turn, threads } => a.titles_came(turn, threads)
         .Later { tag, seconds } => match tag { .Threads { channel, offset, turn } => a.forum_later(channel, offset, turn, seconds), .Find { turn } => a.find_later(turn, seconds), _ => {} }
@@ -504,8 +519,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused && !a.hidden
             a.out_w = i.w * a.sized.to_f32() / 100.0
             a.out_h = i.h * a.sized.to_f32() / 100.0
-            if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
-            if a.focused && !was { a.read_here() }
+            if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.rest.laid.clear(); a.hit_sheets.clear() }
+            if a.focused && !was { a.read_here(); if a.two() { a.turn(); a.read_here(); a.turn() } }
             if a.focused { a.flashing = false }
             if a.focused != was { a.ring_cards(); a.cards_turn() }
             if was && !a.focused { a.left_at = a.now }
@@ -520,6 +535,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.find_tick()
             if a.titles_due != 0 && now >= a.titles_due { a.ask_titles() }
             if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
+            if a.two() && a.rest.react_due != 0 && now >= a.rest.react_due { a.turn(); a.ask_reactors(); a.turn() }
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
             let (pane, by) = a.carry_pull()
@@ -527,7 +543,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.lens_turn()
             a.show_turn()
             a.cards_turn()
-            a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
+            a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open, a.rest.open)
         }
         .Home => a.go(0)
         .Guild { id } => a.go(id)
@@ -741,17 +757,20 @@ pub fn App.to_bottom(mut a: App) {
 }
 
 pub fn App.toggle_panel(mut a: App, p: Panel) {
+    // The same sign over the other list asks for its own.
+    let other = a.two() && a.panel_of != a.open && !(a.panel_now() is .None)
+    a.panel_of = a.open
     if a.panel is .Chain {
         a.close_chain()
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
     }
     if p is .People {
-        if a.panel is .People && (a.stage_large() || a.chat_at() is .Over) { a.stage_people = !a.stage_people; return }
+        if a.panel is .People && (a.two() || a.stage_large() || a.chat_at() is .Over) { a.stage_people = !a.stage_people; return }
         if a.panel is .People { a.prefs.people = !a.prefs.people } else { a.panel = .People; a.prefs.people = true }
         a.wish(.Save)
         return
     }
-    if a.panel == p { a.panel = .People; a.wish(.FocusBox); return }
+    if a.panel == p && !other { a.panel = .People; a.wish(.FocusBox); return }
     a.panel = p
     a.find_rest()
     a.slides[Pane.Side2.ix()] = 0.0
@@ -1091,7 +1110,7 @@ pub fn App.step_channel(mut a: App, by: i64, news: bool) {
     let n = all.len().to_i64()
     if n == 0 { return }
     let at: i64 = if by > 0 { -1 } else { n }
-    for i in 0..all.len() { if all[i] == a.open { at = i.to_i64() } }
+    for i in 0..all.len() { if all[i] == a.page_open() { at = i.to_i64() } }
     for k in 1..(n + 1) {
         let i = ((at + by * k) % n + n) % n
         let id = all[i.to_u64()]

@@ -404,7 +404,8 @@ pub fn App.forum_hear(mut a: App, e: Event) {
 // ---- what the user does ----
 
 pub fn App.forum_do(mut a: App, what: ForumDo) {
-    if !a.forum_shows() { return }
+    // The cross and the arrows over a thread are those over a post.
+    if !a.forum_shows() && !a.two() { return }
     let channel = a.forum_home()
     match what {
         .Shut => { let _ = a.close_post() }
@@ -508,7 +509,7 @@ pub fn App.forum_seen(a: App) -> str {
     let posts = std.text.join([quoted(a.store.title(id)) for id in a.forum.list], ",")
     let under: Vec<str> = []
     for l in a.list { match l { .Item { id, deep } => if deep { under.push(quoted(a.store.title(id))) }, .More { count, all, .. } => under.push(quoted(if all { "fewer" } else { "$count more" })), _ => {} } }
-    "{\"posts\":[$posts],\"under\":[${std.text.join(under, ",")}],\"word\":${quoted(a.forum_word())},\"why\":${quoted(a.forum.why)},\"at\":${quoted(if a.forum.at != 0 { a.store.title(a.forum.at) } else { "" })},\"beside\":${quoted(if a.post_beside() { a.store.title(a.open) } else { "" })},\"open\":${quoted(a.store.title(a.open))},\"w\":${a.chat_w().to_u64()},\"slide\":${a.slides[Pane.Forum.ix()].to_i64()},\"text\":${quoted(a.edit.text)}}"
+    "{\"posts\":[$posts],\"under\":[${std.text.join(under, ",")}],\"word\":${quoted(a.forum_word())},\"why\":${quoted(a.forum.why)},\"at\":${quoted(if a.forum.at != 0 { a.store.title(a.forum.at) } else { "" })},\"beside\":${quoted(if a.post_beside() { a.store.title(a.open) } else if a.two() { a.store.title(a.aside_open()) } else { "" })},\"page\":${quoted(a.store.title(a.page_open()))},\"other\":${quoted(a.rest.edit.text)},\"open\":${quoted(a.store.title(a.open))},\"w\":${a.chat_w().to_u64()},\"slide\":${a.slides[Pane.Forum.ix()].to_i64()},\"text\":${quoted(a.edit.text)}}"
 }
 
 /// Where something in the forum stands in the window, by its name, for scripts.

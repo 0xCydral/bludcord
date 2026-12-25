@@ -41,7 +41,7 @@ pub struct Dates {
 pub struct Local { pub zone: i64 = 0, pub dates: Dates = Dates {} }
 pub fn App.local(a: App) -> Local { Local { zone: a.zone, dates: a.dates } }
 /// Takes over how dates are written. What is laid out already says it the old way.
-pub fn App.write_dates(mut a: App, w: Dates) { if a.dates != w { a.dates = w; a.laid.clear(); a.hit_sheets.clear() } }
+pub fn App.write_dates(mut a: App, w: Dates) { if a.dates != w { a.dates = w; a.laid.clear(); a.rest.laid.clear(); a.hit_sheets.clear() } }
 pub fn Scene.local(g: Scene) -> Local { Local { zone: g.zone, dates: g.dates } }
 
 /// Reads the two patterns Windows has, such as `dd/MM/yyyy` and `h:mm tt`. What makes no sense leaves it as it is.

@@ -17,7 +17,7 @@ pub fn draw(mut a: App, mut v: ui.View<Msg>) {
         if !a.signed { draw_door(a, s, mut v); draw_toasts(a, s, mut v); return }
         draw_rail(a, s, mut v)
         if !a.prefs.folded { draw_side(a, s, mut v); draw_call_card(a, s, mut v); draw_newer(a, s, mut v); if !s.office { draw_me(a, s, mut v) } }
-        draw_main(a, s, mut v)
+        draw_main(mut a, s, mut v)
         draw_corner(a, s, mut v)
         draw_peep_card(a, s, mut v)
         draw_over(a, s, mut v)
@@ -230,7 +230,7 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
     let y = a.face_first()
     for id in a.faces {
         let over = on(mut v, "talker", id)
-        pip(s, mut v, id, y, a.open == id, over, true)
+        pip(s, mut v, id, y, a.page_open() == id, over, true)
         tap_in(mut v, "talker", id, 13.0, y, ICO, ICO, ui.Style { radius: ICO * 0.5, shadow_blur: 6.0, shadow_dy: 4.0, shadow_alpha: 0.7, bg: .Some(s.raise), fade_enter: true }, .Open { id }, { move ev => menu_reply(a, .Rail, .Channel(id), move ev) }) { mut v => talk_face(a, s, mut v, id, 0.0, 0.0, ICO); glint(mut v, s, ICO, ICO, ICO * 0.5) }
         rail_badge(a, s, mut v, id, y, a.store.pings(id))
         if over { shut = a.store.title(id); beside = y - up }
@@ -450,14 +450,14 @@ pub fn channel_icon(a: App, id: u64) -> Icon {
 /// Answers whether the mouse is on it and its name did not fit.
 priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, y: f32) -> bool {
     if s.office { office_channel(a, s, mut v, id, deep, y); return false }
-    let here = id == a.open
+    let here = id == a.page_open()
     let over = on(mut v, "line", id)
     let news = a.store.unread(id)
     let pings = a.store.pings(id)
     let w = a.side_w() - 16.0
     let color = if here || news { s.hi } else if over { s.text } else if a.store.is_muted(id) { s.faint } else { s.dim }
     if news && !here { dash(mut v, s, id, y + 13.0) }
-    let st = if here { ui.Style { radius: 9.0 } } else { s.row(false) }
+    let st = if here { ui.Style { radius: 9.0 } } else { s.row(a.two() && id == a.aside_open()) }
     let whole = true
     if a.carry is .Some(_) { st.opacity = a.room_pale(id) }
     tap_in(mut v, "line", id, 8.0, y, w, 34.0, st, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
@@ -577,7 +577,7 @@ priv fn draw_chosen(a: App, s: Skin, mut v: ui.View<Msg>) {
 priv fn talk_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) -> bool {
     if s.office { office_talk(a, s, mut v, id, y); return false }
     let .Some(c) = a.store.channels.get_cloned(id) else { return false }
-    let here = id == a.open
+    let here = id == a.page_open()
     let over = on(mut v, "talk", id)
     let news = a.store.unread(id)
     let w = a.side_w() - 16.0
@@ -681,7 +681,7 @@ pub fn tip_over(a: App, s: Skin, mut v: ui.View<Msg>, name: str, x: f32, top: f3
 
 // ---- the page ----
 
-priv fn draw_main(a: App, s: Skin, mut v: ui.View<Msg>) {
+priv fn draw_main(mut a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = a.main_w()
     let lip = a.lip()
     let h = a.page_h()
@@ -689,13 +689,14 @@ priv fn draw_main(a: App, s: Skin, mut v: ui.View<Msg>) {
     put(mut v, "main", 0, a.main_x(), lip, w, h, if s.office { ui.Style { bg: .Some(s.ground), clip_children: true } } else { ui.Style { clip_children: true } }) { mut v =>
         if s.office { plate(mut v, 0.0, 0.0, 1.0, h, 0.0, s.line) }
         if !a.store.ready { draw_wait(a, s, mut v, w, h); return }
-        draw_page(a, s, mut v, w, h)
+        draw_page(mut a, s, mut v, w, h)
         if !s.office { draw_inbox_knob(a, s, mut v, w - 50.0, 10.0) }
     }
 }
 
-priv fn draw_page(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+priv fn draw_page(mut a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     if a.open == 0 { if a.place == 0 { draw_friends(a, s, mut v, w, h) } else { nothing(a, s, mut v, w, h, "No channel here that you may read", "") }; return }
+    if a.two() { draw_two(mut a, s, mut v, w, h); return }
     draw_head(a, s, mut v, if a.post_beside() { a.forum.of } else { a.open }, a.forum_shown_w(w))
     if a.post_beside() { draw_post_head(a, s, mut v); draw_forum(a, s, mut v, a.stage_w(), h) }
     if a.is_forum() { if !(a.panel_now() is .Find && a.is_narrow()) { draw_forum(a, s, mut v, a.log_w, h) }; draw_panel(a, s, mut v, w, h); return }
@@ -731,7 +732,7 @@ pub fn fold_knob(a: App, s: Skin, mut v: ui.View<Msg>, sign: Icon) {
     knob(mut v, s, "fold", sign, if s.office { 10.0 } else { 13.0 }, if s.office { 8.0 } else { 10.0 }, 36.0, false, if a.prefs.folded { "Show the channels  $CTRL L" } else { "Hide the channels  $CTRL L" }, .Fold)
 }
 
-priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
+pub fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
     if s.office { office_head(a, s, mut v, id, w); return }
     let .Some(c) = a.store.channels.get_cloned(id) else { return }
     let high = a.head()
@@ -744,7 +745,7 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
         x = 56.0
     } else { fold_knob(a, s, mut v, channel_icon(a, id)) }
     // From the right: the way to search, then what can be opened beside the messages.
-    let right = w - if a.store.bot || id != a.open { 12.0 } else { 56.0 }
+    let right = w - if a.store.bot || a.two() || id != a.open { 12.0 } else { 56.0 }
     // Over a forum stands the search over its posts already; the one in what was written is a sign there.
     let finds = !a.store.bot && !(c.kind is .Forum)
     let sign = !a.store.bot && c.kind is .Forum
@@ -762,16 +763,16 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
     let k = step - 4.0
     if finds && field > 0.0 {
         let k = field
-        press(mut v, "find", 0, right - k, 11.0, k, 34.0, s, if a.panel is .Find { .WellLit } else { .Well }, .Panel(.Find)) { mut v =>
+        press(mut v, "find", 0, right - k, 11.0, k, 34.0, s, if a.panel is .Find && a.panel_here() { .WellLit } else { .Well }, .Panel(.Find)) { mut v =>
             let hint = cut(mut v, "Search ${if a.place == 0 { a.store.title(id) } else { std.text.lower(a.store.guild_name(a.place)) }}", 14.0, 0, k - 46.0)
             tell_line(mut v, a, hint, 10.0, 0.0, k - 40.0, 34.0, Pen { size: 14.0, color: s.faint })
             icon(mut v, "i", 0, .Search, k - 27.0, 9.0, 16.0, s.faint)
         }
         right -= k + 12.0
-    } else if finds { head_knob(s, mut v, "find", .Search, right - k + if close { 0.0 } else { 2.0 }, k, a.panel is .Find, "Search  $CTRL F", .Panel(.Find)); right -= step }
+    } else if finds { head_knob(s, mut v, "find", .Search, right - k + if close { 0.0 } else { 2.0 }, k, a.panel is .Find && a.panel_here(), "Search  $CTRL F", .Panel(.Find)); right -= step }
     if sign { head_knob(s, mut v, "find", .Search, right - k + 2.0, k, a.panel_now() is .Find, "Search messages", .Panel(.Find)); right -= step }
-    if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - k, k, a.panel_now() is .People, "People", .Panel(.People)); right -= step }
-    if !(c.kind is .Forum) { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins, "Pinned", .Panel(.Pins)); right -= step }
+    if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - k, k, a.panel_now() is .People && a.panel_here(), "People", .Panel(.People)); right -= step }
+    if !(c.kind is .Forum) { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins && a.panel_here(), "Pinned", .Panel(.Pins)); right -= step }
     if !a.store.bot { head_knob(s, mut v, "bell", if a.store.is_muted(c.id) { .BellOff } else { .Bell }, right - k, k, false, "What you are told of this", .MenuAt { what: .Told(c.id), x: a.main_x() + right - 220.0, y: high + 2.0 }); right -= step }
     if a.in_call(c.id) { chat_knob(a, s, mut v, right - k, 10.0, k); right -= step }
     if threads { head_knob(s, mut v, "threads", .Thread, right - k, k, false, "Threads", .Do(.List(.Threads { channel: id, old: false }))); right -= step }

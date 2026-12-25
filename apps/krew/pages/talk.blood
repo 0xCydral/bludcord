@@ -296,7 +296,7 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
         }
         return
     }
-    if a.rec.on || a.rec.path != "" { draw_recorder(a, s, mut v, y, w); return }
+    if (a.rec.on || a.rec.path != "") && (!a.two() || a.rec.channel == a.open) { draw_recorder(a, s, mut v, y, w); return }
     if a.hints.len() > 0 && !a.hint_side { draw_hints(a, s, mut v, a.box_x(), y, w) }
     let extra = a.compose_more()
     draw_writing(a, s, mut v, c, y, w, extra)

@@ -51,16 +51,20 @@ pub fn App.place_post(mut a: App, channel: u64) {
 
 /// Closes the post; the forum is as it was. False when none stands there.
 pub fn App.close_post(mut a: App) -> bool {
-    if !a.post_beside() { return false }
-    let forum = a.forum.of
+    if !a.aside() { return false }
+    let forum = if a.two() { a.page_open() } else { a.forum.of }
     if a.trail.at > 0 && a.trail.at < a.trail.places.len() && a.trail.places[a.trail.at - 1].channel == forum { let _ = a.back() }
     // A place that is gone may have led elsewhere.
-    if a.open != forum { a.enter(forum) }
+    if a.two() || a.open != forum { a.enter(forum) }
     true
 }
 
+/// Whether a post or a thread stands beside what it belongs to.
+pub fn App.aside(a: App) -> bool { a.two() || a.post_beside() }
+
 /// Gives it the whole page.
 pub fn App.post_whole(mut a: App) {
+    if a.two() { a.let_go(false); a.prefs.last.insert(a.place, a.open); a.wish(.FocusBox); return }
     if !a.post_beside() { return }
     a.forum.aside = 0
     a.wish(.FocusBox)
@@ -107,9 +111,9 @@ pub fn draw_post_head(a: App, s: Skin, mut v: ui.View<Msg>) {
     right -= HEAD_STEP
     head_knob(s, mut v, "wholepost", .Expand, right - 34.0, 34.0, false, "Open whole", .Forum(.Whole))
     right -= HEAD_STEP
-    head_knob(s, mut v, "people", .People, right - 34.0, 34.0, a.panel_now() is .People, "People", .Panel(.People))
+    head_knob(s, mut v, "people", .People, right - 34.0, 34.0, a.panel_now() is .People && a.panel_here(), "People", .Panel(.People))
     right -= HEAD_STEP
-    head_knob(s, mut v, "pins", .Pin, right - 34.0, 34.0, a.panel is .Pins, "Pinned", .Panel(.Pins))
+    head_knob(s, mut v, "pins", .Pin, right - 34.0, 34.0, a.panel is .Pins && a.panel_here(), "Pinned", .Panel(.Pins))
     right -= HEAD_STEP
     let left = x + 12.0
     if c.locked { icon(mut v, "lock", 0, .Lock, left, high * 0.5 - 8.0, 16.0, s.dim); left += 22.0 }
@@ -120,14 +124,14 @@ pub fn draw_post_head(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 /// Where something of it stands in the window, by its name, for scripts.
 pub fn App.post_spot(a: App, name: str) -> Option<(f32, f32)> {
-    if !a.post_beside() { return .None }
+    if !a.aside() { return .None }
     let right = a.main_x() + a.main_w() - if a.store.bot || a.office() { 10.0 } else { 56.0 }
     let y = a.lip() + a.head() * 0.5
     match name {
         "Close the post" => .Some((right - 17.0, y))
         "Open whole" => .Some((right - 17.0 - HEAD_STEP, y))
         "Pins of the post" => .Some((right - 17.0 - HEAD_STEP * 3.0, y))
-        "The edge" => .Some((a.log_x() - 3.0, a.lip() + a.head() + 200.0))
+        "The edge" => .Some((a.main_x() + a.stage_w() - 3.0, a.lip() + a.head() + 200.0))
         _ => .None
     }
 }

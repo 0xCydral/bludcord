@@ -155,3 +155,152 @@ pub fn sited(place: u8, move m: Msg) -> Msg {
 pub fn sited_reply(place: u8, move r: ui.Reply<Msg>) -> ui.Reply<Msg> {
     match move r { .Send(m) => .Send(sited(place, move m)), .Take => .Take, .Pass => .Pass }
 }
+
+/// The channel that has the page, with or without a thread beside it, and that thread, 0 for none.
+pub fn App.page_open(a: App) -> u64 { if a.two() && a.turned { a.rest.open } else { a.open } }
+pub fn App.aside_open(a: App) -> u64 { if !a.two() { 0 } else if a.turned { a.open } else { a.rest.open } }
+
+/// Turns to the list a channel is open in, if it is the other one.
+pub fn App.turn_for(mut a: App, channel: u64) { if channel != 0 && channel == a.rest.open { a.turn() } }
+
+/// Whether what stands in the panel was asked for in the list that is worked in. And turns to that list; tells how it was before.
+pub fn App.panel_here(a: App) -> bool { !a.two() || a.panel_of == a.open }
+pub fn App.turn_to_panel(mut a: App) -> bool {
+    let was = a.turned
+    if !(a.panel is .None | .People) { a.turn_for(a.panel_of) }
+    was
+}
+
+/// Whether the messages can be seen, as far as the page goes: nothing stands in their place.
+pub fn App.log_seen(a: App) -> bool { a.chat_shown() && !(a.two() && a.chat_covered()) }
+
+/// As much of the open channel is kept as can be read back in it.
+pub fn App.keep_short(mut a: App) {
+    if a.at_bottom() { a.store.shorten(a.open); return }
+    let near = a.near()
+    a.store.bound(a.open, near, true)
+    a.store.bound(a.open, near, false)
+}
+
+/// The channel an answer of Discord is about, 0 where it does not matter.
+pub fn asked_in(r: Reply) -> u64 {
+    match r {
+        .Page { channel, .. } | .Sent { channel, .. } | .UnreadAfter { channel, .. } | .Slow { channel, .. } | .Chain { channel, .. } => channel
+        .Failed { tag, .. } => match tag { .Page { channel, .. } | .Send { channel, .. } | .Chain { channel, .. } => channel, _ => 0 }
+        _ => 0
+    }
+}
+
+/// What stands in the box of the list that waits.
+pub fn Room.draft(r: Room) -> Draft {
+    let meta: Vec<(str, FileMeta)> = []
+    for p in r.files { if r.file_meta.get_cloned(p) is .Some(m) { meta.push((p.clone(), m)) } }
+    Draft { text: r.edit.text.clone(), stands: r.stands.clone(), files: r.files.clone(), veils: r.veils.clone(), file_meta: meta, reply_to: r.reply_to, reply_ping: r.reply_ping }
+}
+
+// ---- opening and closing ----
+
+/// Whether a channel is a thread of the one that has the page, and may stand beside it: not next to a call, and not where what was
+/// found in the whole server stands already.
+pub fn App.may_aside(a: App, channel: u64) -> bool {
+    let home = a.page_open()
+    if home == 0 || channel == 0 || a.in_call(home) { return false }
+    let text = if a.store.channels.get_view(home) is .Some(c) { c.kind is .Text | .News } else { false }
+    let near = if a.store.channels.get_view(channel) is .Some(c) { c.kind is .Thread && c.parent == home } else { false }
+    text && near && !(a.panel_now() is .Find && a.find_asked && !a.find_here && !a.is_narrow())
+}
+
+/// Opens the place beside the channel for a thread, or turns to it. False where it has the page instead.
+pub fn App.open_aside(mut a: App, channel: u64) -> bool {
+    if !a.may_aside(channel) { return false }
+    if !a.chat_fits() { a.aside_was = channel; return false }
+    a.close_chain()
+    a.stage_people = false
+    if a.two() {
+        a.turn_to(true)
+        // One thread after another is one step: the way back leads to the channel.
+        if channel != a.open { a.trail_instead(a.open) }
+        return true
+    }
+    a.box_on = false
+    a.box_held = false
+    a.turn()
+    a.turned = true
+    a.box_waits = 3
+    true
+}
+
+/// Lets go of one of the two lists; what was being written in it is kept for its channel. The other has the page then.
+pub fn App.let_go(mut a: App, right: bool) {
+    if !a.two() { return }
+    a.close_chain()
+    a.turn_to(right)
+    if a.editing != 0 { a.stop_edit() }
+    a.keep_draft()
+    a.turn()
+    // Its three small pictures are painted over the next time.
+    let line = std.mem.replace(mut a.rest.newline, NewLine {})
+    line.wide = 0.0
+    a.rest = Room { newline: line }
+    a.turned = false
+}
+
+/// Before another channel is opened: it goes beside the one that is open, or whatever stands there is closed.
+pub fn App.seat(mut a: App, channel: u64) {
+    a.aside_was = 0
+    if a.beside_too && a.open_aside(channel) { return }
+    a.let_go(true)
+}
+
+/// Where there is no room for both any more the thread has the page, and is beside its channel again once there is.
+pub fn App.fit_lists(mut a: App) {
+    if a.two() {
+        if a.chat_fits() { return }
+        let was = a.aside_open()
+        a.post_whole()
+        a.aside_was = was
+        return
+    }
+    let id = a.aside_was
+    if id == 0 { return }
+    if a.open != id { a.aside_was = 0; return }
+    if !a.chat_fits() || a.editing != 0 { return }
+    let .Some(c) = a.store.channels.get_cloned(id) else { return }
+    let hold = a.holds.get_cloned(id)
+    let skip = std.mem.replace(mut a.trail_skip, true)
+    a.enter(c.parent)
+    a.enter(id)
+    a.trail_skip = skip
+    if hold is .Some(h) { a.holds.insert(id, h) }
+}
+
+// ---- both on the page ----
+
+/// The channel at the left, the thread at the right, each with its head, its messages and its box, and the edge between them.
+pub fn draw_two(mut a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let was = a.turned
+    a.turn_to(false)
+    v.place = PLACE_LEFT
+    draw_head(a, s, mut v, a.open, a.stage_w())
+    draw_list(a, s, mut v, h)
+    a.turn_to(true)
+    v.place = PLACE_RIGHT
+    draw_post_head(a, s, mut v)
+    if !a.chat_covered() { draw_chat_ground(a, s, mut v); draw_list(a, s, mut v, h - a.chat_foot()) }
+    a.turn_to(was)
+    // What is beside the messages of one list acts there.
+    let _ = a.turn_to_panel()
+    v.place = if a.turned { PLACE_RIGHT } else { PLACE_LEFT }
+    draw_panel(a, s, mut v, w, h)
+    v.place = 0
+    a.turn_to(true)
+    draw_chat_edge(a, s, mut v)
+    a.turn_to(was)
+}
+
+priv fn draw_list(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
+    let hold = v.open_stack_at("talk", if a.two() && a.turned { 1 } else { 0 }, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: a.chat_x() } })
+    draw_log(a, s, mut v)
+    draw_compose(a, s, mut v, h)
+    v.end(move hold)
+}
