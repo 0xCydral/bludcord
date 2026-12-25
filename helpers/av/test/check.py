@@ -1728,6 +1728,78 @@ def direct_watch():
     finally:
         r.close()
 
+@test
+def direct_falls():
+    """The direct way dies: Discord's pictures are there within two seconds and nothing goes dark; it comes back when it is good."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, group=5, line=True)
+    film = "call:theirs:1"
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.08
+        r.share()
+        r.wait_way(b, "direct")
+        time.sleep(1.5)
+        i, n = len(b.h.events), r.by_discord()
+        r.net.cut(True)
+        time.sleep(4)
+        shown, gap = gaps(b.h, film, i)
+        ok(gap < 2.0 * SLOW, "stood still for", gap)
+        ok(shown > 40 / SLOW and r.by_discord() > n + 20, "nothing from Discord", shown, r.by_discord() - n)
+        w = r.watch(b)
+        ok(w["way"] in ("discord", "trying"), w)
+        sees(b.h, film)
+        # The way is good again: ten seconds later the pictures come directly, and nobody sees it happen.
+        i, t = len(b.h.events), time.monotonic()
+        r.net.cut(False)
+        r.wait_way(b, "direct", timeout=30, since=i)
+        ok(time.monotonic() - t > 9, "back at once", time.monotonic() - t)
+        back = time.monotonic() - t
+        time.sleep(1.5)
+        shown, over = gaps(b.h, film, i)
+        ok(over < 0.6 * SLOW, "stood still on the way back for", over)
+        # Overlan itself goes: that is the third change, so it stays with Discord.
+        i = len(b.h.events)
+        b.fake.set_status("offline")
+        time.sleep(3)
+        shown, last = gaps(b.h, film, i)
+        ok(last < 1.5 * SLOW, "stood still without Overlan for", last)
+        ok(shown > 40 / SLOW, "pictures without Overlan", shown)
+        i = len(b.h.events)
+        b.fake.set_status("connected")
+        time.sleep(14)
+        ok(not any(w["way"] == "direct" for e in b.h.all(since=i, on="direct") for w in e["watches"]), "direct again after three changes")
+        ok(not b.h.all(since=0, on="dark") and not b.h.all(since=0, on="video", **{"is": False}), "it looked like an end")
+        sees(b.h, film)
+        print("note: cut: longest gap %.1f s; back after %.1f s with a gap of %.2f s; Overlan gone: %.1f s" % (gap, back, over, last))
+    finally:
+        r.close()
+
+@test
+def direct_ends():
+    """Who shares stops, or their helper is gone: it ends as it does at Discord, and without Overlan all is as it was."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, group=6, line=True)
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.05
+        r.share()
+        r.wait_way(b, "direct")
+        time.sleep(1)
+        a.h.do("screen", id="mine", on=False)
+        a.h.wait(on="sharing", id="mine", **{"is": False})
+        b.h.wait(on="video", user="1", timeout=3, **{"is": False})
+        b.h.wait(on="dark", key="call:theirs:1", timeout=3)
+        # Sharing again: the way there is found again without a question.
+        a.h.mark(); b.h.mark()
+        r.share()
+        r.wait_way(b, "direct")
+        a.h.do("hang", id="mine")
+        b.h.wait(on="dark", key="call:theirs:1", timeout=4)
+        a.h.wait(on="call", id="mine", state="ended", timeout=5)
+    finally:
+        r.close()
+
 # ---- running them
 
 def run_one(name):
