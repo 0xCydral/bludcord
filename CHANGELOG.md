@@ -10,6 +10,7 @@ What people who use Krew will notice, newest first.
 - **Voices break up less on an uneven or lossy line.** How long a voice waits before it is played now follows the line, by stretching it a little where
   nobody hears it, and there is always enough of it to bring a lost piece back. Before, pieces were dropped or made up.
 - The sound of a shared screen comes sooner and fits its picture better, and starts anew more quickly after a loss.
+- On Windows the devices "As the system has it" are now those Windows keeps for calls, and a headset that was unplugged is used again at once when it is back.
 
 ## 0.7.0
 
