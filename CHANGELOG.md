@@ -4,6 +4,8 @@ What people who use Krew will notice, newest first.
 
 ## 0.5.0
 
+- **Watching a stream costs less.** A 1440p stream at 60 frames took about 20 ms of the window's time for each picture and now takes one or
+  two, so the program stays quick and a game beside it keeps more of its frames.
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
   the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
   of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.

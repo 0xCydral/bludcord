@@ -891,26 +891,18 @@ static void copy_pixels_to_upload(
     }
 }
 
-static bool tex_slot_alloc_ring(ID3D12Device *dev, TexSlot *s, uint64_t stage_bytes, uint32_t aligned_pitch) {
+// The upload buffer `b` is made when it is first needed: a picture that is replaced only once keeps one, not three.
+static bool tex_slot_need_buffer(ID3D12Device *dev, TexSlot *s, uint32_t b) {
+    if (s->up_buf[b] && s->up_ptr[b]) return true;
     D3D12_RANGE zero_r = { 0u, 0u };
-    for (uint32_t i = 0u; i < RING_COUNT; i++) {
-        s->up_buf[i] = create_buffer(dev, D3D12_HEAP_TYPE_UPLOAD, stage_bytes, D3D12_RESOURCE_STATE_GENERIC_READ);
-        if (!s->up_buf[i] ||
-            FAILED(ID3D12Resource_Map(s->up_buf[i], 0u, &zero_r, (void **)&s->up_ptr[i])) ||
-            !s->up_ptr[i]) {
-            for (uint32_t j = 0u; j <= i; j++) {
-                if (s->up_buf[j] && s->up_ptr[j]) {
-                    ID3D12Resource_Unmap(s->up_buf[j], 0u, NULL);
-                    s->up_ptr[j] = NULL;
-                }
-                COM_RELEASE(s->up_buf[j]);
-            }
-            return false;
-        }
-        s->up_fence[i] = 0uLL;
+    s->up_buf[b] = create_buffer(dev, D3D12_HEAP_TYPE_UPLOAD, (uint64_t)s->row_pitch * (uint64_t)s->h, D3D12_RESOURCE_STATE_GENERIC_READ);
+    if (!s->up_buf[b]) return false;
+    if (FAILED(ID3D12Resource_Map(s->up_buf[b], 0u, &zero_r, (void **)&s->up_ptr[b])) || !s->up_ptr[b]) {
+        s->up_ptr[b] = NULL;
+        COM_RELEASE(s->up_buf[b]);
+        return false;
     }
-    s->up_ix = 0u;
-    s->row_pitch = aligned_pitch;
+    s->up_fence[b] = 0uLL;
     return true;
 }
 
@@ -923,13 +915,8 @@ static bool tex_slot_stage_stream(
     }
     ID3D12Device *dev = g->shared->device;
     uint32_t aligned_pitch = (uint32_t)align_up((uint64_t)w * 4uLL, (uint64_t)D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
-    uint64_t stage_bytes = (uint64_t)aligned_pitch * (uint64_t)h;
 
-    if (s->tex && s->w == w && s->h == h && s->fmt == fmt) {
-        if (!s->up_buf[0] && !tex_slot_alloc_ring(dev, s, stage_bytes, aligned_pitch)) {
-            return false;
-        }
-    } else {
+    if (!s->tex || s->w != w || s->h != h || s->fmt != fmt) {
         // Size or format changed (or slot was cleared by device recovery): rebuild once.
         if (s->tex) {
             wait_gpu_idle(g);
@@ -939,10 +926,7 @@ static bool tex_slot_stage_stream(
         ID3D12Resource *tex = create_tex2d(dev, w, h, fmt, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, NULL);
         if (!tex) return false;
         s->tex = tex;
-        if (!tex_slot_alloc_ring(dev, s, stage_bytes, aligned_pitch)) {
-            tex_slot_release(s);
-            return false;
-        }
+        s->row_pitch = aligned_pitch;
         s->fmt = fmt;
         s->w = w;
         s->h = h;
@@ -954,9 +938,12 @@ static bool tex_slot_stage_stream(
     // If an unsubmitted frame is already staged, overwrite that CPU-owned buffer in place;
     // otherwise take the next ring buffer once its previous GPU copy has retired.
     uint32_t b = s->dirty ? s->dirty_buf : s->up_ix;
-    if (!s->dirty) {
-        wait_fence_value(g, s->up_fence[b]);
+    if (!tex_slot_need_buffer(dev, s, b)) {
+        // A new texture that nothing was ever copied into must not be drawn.
+        if (s->state == D3D12_RESOURCE_STATE_COPY_DEST) tex_slot_release(s);
+        return false;
     }
+    if (!s->dirty) wait_fence_value(g, s->up_fence[b]);
     copy_pixels_to_upload(s->up_ptr[b], s->row_pitch, pixels, w, h, src_row_bytes);
     if (!s->dirty) {
         s->dirty = true;
