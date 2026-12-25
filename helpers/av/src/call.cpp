@@ -310,6 +310,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
         std::unique_ptr<Watcher> watcher;
         int64_t asked = 0, since = 0;
         direct::Way way = direct::Way::Discord;
+        bool loud = false;  // their sound comes directly too
         std::shared_ptr<std::atomic<bool>> bad = std::make_shared<std::atomic<bool>>(false);
     };
 
@@ -547,6 +548,23 @@ void Call::start_direct()
             k->second.watcher->frame(codec, std::move(*f));
         });
     };
+    sink.loud = [self](const std::string& user, bool on) {
+        if (auto c = self.lock()) c->post([c = c.get(), user, on] {
+            auto k = c->looks_.find(user);
+            if (k == c->looks_.end() || k->second.loud == on) return;
+            k->second.loud = on;
+            c->voices_->remove(user);  // another stream of sound, with a clock of its own
+            c->wants_dirty_ = true;
+        });
+    };
+    sink.sound = [self](const std::string& user, uint16_t number, uint32_t time, Bytes opus) {
+        auto c = self.lock();
+        if (!c) return;
+        c->post([c = c.get(), user, number, time, b = std::move(opus)] {
+            auto k = c->looks_.find(user);
+            if (k != c->looks_.end() && k->second.loud) c->voices_->packet(user, number, time, b.data(), b.size(), now_us());
+        });
+    };
     direct_ = std::make_shared<direct::Direct>(id_, own_, server_.user, std::move(sink));
     direct_->start();
 }
@@ -569,6 +587,7 @@ void Call::end_direct(const std::string& user, Look& k)
 {
     if (k.way == direct::Way::Discord) return;
     k.way = direct::Way::Discord;
+    k.loud = false;
     if (direct_) direct_->let_go(user, false);
 }
 
@@ -585,6 +604,7 @@ void Call::direct_tick()
         if (dave_->epoch_authenticator(k.data())) v.keys.push_back(k);
     }
     if (share_) v.feed = feed_;
+    v.sound = feed_ && !sound_stop_;
     for (auto& [user, k] : looks_)
         if (k.watcher && k.w > 0 && k.h > 0) v.looks.insert(user);
     for (auto& [user, u] : users_) v.users.insert(user);
@@ -1029,6 +1049,7 @@ void Call::send_wants()
         auto look = looks_.find(user);
         for (auto& l : u.layers)
             if (look == looks_.end() || look->second.ssrc != l.ssrc) o.i(std::to_string(l.ssrc), 0);
+        if (look != looks_.end() && look->second.loud && u.audio) o.i(std::to_string(u.audio), 0);
     }
     for (auto& [user, k] : looks_) {
         if (!k.ssrc) continue;
@@ -1125,6 +1146,7 @@ void Call::rtp(uint8_t* p, size_t n, const Rtp& h)
     if (reports_.size() < 200) reports_[h.ssrc].packet(h, kRate, now);
     if (h.size == 0 || own_) return;
     const std::string& user = who->second;
+    if (auto k = looks_.find(user); k != looks_.end() && k->second.loud) return;  // it comes directly
     const uint8_t* opus = p + h.at;
     size_t size = h.size;
     Bytes plain;
@@ -1613,6 +1635,25 @@ void Call::start_desktop_sound(const std::string& source)
         int err;
         auto enc = opus_encoder_create(kRate, 2, OPUS_APPLICATION_AUDIO, &err);
         opus_encoder_ctl(enc, OPUS_SET_BITRATE(128000));
+        // For those who watch directly: as good as it gets, for there is room beside the pictures.
+        OpusEncoder* fine = nullptr;
+        int fine_bps = 0;
+        auto finely = [&](const float* pcm, int64_t at) {
+            int bps = direct_ ? direct_->sound_bps() : 0;
+            if (!bps) return;
+            if (!fine) {
+                fine = opus_encoder_create(kRate, 2, OPUS_APPLICATION_AUDIO, &err);
+                if (!fine) return;
+                opus_encoder_ctl(fine, OPUS_SET_COMPLEXITY(10));
+                opus_encoder_ctl(fine, OPUS_SET_VBR_CONSTRAINT(1));
+                fine_bps = 0;
+            }
+            if (fine_bps != bps) opus_encoder_ctl(fine, OPUS_SET_BITRATE(fine_bps = bps));
+            uint8_t b[direct::kMostSound];
+            int n = pcm ? opus_encode_float(fine, pcm, kFrame, b, sizeof b) : 3;
+            if (!pcm) memcpy(b, kSilence, 3);
+            if (n > 0) direct_->sound(b, size_t(n), at);
+        };
         uint32_t time = 0;
         int empty = 1000;
         int64_t next = now_us();
@@ -1626,8 +1667,12 @@ void Call::start_desktop_sound(const std::string& source)
                 uint8_t b[1275];
                 int n = opus_encode_float(enc, pcm, kFrame, b, sizeof b);
                 if (n > 0) voice(b, size_t(n), time, 20);
+                finely(pcm, next - 20000);
             }
-            else if (empty == 25) quiet(time);
+            else if (empty == 25) {
+                quiet(time);
+                finely(nullptr, next - 20000);
+            }
             time += kFrame;
             next += 20000;
             int64_t wait = next - now_us();
@@ -1635,6 +1680,7 @@ void Call::start_desktop_sound(const std::string& source)
             else if (wait < -200000) next = now_us();
         }
         opus_encoder_destroy(enc);
+        if (fine) opus_encoder_destroy(fine);
         pulse::close_desktop();
     });
 }

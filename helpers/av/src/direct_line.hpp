@@ -22,9 +22,11 @@ constexpr size_t kSealed = 16 + 16;                  // head and tag of a sealed
 constexpr size_t kPieceHead = 20;
 constexpr size_t kPiece = kMtu - kSealed - kPieceHead;
 constexpr size_t kMostPicture = 4 << 20;
+constexpr size_t kSoundHead = 7;
+constexpr size_t kMostSound = kMtu - kSealed - kSoundHead;  // of one Opus packet
 
 // What a sealed packet says, by its first byte.
-enum Say : uint8_t { kPicture = 1, kArrivals = 2, kAgain = 3, kKey = 4, kPing = 5, kPong = 6, kBye = 7 };
+enum Say : uint8_t { kPicture = 1, kArrivals = 2, kAgain = 3, kKey = 4, kPing = 5, kPong = 6, kBye = 7, kSound = 8, kSoundAgain = 9 };
 
 constexpr uint8_t kSealedType = 4;  // a packet's type, beside the hello and the two of the handshake
 
@@ -59,6 +61,9 @@ class Outlet {
     explicit Outlet(int ceiling);
     void set_ceiling(int bps);
     void picture(std::shared_ptr<const Picture> p, int64_t now_us);
+    // The sound beside the pictures goes before them; numbered by us, `at_us` as with a picture.
+    void sound(const Bytes& opus, int64_t at_us, int64_t now_us);
+    void sound_again(const uint8_t* p, size_t n);
     // The next packet that may go now; false when there is none or it is too soon.
     bool take(Bytes& plain, int64_t now_us);
     void sent(uint16_t number, size_t payload, int64_t now_us);
@@ -95,7 +100,15 @@ class Outlet {
     double share_parity() const;
     static Bytes write(const Item& i);
 
+    struct Sounding {
+        uint16_t number = 0;
+        Bytes packet;
+    };
     Congestion cc_;
+    std::deque<Sounding> sounds_;  // the last two seconds
+    std::deque<Bytes> urgent_;
+    uint16_t sound_number_ = 0;
+    int64_t sound_at_ = 0;
     uint32_t number_ = 0;  // of the pictures this viewer was sent, so that none seems to be missing that never went
     std::map<uint32_t, Kept> kept_;
     std::deque<Item> queue_, again_;
@@ -124,6 +137,15 @@ class Gauge {
 class Inlet {
   public:
     void piece(const uint8_t* p, size_t n, int64_t now_us);
+    void sound(const uint8_t* p, size_t n, int64_t now_us);
+    struct Sound {
+        uint16_t number = 0;
+        int64_t at_us = 0;
+        Bytes opus;
+    };
+    // The next sound whose time has come, early by what it takes to be heard.
+    bool next_sound(Sound& out, int64_t now_us);
+    std::vector<uint16_t> missing_sounds(int64_t now_us);
     // The next whole picture whose time has come.
     bool next(Frame& out, Codec& codec, int64_t now_us);
     // Pieces to ask for again: picture and piece, or 0xFFFF for all of a picture nothing came of.
@@ -169,7 +191,12 @@ class Inlet {
     void drop_before(uint32_t number);
     void restart();
 
+    void measure(int64_t at_us, int64_t now_us);
+
     static constexpr int64_t kFar = int64_t(1) << 60;
+    std::map<int64_t, Sound> sounds_;  // by their number followed across its wrap
+    std::map<int64_t, Coming::Asked> no_sound_;
+    int64_t next_sound_ = -1, last_sound_ = -1;
     std::map<uint32_t, Coming> coming_;
     size_t room_ = 0;
     uint32_t next_ = 0, last_ = 0;

@@ -15,14 +15,14 @@ def loopback(n, group=1):
 
 class Party:
     """One helper with its own made-up Overlan service."""
-    def __init__(self, binary, folder, name, address, node_id, overlan_name, members, env=None, mic="quiet:"):
+    def __init__(self, binary, folder, name, address, node_id, overlan_name, members, env=None, mic="quiet:", desk=None):
         self.address, self.node_id, self.overlan_name, self.name = address, node_id, overlan_name, name
         self.members = members          # list of dicts: id, name, address, online, path, rtt, loss, jitter
         self.fake = OverlanFake(folder, state=make_state((node_id, overlan_name, address), members))
         e = dict(env or {})
         e["KREW_AV_TEST_OVERLAN"] = self.fake.path
         e["KREW_AV_TEST_OVERLAN_EVERY_MS"] = os.environ.get("KREW_AV_TEST_OVERLAN_EVERY_MS", "100")
-        self.h = Helper(binary, folder, name=name, env=e, mic=mic)
+        self.h = Helper(binary, folder, name=name, env=e, mic=mic, desk=desk)
 
     def set_members(self, members):
         self.members = members
@@ -49,7 +49,7 @@ def members_of(parties, exclude_id, **changes):
 class StreamRoom:
     """A made-up Discord with a stream call; `party` with own=True shares, the others watch."""
     def __init__(self, binary, folder, count=2, group=1, dave=1, names=None, overlan_names=None, server_id="900", channel="77",
-                 users=None, join_voice=False, env=None, direct_known=None, mic="quiet:", line=False):
+                 users=None, join_voice=False, env=None, direct_known=None, mic="quiet:", line=False, desk=None):
         self.folder = folder
         self.addresses = loopback(count, group)
         names = names or ["p%d" % i for i in range(count)]
@@ -68,7 +68,7 @@ class StreamRoom:
         for i in range(count):
             members = [{"id": j + 1, "name": overlan_names[j], "address": self.net.address(i, j) if line else self.addresses[j], "online": True, "path": "direct", "rtt": 40,
                         "loss": 0, "jitter": 1} for j in range(count) if j != i]
-            p = Party(binary, folder, names[i], self.addresses[i], i + 1, overlan_names[i], members, env=env, mic=mic)
+            p = Party(binary, folder, names[i], self.addresses[i], i + 1, overlan_names[i], members, env=env, mic=mic, desk=desk if i == 0 else None)
             self.parties.append(p)
         self.server_id, self.channel = server_id, channel
         if join_voice:

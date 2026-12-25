@@ -43,6 +43,7 @@ constexpr int kLeastBps = 2000000;     // below, Discord's stream is no worse
 constexpr int kRelayedMost = 8000000, kRelayedTogether = 20000000;
 std::atomic<int> g_most{0};
 std::atomic<bool> g_relay_freely{false};
+std::atomic<int> g_sound{320000};
 
 // Who the user said somebody is, shared by all stream calls in this helper:
 // (Overlan member, Discord user id) -> what is known about it.
@@ -303,6 +304,15 @@ void Direct::voice_spike(double excess)
     for (auto& [member, v] : viewers_) v->out.voice_spike(excess, now_us());
 }
 
+void Direct::sound(const uint8_t* opus, size_t size, int64_t at)
+{
+    {
+        std::lock_guard lock(sounds_m_);
+        if (sounds_.size() < 50) sounds_.emplace_back(at, Bytes(opus, opus + size));
+    }
+    Engine::get().wake();
+}
+
 // ---- greetings
 
 Bytes Direct::greet(uint8_t type, const uint8_t* body, size_t size) const
@@ -488,6 +498,7 @@ void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
     switch (b[0]) {
     case kArrivals: v.out.arrivals(p, n, now_); break;
     case kAgain: v.out.again(p, n, now_); break;
+    case kSoundAgain: v.out.sound_again(p, n); break;
     case kKey: v.out.key_wanted(n && p[0], now_); break;
     case kPing: {
         // t, round trip, loss in ten thousandths, whether pictures are wanted
@@ -497,7 +508,8 @@ void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
         v.wants = p[8];
         Bytes pong(b.begin(), b.begin() + 5);
         pong[0] = kPong;
-        pong.resize(14);
+        pong.resize(15);
+        pong[14] = view_.sound;
         int w = 0, h = 0;
         if (view_.feed) view_.feed->size(w, h);
         auto& s = kSizes[stages_[v.stage].size];
@@ -670,6 +682,18 @@ int64_t Direct::play(int which, const Send& send)
 int64_t Direct::serve(const overlan::Snapshot& snap, const Send& send)
 {
     sort_viewers(snap, send);
+    std::deque<std::pair<int64_t, Bytes>> sounds;
+    {
+        std::lock_guard lock(sounds_m_);
+        sounds.swap(sounds_);
+    }
+    bool heard = false;
+    for (auto& [member, v] : viewers_) {
+        if (!v->wants) continue;
+        heard = true;
+        for (auto& [at, opus] : sounds) v->out.sound(opus, at, now_);
+    }
+    sound_bps_ = heard && view_.sound ? g_sound.load() : 0;
     int64_t first = play(0, send);
     return std::min(first, play(1, send));
 }
@@ -711,17 +735,23 @@ void Direct::fall(const std::string& user, Watching& w, const char* why, bool fa
     w.step = Step::Resting;
     w.rest_until = now_ + rest_ms * 1000;
     w.wants = w.ready = w.over = false;
+    if (std::exchange(w.loud, false) && sink_.loud) sink_.loud(user, false);
     go(user, w, Way::Discord);
 }
 
-void Direct::from_sharer(const std::string&, Watching& w, const Bytes& b, uint64_t number)
+void Direct::from_sharer(const std::string& user, Watching& w, const Bytes& b, uint64_t number)
 {
     if (now_ - w.heard_at > kSecond) w.calm_at = now_;
     w.heard_at = now_;
     w.gauge.packet(number);
     w.arrivals.packet(uint16_t(number), now_);
     if (b[0] == kPicture && w.in) w.in->piece(b.data(), b.size(), now_);
-    else if (b[0] == kPong && b.size() >= 14) {
+    else if (b[0] == kSound && w.in) w.in->sound(b.data(), b.size(), now_);
+    else if (b[0] == kPong && b.size() >= 15) {
+        if (bool loud = b[14] && w.step == Step::On; loud != w.loud) {
+            w.loud = loud;
+            if (sink_.loud) sink_.loud(user, loud);
+        }
         int rtt = int(uint32_t(now_ / 1000) - be32(&b[1]));
         if (rtt >= 0 && rtt < 5000) w.rtt += (rtt - w.rtt) / 4;
         w.w = be16(&b[5]);
@@ -828,9 +858,18 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
             }
             say_to(w, b, send);
         }
+        if (auto quiet = w.in->missing_sounds(now_); !quiet.empty()) {
+            Bytes b(1 + 2 * quiet.size());
+            b[0] = kSoundAgain;
+            for (size_t i = 0; i < quiet.size(); ++i) put16(&b[1 + 2 * i], quiet[i]);
+            say_to(w, b, send);
+        }
         if (w.in->take_wants_key(now_)) say_to(w, {kKey, uint8_t(w.in->waiting())}, send);
     }
 
+    Inlet::Sound heard;
+    while (w.in->next_sound(heard, now_))
+        if (w.loud && sink_.sound) sink_.sound(user, heard.number, uint32_t(heard.at_us * 48 / 1000), std::move(heard.opus));
     auto& told = w.in->told();
     Frame f;
     Codec codec;
@@ -888,7 +927,7 @@ void Direct::tell(const overlan::Snapshot& snap)
         bool on = w.step == Step::On;
         moving |= w.in != nullptr;
         Obj o;
-        o.s("user", user).s("way", on ? "direct" : w.step == Step::Resting ? "discord" : "trying").s("why", w.why);
+        o.s("user", user).b("sound", w.loud).s("way", on ? "direct" : w.step == Step::Resting ? "discord" : "trying").s("why", w.why);
         if (w.in) {
             auto& t = w.in->told();
             o.i("w", w.w).i("h", w.h).i("fps", w.fps).i("rtt", w.rtt).i("loss", int(w.loss * 100 + 0.5)).i("held", w.in->hold_ms()).i("kbit", w.kbit)
@@ -977,8 +1016,9 @@ void confirm(uint32_t member, const std::string& user, bool ok)
     Engine::get().wake();
 }
 
-void limits(int most, bool relay)
+void limits(int most, bool relay, int sound)
 {
+    g_sound = sound;
     g_most = most;
     g_relay_freely = relay;
 }

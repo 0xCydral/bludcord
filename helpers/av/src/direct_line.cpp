@@ -17,6 +17,7 @@ constexpr int64_t kGiveUpUs = 700000;  // after a picture's time, then only a ne
 constexpr int64_t kFrozenUs = 100000;
 constexpr size_t kMostComing = 400, kMostRoom = 48 << 20;
 constexpr int64_t kLongHole = 12;
+constexpr int64_t kToEar = 40000;  // what Voice keeps waiting of a sound that comes evenly
 constexpr uint32_t kFarAhead = 2000, kLastNumber = 0xFFF00000;
 
 size_t pieces_of(size_t size) { return (size + kPiece - 1) / kPiece; }
@@ -103,7 +104,8 @@ int Outlet::queue_ms() const { return int(double(queued_) * 8e3 / std::max(cc_.p
 int Outlet::encoder_bps() const
 {
     double heads = double(kPiece) / double(kMtu + 28);
-    double left = cc_.target_bps() * heads / (1 + share_parity() + loss_slow_);
+    double sound = paced_at_ - sound_at_ < 2000000 && sound_at_ ? 450000 : 0;
+    double left = std::max(200000.0, cc_.target_bps() * heads - sound) / (1 + share_parity() + loss_slow_);
     int waits = queue_ms();
     if (waits > 100) left *= waits > 250 ? 0.6 : 0.85;
     return int(left);
@@ -134,6 +136,30 @@ void Outlet::picture(std::shared_ptr<const Picture> p, int64_t now)
     kept_[++number_] = {p, parity, {}};
     for (size_t i = 0; i < n + size_t(parity); ++i) queue_.push_back({p, number_, uint16_t(i), uint8_t(parity), false});
     queued_ += (n + size_t(parity)) * (kMtu + 28);
+}
+
+void Outlet::sound(const Bytes& opus, int64_t at, int64_t now)
+{
+    if (opus.empty() || opus.size() > kMostSound) return;
+    Bytes b(kSoundHead);
+    b[0] = kSound;
+    put16(&b[1], ++sound_number_);
+    put32(&b[3], uint32_t(at / 100));
+    b.insert(b.end(), opus.begin(), opus.end());
+    sound_at_ = now;
+    urgent_.push_back(b);
+    // On a line that loses packets each goes twice, forty milliseconds apart: it is little beside the
+    // pictures, and a hole in the sound is noticed more than one in them.
+    if (loss_slow_ > 0.01 && sounds_.size() > 2) urgent_.push_back(sounds_[sounds_.size() - 2].packet);
+    sounds_.push_back({sound_number_, std::move(b)});
+    if (sounds_.size() > 100) sounds_.pop_front();
+}
+
+void Outlet::sound_again(const uint8_t* p, size_t n)
+{
+    for (; n >= 2; p += 2, n -= 2)
+        for (auto& s : sounds_)
+            if (s.number == be16(p) && urgent_.size() < 200) urgent_.push_back(s.packet);
 }
 
 void Outlet::key_wanted(bool waiting, int64_t now)
@@ -193,6 +219,11 @@ bool Outlet::take(Bytes& plain, int64_t now)
         budget_ = std::min(std::max(most, got), budget_ + got);
     }
     paced_at_ = now;
+    if (!urgent_.empty()) {
+        plain = std::move(urgent_.front());
+        urgent_.pop_front();
+        return true;
+    }
     if (budget_ < 0 || (queue_.empty() && again_.empty())) return false;
     bool first = !again_.empty();
     Item i = std::move(first ? again_.front() : queue_.front());
@@ -216,6 +247,7 @@ void Outlet::sent(uint16_t number, size_t payload, int64_t now)
 
 int64_t Outlet::wait_us() const
 {
+    if (!urgent_.empty()) return 0;
     if (queue_.empty() && again_.empty()) return 1000000;
     return budget_ >= 0 ? 0 : int64_t(-budget_ * 8e6 / std::max(cc_.pacing_bps(), 250000)) + 100;
 }
@@ -344,14 +376,7 @@ void Inlet::piece(const uint8_t* p, size_t n, int64_t now)
     if (n != length(c, index)) return;
     c.last_us = now;
     told_.bytes += n;
-    if (!again) {
-        if (now - least_from_ > 5000000) {
-            least_[1] = least_[0];
-            least_[0] = kFar;
-            least_from_ = now;
-        }
-        least_[0] = std::min(least_[0], now - at);
-    }
+    if (!again) measure(at, now);
     if (c.whole()) return;
     if (index < count) {
         if (c.have[index]) return;
@@ -362,6 +387,61 @@ void Inlet::piece(const uint8_t* p, size_t n, int64_t now)
         else if (parity) repair(c, uint16_t(index % parity), now);
     }
     else if (c.spare.emplace(index - count, Bytes(p, p + n)).second) repair(c, uint16_t(index - count), now);
+}
+
+void Inlet::measure(int64_t at, int64_t now)
+{
+    if (now - least_from_ > 5000000) {
+        least_[1] = least_[0];
+        least_[0] = kFar;
+        least_from_ = now;
+    }
+    least_[0] = std::min(least_[0], now - at);
+}
+
+void Inlet::sound(const uint8_t* p, size_t n, int64_t now)
+{
+    if (n <= kSoundHead || n > kSoundHead + kMostSound || p[0] != kSound) return;
+    int64_t number = last_sound_ < 0 ? be16(p + 1) + 65536 : unwrap(be16(p + 1), last_sound_);
+    if (last_sound_ >= 0 && std::abs(number - last_sound_) > 500) {
+        sounds_.clear();
+        no_sound_.clear();
+        number = be16(p + 1) + 65536;
+        next_sound_ = last_sound_ = -1;
+    }
+    if (next_sound_ < 0) next_sound_ = last_sound_ = number;
+    no_sound_.erase(number);
+    if (number < next_sound_ || sounds_.contains(number) || sounds_.size() > 200) return;
+    for (int64_t k = last_sound_ + 1; k < number; ++k) no_sound_[k] = {now, 0};
+    last_sound_ = std::max(last_sound_, number);
+    int64_t at = int64_t(be32(p + 3)) * 100;
+    measure(at, now);
+    sounds_[number] = {uint16_t(number), at, Bytes(p + kSoundHead, p + n)};
+}
+
+bool Inlet::next_sound(Sound& out, int64_t now)
+{
+    if (sounds_.empty()) return false;
+    auto it = sounds_.begin();
+    // In step with the picture that was taken at the same time.
+    if (now < it->second.at_us + offset() + hold_us_ - kToEar) return false;
+    out = std::move(it->second);
+    next_sound_ = it->first + 1;
+    sounds_.erase(it);
+    no_sound_.erase(no_sound_.begin(), no_sound_.lower_bound(next_sound_));
+    return true;
+}
+
+std::vector<uint16_t> Inlet::missing_sounds(int64_t now)
+{
+    std::vector<uint16_t> out;
+    for (auto& [number, a] : no_sound_) {
+        if (a.tries >= 4 || now - a.at < (a.tries ? int64_t(rtt_ms_) * 1100 + 15000 : 5000) || out.size() >= 100) continue;
+        a.at = now;
+        ++a.tries;
+        out.push_back(uint16_t(number));
+    }
+    return out;
 }
 
 // One piece of a group that is missing is what the parity and the others leave.

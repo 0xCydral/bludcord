@@ -34,6 +34,7 @@ struct View {
     std::vector<std::array<uint8_t, 32>> keys;  // the DAVE epoch authenticator, once there is one
     std::set<std::string> users;                // who else Discord says is in the call
     std::shared_ptr<Feed> feed;                 // the pictures of our own screen while we share it
+    bool sound = false;                         // and its sound goes with them
     std::set<std::string> looks;                // whose screen is on ours
 };
 
@@ -44,6 +45,9 @@ enum class Way { Discord, Both, Direct };
 struct Sink {
     std::function<void(const std::string& user, Way way)> way;
     std::function<void(const std::string& user, Codec codec, Frame frame)> frame;
+    // Whether this user's sound comes along, and each packet of it when it is to be played.
+    std::function<void(const std::string& user, bool on)> loud;
+    std::function<void(const std::string& user, uint16_t number, uint32_t time, Bytes opus)> sound;
 };
 
 class Direct : public std::enable_shared_from_this<Direct> {
@@ -62,6 +66,10 @@ class Direct : public std::enable_shared_from_this<Direct> {
     // The decoder could not go on with what came directly.
     void need_key(const std::string& user);
     void voice_spike(double excess_ms);
+    // The sound of our screen, 20 ms at a time, for those who watch directly: bits a second for its
+    // encoder, 0 while there is nobody. `at_us` is when it began.
+    int sound_bps() const { return sound_bps_; }
+    void sound(const uint8_t* opus, size_t size, int64_t at_us);
 
     // On the engine's thread. tick() says how long it can wait in microseconds, or -1 once it is over.
     void packet(const uint8_t* p, size_t n, const std::string& ip, const overlan::Snapshot& snap, int64_t now_us, const Send& send);
@@ -101,7 +109,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         std::unique_ptr<Inlet> in;
         Gauge gauge;
         Arrivals arrivals;
-        bool wants = false, ready = false, fallen = false, over = false, fault = false;
+        bool wants = false, ready = false, fallen = false, over = false, fault = false, loud = false;
         int rtt = 80;
         double loss = 0;
         int w = 0, h = 0, fps = 0, kbit = 0;
@@ -164,6 +172,9 @@ class Direct : public std::enable_shared_from_this<Direct> {
     std::map<uint32_t, std::unique_ptr<Viewer>> viewers_;
     Stage stages_[2];
     int64_t refused_at_ = 0;
+    std::atomic<int> sound_bps_{0};
+    std::mutex sounds_m_;
+    std::deque<std::pair<int64_t, Bytes>> sounds_;
 
     // Receiving, by Discord user.
     std::map<std::string, Watching> watching_;
@@ -174,8 +185,9 @@ class Direct : public std::enable_shared_from_this<Direct> {
 void seed_known(const Json& list);
 void confirm(uint32_t member, const std::string& user, bool ok);
 // The most that sharing directly may send in all, in bits a second (0: what the line has), and whether
-// Overlan's server, which somebody pays for, may carry as much as a line between two members.
-void limits(int most_bps, bool relay_freely);
+// Overlan's server, which somebody pays for, may carry as much as a line between two members;
+// and how good the sound is.
+void limits(int most_bps, bool relay_freely, int sound_bps);
 
 // Leaves every direct stream and stops the network thread.
 void shutdown();

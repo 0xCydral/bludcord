@@ -1838,6 +1838,53 @@ def direct_many():
         r.close()
 
 @test
+def direct_sound():
+    """The sound of the screen comes along, whole on a bad line; when the way is cut it goes on by Discord."""
+    from desk import Desk
+    from directkit import StreamRoom
+    d = Desk(portal=[tool("portal"), "yes"], sinks=("speakers",))
+    r = None
+    try:
+        d.env.update(KREW_AV_TEST_PORTAL="1", KREW_AV_TEST_SINK=d.sink("speakers"))
+        r = StreamRoom(BINARY, FOLDER, group=9, line=True, desk=d)
+        a, b = r.parties
+        a.h.do("output", device="speakers", gain=100)
+        r.net.rate[0], r.net.rtt = 20e6, 0.08
+        music = FOLDER + "/music.f32"
+        array.array("f", [0.2 * math.sin(2 * math.pi * 700 * i / 48000) for i in range(48000 * 60)]).tofile(open(music, "wb"))
+        d.run("pacat", "-d", "speakers", "--format=float32le", "--channels=1", "--rate=48000", music)
+        r.share(sound=True)
+        hears(b.h, 700, pure=0.9)
+        r.wait_way(b, "direct")
+        end = time.monotonic() + 5
+        while not (r.watch(b) or {}).get("sound") and time.monotonic() < end: time.sleep(0.1)
+        ok(r.watch(b)["sound"], "no sound directly", r.watch(b))
+        time.sleep(1)
+        loud = str(r.s.conn("900", "1").ssrc)
+        ok(r.s.conn("900", "2").wants.get(loud) == 0, "Discord's sound is still asked for", r.s.conn("900", "2").wants)
+        hears(b.h, 700, pure=0.97)
+        r.net.loss = 0.06
+        time.sleep(2)
+        at = b.h.heard_from()
+        time.sleep(4)
+        pcm = b.h.heard(at)
+        pure = tone(pcm, 700)[0]
+        ok(pure > 0.97, "with loss it is only so pure:", pure)
+        step = 480
+        level = [max(abs(v) for v in pcm[k:k + step]) for k in range(0, len(pcm) - step, step)]
+        holes = sum(v < 0.1 for v in level)
+        ok(holes <= 1, "holes in the sound", holes)
+        r.net.loss = 0
+        r.net.cut(True)
+        time.sleep(3)
+        hears(b.h, 700, pure=0.9)
+        ok(not r.watch(b)["sound"], r.watch(b))
+        print("note: with loss %.3f of the sound is the tone, %d holes in 4 s" % (pure, holes))
+    finally:
+        if r: r.close()
+        d.close()
+
+@test
 def direct_thin():
     """A line too thin for anything good: Discord's stream, and no going to and fro."""
     from directkit import StreamRoom
@@ -1877,6 +1924,7 @@ def main():
                      "screen_and_its_sound": "needs Linux's desktop (portal, PipeWire and PipeWire-Pulse)",
                      "sound_choices": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)",
+                     "direct_sound": "needs Linux's desktop (PipeWire and its portal)",
                      "asks": "needs Linux's desktop (the portal asks)"})
         tests["screen_refused"] = screen_refused_windows
         tests["window_share"] = window_share

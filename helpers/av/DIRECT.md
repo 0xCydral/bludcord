@@ -62,13 +62,17 @@ is sealed (ChaCha20-Poly1305) with a counter, and taken once.
   stays under 2 Mbit/s for five seconds its viewer goes to Discord's stream, the worst line first and one at
   a time, for what they had may be enough for the rest.
 
+- The sound of the screen has an encoder of its own: Opus, stereo, 48 kHz, 20 ms, 320 kbit/s (`direct_limits`: up
+  to 448, which is what one packet takes). It goes before the pictures, twice on a line that loses packets, and
+  is asked for again as they are. It is played at the time of the picture that was taken with it.
+
 These packets carry no mark of urgency, so a game's inputs go first in Overlan.
 
 ## Changing over
 
 Discord's pictures stand until the direct ones have been whole for a second at a fair rate, then the change
 is made at a key picture. While somebody watches directly, Discord is told that they want no pictures of that
-stream; when nobody wants any, its encoder rests. The sound still comes from Discord.
+stream; when nobody wants any, its encoder rests. The same with the sound; what the one who shares sends of that to Discord goes on.
 
 Silent for 0.6 s: Discord's pictures are asked for, and taken as soon as they are there. Silent for 1.5 s: it
 is over in any case. The same when Overlan no longer reaches them, or when the pictures stood still for more
