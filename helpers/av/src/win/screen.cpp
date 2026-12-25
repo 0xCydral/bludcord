@@ -2,6 +2,7 @@
 #include "../video.hpp"
 #include "win.hpp"
 #include "screens.hpp"
+#include "shrink.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -188,6 +189,25 @@ struct State {
     bool stop = false, closed = false;
 };
 
+// Empties the pool and keeps the newest picture. All of them: two arrivals may be told as one, and what stays in the pool
+// fills it until Windows has no room for another picture and never tells of one again.
+void take_all(CapturePool* pool, State& state)
+{
+    for (int i = 0; i < 8; ++i) {
+        Com<CaptureFrame> frame, old;
+        if (FAILED(pool->TryGetNextFrame(frame.out())) || !frame) return;
+        {
+            std::lock_guard lock(state.m);
+            if (state.stop) old = std::move(frame);
+            else {
+                old = std::move(state.latest);
+                state.latest = std::move(frame);
+            }
+        }
+        close_object(old.get());
+    }
+}
+
 class FrameHandler final : public ABI::Windows::Foundation::ITypedEventHandler<
     ABI::Windows::Graphics::Capture::Direct3D11CaptureFramePool*, IInspectable*> {
   public:
@@ -229,16 +249,12 @@ class FrameHandler final : public ABI::Windows::Foundation::ITypedEventHandler<
             if (state_->stop || dead_.load()) return S_OK;
             ++state_->inside;
         }
-        Com<CaptureFrame> frame, old;
-        if (SUCCEEDED(sender->TryGetNextFrame(frame.out())) && frame) {
-            std::lock_guard lock(state_->m);
-            if (state_->stop) old = std::move(frame);
-            else {
-                old = std::move(state_->latest);
-                state_->latest = std::move(frame);
-            }
-        }
-        close_object(old.get());
+        // For tests: two arrivals of seven are lost, and each takes its time, as when Windows tells of several in one.
+        static const bool loses = getenv("KREW_AV_TEST") && getenv("KREW_AV_LOSE_ARRIVALS");
+        static std::atomic<int> count{0};
+        const bool lost = loses && count.fetch_add(1) % 7 >= 5;
+        if (loses) Sleep(5);
+        if (!lost) take_all(sender, *state_);
         {
             std::lock_guard lock(state_->m);
             --state_->inside;
@@ -346,6 +362,9 @@ class Core {
         Com<IInspectable> graphics;
         if (FAILED(win.device_from_dxgi(dxgi.get(), graphics.out())) || !graphics) return false;
         if (FAILED(graphics->QueryInterface(kIidDirect3DDevice, direct_.out_void())) || !direct_) return false;
+        const char* no = getenv("KREW_AV_TEST") ? getenv("KREW_AV_NO_CARD") : nullptr;
+        on_card_ = !no && pool_of_card_.open(device_.get(), context_.get());
+        if (!on_card_) say("screen: pictures go through memory");
         return true;
     }
 
@@ -453,6 +472,7 @@ class Core {
         pool_.reset();
         staging_.reset();
         staging_w_ = staging_h_ = 0;
+        pool_of_card_.close();
         context_.reset();
         device_.reset();
         direct_.reset();
@@ -492,6 +512,8 @@ class Core {
     Com<ClosedHandler> closed_handler_;
     EventRegistrationToken frame_token_{}, closed_token_{};
     bool frame_hooked_ = false, closed_hooked_ = false;
+    CardPool pool_of_card_;
+    bool on_card_ = false;
     Com<ID3D11Texture2D> staging_;
     int staging_w_ = 0, staging_h_ = 0;
     int pool_w_ = 0, pool_h_ = 0;
@@ -554,6 +576,7 @@ bool Core::remake()
     pool_.reset();
     staging_.reset();
     staging_w_ = staging_h_ = 0;
+    pool_of_card_.close();
     context_.reset();
     device_.reset();
     direct_.reset();
@@ -643,6 +666,17 @@ HRESULT Core::show(CaptureFrame* frame, bool& shown)
     D3D11_TEXTURE2D_DESC desc{};
     texture->GetDesc(&desc);
     if (desc.Width < UINT(w) || desc.Height < UINT(h)) return S_FALSE;
+    if (on_card_) {
+        if (AVFrame* out = pool_of_card_.take(texture.get(), w, h)) {
+            shown = true;
+            if (got_) got_(out);
+            av_frame_free(&out);
+            return S_OK;
+        }
+        if (hr = device_->GetDeviceRemovedReason(); FAILED(hr)) return hr;
+        say("screen: this picture could not stay on the card, they go through memory now");
+        on_card_ = false;
+    }
     hr = ensure_staging(w, h);
     if (FAILED(hr)) return hr;
     D3D11_BOX box{0, 0, 0, UINT(w), UINT(h), 1};
@@ -723,6 +757,12 @@ void Core::run()
                     int64_t wait_ms = 50;
                     if (state_->latest) wait_ms = std::clamp<int64_t>((next - now + 999) / 1000, 1, 50);
                     state_->cv.wait_for(lock, std::chrono::milliseconds(wait_ms));
+                    // Nothing was told of for a while: perhaps nothing moves, perhaps a word was lost and the pool is full.
+                    if (!state_->stop && !state_->latest && now_us() - now > 40000) {
+                        lock.unlock();
+                        take_all(pool_.get(), *state_);
+                        lock.lock();
+                    }
                     stop = state_->stop;
                     closed = state_->closed;
                     if (!stop && !closed && state_->latest && now_us() >= next) frame = std::move(state_->latest);
@@ -783,7 +823,8 @@ void Core::run()
             continue;
         }
         if (FAILED(hr)) say("screen: picture failed (0x%08lx)", static_cast<unsigned long>(hr));
-        if (shown) next = now_us() + step;
+        // Even steps, whatever the screen's own rate is; after a pause they begin anew.
+        if (shown) next = std::max(next + step, now_us() - step / 2);
     }
     cleanup();
     if (ro) win.ro_uninitialize();

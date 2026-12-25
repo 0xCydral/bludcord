@@ -48,7 +48,9 @@ is sealed (ChaCha20-Poly1305) with a counter, and taken once.
 - UDP payload at most 1200 bytes, so 1228 with its IP and UDP heads. Overlan carries 1380, or 1232 on a
   narrower path.
 - `Feed` gives the pictures of the one capture to a second encoder, for all direct viewers together:
-  1440p60 up to 25 Mbit/s, 1080p60, 1080p30, by what the line has. Never larger than the screen. The encoder
+  1440p60 up to 25 Mbit/s, 1080p60, 1080p30, by what the line has. Never larger than the screen. It is the
+  graphics card's where that has one (README.md, "Pictures out"), and then AV1 or H265 at two thirds of the
+  rate, when everybody it is for decodes that. No picture is encoded while 200 ms of them wait. The encoder
   goes three seconds after the last viewer.
 - A picture is cut into pieces of 1148 bytes, whatever its codec. Above 2 % loss, 5 to 20 % parity comes with
   it (XOR over every n-th piece, so that a burst falls into different groups).

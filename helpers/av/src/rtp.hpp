@@ -19,6 +19,7 @@ struct CodecInfo {
     bool encode;
 };
 extern const CodecInfo kVideoCodecs[5];
+const CodecInfo& codec_info(Codec codec);
 Codec codec_of_type(int type);  // None for RTX and unknown ones
 bool is_rtx_type(int type);
 
@@ -77,7 +78,8 @@ class VideoIn {
   public:
     explicit VideoIn(Codec codec) : codec_(codec) {}
     void packet(const Rtp& head, const uint8_t* payload, int64_t now);
-    bool next(Frame& out, int64_t now);
+    // `rtt`: a hole that was asked about twice in vain is given up.
+    bool next(Frame& out, int64_t now, int rtt = 80);
     std::vector<uint16_t> missing(int64_t now, int rtt);
     bool take_wants_key() { return std::exchange(wants_key_, false); }
     // The decoder or decryption failed: nothing is of use until the next key frame.
@@ -109,6 +111,9 @@ struct Piece {
     Bytes data;
     bool last = false;
 };
+std::vector<Piece> packetize_h265(const uint8_t* data, size_t size, size_t limit);
+// One temporal unit with sizes in its headers, as encoders give it.
+std::vector<Piece> packetize_av1(const uint8_t* data, size_t size, size_t limit, bool key);
 std::vector<Piece> packetize_h264(const uint8_t* frame, size_t size, size_t limit);
 
 // ---- RTCP

@@ -256,7 +256,11 @@ Direct::Direct(std::string call, bool own, std::string user, Sink sink)
 
 Direct::~Direct() = default;
 
-void Direct::start() { Engine::get().add(shared_from_this()); }
+void Direct::start()
+{
+    if (own_) card_codecs_look();
+    Engine::get().add(shared_from_this());
+}
 
 void Direct::stop()
 {
@@ -446,6 +450,7 @@ void Direct::on_join(const uint8_t* p, size_t n, const overlan::Member& from, co
         v->member = from.node_id;
         v->address = from.address;
         v->user = peer->second.user;
+        v->codecs = peer->second.codecs;
         v->theirs = theirs;
         v->ours = ours;
         v->session = std::make_unique<Session>(tag, keys, keys + 32);
@@ -499,7 +504,17 @@ void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
     case kArrivals: v.out.arrivals(p, n, now_); break;
     case kAgain: v.out.again(p, n, now_); break;
     case kSoundAgain: v.out.sound_again(p, n); break;
-    case kKey: v.out.key_wanted(n && p[0], now_); break;
+    case kKey: {
+        v.out.key_wanted(n && p[0], now_);
+        // Who asks on and on can make nothing of it, whatever their decoder promised.
+        auto& s = stages_[v.stage];
+        if (now_ - s.refused_at > 20 * kSecond) {
+            s.refused_at = now_;
+            s.refused = 0;
+        }
+        if (s.share && s.codec != Codec::H264 && ++s.refused > 12) s.share->codec_refused();
+        break;
+    }
     case kPing: {
         // t, round trip, loss in ten thousandths, whether pictures are wanted
         if (n < 9) break;
@@ -533,7 +548,8 @@ void Direct::encoded(Stage& s, const uint8_t* data, size_t size, bool key, int64
     p->data.assign(data, data + size);
     p->at_us = at;
     p->key = key;
-    fill(p->data, s.rate.load(), key);
+    p->codec = s.codec;
+    if (p->codec == Codec::H264) fill(p->data, s.rate.load(), key);
     {
         std::lock_guard lock(s.m);
         if (s.fresh.size() < 120) s.fresh.push_back(std::move(p));
@@ -569,13 +585,20 @@ void Direct::size_up(Stage& s, int bps)
     plan.fps = kSizes[want].fps;
     plan.most = kSizes[want].most;
     plan.from = view_.feed;
+    // The better codecs of a graphics card say the same with two thirds of the bits.
+    if (s.asked != Codec::H264) plan.most = plan.most * 16 / 25;
     if (s.share) return s.share->change(plan);
     s.since = now_;
     s.feed = view_.feed;
     for (auto& [member, v] : viewers_)
         if (&stages_[v->stage] == &s) v->out.new_source();
-    s.share = std::make_unique<Share>(plan, [this, &s](const uint8_t* p, size_t n, bool key, int64_t at) { encoded(s, p, n, key, at); }, [] {},
-                                      [](std::string) {}, [](std::string) {});
+    s.codec = Codec::H264;
+    s.waits = 0;
+    s.share = std::make_unique<Share>(
+        plan, [this, &s](const uint8_t* p, size_t n, bool key, int64_t at) { encoded(s, p, n, key, at); }, [] {}, [](std::string) {}, [](std::string) {},
+        // A picture left out is better than one that waits: the line takes what it takes.
+        [&s] { return s.waits < 200; }, [&s](Codec c) { s.codec = c; });
+    s.share->set_codec(s.asked);
 }
 
 // Who is still there, what each may have, who shares an encoder with whom, and who is better off
@@ -659,8 +682,22 @@ int64_t Direct::play(int which, const Send& send)
         return 50000;
     }
     s.idle_at = 0;
+    // The best that the card encodes and everybody here decodes.
+    uint8_t all = 7;
+    for (auto& [member, v] : viewers_)
+        if (v->wants && v->stage == which) all &= v->codecs;
+    Codec best = Codec::H264;
+    for (Codec c : card_codecs())
+        if (all & (c == Codec::AV1 ? 4 : c == Codec::H265 ? 2 : 0)) {
+            best = c;
+            break;
+        }
+    if (best != s.asked) {
+        s.asked = best;
+        if (s.share) s.share->set_codec(best);
+    }
     size_up(s, bps);
-    s.rate = std::min(bps, kSizes[s.size].most);
+    s.rate = std::min(bps, s.asked == Codec::H264 ? kSizes[s.size].most : kSizes[s.size].most * 16 / 25);
     s.share->set_rate(s.rate);
     std::deque<std::shared_ptr<const Picture>> fresh;
     {
@@ -668,6 +705,7 @@ int64_t Direct::play(int which, const Send& send)
         fresh.swap(s.fresh);
     }
     int64_t wait = 5000;
+    int waits = 0;
     for (auto& [member, v] : viewers_) {
         if (!v->wants || v->stage != which) continue;
         for (auto& p : fresh) v->out.picture(p, now_);
@@ -675,7 +713,9 @@ int64_t Direct::play(int which, const Send& send)
         Bytes plain;
         for (int i = 0; i < 64 && v->out.take(plain, now_us()); ++i) say_to(*v, plain, send);
         wait = std::min(wait, v->out.wait_us());
+        waits = std::max(waits, v->out.queue_ms());
     }
+    s.waits = waits;
     return wait;
 }
 

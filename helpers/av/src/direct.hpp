@@ -94,6 +94,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         std::array<uint8_t, 32> theirs{}, ours{};  // the public halves of the handshake
         std::unique_ptr<Session> session;
         Outlet out;
+        uint8_t codecs = 1;  // what they decode
         bool wants = false;
         int stage = 0;  // which of the two encoders
         int64_t heard_at = 0, wants_at = 0, thin_at = 0, other_at = 0;
@@ -138,7 +139,11 @@ class Direct : public std::enable_shared_from_this<Direct> {
     struct Stage {
         std::unique_ptr<Share> share;  // only the engine's thread touches it
         std::shared_ptr<Feed> feed;    // what it was made for
-        std::atomic<int> rate{0};
+        std::atomic<int> rate{0}, waits{0};      // bits a second; and how long the longest queue behind it is, in ms
+        std::atomic<Codec> codec{Codec::H264};   // of the pictures that come out
+        Codec asked = Codec::H264;
+        int refused = 0;                         // times somebody asked for a key picture lately
+        int64_t refused_at = 0;
         int64_t since = 0, idle_at = 0, low_at = 0, high_at = 0;
         int size = 0;  // which of the sizes
         std::mutex m;

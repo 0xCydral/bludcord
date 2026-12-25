@@ -1136,6 +1136,29 @@ def choosing():
     finally:
         a.close(); b.close()
 
+def window_silent():
+    """Windows does not tell of every picture it captured. A share goes on all the same, and does not stand still for good."""
+    from window import TestWindow
+    win = TestWindow(animate=True)
+    try:
+        s = server(); s.groups["900"] = 899
+        a = person("1", env={"KREW_AV_TEST_WINDOW": str(win.hwnd), "KREW_AV_LOSE_ARRIVALS": "1"}); b = person("2")
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=30, sound=False)
+        a.wait(on="sharing", what="screen", id="mine", **{"is": True})
+        join(b, s, room="900", kind="stream", id="theirs", group="899")
+        b.wait(on="video", user="1"); b.do("look", id="theirs", user="1", on=True, w=400, h=300); b.wait(on="frame")
+        # What the capture gives, not how often the same picture is sent again: the bar has to go on moving.
+        looks, end = [], time.monotonic() + 4
+        while time.monotonic() < end:
+            looks.append(tuple(b.colour("call:theirs:1", x / 32 + 1 / 64, .5)[1] > 128 for x in range(32))); time.sleep(0.1)
+        moves = sum(x != y for x, y in zip(looks, looks[1:]))
+        print("window_silent: it moved", moves, "times in", len(looks), "looks", flush=True)
+        ok(moves > len(looks) // 3, "the picture stood still", moves, "of", len(looks))
+        a.close(); b.close()
+    finally:
+        win.close()
+
 def window_share():
     """A window of the test's own, shared into a call by source: the colours arrive, closing it ends sharing."""
     from window import TestWindow
@@ -1200,6 +1223,79 @@ def window_change():
         a.close(); b.close()
     finally:
         first.close(); second.close()
+
+def window_encoders():
+    """The graphics card encodes; when it breaks in the middle, or there is none, the processor goes on and nobody misses a second."""
+    from window import TestWindow
+    win = TestWindow(animate=True)
+    try:
+        for name, env in (("card", {}), ("breaks", {"KREW_AV_CARD_BREAKS": "25"}), ("none", {"KREW_AV_NO_CARD": "1"})):
+            s = server(); s.groups["900"] = 899
+            a = person("1", env={"KREW_AV_TEST_WINDOW": str(win.hwnd), "KREW_AV_LOG": "1", **env}); b = person("2")
+            join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+            a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=30, sound=False)
+            a.wait(on="sharing", what="screen", id="mine", **{"is": True})
+            join(b, s, room="900", kind="stream", id="theirs", group="899")
+            b.wait(on="video", user="1"); b.do("look", id="theirs", user="1", on=True, w=400, h=300)
+            b.wait(on="frame"); times = []
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                b.mark(); b.wait(on="frame", timeout=1.5); times.append(time.monotonic())
+            gap = max(y - x for x, y in zip(times, times[1:]))
+            sees(b, "call:theirs:1")
+            said = open(a.log.name, encoding="utf-8", errors="replace").read()
+            used = re.findall(r"encoding \S+ at \d+ kbit with (\S+)", said)
+            print(f"window_encoders {name}: {used}, longest gap {gap * 1000:.0f} ms, {len(times) / 3:.0f} a second", flush=True)
+            hard = [u for u in used if re.match("h264_(nvenc|amf|mf)$", u)]
+            if name == "none": ok(used and not hard, used)
+            if name == "breaks" and hard: ok(used[-1] not in hard, used)
+            ok(gap < 0.7 and len(times) > 40 / SLOW, name, gap, len(times))
+            a.close(); b.close()
+    finally:
+        win.close()
+
+def window_codecs():
+    """One's screen goes out in the best codec that everybody there takes, and in another at once when somebody comes who does not."""
+    from window import TestWindow
+    win = TestWindow(animate=True)
+    try:
+        s = server(); s.groups["900"] = 899
+        a = person("1", env={"KREW_AV_TEST_WINDOW": str(win.hwnd)}); b = person("2")
+        a.do("screens", on=True, w=160, h=90)  # the panel: the card is looked at
+        time.sleep(1.5)
+        join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+        a.do("screens", on=False)
+        a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=30, sound=False)
+        a.wait(on="sharing", what="screen", id="mine", **{"is": True})
+        def sent():
+            """The codec by the payload type of the last picture's packet."""
+            c = s.conn("900", "1"); kinds = {x["payload_type"]: n for n, x in c.codecs.items()}
+            return kinds.get(getattr(c, "last_type", None))
+        def watch(h):
+            join(h, s, room="900", kind="stream", id="theirs", group="899")
+            h.wait(on="video", user="1"); h.do("look", id="theirs", user="1", on=True, w=400, h=300); h.wait(on="frame"); sees(h, "call:theirs:1")
+        def becomes(name, *who):
+            end = time.monotonic() + 5
+            while sent() != name and time.monotonic() < end: time.sleep(0.05)
+            ok(sent() == name, "sent", sent(), "not", name)
+            time.sleep(0.3)
+            for h in who: h.mark(); h.wait(on="frame", timeout=3); sees(h, "call:theirs:1")
+            print("window_codecs:", name, "seen by", len(who), flush=True)
+        watch(b)
+        can = [n for n, x in s.conn("900", "1").codecs.items() if x["type"] == "video" and x.get("encode")]
+        print("window_codecs: this computer encodes", can, flush=True)
+        if len(can) > 1:
+            becomes(can[0], b)
+            d = person("3", env={"KREW_AV_NO_DECODE": can[0]}); watch(d)
+            becomes(can[1], b, d)
+            e = person("4", env={"KREW_AV_NO_DECODE": "AV1,H265"}); watch(e)
+            becomes("H264", b, d, e)
+            e.do("hang", id="theirs"); becomes(can[1], b, d)
+            d.do("hang", id="theirs"); becomes(can[0], b)
+            d.close(); e.close()
+        a.close(); b.close()
+    finally:
+        win.close()
 
 def window_still():
     """Back and forth between two windows in which nothing moves: each time the one picture there is arrives."""
@@ -1954,10 +2050,13 @@ def main():
                      "direct_sound": "needs Linux's desktop (PipeWire and its portal)",
                      "asks": "needs Linux's desktop (the portal asks)"})
         tests["screen_refused"] = screen_refused_windows
+        tests["window_silent"] = window_silent
         tests["window_share"] = window_share
         tests["choosing"] = choosing
         tests["window_change"] = window_change
         tests["window_still"] = window_still
+        tests["window_encoders"] = window_encoders
+        tests["window_codecs"] = window_codecs
         tests["window_bad_source"] = window_bad_source
         tests["window_auto"] = window_auto
         tests["sound_choosing"] = sound_choosing
@@ -1978,12 +2077,12 @@ def main():
     room, passed = threading.Semaphore(int(os.environ.get("JOBS", default_jobs))), []
     heavy_room = threading.Semaphore(1) if WINDOWS else None
     heavy = {"other_codecs", "camera", "own_camera", "camera_plain", "call_junk", "screen_share", "window_share",
-             "choosing", "window_change", "window_still", "window_bad_source", "window_auto", "stream_sound"}
+             "choosing", "window_change", "window_still", "window_encoders", "window_codecs", "window_bad_source", "window_auto", "stream_sound"}
     def go(name):
         if name in skip:
             print(f"skip {name} ({skip[name]})", flush=True)
             return
-        locked = WINDOWS and name in heavy
+        locked = WINDOWS and (name in heavy or name == "window_silent")
         if locked: heavy_room.acquire()
         try:
             with room:

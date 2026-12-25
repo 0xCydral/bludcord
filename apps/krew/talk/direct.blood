@@ -81,7 +81,8 @@ pub fn App.straight_word(a: App) -> str {
 }
 
 pub fn App.straight_from(a: App, user: u64) -> Option<Straight> {
-    for (_, s) in a.straights { if s.user == user { return .Some(s) } }
+    // The size is that of the pictures that come: one that gives way to the line is smaller than was meant.
+    for (_, s) in a.straights { if s.user == user { return .Some(Straight { lines: if a.sent_size(film_name(user, true)) is .Some((_, h)) { h.to_u64() } else { s.lines }, ..s }) } }
     .None
 }
 

@@ -43,7 +43,7 @@ priv fn ears_json(e: Ears) -> str {
     let shown = ""
     e.shown.for_each { k, x => shown.push("${if shown == "" { "" } else { "," }}\"$k\":$x") }
     let boardless = std.text.join(["\"$x\"" for x in e.boardless], ",")
-    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"swift\":${e.swift},\"along\":${e.along},\"muted\":${e.muted},\"deaf\":${e.deaf},\"push\":${e.push},\"push_key\":${e.push_key},\"mute_key\":${e.mute_key},\"deaf_key\":${e.deaf_key},\"push_tail\":${e.push_tail},\"loud\":{$loud},\"shown\":{$shown},\"hushed\":[$hushed],\"board\":${e.board},\"boardless\":[$boardless],\"friends\":${friends_json(e.friends)},\"straight_most\":${e.straight_most},\"straight_relay\":${e.straight_relay},\"straight_sound\":${e.straight_sound},\"straight_put\":${e.straight_put}}"
+    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"swift\":${e.swift},\"along\":${e.along},\"clear\":${e.clear},\"muted\":${e.muted},\"deaf\":${e.deaf},\"push\":${e.push},\"push_key\":${e.push_key},\"mute_key\":${e.mute_key},\"deaf_key\":${e.deaf_key},\"push_tail\":${e.push_tail},\"loud\":{$loud},\"shown\":{$shown},\"hushed\":[$hushed],\"board\":${e.board},\"boardless\":[$boardless],\"friends\":${friends_json(e.friends)},\"straight_most\":${e.straight_most},\"straight_relay\":${e.straight_relay},\"straight_sound\":${e.straight_sound},\"straight_put\":${e.straight_put}}"
 }
 
 priv fn gain_of(n: std.json.DocNode, key: str) -> u64 { if jget(n, key) is .Some(_) { std.num.min(jnum(n, key), 100) } else { 100 } }
@@ -51,7 +51,7 @@ priv fn gain_of(n: std.json.DocNode, key: str) -> u64 { if jget(n, key) is .Some
 priv fn ears_of(n: std.json.DocNode) -> Ears {
     let e = Ears { input: jstr(n, "input"), output: jstr(n, "output"), camera: jstr(n, "camera"), in_gain: gain_of(n, "in_gain"), out_gain: gain_of(n, "out_gain"), gate: std.num.min(jnum(n, "gate"), 100), clean: jbool(n, "clean"), echo: jbool(n, "echo"), muted: jbool(n, "muted"), deaf: jbool(n, "deaf") }
     // A file from before this could be chosen says nothing of it.
-    if jget(n, "fine") is .Some(_) { e.fine = jnum(n, "fine"); e.smooth = std.num.clamp(jnum(n, "smooth"), 15, 60); e.along = jbool(n, "along"); e.swift = jbool(n, "swift") }
+    if jget(n, "fine") is .Some(_) { e.fine = jnum(n, "fine"); e.smooth = std.num.clamp(jnum(n, "smooth"), 15, 60); e.along = jbool(n, "along"); e.swift = jbool(n, "swift"); e.clear = jbool(n, "clear") }
     if jget(n, "push") is .Some(_) { e.push = jbool(n, "push") }
     if jget(n, "push_key") is .Some(_) { e.push_key = jnum(n, "push_key") }
     if jget(n, "mute_key") is .Some(_) { e.mute_key = jnum(n, "mute_key") }
