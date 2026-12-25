@@ -2,9 +2,11 @@
 // of the test's own. portal yes|no; SIGUSR1 ends the sharing as the desktop would.
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 #include <csignal>
 #include <pipewire/pipewire.h>
@@ -14,8 +16,11 @@
 #include <systemd/sd-bus.h>
 #include <unistd.h>
 
-static constexpr int W = 640, H = 360;
+static int W = 640, H = 360, FPS = 30;
+static bool busy = false;
 static bool yes;
+static std::vector<uint32_t> strip;
+static int strip_w = 0, strip_h = 0, frame_n = 0;
 static std::atomic<bool> finish{false};
 static sd_bus* bus;
 static std::string session;
@@ -102,6 +107,41 @@ static const sd_bus_vtable table[] = {
     SD_BUS_PROPERTY("AvailableSourceTypes", "u", modes, 0, 0),
     SD_BUS_VTABLE_END};
 
+static void init_busy()
+{
+    const int pad = 256;
+    strip_w = W + pad;
+    strip_h = H + pad;
+    strip.resize(size_t(strip_w) * size_t(strip_h));
+    uint32_t seed = 42;
+    auto rnd = [&] {
+        seed = seed * 1664525u + 1013904223u;
+        return seed >> 16;
+    };
+    uint32_t cell_col[8][8];
+    for (int gy = 0; gy < 8; ++gy)
+        for (int gx = 0; gx < 8; ++gx) {
+            uint32_t r = 50 + rnd() % 160, g = 50 + rnd() % 160, b = 50 + rnd() % 160;
+            cell_col[gy][gx] = (r << 16) | (g << 8) | b;
+        }
+    for (int y = 0; y < strip_h; ++y) {
+        int ty = y & 255, gy = ty >> 5, ly = ty & 31;
+        int off = (y >> 8) * 37;
+        uint32_t* dst = &strip[size_t(y) * size_t(strip_w)];
+        for (int x = 0; x < strip_w; ++x) {
+            int tx = (x + off) & 255, gx = tx >> 5, lx = tx & 31;
+            uint32_t c = cell_col[gy][gx];
+            int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            int shade = ((lx + ly) >> 1) - 16;
+            if (lx == 0 || ly == 0) { r >>= 1; g >>= 1; b >>= 1; }
+            r = r + shade < 0 ? 0 : (r + shade > 255 ? 255 : r + shade);
+            g = g + shade < 0 ? 0 : (g + shade > 255 ? 255 : g + shade);
+            b = b + shade < 0 ? 0 : (b + shade > 255 ? 255 : b + shade);
+            dst[x] = (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
+        }
+    }
+}
+
 static void draw(void*)
 {
     auto b = pw_stream_dequeue_buffer(stream);
@@ -109,7 +149,24 @@ static void draw(void*)
     auto& d = b->buffer->datas[0];
     if (d.data) {
         auto p = static_cast<uint32_t*>(d.data);
-        for (int i = 0; i < W * H; ++i) p[i] = i % W < W / 2 ? 0xFF0000 : 0x0000FF;
+        if (busy) {
+            int f = ++frame_n;
+            int sx = (f * 5) & 255, sy = (f * 3) & 255;
+            for (int y = 0; y < H; ++y)
+                memcpy(p + size_t(y) * size_t(W), &strip[size_t(y + sy) * size_t(strip_w) + size_t(sx)], size_t(W) * 4);
+            static const uint32_t cols[5] = {0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFFFFFF};
+            for (int j = 0; j < 10; ++j) {
+                int bx = (f * (11 + j * 3) + j * 211) % (W > 140 ? W - 140 : 1);
+                int by = (f * (7 + j * 2) + j * 137) % (H > 100 ? H - 100 : 1);
+                uint32_t col = cols[(f / 4 + j) % 5];
+                for (int y = by; y < by + 100 && y < H; ++y)
+                    for (int x = bx; x < bx + 140 && x < W; ++x)
+                        p[size_t(y) * size_t(W) + size_t(x)] = col;
+            }
+        }
+        else {
+            for (int i = 0; i < W * H; ++i) p[i] = i % W < W / 2 ? 0xFF0000 : 0x0000FF;
+        }
         d.chunk->offset = 0;
         d.chunk->stride = W * 4;
         d.chunk->size = W * H * 4;
@@ -133,6 +190,10 @@ static void param(void*, uint32_t id, const spa_pod* p)
 int main(int argc, char** argv)
 {
     yes = argc > 1 && !strcmp(argv[1], "yes");
+    if (const char* sz = getenv("PORTAL_SIZE")) sscanf(sz, "%dx%d", &W, &H);
+    if (const char* fr = getenv("PORTAL_FPS")) FPS = atoi(fr) > 0 ? atoi(fr) : 30;
+    busy = getenv("PORTAL_BUSY") && strcmp(getenv("PORTAL_BUSY"), "0") != 0;
+    if (busy) init_busy();
     signal(SIGUSR1, [](int) { finish = true; });
     pw_init(nullptr, nullptr);
     auto loop = pw_thread_loop_new("screen", nullptr);
@@ -149,8 +210,8 @@ int main(int argc, char** argv)
     spa_pod_builder_init(&b, room, sizeof room);
     spa_video_info_raw info{};
     info.format = SPA_VIDEO_FORMAT_BGRx;
-    info.size = {W, H};
-    info.framerate = {30, 1};
+    info.size = {uint32_t(W), uint32_t(H)};
+    info.framerate = {uint32_t(FPS), 1};
     const spa_pod* params[1] = {spa_format_video_raw_build(&b, SPA_PARAM_EnumFormat, &info)};
     pw_stream_connect(stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, pw_stream_flags(PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_MAP_BUFFERS), params, 1);
     pw_thread_loop_unlock(loop);
@@ -161,9 +222,10 @@ int main(int argc, char** argv)
     if (sd_bus_request_name(bus, "org.freedesktop.portal.Desktop", 0) < 0) return 1;
     puts("ready");
     fflush(stdout);
+    uint64_t step_us = uint64_t(1000000 / FPS);
     for (;;) {
         while (sd_bus_process(bus, nullptr) > 0) {}
-        sd_bus_wait(bus, 33000);
+        sd_bus_wait(bus, step_us);
         pw_thread_loop_lock(loop);
         if (pw_stream_get_state(stream, nullptr) == PW_STREAM_STATE_STREAMING) pw_stream_trigger_process(stream);
         pw_thread_loop_unlock(loop);

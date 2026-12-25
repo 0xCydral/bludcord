@@ -194,7 +194,7 @@ int poll_sockets(Poll* items, int count, int timeout_ms)
     return ready;
 }
 
-SocketId open_udp_socket(const std::string& ip, int port)
+SocketId open_udp_socket(const std::string& ip, int port, int sndbuf)
 {
     addrinfo hint{}, *a = nullptr;
     hint.ai_family = AF_UNSPEC;
@@ -219,9 +219,9 @@ SocketId open_udp_socket(const std::string& ip, int port)
         if (s != INVALID_SOCKET) closesocket(s);
         return kNoSocket;
     }
-    int room = 1 << 20, tos = IPTOS_DSCP_EF;
-    setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&room), sizeof room);
-    setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&room), sizeof room);
+    int rcv = 1 << 20, tos = IPTOS_DSCP_EF;
+    setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcv), sizeof rcv);
+    setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sndbuf), sizeof sndbuf);
     setsockopt(s, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof tos);
     return SocketId(s);
 }

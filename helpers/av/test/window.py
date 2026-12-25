@@ -50,26 +50,166 @@ winmm.timeEndPeriod.argtypes = [wintypes.UINT]
 
 WM_DESTROY, WM_CLOSE, WM_PAINT, WM_ERASEBKGND, WM_TIMER, WM_PRINTCLIENT = 0x0002, 0x0010, 0x000F, 0x0014, 0x0113, 0x0318
 WS_POPUP, WS_VISIBLE = 0x80000000, 0x10000000
-WS_EX_NOACTIVATE = 0x08000000
+WS_EX_NOACTIVATE, WS_EX_LAYERED, WS_EX_TOOLWINDOW = 0x08000000, 0x00080000, 0x00000080
 SW_SHOWNOACTIVATE = 4
 RED, GREEN, BLUE, YELLOW, WHITE = 0x000000FF, 0x0000FF00, 0x00FF0000, 0x0000FFFF, 0x00FFFFFF  # COLORREF is 0x00BBGGRR
 WIDTH, HEIGHT = 400, 300
 
+
+class _BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG),
+                ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
+
+
+class _BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [("BlendOp", ctypes.c_byte), ("BlendFlags", ctypes.c_byte),
+                ("SourceConstantAlpha", ctypes.c_byte), ("AlphaFormat", ctypes.c_byte)]
+
+
+gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+gdi32.CreateCompatibleDC.restype = wintypes.HDC
+gdi32.DeleteDC.argtypes = [wintypes.HDC]
+gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+gdi32.SelectObject.restype = wintypes.HGDIOBJ
+gdi32.CreateDIBSection.argtypes = [wintypes.HDC, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD]
+gdi32.CreateDIBSection.restype = wintypes.HBITMAP
+gdi32.BitBlt.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
+gdi32.BitBlt.restype = wintypes.BOOL
+user32.UpdateLayeredWindow.argtypes = [wintypes.HWND, wintypes.HDC, ctypes.POINTER(wintypes.POINT), ctypes.POINTER(wintypes.SIZE),
+    wintypes.HDC, ctypes.POINTER(wintypes.POINT), wintypes.COLORREF, ctypes.POINTER(_BLENDFUNCTION), wintypes.DWORD]
+user32.UpdateLayeredWindow.restype = wintypes.BOOL
+
+
 class TestWindow:
     def __init__(self, left=RED, right=BLUE, title="krew-av test window", width=WIDTH, height=HEIGHT,
-                 x=80, y=80, animate=False):
+                 x=80, y=80, animate=False, busy=False, offscreen=False, fps=60):
         self.left, self.right, self.title = left, right, title
-        self.width, self.height, self.x, self.y = width, height, x, y
-        self.animate = animate
+        self.width, self.height = width, height
+        self.x, self.y = (-4000, 0) if offscreen else (x, y)
+        self.animate, self.busy, self.offscreen, self.fps = animate, busy, offscreen, fps
         self.hwnd = None
-        self.ready, self.done = threading.Event(), threading.Event()
+        self.ready, self.done, self._stop = threading.Event(), threading.Event(), threading.Event()
         self.error = None
-        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread = threading.Thread(target=self._run_layered if (busy or offscreen) else self._run, daemon=True)
         self.thread.start()
         if not self.ready.wait(10):
             raise RuntimeError("the test window did not appear")
         if self.error:
             raise self.error
+
+    def _run_layered(self):
+        """Off-screen or rich-motion layered window: WGC captures it at full rate without covering the desktop."""
+        import random
+        W, H = self.width, self.height
+        class_name = f"krew-av-test-{os.getpid()}-{id(self)}"
+        self._proc = WNDPROC(lambda h, m, w, l: user32.DefWindowProcW(h, m, w, l))
+        class WNDCLASSEXW(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("style", wintypes.UINT), ("lpfnWndProc", WNDPROC),
+                        ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE),
+                        ("hIcon", wintypes.HICON), ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                        ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR), ("hIconSm", wintypes.HICON)]
+        wc = WNDCLASSEXW(); wc.cbSize = ctypes.sizeof(wc); wc.lpfnWndProc = self._proc; wc.lpszClassName = class_name
+        if not user32.RegisterClassExW(ctypes.byref(wc)):
+            self.error = ctypes.WinError(ctypes.get_last_error()); self.ready.set(); return
+        ex = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        hwnd = user32.CreateWindowExW(ex, class_name, self.title, WS_POPUP | WS_VISIBLE,
+            self.x, self.y, W, H, None, None, None, None)
+        if not hwnd:
+            self.error = ctypes.WinError(ctypes.get_last_error()); self.ready.set(); return
+        # Precompute a rich tiled noise+detail strip so every frame can blit at 60 Hz with minimal CPU.
+        pad = 256
+        sw, sh = W + pad, H + pad
+        src_dc, dst_dc = gdi32.CreateCompatibleDC(None), gdi32.CreateCompatibleDC(None)
+        def make_dib(dc, w, h):
+            bmi = _BITMAPINFOHEADER(); bmi.biSize = ctypes.sizeof(bmi); bmi.biWidth = w; bmi.biHeight = -h
+            bmi.biPlanes = 1; bmi.biBitCount = 32
+            bits = ctypes.c_void_p()
+            bmp = gdi32.CreateDIBSection(dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+            gdi32.SelectObject(dc, bmp)
+            return bmp, bits.value
+        src_bmp, src_bits = make_dib(src_dc, sw, sh)
+        dst_bmp, dst_bits = make_dib(dst_dc, W, H)
+        if self.busy:
+            # Structured game-like scene: smooth gradients, 32x32 shaded tiles and moving panels that
+            # give realistic 2-12 Mbit/s motion at 1440p60 (without being incompressible white noise).
+            rng = random.Random(42)
+            tile_w, tile_h = 256, 256
+            cell = 32
+            grid = [[(rng.randrange(50, 210), rng.randrange(50, 210), rng.randrange(50, 210))
+                     for _ in range(tile_w // cell)] for _ in range(tile_h // cell)]
+            tile_rows = []
+            for y in range(tile_h):
+                row = bytearray(tile_w * 4)
+                gy = y // cell
+                ly = y % cell
+                for x in range(tile_w):
+                    gx = x // cell
+                    lx = x % cell
+                    r, g, b = grid[gy][gx]
+                    shade = ((lx + ly) >> 1) - 16
+                    if lx == 0 or ly == 0:
+                        r, g, b = (r >> 1), (g >> 1), (b >> 1)
+                    row[4 * x] = max(0, min(255, b + shade))
+                    row[4 * x + 1] = max(0, min(255, g + shade))
+                    row[4 * x + 2] = max(0, min(255, r + shade))
+                    row[4 * x + 3] = 255
+                tile_rows.append(bytes(row))
+            reps = (sw + tile_w - 1) // tile_w + 1
+            full_rows = [r * reps for r in tile_rows]
+            row_bytes = sw * 4
+            for y in range(sh):
+                off = ((y // tile_h) * 37 % tile_w) * 4
+                src_row = full_rows[y % tile_h][off:off + row_bytes]
+                ctypes.memmove(src_bits + y * row_bytes, src_row, row_bytes)
+        else:
+            # Plain left/right split colour.
+            def bgra(col): return bytes([(col >> 16) & 255, (col >> 8) & 255, col & 255, 255])
+            row = bgra(self.left) * (sw // 2) + bgra(self.right) * (sw - sw // 2)
+            for y in range(sh):
+                ctypes.memmove(src_bits + y * sw * 4, row, sw * 4)
+        brushes = [gdi32.CreateSolidBrush(c) for c in (RED, GREEN, BLUE, YELLOW, WHITE)]
+        pt_dst, sz, pt_src = wintypes.POINT(self.x, self.y), wintypes.SIZE(W, H), wintypes.POINT(0, 0)
+        bf = _BLENDFUNCTION(0, 0, 255, 1)
+        SRCCOPY = 0x00CC0020
+        gdi32.BitBlt(dst_dc, 0, 0, W, H, src_dc, 0, 0, SRCCOPY)
+        user32.UpdateLayeredWindow(hwnd, None, ctypes.byref(pt_dst), ctypes.byref(sz), dst_dc, ctypes.byref(pt_src), 0, ctypes.byref(bf), 2)
+        self.hwnd = int(hwnd)
+        self.ready.set()
+        winmm.timeBeginPeriod(1)
+        step = 1.0 / max(1, self.fps)
+        nxt = time.monotonic()
+        frame = 0
+        try:
+            while not self._stop.is_set():
+                if self.busy or self.animate:
+                    frame += 1
+                    sx = (frame * 5) % pad
+                    sy = (frame * 3) % pad
+                    gdi32.BitBlt(dst_dc, 0, 0, W, H, src_dc, sx, sy, SRCCOPY)
+                    if self.busy:
+                        # Changing high-contrast rectangles across the frame create realistic game motion.
+                        for j in range(10):
+                            bx = ((frame * (11 + j * 3) + j * 211) % max(1, W - 140))
+                            by = ((frame * (7 + j * 2) + j * 137) % max(1, H - 100))
+                            rc = wintypes.RECT(bx, by, bx + 140, by + 100)
+                            user32.FillRect(dst_dc, ctypes.byref(rc), brushes[(frame // 4 + j) % len(brushes)])
+                    user32.UpdateLayeredWindow(hwnd, None, ctypes.byref(pt_dst), ctypes.byref(sz), dst_dc, ctypes.byref(pt_src), 0, ctypes.byref(bf), 2)
+                nxt += step
+                wait = nxt - time.monotonic()
+                if wait > 0:
+                    self._stop.wait(wait)
+                elif wait < -0.2:
+                    nxt = time.monotonic()
+        finally:
+            winmm.timeEndPeriod(1)
+            for b in brushes: gdi32.DeleteObject(b)
+            user32.DestroyWindow(hwnd)
+            user32.UnregisterClassW(class_name, None)
+            gdi32.DeleteObject(src_bmp); gdi32.DeleteObject(dst_bmp)
+            gdi32.DeleteDC(src_dc); gdi32.DeleteDC(dst_dc)
+            self.done.set()
 
     def _run(self):
         class_name = f"krew-av-test-{os.getpid()}-{id(self)}"
@@ -154,8 +294,10 @@ class TestWindow:
         self.done.set()
 
     def close(self):
+        self._stop.set()
         if self.hwnd and self.thread.is_alive():
-            user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
+            if not (self.busy or self.offscreen):
+                user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
             self.done.wait(5)
         self.thread.join(5)
         self.hwnd = None

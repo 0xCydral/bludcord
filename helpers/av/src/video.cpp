@@ -10,6 +10,13 @@ extern "C" {
 #include <libavutil/opt.h>
 }
 
+#if defined(__has_include) && __has_include(<wels/codec_api.h>)
+#define HAVE_OPENH264_DIRECT 1
+#include <wels/codec_api.h>
+#else
+#define HAVE_OPENH264_DIRECT 0
+#endif
+
 static AVCodecID id_of(Codec c)
 {
     switch (c) {
@@ -172,11 +179,17 @@ static void normalize(Share::Plan& plan)
     plan.fps = std::clamp(plan.fps, 1, 60);
 }
 
-int share_top_rate(int w, int h, int fps)
+int share_natural_rate(int w, int h, int fps)
 {
     // About 0.07 bits for a pixel at 30 pictures a second; more pictures cost less each.
     double most = 0.07 * double(std::max(1, w)) * double(std::max(1, h)) * std::pow(fps / 30.0, 0.7) * 30;
     return int(std::clamp(most, 300000.0, 16000000.0));
+}
+
+int share_top_rate(int w, int h, int fps)
+{
+    // Never above 8 Mbit/s unless Discord's server allows more by its own word.
+    return std::min(share_natural_rate(w, h, fps), 8000000);
 }
 
 Share::Share(Plan plan, Send send, std::function<void()> began, std::function<void(std::string)> ended,
@@ -239,40 +252,54 @@ void Share::want(int quality, double pixels)
     poke();
 }
 
-void Share::loss(double part, double limit)
+void Share::set_rate(int bps)
 {
-    std::lock_guard lock(m_);
-    if (!most_) return;
-    int64_t now = now_ms();
-    double rate = rate_;
-    if (part > 0.1 && now - lowered_ > 500) {
-        rate *= 1 - 0.5 * part;
-        lowered_ = now;
-    }
-    else if (part < 0.02 && now - raised_ > 1000 && now - lowered_ > 3000) {
-        rate *= 1.08;
-        raised_ = now;
-    }
-    if (limit > 0) rate = std::min(rate, limit * 0.95);
-    rate_ = std::clamp(int(rate), 150000, most_);
+    rate_ = std::clamp(bps, 150000, 16000000);
 }
 
 static void encoder_rate(AVCodecContext* c, int rate)
 {
     c->bit_rate = c->rc_max_rate = rate;
-    c->rc_buffer_size = rate / 2;
+    // About 200 ms of VBV buffer so keyframes do not burst across the line.
+    c->rc_buffer_size = std::max(rate / 5, 30000);
+}
+
+void Share::update_encoder_rate(int rate)
+{
+#if HAVE_OPENH264_DIRECT
+    if (openh264_) {
+        auto* svc = static_cast<ISVCEncoder*>(openh264_);
+        int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 16000000));
+        SBitrateInfo mi_all{SPATIAL_LAYER_ALL, max_rate};
+        SBitrateInfo bi_all{SPATIAL_LAYER_ALL, rate};
+        SBitrateInfo mi0{SPATIAL_LAYER_0, max_rate};
+        SBitrateInfo bi0{SPATIAL_LAYER_0, rate};
+        svc->SetOption(ENCODER_OPTION_MAX_BITRATE, &mi_all);
+        svc->SetOption(ENCODER_OPTION_MAX_BITRATE, &mi0);
+        svc->SetOption(ENCODER_OPTION_BITRATE, &bi_all);
+        svc->SetOption(ENCODER_OPTION_BITRATE, &bi0);
+        enc_rate_ = rate;
+        return;
+    }
+#endif
+    if (enc_) {
+        encoder_rate(enc_, rate);
+        enc_rate_ = rate;
+    }
 }
 
 bool Share::open_encoder(int w, int h, int fps)
 {
     close_encoder();
     most_ = share_top_rate(w, h, fps);
-    if (!rate_ || most_ > old_most_ || rate_ > most_) rate_ = most_;
+    if (!rate_) rate_ = std::min(most_, 2500000);
+    else if (rate_ > share_natural_rate(w, h, fps)) rate_ = share_natural_rate(w, h, fps);
     old_most_ = most_;
+    enc_w_ = w;
+    enc_h_ = h;
+    enc_fps_ = fps;
     int cores = std::max(2, int(std::thread::hardware_concurrency()));
-    for (auto name : {"libx264", "libopenh264"}) {
-        auto codec = avcodec_find_encoder_by_name(name);
-        if (!codec) continue;
+    if (auto codec = avcodec_find_encoder_by_name("libx264")) {
         auto c = avcodec_alloc_context3(codec);
         c->width = w;
         c->height = h;
@@ -288,23 +315,101 @@ bool Share::open_encoder(int w, int h, int fps)
         c->color_range = AVCOL_RANGE_MPEG;
         encoder_rate(c, rate_);
         AVDictionary* o = nullptr;
-        if (!strcmp(name, "libx264")) {
-            av_dict_set(&o, "preset", w * h * fps > 1280 * 720 * 45 ? "superfast" : "veryfast", 0);
-            av_dict_set(&o, "tune", "zerolatency", 0);
-            av_dict_set(&o, "profile", "baseline", 0);
-            av_dict_set(&o, "forced-idr", "1", 0);
-        }
-        else {
-            // OpenH264's default is quality mode, which ignores the bitrate the line can take.
-            av_dict_set(&o, "rc_mode", "bitrate", 0);
-            av_dict_set(&o, "allow_skip_frames", "0", 0);
-        }
+        av_dict_set(&o, "preset", w * h * fps > 1280 * 720 * 45 ? "superfast" : "veryfast", 0);
+        av_dict_set(&o, "tune", "zerolatency", 0);
+        av_dict_set(&o, "profile", "baseline", 0);
+        av_dict_set(&o, "forced-idr", "1", 0);
         int r = avcodec_open2(c, codec, &o);
         av_dict_free(&o);
         if (r == 0) {
             enc_ = c;
             enc_rate_ = rate_;
-            say("encoding %dx%d at %d kbit with %s", w, h, enc_rate_ / 1000, name);
+            say("encoding %dx%d at %d kbit with libx264", w, h, enc_rate_ / 1000);
+            return true;
+        }
+        close_codec(c);
+    }
+#if HAVE_OPENH264_DIRECT
+    {
+        // Drive OpenH264 directly: FFmpeg's libopenh264 wrapper never updates bitrate after open
+        // and leaves frame timestamps zeroed, which breaks live congestion control.
+        ISVCEncoder* svc = nullptr;
+        if (WelsCreateSVCEncoder(&svc) == 0 && svc) {
+            int quiet = WELS_LOG_QUIET;
+            svc->SetOption(ENCODER_OPTION_TRACE_LEVEL, &quiet);
+            SEncParamExt param{};
+            svc->GetDefaultParams(&param);
+            int rate = rate_;
+            int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 16000000));
+            param.iUsageType = CAMERA_VIDEO_REAL_TIME;
+            param.iPicWidth = w;
+            param.iPicHeight = h;
+            param.iTargetBitrate = rate;
+            param.iMaxBitrate = max_rate;
+            param.iRCMode = RC_TIMESTAMP_MODE;
+            param.fMaxFrameRate = float(fps);
+            param.iTemporalLayerNum = 1;
+            param.iSpatialLayerNum = 1;
+            param.iComplexityMode = w * h > 1000000 ? LOW_COMPLEXITY : MEDIUM_COMPLEXITY;
+            param.uiIntraPeriod = unsigned(fps * 60);
+            param.eSpsPpsIdStrategy = CONSTANT_ID;
+            param.bPrefixNalAddingCtrl = false;
+            param.iEntropyCodingModeFlag = 0;
+            param.bEnableFrameSkip = true;
+            param.bEnableDenoise = false;
+            param.bEnableBackgroundDetection = true;
+            param.bEnableAdaptiveQuant = true;
+            param.bEnableLongTermReference = false;
+            param.iLoopFilterDisableIdc = 0;
+            param.iMultipleThreadIdc = static_cast<unsigned short>(w * h > 1000000 ? std::min(8, cores) : 2);
+            auto& l0 = param.sSpatialLayers[0];
+            l0.iVideoWidth = w;
+            l0.iVideoHeight = h;
+            l0.fFrameRate = float(fps);
+            l0.iSpatialBitrate = rate;
+            l0.iMaxSpatialBitrate = max_rate;
+            l0.uiProfileIdc = PRO_BASELINE;
+            l0.bColorDescriptionPresent = true;
+            l0.bFullRange = false;
+            l0.uiColorMatrix = AVCOL_SPC_BT709;
+            l0.uiColorPrimaries = AVCOL_PRI_BT709;
+            l0.uiTransferCharacteristics = AVCOL_TRC_BT709;
+            l0.bVideoSignalTypePresent = true;
+            if (svc->InitializeExt(&param) == cmResultSuccess) {
+                openh264_ = svc;
+                enc_rate_ = rate;
+                enc_real_fps_ = float(fps);
+                say("encoding %dx%d at %d kbit with openh264", w, h, enc_rate_ / 1000);
+                return true;
+            }
+            WelsDestroySVCEncoder(svc);
+        }
+    }
+#endif
+    if (auto codec = avcodec_find_encoder_by_name("libopenh264")) {
+        auto c = avcodec_alloc_context3(codec);
+        c->width = w;
+        c->height = h;
+        c->pix_fmt = AV_PIX_FMT_YUV420P;
+        c->time_base = {1, 1000};
+        c->framerate = {fps, 1};
+        c->gop_size = fps * 60;
+        c->max_b_frames = 0;
+        c->thread_count = w * h > 1000000 ? std::min(8, cores) : 2;
+        c->colorspace = AVCOL_SPC_BT709;
+        c->color_primaries = AVCOL_PRI_BT709;
+        c->color_trc = AVCOL_TRC_BT709;
+        c->color_range = AVCOL_RANGE_MPEG;
+        encoder_rate(c, rate_);
+        AVDictionary* o = nullptr;
+        av_dict_set(&o, "rc_mode", "bitrate", 0);
+        av_dict_set(&o, "allow_skip_frames", "1", 0);
+        int r = avcodec_open2(c, codec, &o);
+        av_dict_free(&o);
+        if (r == 0) {
+            enc_ = c;
+            enc_rate_ = rate_;
+            say("encoding %dx%d at %d kbit with libopenh264", w, h, enc_rate_ / 1000);
             return true;
         }
         close_codec(c);
@@ -314,6 +419,14 @@ bool Share::open_encoder(int w, int h, int fps)
 
 void Share::close_encoder()
 {
+#if HAVE_OPENH264_DIRECT
+    if (openh264_) {
+        auto* svc = static_cast<ISVCEncoder*>(openh264_);
+        svc->Uninitialize();
+        WelsDestroySVCEncoder(svc);
+        openh264_ = nullptr;
+    }
+#endif
     close_codec(enc_);
     enc_ = nullptr;
 }
@@ -393,6 +506,8 @@ void Share::run()
     auto src = av_frame_alloc();
     auto pkt = av_packet_alloc();
     int64_t step = 1000000 / plan.fps, next = now_us(), began = next, last_key = 0, last_sent = 0;
+    int64_t last_fresh_at = 0, fps_set_at = 0;
+    double ema_step_us = double(step);
     int still = 0;
     int w = 0, h = 0;
     std::unique_lock lock(m_);
@@ -469,10 +584,10 @@ void Share::run()
             lock.lock();
             continue;
         }
-        // New pictures are sent as they come; one that stays is sent again a few times to make it
-        // sharp, then once a second, so that nobody takes the silence for a broken line.
+        // New pictures are sent as they come; one that stays is repeated 3 times to make it sharp,
+        // then once a second, so that nobody takes the silence for a broken line.
         bool have = newest_->width > 0 && quality_ > 0;
-        bool due = have && (fresh_ || key_ || still < plan.fps || now_us() - last_sent > 1000000);
+        bool due = have && (fresh_ || key_ || still < 3 || now_us() - last_sent > 1000000);
         int64_t now = now_us();
         if (!due) {
             if (have) wake_.wait_for(lock, std::chrono::milliseconds(1000));
@@ -485,7 +600,8 @@ void Share::run()
             continue;
         }
         next = std::max(next + step, now - step);
-        still = fresh_ ? 0 : still + 1;
+        bool was_fresh = fresh_;
+        still = was_fresh ? 0 : still + 1;
         fresh_ = false;
         av_frame_unref(src);
         if (av_frame_ref(src, newest_) < 0) break;
@@ -501,7 +617,7 @@ void Share::run()
         if (quality_ <= 50) shrink = std::min(shrink, 0.5);
         int nw, nh;
         fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
-        if (nw != w || nh != h || !enc_) {
+        if (nw != w || nh != h || (!enc_ && !openh264_)) {
             w = nw;
             h = nh;
             av_frame_unref(yuv);
@@ -518,9 +634,8 @@ void Share::run()
             }
             key_ = true;
         }
-        if (int r = rate_; std::abs(r - enc_rate_) > enc_rate_ / 10) {
-            encoder_rate(enc_, r);
-            enc_rate_ = r;
+        if (int r = rate_; r > 0 && std::abs(r - enc_rate_) > std::max(enc_rate_ / 20, 40000)) {
+            update_encoder_rate(r);
         }
         sws_ = sws_getCachedContext(sws_, src->width, src->height, AVPixelFormat(src->format), w, h, AV_PIX_FMT_YUV420P,
                                     SWS_BILINEAR, nullptr, nullptr, nullptr);
@@ -529,6 +644,24 @@ void Share::run()
                                      src->color_range == AVCOL_RANGE_JPEG, sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16, 1 << 16);
             sws_scale(sws_, src->data, src->linesize, 0, src->height, yuv->data, yuv->linesize);
             int64_t at = now_us();
+            if (was_fresh) {
+                if (last_fresh_at > 0) {
+                    int64_t dt = at - last_fresh_at;
+                    if (dt > 5000 && dt < 500000) ema_step_us = ema_step_us * 0.85 + double(dt) * 0.15;
+                }
+                last_fresh_at = at;
+#if HAVE_OPENH264_DIRECT
+                if (openh264_ && at - fps_set_at > 500000) {
+                    // Tell OpenH264 the actual encode cadence so its bits/frame budget matches target bitrate.
+                    float real_fps = float(std::clamp(1000000.0 / std::max(ema_step_us, 1000.0), 5.0, double(plan.fps)));
+                    if (std::abs(real_fps - enc_real_fps_) > std::max(enc_real_fps_ * 0.12f, 2.0f)) {
+                        static_cast<ISVCEncoder*>(openh264_)->SetOption(ENCODER_OPTION_FRAME_RATE, &real_fps);
+                        enc_real_fps_ = real_fps;
+                        fps_set_at = at;
+                    }
+                }
+#endif
+            }
             yuv->pts = (at - began) / 1000;
             bool key = key_ && at - last_key > 300000;
             yuv->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
@@ -537,7 +670,42 @@ void Share::run()
                 last_key = at;
             }
             last_sent = at;
-            if (avcodec_send_frame(enc_, yuv) == 0)
+#if HAVE_OPENH264_DIRECT
+            if (openh264_) {
+                auto* svc = static_cast<ISVCEncoder*>(openh264_);
+                SSourcePicture sp{};
+                sp.iColorFormat = videoFormatI420;
+                sp.iPicWidth = w;
+                sp.iPicHeight = h;
+                sp.uiTimeStamp = (at - began) / 1000;
+                for (int i = 0; i < 3; ++i) {
+                    sp.iStride[i] = yuv->linesize[i];
+                    sp.pData[i] = yuv->data[i];
+                }
+                if (key) svc->ForceIntraFrame(true);
+                SFrameBSInfo fbi{};
+                if (svc->EncodeFrame(&sp, &fbi) == cmResultSuccess && fbi.eFrameType != videoFrameTypeSkip) {
+                    size_t total = 0;
+                    for (int li = 0; li < fbi.iLayerNum; ++li)
+                        for (int ni = 0; ni < fbi.sLayerInfo[li].iNalCount; ++ni)
+                            total += size_t(fbi.sLayerInfo[li].pNalLengthInByte[ni]);
+                    if (total > 0) {
+                        Bytes out_buf;
+                        out_buf.reserve(total);
+                        for (int li = 0; li < fbi.iLayerNum; ++li) {
+                            size_t lbytes = 0;
+                            for (int ni = 0; ni < fbi.sLayerInfo[li].iNalCount; ++ni)
+                                lbytes += size_t(fbi.sLayerInfo[li].pNalLengthInByte[ni]);
+                            out_buf.insert(out_buf.end(), fbi.sLayerInfo[li].pBsBuf, fbi.sLayerInfo[li].pBsBuf + lbytes);
+                        }
+                        send_(out_buf.data(), out_buf.size(), fbi.eFrameType == videoFrameTypeIDR, at);
+                        if (std::exchange(tell_renewed, false) && renewed_) renewed_(std::string());
+                    }
+                }
+            }
+            else
+#endif
+            if (enc_ && avcodec_send_frame(enc_, yuv) == 0)
                 while (avcodec_receive_packet(enc_, pkt) == 0) {
                     send_(pkt->data, size_t(pkt->size), pkt->flags & AV_PKT_FLAG_KEY, at);
                     av_packet_unref(pkt);

@@ -31,8 +31,8 @@ constexpr short kPollIn = 1, kPollOut = 4;
 int poll_sockets(Poll* items, int count, int timeout_ms);
 
 // A UDP socket connected to ip:port, non-blocking, with resets from an unreachable port ignored.
-// kNoSocket if it cannot be made.
-SocketId open_udp_socket(const std::string& ip, int port);
+// kNoSocket if it cannot be made. `sndbuf` sizes the send buffer (smaller for video so packets do not pile up).
+SocketId open_udp_socket(const std::string& ip, int port, int sndbuf = 1 << 20);
 void close_socket(SocketId s);
 bool send_nowait(SocketId s, const void* data, size_t size);
 // Bytes received without waiting, or -1 when there is nothing.

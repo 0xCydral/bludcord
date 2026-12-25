@@ -727,24 +727,54 @@ Bytes Arrivals::report(uint32_t self, uint32_t media)
 static void transport_feedback(const uint8_t* p, size_t n, Feedback& out)
 {
     if (n < 8) return;
-    int left = be16(p + 2);
-    for (size_t i = 8; left > 0 && i + 2 <= n; i += 2) {
+    uint16_t base = be16(p);
+    int total = be16(p + 2);
+    if (total == 0 || total > 4096) return;
+    int64_t ref = (int64_t(p[4]) << 16 | int64_t(p[5]) << 8 | int64_t(p[6])) * 64000;
+    std::vector<uint8_t> symbols;
+    symbols.reserve(size_t(total));
+    size_t i = 8;
+    int left = total;
+    for (; left > 0 && i + 2 <= n; i += 2) {
         uint16_t c = be16(p + i);
-        auto one = [&](int symbol) {
-            if (left-- <= 0) return;
-            ++out.seen;
-            if (symbol == 0) ++out.lost;
+        auto push = [&](uint8_t s) {
+            if (left-- > 0) symbols.push_back(s);
         };
         if (!(c & 0x8000)) {
             int run = std::min(c & 0x1FFF, left);
-            out.seen += run;
-            if (!(c >> 13 & 3)) out.lost += run;
+            uint8_t s = uint8_t((c >> 13) & 3);
+            symbols.insert(symbols.end(), size_t(run), s);
             left -= run;
         }
         else if (c & 0x4000)
-            for (int k = 0; k < 7; ++k) one(c >> (12 - 2 * k) & 3);
+            for (int k = 0; k < 7; ++k) push(uint8_t((c >> (12 - 2 * k)) & 3));
         else
-            for (int k = 0; k < 14; ++k) one(c >> (13 - k) & 1);
+            for (int k = 0; k < 14; ++k) push(uint8_t((c >> (13 - k)) & 1));
+    }
+    int64_t clock = ref;
+    out.arrivals.reserve(out.arrivals.size() + symbols.size());
+    for (size_t k = 0; k < symbols.size(); ++k) {
+        uint8_t s = symbols[k];
+        uint16_t seq = uint16_t(base + k);
+        if (s == 1) {
+            if (i + 1 > n) break;
+            clock += int64_t(p[i++]) * 250;
+            out.arrivals.push_back({seq, true, clock});
+            ++out.seen;
+        }
+        else if (s == 2) {
+            if (i + 2 > n) break;
+            int16_t d = int16_t(be16(p + i));
+            i += 2;
+            clock += int64_t(d) * 250;
+            out.arrivals.push_back({seq, true, clock});
+            ++out.seen;
+        }
+        else {
+            out.arrivals.push_back({seq, false, 0});
+            ++out.seen;
+            ++out.lost;
+        }
     }
 }
 

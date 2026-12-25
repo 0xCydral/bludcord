@@ -148,9 +148,15 @@ struct Feedback {
         double lost;  // 0..1
         uint32_t lsr, delay;
     };
+    struct Arrival {
+        uint16_t seq;
+        bool received;
+        int64_t at_us;  // receiver clock (mod 2^24 * 64 ms), meaningful when received
+    };
     std::vector<Block> blocks;
     std::vector<std::pair<uint32_t, uint16_t>> nacks;  // stream, number
     std::vector<uint32_t> keys;                        // streams that need a key frame
+    std::vector<Arrival> arrivals;                     // from transport feedback, in sequence order
     double limit = 0;                                  // bits per second, 0 if not said
     int seen = 0, lost = 0;                            // from transport feedback
     uint32_t sender = 0, sender_ntp = 0;               // from a sender report

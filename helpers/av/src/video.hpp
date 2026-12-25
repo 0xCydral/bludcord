@@ -81,7 +81,9 @@ AVFrame* screen_picture(const ScreenItem& item, int box_w, int box_h);
 void screens_command(const Json& c);
 void screens_stop();
 
-// The most bits a second a share of w x h at `fps` pictures uses; the server is told, and the encoder starts there.
+// Natural pixel bitrate up to 16 Mbit/s, and the default share ceiling (at most 8 Mbit/s unless
+// the server explicitly allows more).
+int share_natural_rate(int w, int h, int fps);
 int share_top_rate(int w, int h, int fps);
 
 // Encodes a source to H264 for one call.
@@ -110,7 +112,7 @@ class Share {
     void change(Plan plan);
     void need_key() { key_ = true; poke(); }
     void want(int quality, double pixels);          // from the server: 0 pauses
-    void loss(double part, double limit);           // how the line does; limit in bits, 0 if unknown
+    void set_rate(int bps);                         // target bitrate from congestion control
     int rate() const { return rate_; }
     // Whether the person sees what they show, as a film of that name.
     void mirror(bool on, const std::string& key, int w, int h);
@@ -119,6 +121,7 @@ class Share {
     void run();
     void poke();
     bool open_encoder(int w, int h, int fps);
+    void update_encoder_rate(int rate);
     void close_encoder();
     Plan plan_;
     Send send_;
@@ -139,8 +142,10 @@ class Share {
     std::atomic<double> pixels_{0};
     std::atomic<int> rate_{0};
     int most_ = 0;
-    int64_t raised_ = 0, lowered_ = 0;
     AVCodecContext* enc_ = nullptr;
+    void* openh264_ = nullptr;  // ISVCEncoder* when OpenH264 is driven directly for live bitrate changes
+    int enc_w_ = 0, enc_h_ = 0, enc_fps_ = 0;
+    float enc_real_fps_ = 0;
     int enc_rate_ = 0;
     int old_most_ = 0;
     SwsContext* sws_ = nullptr;

@@ -5,6 +5,113 @@ from mls import ExternalSender, split_commit
 
 MODES = ["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"]
 
+if os.name == "nt":
+    import ctypes
+    _winmm = ctypes.WinDLL("winmm")
+else:
+    _winmm = None
+
+
+def _transport_seq(p, body, ext):
+    if not (p[0] & 16) or ext < 4 or struct.unpack_from(">H", p, 12)[0] != 0xBEDE:
+        return None
+    i = 0
+    while i < ext:
+        b = body[i]
+        eid = b >> 4
+        if eid == 0:
+            i += 1
+            continue
+        if eid == 15:
+            break
+        elen = (b & 15) + 1
+        i += 1
+        if i + elen > ext:
+            break
+        if eid == 5 and elen == 2:
+            return struct.unpack_from(">H", body, i)[0]
+        i += elen
+    return None
+
+
+def _unwrap16(seq, near):
+    d = (seq - near) & 0xFFFF
+    if d >= 0x8000:
+        d -= 0x10000
+    return near + d
+
+
+def _percentile(xs, p):
+    if not xs:
+        return 0.0
+    s = sorted(xs)
+    i = min(len(s) - 1, max(0, int((len(s) - 1) * p)))
+    return s[i]
+
+
+class Line:
+    """A made-up narrow upload line: rate (bits/s), drop-tail queue (seconds), one-way base delay (seconds)."""
+    def __init__(self, rate, queue=0.300, delay=0.015):
+        self.rate = float(rate)
+        self.queue = float(queue)
+        self.delay = float(delay)
+        self.busy = 0.0
+        self.samples = []       # (t, queue_s, wire_bytes, kind)
+        self.drops = []         # (t, wire_bytes, kind)
+        self.ping_rtts = []     # (t, rtt_ms)
+
+    def set_rate(self, rate):
+        self.rate = float(rate)
+
+    def push(self, size, kind="other", now=None):
+        """Queues one packet on the line; returns (arrive_time, queue_s) or None if dropped."""
+        if now is None:
+            now = time.monotonic()
+        wire = size + 28
+        tx = wire * 8.0 / self.rate
+        if self.busy < now:
+            self.busy = now
+        depart = self.busy + tx
+        q = depart - now
+        if q > self.queue:
+            self.drops.append((now, wire, kind))
+            return None
+        self.busy = depart
+        self.samples.append((now, q, wire, kind))
+        return depart + self.delay, q
+
+    def stats(self, since=None, until=None):
+        """Summary over [since, until]: queue delay (ms), achieved rate (bps), loss, voice delay (ms)."""
+        if until is None:
+            until = time.monotonic()
+        if since is None:
+            since = self.samples[0][0] if self.samples else until
+        span = max(1e-3, until - since)
+        kept = [s for s in self.samples if since <= s[0] <= until]
+        dropped = [d for d in self.drops if since <= d[0] <= until]
+        qs = [s[1] * 1000.0 for s in kept]
+        v_qs = [s[1] * 1000.0 for s in kept if s[3] in ("audio", "ping")]
+        rtts = [r[1] for r in self.ping_rtts if since <= r[0] <= until]
+        total_bytes = sum(s[2] for s in kept)
+        video_bytes = sum(s[2] for s in kept if s[3] == "video")
+        n_kept, n_drop = len(kept), len(dropped)
+        return {
+            "q_med_ms": _percentile(qs, 0.50),
+            "q_p95_ms": _percentile(qs, 0.95),
+            "q_max_ms": max(qs) if qs else 0.0,
+            "rate_bps": total_bytes * 8.0 / span,
+            "video_bps": video_bytes * 8.0 / span,
+            "loss": n_drop / (n_kept + n_drop) if (n_kept + n_drop) else 0.0,
+            "sent": n_kept,
+            "dropped": n_drop,
+            "voice_q_med_ms": _percentile(v_qs, 0.50),
+            "voice_q_p95_ms": _percentile(v_qs, 0.95),
+            "voice_q_max_ms": max(v_qs) if v_qs else 0.0,
+            "voice_rtt_med_ms": _percentile(rtts, 0.50),
+            "voice_rtt_p95_ms": _percentile(rtts, 0.95),
+            "voice_rtt_max_ms": max(rtts) if rtts else 0.0,
+        }
+
 class Conn:
     ssrcs = 1000
 
@@ -24,6 +131,11 @@ class Conn:
         self.rtcp = []            # (type, format) of all RTCP it sent
         self.audio = []           # (time received, sequence, timestamp, extension, payload)
         self.cache = {}
+        self.twcc = {}            # unwrapped transport seq -> arrival time (monotonic seconds)
+        self.twcc_last = None
+        self.twcc_next = None
+        self.twcc_count = 0
+        self.twcc_media = 0
 
     def text(self, op, d, numbered=True):
         m = {"op": op, "d": d}
@@ -200,8 +312,13 @@ class Room:
             c.text(24, {"protocol_version": 1, "epoch": 1, "transition_id": self.transition + 1})
 
 class Server(asyncio.DatagramProtocol):
-    def __init__(self, dave=1, modes=MODES, beat=2000):
+    def __init__(self, dave=1, modes=MODES, beat=2000, line=None, line_users=None, twcc=True):
         self.dave, self.modes, self.beat = dave, modes, beat
+        self.line = line
+        self.line_users = set(line_users) if line_users is not None else None
+        self.twcc = twcc
+        self.extra_ping_delay = 0.0  # optional extra delay (seconds) added to voice pings in tests
+        self._by_addr = {}
         self.revoke_first, self.spoil = False, None
         self.loss, self.reorder = 0.0, 0.0
         self.refuse = None       # a close code for every identify
@@ -210,9 +327,26 @@ class Server(asyncio.DatagramProtocol):
         self.groups = {}         # of streams, whose group is not the channel
         self.seen, self.bad_packets, self.identified = [], 0, []
         self.random = random.Random(5)
+        self._hi_res = False
+        if self.line is not None and _winmm is not None:
+            _winmm.timeBeginPeriod(1)
+            self._hi_res = True
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
         self.call(self._start())
+
+    def close(self):
+        if self._hi_res and _winmm is not None:
+            _winmm.timeEndPeriod(1)
+            self._hi_res = False
+        try:
+            self.call(self._stop(), timeout=2)
+        except Exception:
+            pass
+        try:
+            self.loop.call_soon_threadsafe(self.loop.stop)
+        except Exception:
+            pass
 
     def call(self, what, timeout=5):
         """Runs a coroutine or function on the server's thread."""
@@ -223,11 +357,21 @@ class Server(asyncio.DatagramProtocol):
         return asyncio.run_coroutine_threadsafe(f, self.loop).result(timeout)
 
     async def _start(self):
-        s = await asyncio.start_server(self._client, "127.0.0.1", 0)
-        self.endpoint = "ws://127.0.0.1:%d" % s.sockets[0].getsockname()[1]
+        self._tcp = await asyncio.start_server(self._client, "127.0.0.1", 0)
+        self.endpoint = "ws://127.0.0.1:%d" % self._tcp.sockets[0].getsockname()[1]
         self.udp, _ = await self.loop.create_datagram_endpoint(lambda: self, local_addr=("127.0.0.1", 0))
         self.port = self.udp.get_extra_info("sockname")[1]
-        self.loop.create_task(self._reports())
+        self._tasks = [self.loop.create_task(self._reports())]
+        if self.twcc:
+            self._tasks.append(self.loop.create_task(self._twcc_loop()))
+
+    async def _stop(self):
+        for t in getattr(self, "_tasks", ()):
+            t.cancel()
+        if getattr(self, "udp", None):
+            self.udp.close()
+        if getattr(self, "_tcp", None):
+            self._tcp.close()
 
     # ---- WebSocket
 
@@ -312,6 +456,8 @@ class Server(asyncio.DatagramProtocol):
     def _leave(self, c):
         if c.room.conns.get(c.user) is not c: return
         del c.room.conns[c.user]
+        if c.addr and self._by_addr.get(c.addr) is c:
+            del self._by_addr[c.addr]
         for o in c.room.conns.values(): o.text(13, {"user_id": c.user})
         c.room.left(c.user)
 
@@ -325,6 +471,7 @@ class Server(asyncio.DatagramProtocol):
             c.mode = d["data"]["mode"]
             c.cipher = Cipher(c.mode, c.key)
             c.addr = (d["data"]["address"], d["data"]["port"])
+            self._by_addr[c.addr] = c
             c.up = True
             if room.version: c.binary(25, room.sender.package)
             c.text(4, {"audio_codec": "opus", "video_codec": "H264", "media_session_id": "m", "mode": c.mode,
@@ -365,13 +512,45 @@ class Server(asyncio.DatagramProtocol):
 
     # ---- media
 
+    def _throttled(self, c):
+        return self.line is not None and c is not None and (self.line_users is None or c.user in self.line_users)
+
     def datagram_received(self, p, addr):
         if len(p) == 74 and p[:4] == b"\0\1\0\x46":
             return self.udp.sendto(b"\0\2\0\x46" + p[4:8] + addr[0].encode().ljust(64, b"\0") + struct.pack(">H", addr[1]), addr)
+        c = self._by_addr.get(addr)
+        now = time.monotonic()
         if len(p) == 8 and p[:4] == b"\x13\x37\xca\xfe":
-            return self.udp.sendto(b"\x13\x37\xf0\x0d" + p[4:], addr)
-        c = next((c for r in self.rooms.values() for c in r.conns.values() if c.addr == addr), None)
+            reply = b"\x13\x37\xf0\x0d" + p[4:]
+            if self._throttled(c):
+                res = self.line.push(len(p), "ping", now)
+                if res is None:
+                    return
+                arrive, q = res
+                extra = self.extra_ping_delay if c.room.name == "500" else 0.0
+                self.line.ping_rtts.append((now, (q + 2.0 * self.line.delay + extra) * 1000.0))
+                wait = max(0.0, arrive + self.line.delay + extra - now)
+                self.loop.call_later(wait, self.udp.sendto, reply, addr)
+                return
+            return self.udp.sendto(reply, addr)
         if not c or len(p) < 12: return
+        if self._throttled(c):
+            kind = "rtcp" if 192 <= p[1] <= 223 else ("audio" if (p[1] & 127) == 120 else "video")
+            res = self.line.push(len(p), kind, now)
+            if res is None:
+                return
+            arrive, _ = res
+            wait = max(0.0, arrive - now)
+            if wait > 0:
+                self.loop.call_later(wait, self._deliver, c, p, arrive)
+            else:
+                self._deliver(c, p, arrive)
+            return
+        self._deliver(c, p, now)
+
+    def _deliver(self, c, p, arrive):
+        if not c.up or c.cipher is None:
+            return
         if 192 <= p[1] <= 223:
             body = c.cipher.open(p, 8)
             if body is None: self.bad_packets += 1
@@ -385,7 +564,16 @@ class Server(asyncio.DatagramProtocol):
         if self.loss and self.random.random() < self.loss: return
         kind, seq, ts, ssrc = p[1] & 127, *struct.unpack_from(">HII", p, 2)
         ext = 4 * struct.unpack_from(">H", p, 14)[0] if p[0] & 16 else 0
-        if kind == 120: c.audio.append((time.monotonic(), seq, ts, body[:ext], body[ext:]))
+        if self.twcc:
+            tseq = _transport_seq(p, body, ext)
+            if tseq is not None:
+                u = tseq + 65536 if c.twcc_last is None else _unwrap16(tseq, c.twcc_last)
+                if c.twcc_last is None or u > c.twcc_last:
+                    c.twcc_last = u
+                if len(c.twcc) < 2000:
+                    c.twcc[u] = arrive
+                    c.twcc_media = ssrc
+        if kind == 120: c.audio.append((arrive, seq, ts, body[:ext], body[ext:]))
         else:
             if ssrc == c.ssrc + 2:   # sent again: put back as it was
                 seq = struct.unpack_from(">H", body, ext)[0]
@@ -404,6 +592,76 @@ class Server(asyncio.DatagramProtocol):
             self.loop.call_later(0.02, self._nack, c, ssrc, gone, 3)
         if (seq - s["last"]) & 0xFFFF < 0x8000: s["last"] = seq
         self._relay(c, p[:clear], body, ssrc if kind != 120 else None)
+
+    def _send_feedback(self, c, clear, body):
+        if self._throttled(c) and self.line.delay > 0:
+            self.loop.call_later(self.line.delay, self._send, c, clear, body)
+        else:
+            self._send(c, clear, body)
+
+    def _send_twcc(self, c):
+        if not c.twcc or not c.addr:
+            return
+        keys = sorted(c.twcc)
+        base = keys[0]
+        if c.twcc_next is not None and 0 < base - c.twcc_next < 500:
+            base = c.twcc_next
+        end = min(keys[-1], base + 1000)
+        count = end - base + 1
+        first_us = int(c.twcc[keys[0]] * 1_000_000)
+        ref = first_us // 64000
+        clock = ref * 64000
+        chunks, deltas = bytearray(), bytearray()
+        for i in range(0, count, 7):
+            chunk = 0xC000
+            for k in range(7):
+                idx = base + i + k
+                if i + k >= count or idx not in c.twcc:
+                    continue
+                t_us = int(c.twcc[idx] * 1_000_000)
+                d = max(-32768, min(32767, round((t_us - clock) / 250.0)))
+                clock += d * 250
+                if 0 <= d < 256:
+                    chunk |= 1 << (12 - 2 * k)
+                    deltas.append(d)
+                else:
+                    chunk |= 2 << (12 - 2 * k)
+                    deltas.extend(struct.pack(">h", d))
+            chunks.extend(struct.pack(">H", chunk))
+        body = struct.pack(">IHH", c.twcc_media or (c.ssrc + 1), base & 0xFFFF, count)
+        body += struct.pack(">I", ((ref & 0xFFFFFF) << 8) | (c.twcc_count & 0xFF))
+        c.twcc_count = (c.twcc_count + 1) & 0xFF
+        body += bytes(chunks) + bytes(deltas)
+        pad = (-len(body)) & 3
+        body += b"\0" * pad
+        clear = struct.pack(">BBHI", 0x8F, 205, (8 + len(body)) // 4 - 1, 1)
+        c.twcc_next = end + 1
+        for k in keys:
+            if k <= end:
+                del c.twcc[k]
+        self._send_feedback(c, clear, body)
+
+    async def _twcc_loop(self):
+        while True:
+            await asyncio.sleep(0.05)
+            for room in list(self.rooms.values()):
+                for c in list(room.conns.values()):
+                    if c.up and c.twcc:
+                        self._send_twcc(c)
+
+    def send_remb(self, room, user, bps):
+        def go():
+            c = self.conn(room, user)
+            exp = 0
+            mant = int(max(0, bps))
+            while mant > 0x3FFFF and exp < 63:
+                mant >>= 1
+                exp += 1
+            body = struct.pack(">I", 0) + b"REMB" + bytes([1, (exp << 2) | ((mant >> 16) & 3), (mant >> 8) & 0xFF, mant & 0xFF])
+            body += struct.pack(">I", c.ssrc + 1)
+            clear = struct.pack(">BBHI", 0x8F, 206, (8 + len(body)) // 4 - 1, 1)
+            self._send_feedback(c, clear, body)
+        self.call(go)
 
     def _nack(self, c, ssrc, gone, tries):
         have = c.stats.get(ssrc, {}).get("have", set())
