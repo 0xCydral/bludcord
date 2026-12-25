@@ -14,6 +14,8 @@ What people who use Krew will notice, newest first.
   sound is, and whether Overlan's server may carry all of it; as it comes, that server is spared.
 - The panel **Share your screen** is calm: its choices lie in quiet rows, what is not allowed has a lock, and only **Go live** is bright. Who gets
   your screen straight stands under the choices it does not depend on. What you have chosen has a red edge.
+- **Settings**: what belongs together lies on one card, large windows show more at once, and the corner for the cards that tell of messages is
+  chosen on a small picture of the desktop.
 - The arrow **Back to everyone** is seen on light pictures too.
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.

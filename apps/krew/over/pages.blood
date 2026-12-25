@@ -62,7 +62,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             else { f.entries.push(flag("notify", "Notifications", "For messages meant for you", !(p.telling is .Nothing))) }
             if !(p.telling is .Nothing) {
                 f.entries.push(flag("told_words", "Show what was written", "Otherwise only who wrote, and where", p.told_words))
-                if a.telling() is .Cards { f.entries.push(pick("nook", "Where they stand", [("At the bottom right", "0"), ("At the top right", "1"), ("At the bottom left", "2"), ("At the top left", "3")], "${p.nook.code()}")) }
+                if a.telling() is .Cards { f.entries.push(Entry { kind: .Corner, ..pick("nook", "Where they stand", [("At the bottom right", "0"), ("At the top right", "1"), ("At the bottom left", "2"), ("At the top left", "3")], "${p.nook.code()}") }) }
                 f.entries.push(flag("told_wide", "Over a stream in the whole window", "What is written in the call's channel passes there too", p.told_wide))
                 f.entries.push(way("See how it looks", "Nobody else gets it", "Show one", .TryCard))
             }
@@ -282,8 +282,9 @@ pub fn App.arrange_mic(mut a: App) { if a.mic_test != "" && !(a.mic_seen() && a.
 
 /// Where the settings stand, and how wide the list of pages beside them is.
 pub fn App.set_at(a: App) -> (f32, f32, f32, f32) {
-    let w = std.num.min(880.0, a.w - 40.0)
-    let h = std.num.min(680.0, a.h - if a.office() { 2.0 } else { 40.0 })
+    // Where the window is large the pages are too, so that more of them is seen at once.
+    let w = std.num.min(if a.w >= 1800.0 { 1000.0 } else { 880.0 }, a.w - 40.0)
+    let h = std.num.min(if a.h >= 1000.0 { 820.0 } else { 680.0 }, a.h - if a.office() { 2.0 } else { 40.0 })
     (std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.5), w, h)
 }
 pub fn App.set_side(a: App) -> f32 { if a.set_at().2 < 760.0 { 208.0 } else { 252.0 } }
@@ -313,10 +314,11 @@ pub fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             let here = page == a.page
             if here { title = name.clone() }
             let near = on(mut v, "page", i)
-            tap(mut v, "page", i, 8.0, SET_TOP + n.to_f32() * leaf, lw - 16.0, leaf - 2.0, s.row(here), .Page(page)) { mut v =>
+            tap(mut v, "page", i, 8.0, SET_TOP + n.to_f32() * leaf, lw - 16.0, leaf - 2.0, if here && !s.office { ui.Style { radius: 10.0, ..s.make(.Lit) } } else { s.row(here) }, .Page(page)) { mut v =>
+                if here { coat(mut v, s, .Lit, lw - 16.0, leaf - 2.0) }
                 if here && s.office { plate(mut v, 0.0, 0.0, 3.0, leaf - 2.0, 0.0, s.iris) }
                 let c = if here { s.hi } else if near { s.text } else { s.dim }
-                icon(mut v, "i", 0, sign, 16.0, leaf * 0.5 - 10.0, 18.0, c)
+                icon(mut v, "i", 0, sign, 16.0, leaf * 0.5 - 10.0, 18.0, if here && s.blood { s.rose } else { c })
                 say(mut v, name, 46.0, 0.0, lw - 66.0, leaf - 2.0, Pen { size: 15.0, face: if here { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, color: c })
             }
             n += 1
@@ -347,9 +349,66 @@ pub fn draw_entries(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
         let up = a.slides[Pane.Form.ix()]
-        roll(a, mut v, .Form, w, room) { mut v => for (i, y, tall) in a.form.view { if y + tall >= up && y <= up + room { draw_entry(a, s, mut v, i, y) } } }
+        roll(a, mut v, .Form, w, room) { mut v => if a.over is .Settings { draw_page_cards(a, s, mut v, up, room); draw_rules(a, s, mut v) }; for (i, y, tall) in a.form.view { if y + tall >= up && y <= up + room { draw_entry(a, s, mut v, i, y) } } }
+        // Where the page goes on below, it does not end as if it were cut.
+        if a.over is .Settings && !s.office && up + 1.0 < a.slide_most[Pane.Form.ix()] {
+            let ground = s.make(.Sheet).bg ?? s.card
+            let k = std.num.min((a.slide_most[Pane.Form.ix()] - up) / 24.0, 1.0)
+            put(mut v, "on", 0, 0.0, room - 30.0, w - 14.0, 30.0, ui.Style { gradient: .Some(ui.Gradient { from: fade(ground, 0.0), to: fade(ground, 0.94 * k), vertical: true }), blocks_input: false }) { mut _ => }
+        }
         slider(a, s, mut v, .Form, w, 2.0, room - 4.0)
     }
+}
+
+/// The cards under what belongs together.
+priv fn draw_page_cards(a: App, s: Skin, mut v: ui.View<Msg>, up: f32, room: f32) {
+    for i in 0..a.form.cards.len() {
+        let (y, h) = a.form.cards[i]
+        if y + h < up || y > up + room { continue }
+        let w = a.field_w() + 28.0
+        if s.office { put(mut v, "card", i, FORM_PAD - 14.0, y, w, h, ui.Style { radius: 6.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(s.line), blocks_input: false }) { mut _ => }; continue }
+        put(mut v, "card", i, FORM_PAD - 14.0, y, w, h, ui.Style { blocks_input: false, ..s.make(.Slab) }) { mut v => coat(mut v, s, .Slab, w, h) }
+    }
+}
+
+priv fn draw_rules(a: App, s: Skin, mut v: ui.View<Msg>) {
+    for y in a.form.rules { plate(mut v, FORM_PAD, y, a.field_w(), 1.0, 0.0, if s.office { mix(s.raise, s.card, 0.3) } else { s.fade(s.text, 0.09) }) }
+}
+
+/// Whether an entry that stands so far down is the first on its card.
+priv fn App.first_on_card(a: App, y: f32) -> bool { a.form.cards.any { c => y >= c.0 && y - c.0 < 16.0 } }
+
+/// The corner in which the cards on the desktop stand: a small desktop with one in each, of which one is taken.
+priv fn draw_nook(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32, y: f32, w: f32) {
+    say(mut v, e.label, x, y - 1.0, w, 22.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim })
+    let sw: f32 = 188.0
+    let sh: f32 = 104.0
+    let now = if e.chosen.len() > 0 { e.chosen[0].clone() } else { "0" }
+    put(mut v, "desk", i, x, y + 25.0, sw, sh, if s.office { ui.Style { radius: 6.0, bg: .Some(mix(s.ground, s.text, 0.08)) } } else { s.make(.Well) }) { mut v =>
+        coat(mut v, s, .Well, sw, sh)
+        // The taskbar with its clock.
+        plate(mut v, 1.0, sh - 12.0, sw - 2.0, 11.0, 5.0, s.fade(s.text, 0.10))
+        plate(mut v, sw - 22.0, sh - 8.5, 14.0, 4.0, 2.0, s.fade(s.text, 0.30))
+        for c in e.picks {
+            let n = nook_of(num_in(c.value))
+            let lit = c.value == now
+            let cx = if n.right() { sw - 66.0 } else { 6.0 }
+            let cy = if n.low() { sh - 40.0 } else { 6.0 }
+            let over = on(mut v, "nook", num_in(c.value))
+            tap(mut v, "nook", num_in(c.value), cx, cy, 60.0, 24.0, if lit { ui.Style { radius: 6.0, ..s.make(.Lit) } } else { ui.Style { radius: 6.0, border_w: 1.0, border: .Some(s.fade(s.text, if over { 0.45 } else { 0.16 })) } }, .Pick { n: i, value: c.value.clone() }) { mut v =>
+                if lit { coat_as(mut v, s, .Lit, 60.0, 24.0, 6.0) }
+                let ink = if lit { if s.office { s.ground } else { s.hi } } else { s.fade(s.text, if over { 0.45 } else { 0.22 }) }
+                plate(mut v, 5.0, 6.0, 10.0, 10.0, 5.0, ink)
+                plate(mut v, 19.0, 7.0, 30.0, 3.0, 1.5, ink)
+                plate(mut v, 19.0, 13.0, 22.0, 3.0, 1.5, ink)
+                if lit { plate(mut v, 5.0, 20.5, 34.0, 1.5, 0.5, if s.blood { s.rose } else { s.love }) }
+            }
+        }
+    }
+    let name = ""
+    for c in e.picks { if c.value == now { name = c.label.clone() } }
+    say(mut v, name, x + sw + 18.0, y + 54.0, w - sw - 18.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
+    say(mut v, "Click another corner to move them", x + sw + 18.0, y + 75.0, w - sw - 18.0, 20.0, Pen { size: 13.0, color: s.dim })
 }
 
 /// The looks, each as a small picture of itself.
@@ -393,10 +452,11 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
     let line = if s.office { mix(s.raise, s.card, 0.3) } else { s.fade(s.text, 0.09) }
     match e.kind {
         .Looks => draw_looks(a, s, mut v, x, y, w)
+        .Corner => draw_nook(a, s, mut v, i, e, x, y, w)
         .Flag => {
             let t = ui.clamp01(v.spring("on$i", if e.on { 1.0 } else { 0.0 }, ui.motion.SETTLE))
             tap(mut v, "flag", i, x - 10.0, y, w + 20.0, 58.0, soft(s, 0.0), .FieldOn { n: i }) { mut v =>
-                if i > 0 { plate(mut v, 10.0, 0.0, w, 1.0, 0.0, line) }
+                if !a.first_on_card(y) { plate(mut v, 10.0, 0.0, w, 1.0, 0.0, line) }
                 say(mut v, e.label, 10.0, 8.0, w - 70.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
                 let small = cut(mut v, e.hint, 13.0, 0, w - 74.0)
                 say(mut v, small, 10.0, 29.0, w - 70.0, 18.0, Pen { size: 13.0, color: s.dim })
@@ -417,7 +477,7 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
             say(mut v, if live { "What it hears now. Nothing of it is kept." } else { "Speak, and see whether it hears you" }, x + 104.0, y + 19.0, w - 104.0, 18.0, Pen { size: 13.0, color: s.faint })
         }
         .Do => {
-            plate(mut v, x, y, w, 1.0, 0.0, line)
+            if !a.first_on_card(y) { plate(mut v, x, y, w, 1.0, 0.0, line) }
             say(mut v, e.label, x, y + 8.0, w - 130.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
             let small = cut(mut v, e.hint, 13.0, 0, w - 130.0)
             say(mut v, small, x, y + 29.0, w - 130.0, 18.0, Pen { size: 13.0, color: s.dim })

@@ -17,6 +17,11 @@ pub fn App.arrange_form(mut a: App) needs { Meter } {
     if !a.forming() { return }
     let set = a.over is .Settings
     let view: Vec<(u64, f32, f32)> = []
+    // On the pages of the settings what belongs together lies on one card.
+    let cards: Vec<(f32, f32)> = []
+    let on_card: Option<f32> = .None
+    let rules: Vec<f32> = []
+    let was_bare = false
     let y: f32 = 2.0
     for i in 0..a.form.entries.len() {
         if !a.form.shows(i) { continue }
@@ -31,18 +36,34 @@ pub fn App.arrange_form(mut a: App) needs { Meter } {
             .Flag => if set { 58.0 } else if a.form.entries[i].hint != "" { 52.0 } else { 40.0 }
             .Tri => 40.0
             .Note => a.form.entries[i].lines.len().to_f32() * 20.0 + 12.0
-            .Head => if y > 10.0 { 48.0 } else { 36.0 }
+            .Head => if set { 38.0 } else if y > 10.0 { 48.0 } else { 36.0 }
             .Slide => if a.form.entries[i].hint != "" { 80.0 } else { 62.0 }
             .Meter => 52.0
             .Looks => 112.0
+            .Corner => 142.0
             .Do => 58.0
             .Caps => 32.0
             .Sign => 116.0
         }
+        if set {
+            let lies = !(kind is .Head | .Note | .Looks | .Sign)
+            // A switch has its own room around it, everything else needs some at the top of the card.
+            let bare = kind is .Flag | .Do | .Caps
+            if lies && on_card is .None {
+                if i > 0 && a.form.entries[i - 1].kind is .Note { y += 8.0 }
+                on_card = .Some(y)
+                y += if bare { 4.0 } else { 14.0 }
+            } else if lies && !bare && was_bare { rules.push(y); y += 14.0 }
+            else if !lies && on_card is .Some(top) { cards.push((top, y + 4.0 - top)); on_card = .None; y += 12.0 }
+            was_bare = bare
+        }
         view.push((i, y, h))
         y += h
     }
+    if on_card is .Some(top) { cards.push((top, y + 4.0 - top)); y += 14.0 }
     a.form.view = move view
+    a.form.cards = move cards
+    a.form.rules = move rules
     a.form.tall = y
     let room = a.form_room()
     let p = Pane.Form.ix()
@@ -198,7 +219,7 @@ pub fn draw_form(a: App, s: Skin, mut v: ui.View<Msg>) {
 pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
     let e = a.form.entries[i].clone()
     let x = FORM_PAD
-    if e.kind is .Slide | .Meter | .Looks | .Do | .Caps | .Sign || (e.kind is .Flag && a.over is .Settings) { draw_page_entry(a, s, mut v, i, e, x, y, a.field_w()); return }
+    if e.kind is .Slide | .Meter | .Looks | .Do | .Caps | .Sign | .Corner || (e.kind is .Flag && a.over is .Settings) { draw_page_entry(a, s, mut v, i, e, x, y, a.field_w()); return }
     if !(e.kind is .Flag | .Tri | .Note | .Head) {
         let label = cut(mut v, "${e.label}${if e.needed { "" } else if a.form.duty is .Run { .. } | .Modal { .. } { "  ·  if you like" } else { "" }}", 13.5, ui.FACE_SEMIBOLD, a.field_w() - 60.0)
         tell_line(mut v, a, label, x, y - 1.0, a.field_w(), 20.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim })
@@ -263,7 +284,7 @@ pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
             }
         }
         .Note => for k in 0..e.lines.len() { tell_line(mut v, a, part(e.label, e.lines[k].from, e.lines[k].to), x, y + k.to_f32() * 20.0, a.field_w() + 6.0, 20.0, Pen { size: 14.0, color: s.dim }) }
-        .Head => { say(mut v, e.label, x, y + if y > 10.0 { 20.0 } else { 6.0 }, a.field_w(), 22.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim }) }
+        .Head => { say(mut v, e.label, x, y + if y > 10.0 && !(a.over is .Settings) { 20.0 } else { 6.0 }, a.field_w(), 22.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim }) }
         _ => {}
     }
 }
