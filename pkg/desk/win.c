@@ -688,7 +688,13 @@ uint64_t desk_one_start(void) {
         CloseHandle(m);
         HWND w = NULL;
         for (int i = 0; i < 200 && !(w = FindWindowW(TRAY_CLASS, key)); i++) Sleep(10);
-        if (w) PostMessageW(w, RegisterWindowMessageW(L"BludcordTrayShow"), 0, 0);
+        if (w) {
+            // Windows lets the copy that was just started come to the front, not the one that runs: hand that on.
+            DWORD pid = 0;
+            GetWindowThreadProcessId(w, &pid);
+            (void)AllowSetForegroundWindow(pid);
+            PostMessageW(w, RegisterWindowMessageW(L"BludcordTrayShow"), 0, 0);
+        }
         return 0;
     }
     // The handle stays open for as long as the program, which is the name's life.
