@@ -17,9 +17,14 @@
 #ifdef Try
   #define Name "Krew setup test"
   #define Id "krew-setup-test"
+  ; As /DTry named it when the program was called bludcord.
+  #define Old "bludcord setup test"
+  #define OldId "bludcord-setup-test"
 #else
   #define Name "Krew"
   #define Id "krew"
+  #define Old "bludcord"
+  #define OldId "bludcord"
 #endif
 
 [Setup]
@@ -79,50 +84,61 @@ begin
     SuppressibleMsgBox('Krew needs a processor with AVX2 (Intel from 2013, AMD from 2015).', mbError, MB_OK, IDOK);
 end;
 
-#ifndef Try
-{ Krew was called bludcord before. The new one takes its place: the program with the old name is closed and taken away, and what it kept
-  (the sign-in, settings, last messages) stays for Krew, which fetches it at its first start. }
+{ Krew was called bludcord before. The new one takes its place: the installed program with the old name is closed and taken away. What it
+  kept (the sign-in, settings, last messages) stays, and Krew fetches it at its first start. }
 const
   OldRun = 'Software\Microsoft\Windows\CurrentVersion\Run';
-  OldKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\bludcord_is1';
+  OldKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#OldId}_is1';
 
 function OldDir: String;
 begin
-  Result := ExpandConstant('{localappdata}\Programs\bludcord');
+  Result := ExpandConstant('{localappdata}\Programs\{#Old}');
+end;
+
+{ Only what runs from that folder: another copy, say one that is being tried, is none of our business. }
+procedure CloseOld;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "Get-Process bludcord,bludcord-av -ErrorAction SilentlyContinue | Where-Object { $_.Path -like ''' + OldDir + '\*'' } | Stop-Process -Force"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(500);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Code: Integer;
 begin
   Result := '';
   if FileExists(OldDir + '\bludcord.exe') then begin
     SuppressibleMsgBox('bludcord is called Krew now.' #13#10#13#10 'The old program is closed and removed. Your sign-in and your settings come along.', mbInformation, MB_OK, IDOK);
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM bludcord.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM bludcord-av.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Sleep(500);
+    CloseOld;
   end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Line: String;
-  Code: Integer;
+  Code, Tries: Integer;
 begin
   if CurStep <> ssPostInstall then exit;
+#ifndef Try
   if RegValueExists(HKEY_CURRENT_USER, OldRun, 'bludcord') then begin
     RegWriteStringValue(HKEY_CURRENT_USER, OldRun, 'krew', '"' + ExpandConstant('{app}\krew.exe') + '" --hidden');
     RegDeleteValue(HKEY_CURRENT_USER, OldRun, 'bludcord');
   end;
+#endif
   if RegQueryStringValue(HKEY_CURRENT_USER, OldKey, 'UninstallString', Line) then
     Exec(RemoveQuotes(Line), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  { Files that were renamed while in use are not on its list. Only the folder of the program goes, never one the person chose. }
-  if FileExists(OldDir + '\bludcord-sticker.exe') or FileExists(OldDir + '\bludcord.exe.old-1') or DirExists(OldDir + '\fonts') then
-    DelTree(OldDir, True, True, True);
-  DeleteFile(ExpandConstant('{autoprograms}\bludcord.lnk'));
-  DeleteFile(ExpandConstant('{autodesktop}\bludcord.lnk'));
+  { Files that were renamed while in use are not on its list, and a copy that was put there by hand has no list. }
+  if FileExists(OldDir + '\bludcord.exe') or FileExists(OldDir + '\bludcord.exe.old-1') or FileExists(OldDir + '\bludcord-sticker.exe') then
+    { Windows, or what looks for viruses, may hold a program for some seconds after it ended. }
+    for Tries := 1 to 20 do begin
+      if DelTree(OldDir, True, True, True) then break;
+      Sleep(500);
+    end;
+  DeleteFile(ExpandConstant('{autoprograms}\{#Old}.lnk'));
+  DeleteFile(ExpandConstant('{autodesktop}\{#Old}.lnk'));
 end;
-#endif
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
