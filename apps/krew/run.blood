@@ -119,16 +119,18 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, spells, av, notes, speaks, leaves, news, key })
         let _ = orders.try_send(.Stop)
         orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); spells.close(); av.close(); notes.close(); speaks.close()
-        // Whether the token stays is seen through, unless the keyring keeps everyone waiting.
-        let by = std.sys.Clock.now() + 5_000_000_000
-        while !(done.try_recv() is .Ok(_)) && std.sys.Clock.now() < by { std.sys.Clock.sleep(std.time.millis(10)) }
+        // Whether the token stays is seen through, unless the keyring keeps everyone waiting: `show` has set the program a time to end by.
+        let by = std.sys.Clock.now() + OWED_WAITS * 1_000_000
+        while !(done.try_recv() is .Ok(_)) && std.sys.Clock.now() < by { std.sys.Clock.sleep(std.time.millis(5)) }
         // And out of a call so is the good-bye to Discord, for a second: without it the others go on seeing the user there for a while.
         if leaves.try_recv() is .Ok(_) {
-            let soon = std.sys.Clock.now() + 1_000_000_000
-            while !(parted.try_recv() is .Ok(_)) && std.sys.Clock.now() < soon { std.sys.Clock.sleep(std.time.millis(10)) }
+            let soon = std.sys.Clock.now() + PART_WAITS * 1_000_000
+            while !(parted.try_recv() is .Ok(_)) && std.sys.Clock.now() < soon { std.sys.Clock.sleep(std.time.millis(5)) }
             desk.stamp("Discord knows")
         }
+        desk.stamp("the end")
         // A request may still wait for Discord; there is nobody left to tell the answer.
+        let _ = desk.Native.leave(code.to_u64())
         std.sys.Process.exit(code)
         std.tasks.Task.join_ok(move line); std.tasks.Task.join_ok(move post); std.tasks.Task.join_ok(move pen)
         std.tasks.Task.join_ok(move r1); std.tasks.Task.join_ok(move r2); std.tasks.Task.join_ok(move r3)
@@ -177,6 +179,14 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
     }
 }
 
+/// When all is kept nothing holds the program up for longer than this, in milliseconds; what has been promised about the sign-in may take longer.
+const END_WAITS: u64 = 300
+const OWED_WAITS: u64 = 5_000
+/// So much longer out of a call, until Discord knows; the window is gone by then.
+const PART_WAITS: u64 = 1_000
+/// How long a short text on its way may take to arrive.
+const TEXT_WAITS: u64 = 2_000
+
 /// Settings, drafts and the last messages, as they are at the end.
 priv fn keep_all(home: Home, a: App) needs { std.sys.Fs } {
     let _ = save_prefs(home, a.prefs)
@@ -197,11 +207,61 @@ priv fn save_now(home: Home, mut a: App, mut saved: OnDisk) needs { std.sys.Fs }
 pub fn App.beat(a: App) -> i64 { std.num.min(a.beat_seen(), if a.has_icon { a.tray_beat() ?? 10_000_000_000 } else { 10_000_000_000 }) }
 
 priv fn App.beat_seen(a: App) -> i64 {
-    let next = std.num.min(a.beat_of(), if a.hidden || !a.seen { 10_000_000_000 } else { a.sign_beat() ?? 10_000_000_000 })
+    let next = a.beat_of()
     // The helper is tried again then, also beside the clock.
     if a.av_again != 0 { next = std.num.min(next, std.num.max(a.av_again - a.now, 0) * 1_000_000 + 1_000_000) }
     if a.hidden || !a.seen { return next }
     std.num.min(next, std.num.min(a.wide_beat() ?? 10_000_000_000, std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000)))
+}
+
+/// How long one step of the blood in the window lasts, while any moves. It goes on without a word to anybody: only its pictures are
+/// other then, and the window is shown again as it was built and laid out.
+pub fn App.blood_beat(a: App) -> Option<i64> {
+    if a.hidden || !a.seen { return .None }
+    let sign = a.sign_beat()
+    if !a.signed || a.office() { return sign }
+    if a.vein.moves() { return .Some(QUICK_FRAME) }
+    if a.lines_move() { return .Some(FRAME) }
+    if !a.swells_move() { return sign }
+    .Some(std.num.min(a.swell_step().to_i64(), sign ?? 10_000_000_000))
+}
+
+/// Whether what came changes nothing where one looks: a server is never quiet, and a window that is built for each of these is
+/// built all the time. They are shown together, a moment later.
+pub fn App.may_wait(a: App, e: Event) -> bool {
+    match e {
+        .Seen { .. } | .MemberSet { .. } | .Members { .. } => true
+        .Typing { channel, .. } | .Edited { message: Message { channel, .. }, .. } | .Reacted { channel, .. } | .ReactsGone { channel, .. } | .Voted { channel, .. } => a.is_elsewhere(channel)
+        .Said { message, .. } => a.is_elsewhere(message.channel) && message.author.id != a.store.me.id
+        _ => false
+    }
+}
+
+/// A channel of a server that is not on the page. The order of private talks changes with what is said there.
+priv fn App.is_elsewhere(a: App, id: u64) -> bool {
+    if id == a.open || id == a.rest.open || a.place == 0 || a.over is .Inbox { return false }
+    if a.store.channels.get_view(id) is .Some(c) { c.guild != 0 && c.kind is .Text } else { false }
+}
+
+/// How long that may wait: not so long that one sees it, and longer while the keyboard is with another program.
+pub fn App.news_wait(a: App) -> u64 { if a.focused { 120_000_000 } else { 500_000_000 } }
+
+/// All that building the window takes from the blood: as long as this is the same, only what is in the pictures is other.
+priv fn App.blood_shape(a: App) -> u64 {
+    let h: u64 = if a.sign.open { 7 } else { 3 }
+    h = blood_mark(blood_mark(h, a.sign.small, 1.0), a.sign.large, if a.sign.open { a.sign.x + a.sign.y * 8192.0 } else { 0.0 })
+    h = blood_mark(blood_mark(blood_mark(blood_mark(h, a.vein.now, 1.0), a.newline.thread, a.newline.wide), a.newline.drops, 1.0), a.newline.tip, 1.0)
+    h = blood_mark(blood_mark(blood_mark(h, a.rest.newline.thread, a.rest.newline.wide), a.rest.newline.drops, 1.0), a.rest.newline.tip, 1.0)
+    h = blood_mark(blood_mark(blood_mark(h, a.wets.bye, 1.0), a.wets.one, 1.0), a.wets.two, 1.0)
+    h = blood_mark(blood_mark(blood_mark(h, a.wets.more, 1.0), a.wets.halo, 1.0), a.wets.breath, 1.0)
+    for s in a.swells { h = blood_mark((h ^ s.user).wrapping_mul(0x100000001b3), s.on, if s.level > 0.0 { s.w + s.h * 8192.0 } else { 0.0 }) }
+    h
+}
+
+priv fn blood_mark(h: u64, p: Sheen, more: f32) -> u64 {
+    let out = h
+    for n in [p.image.raw.to_u64(), p.w << 32 | p.h, p.x.to_bits().to_u64() << 32 | p.y.to_bits().to_u64(), p.k.to_bits().to_u64() << 32 | more.to_bits().to_u64()] { out = (out ^ n).wrapping_mul(0x100000001b3) ^ out >> 29 }
+    out
 }
 
 /// Whether the line above what is new still moves in one of the lists.
@@ -214,12 +274,11 @@ priv fn App.beat_of(a: App) -> i64 {
     if a.auto_idle { return 250_000_000 }
     // Beside the clock nothing is drawn and the liquid stands still.
     if a.hidden || !a.seen { return 10_000_000_000 }
-    if a.vein.moves() || a.glides() { return QUICK_FRAME }
+    if a.glides() { return QUICK_FRAME }
     // Typing has paused for a moment: then the words are looked up.
     if a.spell.due != 0 { return std.num.max(a.spell.due - a.now, 0) * 1_000_000 + 1_000_000 }
     if a.carry_pull().1 != 0.0 { return FRAME }
-    if a.lines_move() || a.now < std.num.max(a.flash_until, a.rest.flash_until) || a.wants_box || a.box_waits > 0 || a.wants_field > 0 { return FRAME }
-    if a.swells_move() { return a.swell_step().to_i64() }
+    if a.now < std.num.max(a.flash_until, a.rest.flash_until) || a.wants_box || a.box_waits > 0 || a.wants_field > 0 { return FRAME }
     // Three marks that go on by a step.
     if a.store.typists(a.open, a.now).len() > 0 && a.focused { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
     if a.two() && a.focused && a.store.typists(a.rest.open, a.now).len() > 0 { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
@@ -323,6 +382,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let drafts = OnDisk {}
     let drafts_at = a.tick + DRAFTS_EVERY
     let drawn: u64 = 0
+    // With KREW_TIMES: how often it woke, placed everything and drew in the last while.
+    let woke: u64 = 0
+    let shown: u64 = 0
+    let counted: (u64, u64, u64, u64) = (a.tick, 0, 0, 0)
     let carded: u64 = 0
     // Where the cards' window is, in pixels, how much of it is there, and when the system was last asked about its screen.
     let slip: (i64, i64, i64, i64) = (0, 0, 0, 0)
@@ -335,6 +398,13 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     // When it was last asked whether the window can be seen, and the pictures that came while it could not.
     let looked: u64 = 0
     let late: Vec<(str, u32, u32)> = []
+    // The blood as it was when the window was last built, and when it last moved.
+    let shape_then: u64 = 0
+    let bled: u64 = 0
+    // When it was last asked whether a game has the screen.
+    let game_asked: u64 = 0
+    // When what came for other places is shown, if anything waits.
+    let soon: u64 = 0
     while r.next(mut a,
         { a, mut sh =>
             let spec = ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: wide, h: high }, min: .Some(ui.app.Size { w: 760.0, h: 480.0 }), visible: !a.hidden } }
@@ -349,7 +419,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if a.cards_beat() is .Some(ns) { sh.every_own("cards", std.time.Duration { ns }, .Told(.Beat)) }
             } else if a.cards_beat() is .Some(ns) { sh.every("cards", std.time.Duration { ns }, .Told(.Beat)) }
         },
-        { id, mut a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; draw(mut a, mut v) } },
+        { id, mut a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; shape_then = a.blood_shape(); draw(mut a, mut v) } },
         { mut a, move m, mut cmds =>
             a.tell_time()
             let handle = known
@@ -360,11 +430,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 return
             }
             if !(m is .Tick) { a.stirred = true }
-            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.lines_move() || a.swells_move() || a.sign.slosh.moves) && !a.glides() && a.now >= std.num.max(a.flash_until, a.rest.flash_until)
             provide { Meter.Host(handle, a.look_no()) } { if a.update(move m) { cmds.quit() } }
             // Nothing can be measured before there is a window; and it is measured in the letters of the look it has now.
-            // Where nothing but blood moves, everything else stays where it is.
-            if handle != 0 && !wetly { provide { Meter.Host(handle, a.look_no()) } { a.arrange() } }
+            if handle != 0 { provide { Meter.Host(handle, a.look_no()) } { a.arrange() } }
             if a.take_focus() is .Some(id) { cmds.focus(id) }
             // The box of the first channel is there from the next turn on, and is where one begins to write.
             if !a.box_met && a.signed && a.open != 0 && handle != 0 { a.box_met = true; a.wants_box = true }
@@ -373,6 +441,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         let handle = r.window_handle(FAR)
         if handle != known { desk.stamp("the window is there"); let _ = desk.Native.set_window(handle); let _ = desk.attach_window(); let _ = ui.FileDrops.listen(handle) }
         a.tell_time()
+        woke += 1
+        if a.tick >= counted.0 + 4_000_000_000 {
+            desk.stamp("counted in ${(a.tick - counted.0) / 1_000_000} ms: woke ${woke - counted.1}, laid out ${a.turns - counted.2}, drew ${drawn - counted.3}")
+            counted = (a.tick, woke, a.turns, drawn)
+        }
         let fresh = handle != known
         // Only blood or a moving picture changed: drawn anew without laying out the window.
         let wet = false
@@ -382,14 +455,20 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             looked = a.tick
             // A minimised window may still have the focus.
             let seen = a.hidden || handle == 0
-            if !seen { let _ = r.with_window(FAR) { mut win => seen = win.in_sight() } }
+            if a.made_up_cover { seen = false } else if !seen { let _ = r.with_window(FAR) { mut win => seen = win.in_sight() } }
             if seen != a.seen {
                 a.seen = seen
                 desk.stamp(if seen { "in sight" } else { "out of sight" })
                 // Without drawing it looks again from time to time.
                 r.set_idle_wait_ms(if seen { ui.app.DEFAULT_IDLE_WAIT_MS } else { 400 })
+                if !seen { r.wake_in(.None) }
                 if seen { fresh = true; for (key, w, h) in late { let _ = k.news.try_send(.Av(.Frame { key: key.clone(), w, h })) }; late = [] }
             }
+        }
+        // Beside a game nothing moves that nobody asked for.
+        if windows && !hid && (a.focused || a.tick >= game_asked && (a.game || a.blood_beat() is .Some(_))) {
+            game_asked = a.tick + 1_000_000_000
+            a.game = !a.focused && desk.screen_busy() != 0 && !tested
         }
         if tray_started {
             let cmd = desk.tray_take()
@@ -508,7 +587,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             let .Ok(n) = k.news.try_recv() else { break }
             // Before anything is told of, whether it may stand over what is on the screen.
             if a.cards.here && !hid && !a.focused && a.tick >= slip_asked { slip_asked = a.tick + 1_000_000_000; a.screen_is(if tested { .Free } else { around_of(desk.screen_busy()) }) }
-            if !(n is .Av(_)) { fresh = true }
+            match n {
+                .Av(_) => {}
+                .Event(x) if a.may_wait(x) => if soon == 0 { soon = a.tick + a.news_wait() }
+                _ => fresh = true
+            }
             match move n {
                 .Image { key, film } => {
                     left -= 1
@@ -701,16 +784,16 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     else { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }
                 .Enter { token, keep } => if demo { a.play_along(trial) } else {
                     k.enter(home, token, a.store.status)
-                    if keep { let _ = k.secrets.try_send(.Keep(token.clone())) }
+                    if keep { let _ = desk.Native.owe(1); let _ = k.secrets.try_send(.Keep(token.clone())) }
                 }
-                .NoPast => if !demo { past.gone(); drafts.gone(); let _ = k.secrets.try_send(.NoPast) }
-                .Renew(token) => if !demo { let _ = k.secrets.try_send(.Keep(token.clone())) }
+                .NoPast => if !demo { past.gone(); drafts.gone(); let _ = desk.Native.owe(1); let _ = k.secrets.try_send(.NoPast) }
+                .Renew(token) => if !demo { let _ = desk.Native.owe(1); let _ = k.secrets.try_send(.Keep(token.clone())) }
                 .Leave { forget } => if !demo {
                     past.gone()
                     drafts.gone()
                     k.key.with_mutex { mut p => p = Pass { turn: p.turn + 1 } }
                     let _ = k.orders.try_send(.Stop)
-                    if forget { let _ = k.secrets.try_send(.Forget) }
+                    if forget { let _ = desk.Native.owe(1); let _ = k.secrets.try_send(.Forget) }
                 }
                 .Knock(on) => if demo { if on is .Phone { a.hear(.Door(.Code("https://discord.com/ra/made-up-and-of-no-use-to-anyone-at-all-000"))) } } else { let _ = k.knocks.try_send(on) }
                 .Save => if !demo { save_now(home, mut a, mut saved) }
@@ -844,7 +927,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         // The rounded things of Teams stay as they are where a point is a pixel.
         let fine = if a.office() && a.scale == std.f32.floor(a.scale) { 0.0 } else { a.scale }
         let _ = r.with_window(FAR) { mut win => win.set_pixels(fine) }
-        if fresh && !a.hidden {
+        // What came for places one does not look at is gathered. Nothing is built from an account that is newer than its layout.
+        if soon != 0 && !fresh && (a.tick >= soon || wet && a.blood_shape() != shape_then) { fresh = true }
+        if fresh { soon = 0 }
+        // Out of sight nothing is laid out; coming into sight does that.
+        if fresh && !a.hidden && a.seen {
             provide { Meter.Host(handle, a.look_no()) } { a.arrange() }
             if a.signed && known != 0 && (a.prefs.skin.to_u64(), a.scale) != napped {
                 napped = (a.prefs.skin.to_u64(), a.scale)
@@ -860,11 +947,23 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
             // Focus can only be moved from inside a turn.
             if a.wants_box || a.box_waits > 0 || a.wants_field > 0 || a.wishes.len() > 0 { let _ = desk.Native.wake() }
-            if a.seen { r.invalidate(FAR) }
-        // While it moves the next beat draws it; only its last step is drawn by itself.
-        } else if (framed || wet && !(a.vein.moves() || a.lines_move() || a.swells_move())) && !a.hidden && a.seen { r.invalidate(FAR) }
+            r.invalidate(FAR)
+        } else if (framed || wet) && !a.hidden && a.seen {
+            // The thread of what is new is drawn along a clock.
+            if a.lines_move() || a.blood_shape() != shape_then { r.invalidate(FAR) } else { r.repaint(FAR); shown += 1 }
+        }
+        if a.seen || a.hidden {
+            // In even steps, whatever else wakes it in between.
+            let next = soon
+            if a.blood_beat() is .Some(ns) {
+                let step = ns.to_u64()
+                if a.tick + 500_000 >= bled + step { bled = if a.tick < bled + step * 2 { bled + step } else { a.tick } }
+                next = if soon == 0 { bled + step } else { std.num.min(bled + step, soon) }
+            }
+            r.wake_in(if next == 0 { .None } else { .Some(next.saturating_sub(std.sys.Clock.now())) })
+        }
         if hid {
-            match play.next(a, drawn) {
+            match play.next(a, Work { woke, laid: a.turns, drawn, shown }) {
                 .None => {}
                 .Shot(path) => { let _ = r.with_window(if play.near { NEAR } else { FAR }) { mut win => let _ = win.screenshot(path) } }
                 .Post(list) => for (kind, mods, x, y) in list { let _ = r.with_window(if play.near { NEAR } else { FAR }) { mut win => let _ = win.post_event(kind, mods, x, y) } }
@@ -884,21 +983,26 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     // All is kept before anything else, for whoever is in a hurry may end the program by force. What is still on its way counts as not sent.
     desk.stamp("quit asked")
     if !demo { desk.speech_stop(a.speech.turn); keep_all(home, a) }
+    let code: u8 = if amiss { 3 } else { 0 }
+    let texts = !demo && a.waiting_text()
+    let calls = !demo && !(a.call.state is .Off)
+    let _ = desk.Native.leave_within(END_WAITS + if texts { TEXT_WAITS } else { 0 } + if calls { PART_WAITS } else { 0 }, OWED_WAITS, code.to_u64(), std.bytes.of_str(if demo { "" } else { "${home.cache}/quit.log" }))
     desk.stamp("all is kept")
     // Out of a call it goes by the door.
-    if !demo && !(a.call.state is .Off) {
+    if calls {
         a.wishes.clear()
         a.hang_up(true)
         for w in a.wishes { if w is .Say(text) { let _ = k.orders.try_send(.Say(text.clone())) } }
         let _ = k.leaves.try_send(true)
     }
-    // The window is gone at once, also when the graphics card takes its time to let go of it.
+    // The window and the icon are gone at once, also when the graphics card takes its time to let go.
     let _ = r.with_window(FAR) { mut win => let _ = win.set_visible(false) }
-    r.close()
-    desk.stamp("the window is closed")
-    // A short text on its way gets two seconds to arrive; uploads are not waited for.
-    if !demo && a.waiting_text() {
-        let by = std.sys.Clock.now() + 2_000_000_000
+    desk.stamp("the window is gone")
+    let _ = desk.Native.tray_stop()
+    desk.stamp("the icon is gone")
+    // A short text on its way gets a moment to arrive; uploads are not waited for.
+    if texts {
+        let by = std.sys.Clock.now() + TEXT_WAITS * 1_000_000
         while a.waiting_text() && std.sys.Clock.now() < by {
             while true {
                 let .Ok(n) = k.news.try_recv() else { break }
@@ -912,7 +1016,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         keep_all(home, a)
         desk.stamp("what was on its way is seen to")
     }
-    if amiss { 3 } else { 0 }
+    let _ = k.orders.try_send(.Stop)
+    r.close()
+    desk.stamp("the window is closed")
+    code
 }
 
 /// What the system says is over its screen.
@@ -994,10 +1101,14 @@ enum Move { None, Shot(str), Slow(u64), Shape(str), Post(Vec<(u32, u32, i32, i32
 /// A script of what a user would do, one line each: `wait 300`, `move 10 20`, `click 10 20`,
 /// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `thumb back 10 20` (or `forward`: the buttons at the thumb), `shape hand` (or `text`, `move`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
 /// `shot /tmp/a.png`; and `pick Reply`, which clicks what is called that in an open menu, list or
-/// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it; `slow 10` lets time pass ten times slower from there on, to take pictures of what moves; `rest 5000` leaves the program alone as a window would, and says how often it was drawn. Used with a window that is never shown.
+/// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it; `slow 10` lets time pass ten times slower from there on, to take pictures of what moves; `rest 5000` leaves the program alone as a window would, and says how often it was drawn, woke and placed everything; `do cover` puts another window over it, `do tray` leaves only the icon beside the clock, `do game` says that a game has the screen. Used with a window that is never shown.
 const RIGHT_BUTTON: u32 = 1 << 16
 
-struct Play { lines: Vec<str>, at: u64 = 0, until: u64 = 0, begun: bool = false, rests: bool = false, drawn: u64 = 0, near: bool = false }
+struct Play { lines: Vec<str>, at: u64 = 0, until: u64 = 0, begun: bool = false, rests: bool = false, was: Work = Work {}, near: bool = false }
+
+/// How often it woke, placed everything, built the window, and showed it again as it was with other pictures in it, since it began.
+@derive(Copy)
+struct Work { woke: u64 = 0, laid: u64 = 0, drawn: u64 = 0, shown: u64 = 0 }
 
 /// It looks at every frame what to do next, except while it rests.
 priv fn Play.beat(p: Play, a: App) -> i64 { if p.rests && p.until > a.tick { std.num.min(a.beat(), (p.until - a.tick).to_i64() + 1_000_000) } else { FRAME } }
@@ -1012,9 +1123,9 @@ priv fn Play.window(p: Play) -> (f32, f32) {
 
 priv fn spot(kind: u32, mods: u32, x: str, y: str) -> (u32, u32, i32, i32) { (kind, mods, ((std.num.parse_i64(x) ?? 0) * 16).to_i32(), ((std.num.parse_i64(y) ?? 0) * 16).to_i32()) }
 
-priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
+priv fn Play.next(mut p: Play, a: App, now: Work) -> Move {
     if a.tick < p.until { return .None }
-    if p.rests { p.rests = false; return .Say("rest: drawn ${drawn - p.drawn} times") }
+    if p.rests { p.rests = false; return .Say("rest: drawn ${now.drawn - p.was.drawn} times, woke ${now.woke - p.was.woke}, laid out ${now.laid - p.was.laid}, shown again ${now.shown - p.was.shown}") }
     if !p.begun { p.begun = true; return .Post([(13, 0, 0, 0)]) }
     if p.at >= p.lines.len() { return .End }
     let line = p.lines[p.at].clone()
@@ -1028,7 +1139,7 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
     match w[0] {
         "wait" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; .None }
         "window" => .None
-        "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.drawn = drawn; .None }
+        "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.was = now; .None }
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
         "seen" => { p.until = a.tick; .Say("seen ${a.forum_seen()}") }
         "found" => { p.until = a.tick; .Say("seen ${a.find_seen()}") }

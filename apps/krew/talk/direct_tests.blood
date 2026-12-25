@@ -8,6 +8,9 @@ test "a screen that comes straight says so, until it does not" {
     assert a.straight_told(id, all) && !a.straight_told(id, all)
     let .Some(d) = a.straight_from(7) else { assert false; return }
     assert d.label() == "1440p 60 · direct" && d.way() == "Straight from them, over Overlan's server, 81 ms"
+    // The way it takes is known at once; no window is built for it.
+    assert !a.straight_told("s7", [Straight { ms: 95, ..all[0] }]) && (a.straight_from(7) ?? Straight {}).ms == 95
+    assert a.straight_told("s7", [Straight { lines: 720, ..all[0] }])
     assert a.straight_told("s7", []) && a.straight_from(7) is .None
 }
 
@@ -38,6 +41,8 @@ test "who can be reached is said in the panel and in their menu" {
     assert n.line() == "Direct: 81 ms, no loss" && a.straight_to() == [7]
     assert Near { ms: 90, loss: 3 }.line() == "Direct: 90 ms, 3 % lost" && Near {}.line() == "Direct: reached"
     assert a.straight_word().starts_with("Straight to ")
+    assert !a.nears_told("voice", true, [Near { ms: 90, loss: 3, ..n.clone() }]) && (a.friend_near(7) ?? Near {}).ms == 90
+    assert a.nears_told("voice", true, [Near { relayed: true, ..n.clone() }]) && a.nears_told("voice", true, [n])
     // Without a question there is an answer to give as well, and to take back.
     a.answer_claim(7, false)
     assert a.friend_ok(4, 7) == .Some(false) && a.straight_to().len() == 0

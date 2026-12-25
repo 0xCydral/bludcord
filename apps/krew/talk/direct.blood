@@ -48,9 +48,12 @@ pub fn nears_of(n: std.json.DocNode) -> Vec<Near> {
 /// The helper told who can be reached over Overlan, and whether that is there at all. Only the call itself says it for all.
 pub fn App.nears_told(mut a: App, id: str, overlan: bool, all: Vec<Near>) -> bool {
     if id != "voice" || a.overlan == .Some(overlan) && a.nears == all { return false }
+    // The milliseconds move all the time and stand in a menu alone, which asks when it opens: they build no window.
+    let news = a.overlan != .Some(overlan) || a.nears.len() != all.len()
+    for i in 0..std.num.min(all.len(), a.nears.len()) { if (Near { ms: a.nears[i].ms, loss: a.nears[i].loss, ..all[i].clone() }) != a.nears[i] { news = true } }
     a.overlan = .Some(overlan)
     a.nears = [n.clone() for n in all]
-    true
+    news
 }
 
 pub fn App.friend_near(a: App, user: u64) -> Option<Near> { for n in a.nears { if n.user == user { return .Some(n.clone()) } }; .None }
@@ -92,9 +95,12 @@ pub fn App.straight_told(mut a: App, id: str, all: Vec<Straight>) -> bool {
     let was: Vec<Straight> = []
     for (k, s) in a.straights { if k == id { was.push(s) } }
     if was == all { return false }
+    // Told once a second, and the milliseconds are other each time; only what stands on the picture is news.
+    let news = was.len() != all.len()
+    for i in 0..std.num.min(all.len(), was.len()) { if (Straight { ms: was[i].ms, ..all[i] }) != was[i] { news = true } }
     a.straights.retain { x => x.0 != id }
     for s in all { a.straights.push((id.clone(), s)) }
-    had > 0 || all.len() > 0
+    news && (had > 0 || all.len() > 0)
 }
 
 /// Someone in Overlan says to be someone in the call. It is asked where their screen is watched.

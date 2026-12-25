@@ -9,6 +9,13 @@ pub shareable extern service Native {
     /// Whether it was woken since the last time.
     fn woken() -> u64 = "desk_woken"
     fn stamp(what: [u8]) -> u64 = "desk_stamp"
+    /// Ends the program at once, without a goodbye to anybody.
+    fn leave(code: u64) -> u64 = "desk_leave"
+    /// Does that by itself after `ms`, however stuck all else is; while something is owed only after `owes`.
+    /// Then the file `log` gets a line that says after which `stamp` it was stuck.
+    fn leave_within(ms: u64, owes: u64, code: u64, log: [u8]) -> u64 = "desk_leave_within"
+    /// Something has been promised that must not get lost at the end (1), or has been done (0).
+    fn owe(on: u64) -> u64 = "desk_owe"
     /// Gives memory that was freed back to the system.
     fn trim() -> u64 = "desk_trim"
     /// Pages of 2 MB are mostly empty in a small program, so it goes without. What it starts takes that

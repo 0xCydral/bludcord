@@ -55,6 +55,7 @@ pub enum Secret { Keep(str), Forget, Past(str), NoPast, Drafts(str) }
 pub fn secret_worker(home: Home, secrets: std.sync.Channel<Secret>, done: std.sync.Channel<bool>, news: std.sync.Channel<News>) needs { std.sys.Fs, desk.Desk, desk.Native } {
     loop {
         let c = secrets.recv() catch { _ => { let _ = done.try_send(true); return } }
+        let promised = c is .Keep(_) || c is .Forget || c is .NoPast
         match c {
             .Keep(token) => match save_token(home, token) {
                 .Ring => {}
@@ -66,6 +67,7 @@ pub fn secret_worker(home: Home, secrets: std.sync.Channel<Secret>, done: std.sy
             .Past(text) => tell(news, .Written { drafts: false, ok: save_past(home, text) })
             .Drafts(text) => tell(news, .Written { drafts: true, ok: save_drafts(home, text) })
         }
+        if promised { let _ = desk.Native.owe(0) }
     }
 }
 

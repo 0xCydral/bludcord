@@ -666,8 +666,6 @@ pub struct App {
     pub glow: Sheen = Sheen {}
     pub glow_of: str = ""
     pub glow_at: u64 = 0
-    /// When things were last put in their places.
-    pub arranged: u64 = 0
     pub react_due: i64 = 0
     pub reactors: Map<str, Reactors> = Map.new()
     /// The channels in which someone has called since the program was opened.
@@ -711,12 +709,18 @@ pub struct App {
     /// The file the helper writes while the microphone is tried, empty when it is not; and how loud it is.
     pub tries: Tries = Tries {}
     pub mic_loud: f32 = 0.0
+    /// The helper tells all the time how loud it is.
+    pub metered: bool = false
     /// When a bot is asked what fits what is being written, for which option, and as which question.
     pub form_due: i64 = 0
     /// Files are being dragged over the window.
     pub dragging: bool = false
     /// The same made up, for pictures of it.
     pub made_up_drag: bool = false
+    /// A script says that something stands over the whole window.
+    pub made_up_cover: bool = false
+    /// A game or a film has the screen, and the keyboard.
+    pub game: bool = false
     /// Where short-lived files go that the helper program writes.
     pub scratch: str = "/tmp"
     pub call: Call = Call {}
@@ -1069,7 +1073,6 @@ pub fn App.compose_more(a: App) -> f32 { (if a.reply_to != 0 || a.editing != 0 {
 /// Works out what stands where. Runs after every change and before anything is drawn.
 pub fn App.arrange(mut a: App) needs { Meter } {
     a.turns += 1
-    a.arranged = a.tick
     a.ease_turn()
     let bar = a.bar()
     if a.barred != bar { a.h += a.barred - bar; a.barred = bar }
@@ -1284,6 +1287,9 @@ pub fn App.row_at_height(a: App, y: f32) -> u64 {
 }
 
 pub fn App.box_dragged(a: App) -> bool { a.box_held }
+
+/// Whether nothing moves by itself: as the user wants it, or while a game has the screen. A stream that is watched goes on.
+pub fn App.stands_still(a: App) -> bool { a.prefs.calm || a.game }
 
 /// Whether a list is on its way.
 pub fn App.glides(a: App) -> bool { if a.glide != 0.0 || a.rest.glide != 0.0 || a.chat_glides() { return true }; for e in a.eases { if e != 0.0 { return true } }; false }

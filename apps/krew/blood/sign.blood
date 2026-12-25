@@ -333,6 +333,8 @@ pub struct Sign {
     near: bool = false
     /// While everything is fetched it does not come to rest.
     nudged: u64 = 0
+    /// Until when no message stirs it.
+    rests: u64 = 0
 }
 
 /// Where the large one stands now: over the ways in, in the middle while everything is fetched, and on the page About.
@@ -345,8 +347,11 @@ pub fn App.sign_at(a: App) -> Option<(f32, f32)> {
     .None
 }
 
+/// After a message it lies still for so long, however many come: else it would never rest in a busy server.
+const SIGN_RESTS: u64 = 30_000_000_000
+
 /// Something came: the blood sways once.
-pub fn App.stir_sign(mut a: App, high: f32) { if !a.prefs.calm { a.sign.slosh.push(high, if a.now % 2 == 0 { 0.12 } else { 0.88 }) } }
+pub fn App.stir_sign(mut a: App, high: f32) { if !a.stands_still() && a.tick >= a.sign.rests { a.sign.rests = a.tick + SIGN_RESTS; a.sign.slosh.push(high, if a.now % 2 == 0 { 0.12 } else { 0.88 }) } }
 
 /// Moves the blood on, stirs it where the mouse comes near, and paints what is to be seen. Tells whether it has to be drawn again.
 pub fn App.sign_turn(mut a: App, x: f32, y: f32) -> bool {
@@ -355,7 +360,7 @@ pub fn App.sign_turn(mut a: App, x: f32, y: f32) -> bool {
     a.sign.open = at is .Some(_)
     if at is .Some((cx, cy)) { a.sign.x = cx; a.sign.y = cy }
     let scale = std.num.clamp(a.scale, 1.0, 3.0)
-    if a.prefs.calm { if a.sign.slosh.moves { a.sign.slosh.still(); a.sign.small.k = 0.0; a.sign.large.k = 0.0 } }
+    if a.stands_still() { if a.sign.slosh.moves { a.sign.slosh.still(); a.sign.small.k = 0.0; a.sign.large.k = 0.0 } }
     else {
         if a.sign.open && !was { a.sign.slosh.push(86.0, 0.1) }
         // It takes up what the mouse does beside it.
@@ -378,7 +383,7 @@ pub fn App.sign_turn(mut a: App, x: f32, y: f32) -> bool {
         a.sign.small_cut.paint(a.sign.slosh, mut a.sign.small)
         stirred = true
     }
-    if !a.sign.open { if was { a.sign.large_cut = Cut {} }; return stirred }
+    if !a.sign.open { if was { a.sign.large_cut = Cut {} }; return stirred && !a.office() }
     let k = (if plated { PLATE_K } else { LARGE_K }) * scale
     if stirred || a.sign.large.k != k || a.sign.large_cut.plated != plated {
         if a.sign.large_cut.k != k || a.sign.large_cut.plated != plated { a.sign.large_cut = cut_sign(k, LARGE_PAD, plated) }
@@ -390,8 +395,8 @@ pub fn App.sign_turn(mut a: App, x: f32, y: f32) -> bool {
 
 /// How long until it moves on, while it moves.
 pub fn App.sign_beat(a: App) -> Option<i64> {
-    if a.sign.open && a.signed && !a.store.ready && !a.prefs.calm { return .Some(if a.focused { 16_000_000 } else { SLOW_HOP }) }
-    if !a.sign.slosh.moves || !(a.focused || a.signed) { return .None }
+    if a.sign.open && a.signed && !a.store.ready && !a.stands_still() { return .Some(if a.focused { 16_000_000 } else { SLOW_HOP }) }
+    if !a.sign.slosh.moves || !(a.focused || a.signed) || a.office() && !a.sign.open { return .None }
     .Some(if a.sign.open { 16_000_000 } else { 33_000_000 })
 }
 

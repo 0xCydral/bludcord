@@ -171,7 +171,7 @@ pub fn App.glow_key(a: App) -> Option<str> {
 
 /// Whether the light is to be taken from this picture now.
 pub fn App.glow_due(a: App, key: str) -> bool {
-    if a.prefs.calm || a.hidden || !a.seen { return false }
+    if a.stands_still() || a.hidden || !a.seen { return false }
     let .Some(k) = a.glow_key() else { return false }
     k == key && (a.glow_of != key || a.tick >= a.glow_at)
 }

@@ -11,7 +11,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 
 // `ui`'s own. Its Blood side belongs to the one task that has the window.
@@ -57,9 +59,93 @@ __attribute__((constructor)) static void begin(void) {
     timed = getenv("KREW_TIMES") != NULL;
 }
 
+static void rest_ms(uint32_t ms) {
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    nanosleep(&(struct timespec){ .tv_sec = ms / 1000, .tv_nsec = (long)(ms % 1000) * 1000000 }, NULL);
+#endif
+}
+
+// The last thing that was done, for whoever has to say where it got stuck.
+static char last_step[80];
+
 uint64_t desk_stamp(const uint8_t *what, uint64_t len) {
-    if (timed) fprintf(stderr, "%7.0f ms  %.*s\n", now_ms() - born, (int)len, (const char *)what);
+    snprintf(last_step, sizeof last_step, "%.*s", (int)(len < 79 ? len : 79), (const char *)what);
+    if (!timed) return 0;
+    fprintf(stderr, "%7.0f ms  %.*s\n", now_ms() - born, (int)len, (const char *)what);
+    // A test lets it get stuck at the step that it names.
+    const char *stuck = getenv("KREW_TEST_STUCK");
+    if (stuck && strlen(stuck) == len && !memcmp(stuck, what, len)) rest_ms(20000);
     return 0;
+}
+
+// ---- the end ----
+
+static _Atomic int64_t owed;
+
+uint64_t desk_owe(uint64_t on) {
+    atomic_fetch_add(&owed, on ? 1 : -1);
+    return 0;
+}
+
+// The system takes back all that a program has. Whoever tidies up first waits for others: for the graphics card, for Explorer, and on
+// Windows for every library that wants to say goodbye.
+uint64_t desk_leave(uint64_t code) {
+#ifdef _WIN32
+    TerminateProcess(GetCurrentProcess(), (UINT)code);
+#else
+    _exit((int)code);
+#endif
+    return 0;
+}
+
+static uint32_t end_ms, owed_ms, end_code;
+static FILE    *end_log;
+#ifdef _WIN32
+static DWORD WINAPI end_watch(void *none) {
+#else
+static void *end_watch(void *none) {
+#endif
+    (void)none;
+    uint32_t gone = 0;
+    for (; gone < end_ms || (gone < owed_ms && atomic_load(&owed) > 0); gone += 10) rest_ms(10);
+    if (timed) fprintf(stderr, "%7.0f ms  ended by force, stuck after: %s\n", now_ms() - born, last_step);
+    if (end_log) {
+        fprintf(end_log, "ended by force after %u ms, stuck after: %s\n", (unsigned)gone, last_step);
+        fflush(end_log);
+    }
+    desk_leave(end_code);
+    return 0;
+}
+
+uint64_t desk_leave_within(uint64_t ms, uint64_t owes, uint64_t code, const uint8_t *log, uint64_t len) {
+    // Opened now, while there is time; it stays empty when all goes well.
+    char path[1024];
+    if (len && len < sizeof path) {
+        memcpy(path, log, len);
+        path[len] = 0;
+#ifdef _WIN32
+        wchar_t w[1024];
+        if (MultiByteToWideChar(CP_UTF8, 0, path, -1, w, 1024)) end_log = _wfopen(w, L"ab");
+#else
+        end_log = fopen(path, "ab");
+#endif
+    }
+    end_ms = (uint32_t)ms;
+    owed_ms = (uint32_t)owes;
+    end_code = (uint32_t)code;
+#ifdef _WIN32
+    HANDLE t = CreateThread(NULL, 0, end_watch, NULL, 0, NULL);
+    if (t) SetThreadPriority(t, THREAD_PRIORITY_HIGHEST);
+    if (t) CloseHandle(t);
+    return t != NULL;
+#else
+    pthread_t t;
+    if (pthread_create(&t, NULL, end_watch, NULL)) return 0;
+    pthread_detach(t);
+    return 1;
+#endif
 }
 
 // Averaged down over each output pixel's own area, in premultiplied colour, in the middle of a square.

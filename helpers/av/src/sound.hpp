@@ -53,6 +53,8 @@ void set_output(const std::string& device, double gain);
 std::string output_device();
 void set_mute(bool on);
 void set_deaf(bool on);
+// Whether the microphone's level is told all the time, and not only while it is sent or recorded.
+void set_meter(bool on);
 void set_talk(bool on);
 // Of someone's voice, or of the sound of what they show.
 void set_volume(const std::string& user, bool stream, double percent);
