@@ -33,7 +33,7 @@ The table “What is where” in the README has the folders. Three rules keep th
 - What differs between Linux, macOS and Windows belongs in `pkg/desk`. The program itself has no C, and asks which
   system it is on only for what it says and for what is missing there.
 - What comes from the network and needs a big library to read is read in a program of its own, in `helpers/`.
-- `pkg/ui`, `pkg/http` and `pkg/abi` are copies of Blood's packages. Change them only when there is no other way, and add
+- `pkg/ui` is a copy of Blood's package. Change it only when there is no other way, and add
   what you changed to [pkg/README.md](pkg/README.md).
 
 ## Changes

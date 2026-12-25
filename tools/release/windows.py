@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Makes krew.exe on Windows of what `blood build --emit-ir --target x86_64-pc-windows-msvc` wrote elsewhere.
+"""Makes krew.exe on Windows of what `blood build --emit-ir --target x86_64-pc-windows-msvc` wrote.
 
     windows.py IR_FOLDER OUT.exe VERSION
+    windows.py --here OUT.exe VERSION
 
-There is no Blood compiler for Windows yet, but the one for Linux writes LLVM IR for it, and with it the C of every
-package. This compiles both with clang, and links them with the libraries of Visual Studio.
+Blood writes LLVM IR, and with it the C of every package. This compiles both with clang, and links them with the libraries of
+Visual Studio, the icon and the version. Blood does the same on Linux and on Windows; --here lets the one on this computer write
+it first (`blood` on the path, or its place in BLOOD; clang in BLOOD_CC or on the path). That needs no other machine: on a PC with
+16 threads the code takes about 90 seconds and the rest 50. The first time Blood also fetches its packages, which takes minutes on
+a slow line. What it keeps goes to its own cache, not into the checkout; BLOOD_CACHE_DIR says where.
 """
 import atexit, concurrent.futures, os, re, shutil, subprocess, sys, tempfile
 
@@ -23,8 +27,22 @@ def studio():
     return dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
 
 
+def written_here(to):
+    """The code, written by the Blood of this computer."""
+    blood = os.environ.get("BLOOD") or shutil.which("blood") or sys.exit("no blood on the path; BLOOD can say where it is")
+    for words in (["pkg", "fetch"], ["build", "--release", "krew.main", "--emit-ir", "--target", "x86_64-pc-windows-msvc", "-o", to]):
+        done = subprocess.run([blood, *words], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if done.returncode:
+            sys.exit((done.stdout + done.stderr)[-8000:])
+    return to
+
+
 def main():
     ir, exe, version = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), sys.argv[3]
+    if sys.argv[1] == "--here":
+        made = tempfile.mkdtemp(prefix="krew-ir-")
+        atexit.register(shutil.rmtree, made, ignore_errors=True)
+        ir = written_here(os.path.join(made, "ir"))
     env = studio()
 
     def run(words):
