@@ -1,0 +1,62 @@
+# Krew for macOS, for a release or when asked for by hand. It stands apart from the other systems: when GitHub has no such
+# machine free, the job ends after 15 minutes without having begun ("not acquired by Runner"), and that must hold up nobody.
+# Then this run is started again later; it adds its file to the release that is there.
+name: macOS
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/blood
+      - run: HOMEBREW_NO_AUTO_UPDATE=1 brew install -q meson ninja
+      - run: ./build.sh
+      - name: The app
+        run: |
+          version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"/\1/p' apps/krew/errands/wire.blood)
+          tools/release/macos.sh "$version"
+          ditto -c -k --keepParent dist/krew.app "dist/krew-$version-macos-arm64.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: krew-macos, path: dist/*.zip, retention-days: 7, compression-level: 0 }
+      - name: Look at it
+        run: |
+          mkdir -p shots
+          perl -e 'alarm 90; exec @ARGV' dist/krew.app/Contents/MacOS/krew --demo --play tools/release/look.play
+      - name: Tests
+        run: blood test .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: { name: shots-macos, path: shots, if-no-files-found: ignore, retention-days: 7 }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: macos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: krew-macos, path: out }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The release is made by the other run, after its tests.
+          for _ in $(seq 50); do gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break; sleep 60; done
+          tools/release/publish.sh "$TAG" "" out

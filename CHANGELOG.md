@@ -43,6 +43,7 @@ What people who use Krew will notice, newest first.
 - In a call where nobody speaks Krew sleeps: it no longer hears ten times a second how loud your room is, unless you look at the level.
 - Quitting never takes long any more: once everything is saved, Krew is gone within a third of a second, whatever hangs. Only a short message on its
   way gets two seconds. If something did hang, `quit.log` in Krew's cache folder says what.
+- Alt+Left and Alt+Right go back and forward also while a field has the keyboard, so also out of a forum.
 
 ## 0.6.0
 
