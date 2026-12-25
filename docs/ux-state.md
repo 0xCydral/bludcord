@@ -267,10 +267,24 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   that is looked for (`forum_fits`) or Discord found it, and it has one of the marks chosen. `Post.at` is what it is ordered by: it is taken when Discord
   answers or the forum is opened, so that nothing moves away while one looks.
 - Requests: `GET /channels/{id}/threads/search` with 25 at a time, 300 ms after typing, at once for marks and order, and for the next stretch 300 points before the
-  end of the list. No `archived` in it: `true` would be the old ones alone, `false` the open ones. Each question has a number (`turn`); answers to older ones are dropped.
+  end of the list. Several marks go in one word with commas (`tag=1,2`), as Discord's page sends them. No `archived` in it: `true` would be the old ones alone, `false` the open ones. Each question has a number (`turn`); answers to older ones are dropped.
 - Discord sorts a server at the first search and answers 202: `Reply.Later` sets `forum.due`, and it is asked again by itself, eight times at most. What it refuses is one
   sentence on the page (`forum.why`), never a toast.
 - How many messages of a post are new is known only when its messages are here (`App.post_new`); else it says "New".
 - `Store.lines` shows at most `POSTS_UNDER` followed posts under a forum, the last ones written in and always the open one; `a.unrolled` holds the forums with all.
 - In a script: `seen` writes what a forum and the list of channels show as JSON; `pick` knows posts, marks, "Last active", "Newest", "New post", "Empty the search",
   "Show all posts", "Try again" and "Show all followed".
+
+## 14. The search
+
+- `over/find.blood`. `a.find` is what is written, `a.find_set` the filters that hold (each as it is written, `from:ana`), `a.find_here` whether only the open channel is
+  searched. `App.gather_filters` turns a finished filter into a chip; `App.filter_asks` is what one asks of Discord, or what is wrong with it.
+- Whatever changes the question after something was searched for (`a.find_asked`) asks anew at once: a filter dropped or taken, the other place.
+- `a.find_turn` numbers the questions. 202 is `Reply.Later` (`App.find_later`, asked again by itself eight times at most); a refusal is `a.find_why` in the panel, never a toast.
+- Threads that come with an answer are kept in the store, so that `App.found_in` can say "forum › post".
+- `App.enter` leaves the panel open when the channel is of the same server and the whole server was searched. In a forum `panel_now` knows only this one panel;
+  `a.forum.field` says which of the two fields the keyboard is meant for.
+- Ctrl+K (`gather_leads`): threads need a part of their name or all words in any order; people of the open server and lines of the settings (`Quest.Page`) stand below
+  channels and friends. 400 ms after typing at most four forums of the open server are asked for titles (`Tag.Titles`); what fails there says nothing.
+- In a script: `found` writes what the search and the list of Ctrl+K show as JSON; `pick` knows chips by their words, "In the server", "In this channel", "First found",
+  "Look in the whole server", "Try the search again" and, in a forum, "Search messages".

@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name == "forum" else [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name in ("forum", "found") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -1041,6 +1041,80 @@ def main():
             shot 6.png
         """, token="test-token")
 
+    def found():
+        # The search in what was written, from a forum, a channel and a private chat; and going to posts, people and settings by name.
+        out["found"] = Run("found", """
+            wait 1500
+            click 40 105
+            wait 900
+            key ctrl+k
+            wait 300
+            type quest
+            wait 200
+            key enter
+            wait 2200
+            pick Search messages
+            wait 500
+            type from:ana reply
+            wait 100
+            key enter
+            wait 2600
+            found
+            shot 1.png
+            pick In this channel
+            wait 900
+            found
+            pick From Ana 🌱
+            wait 900
+            found
+            shot 2.png
+            pick First found
+            wait 1200
+            found
+            shot 3.png
+            key esc
+            wait 300
+            key ctrl+k
+            wait 300
+            type last year
+            wait 1300
+            found
+            shot 4.png
+            key enter
+            wait 900
+            key ctrl+k
+            wait 300
+            type noise
+            wait 700
+            found
+            key enter
+            wait 900
+            shot 5.png
+            key esc
+            wait 300
+            key ctrl+k
+            wait 300
+            type @ana
+            wait 300
+            key enter
+            wait 900
+            key ctrl+f
+            wait 300
+            type hi
+            key enter
+            wait 900
+            found
+            shot 6.png
+            key back
+            key back
+            type not for you
+            key enter
+            wait 900
+            found
+            key esc
+            wait 300
+        """, token="test-token")
+
     def inbox():
         # Mentions by the gateway and from the endpoint, unread previews only when looked at, mark all, go to one, put one away.
         out["inbox"] = Run("inbox", """
@@ -1228,7 +1302,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1322,6 +1396,22 @@ def main():
         check("forum: the way back leads to the same place", back["posts"] == marked["posts"] and back["at"] == keyed["at"], back)
         kept = json.load(open(f"{f.home}/config/krew/prefs.json"))
         check("forum: remembers marks and order", kept["forum_tags"] == {"2003": ["302"]} and kept["forum_order"] == {"2003": 1}, (kept.get("forum_tags"), kept.get("forum_order")))
+
+    if "found" in out:
+        f = out["found"]
+        blank = {"open": False, "in": "", "text": "", "chips": [], "why": "", "busy": True, "hits": [], "leads": []}
+        whole, here, bare, there, post, page, private, refused = (f.seen + [blank] * 8)[:8]
+        asked = [(l["path"], l["query"]) for l in f.rest("GET", "/messages/search")]
+        check("found: searches a server from a forum, again while Discord is sorting", whole["open"] and len(asked) > 1 and asked[0] == asked[1] and "author_id=" in asked[0][1] and "content=reply" in asked[0][1] and "channel_id" not in asked[0][1] and whole["hits"], (asked[:2], whole))
+        check("found: a filter is a chip and leaves the text", whole["chips"] == ["From Ana 🌱"] and whole["text"] == "reply", whole)
+        check("found: says which post something is from", all("›" in h[0] for h in whole["hits"] if h[0].startswith("questions")) and any(h[0].startswith("questions  ›  ") for h in whole["hits"]), whole["hits"][:3])
+        check("found: one click to this channel alone", here["in"] == "questions" and any("channel_id=2003" in q for _, q in asked) and here["hits"], (here["in"], asked))
+        check("found: a click on a filter lets go of it", bare["chips"] == [] and bare["hits"] and "author_id" not in asked[-3][1] and len(bare["hits"]) >= len(here["hits"]), (bare["chips"], asked))
+        check("found: goes to the message, and the results stay unless it left the channel searched", "messages" in " ".join(l["path"] for l in f.rest("GET", "/messages")), there)
+        check("found: an old post is found by name through Discord", ["Old bug from last year", "questions  ·  Test Hall"] in post["leads"] and any("name=last%20year" in l["query"] for l in f.rest("GET", "/threads/search")), post["leads"])
+        check("found: the settings by name", page["leads"][:1] == [["Take the noise out", "Settings  ·  Voice and video"]], page["leads"])
+        check("found: a private chat", private["hits"] and private["hits"][0][1] == "hi there" and any(p.endswith("/channels/3001/messages/search") for p, _ in asked), (private, asked[-2:]))
+        check("found: a refusal is one calm sentence", refused["why"] == "Discord does not let you search here" and not refused["hits"], refused)
 
     if "noticed" in out and WINDOWS:
         skip("noticed: a click on the desktop's own notice", "there the program has cards of its own; tools/tray.py tries them")

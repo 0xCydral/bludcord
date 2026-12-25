@@ -287,7 +287,34 @@ pub fn demo_answer(j: Job, me: User, now: i64) -> Vec<News> {
             [.Reply(.Sent { channel, id, message: Message { kind: if reply is .Some(_) { 19 } else { 0 }, reply: reply.clone(), id: id_at(now) + 1, channel, guild: if channel >= DIRECT && channel < DIRECT + 100 { 0 } else if channel == VEIN { HOME_OF_BLOOD } else { GARAGE }, author: me.clone(), text, at: now, flags, files } })]
         }
         .Pins { channel } => { let all = demo_page(channel, 0, now); [.Reply(.Pins { channel, messages: [Message { pinned: true, ..all[0].clone() }] })] }
-        .Find { turn } => { let all = demo_page(SHIP, 0, now); [.Reply(.Found { turn, messages: [all[1].clone(), all[2].clone(), all[4].clone()], total: 3 })] }
+        .Find { turn } => {
+            // As Discord answers: the words, one channel or all, and the threads they are in.
+            let want = ""
+            let only: u64 = 0
+            for bit in j.path.replace("?", "&").split("&") {
+                if bit.starts_with("content=") { std.url.decode_component(part(bit, 8, bit.len()), mut want) catch { _ => {} } }
+                if bit.starts_with("channel_id=") { only = num_in(part(bit, 11, bit.len())) }
+            }
+            let shore = j.path.contains("/guilds/$TIDE")
+            let pool: Vec<Message> = if shore { demo_page(8_300_102, 0, now) } else { demo_page(SHIP, 0, now) }
+            let rooms: Vec<Channel> = []
+            if shore { for (c, m) in demo_posts(8_300_110, TIDE, now) { pool.push(m.clone()); rooms.push(c.clone()) } }
+            pool.sort_by_key { m => ALL - m.id }
+            let hits: Vec<Message> = []
+            for m in pool {
+                let parent: u64 = 0
+                for c in rooms { if c.id == m.channel { parent = c.parent } }
+                if forum_fits(m.text, want) && (only == 0 || only == m.channel || only == parent) { hits.push(m.clone()) }
+            }
+            let total = hits.len()
+            hits.truncate(FIND_PAGE)
+            [.Reply(.Found { turn, messages: hits, rooms, total })]
+        }
+        .Titles { turn } => {
+            let want = ""
+            for bit in j.path.replace("?", "&").split("&") { if bit.starts_with("name=") { std.url.decode_component(part(bit, 5, bit.len()), mut want) catch { _ => {} } } }
+            [.Reply(.Titles { turn, threads: [p.0.clone() for p in demo_posts(num_in(j.path.split("/")[2]), if j.path.starts_with("/channels/83") { TIDE } else { GARAGE }, now) if forum_fits(p.0.name, want)] })]
+        }
         .Threads { channel, offset, turn } => {
             // As Discord answers: what was asked is in the path.
             let q = j.path.split("?")

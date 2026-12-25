@@ -34,6 +34,8 @@ pub struct Forum {
     /// The post the keys are on, and whether all marks are shown.
     pub at: u64 = 0
     pub wide: bool = false
+    /// The keyboard goes to the search over the posts, not to the one in what was written.
+    pub field: bool = false
     /// The posts in the order shown, as `arrange_forum` left them, and where the bar's things stand.
     pub list: Vec<u64> = []
     pub lay: ForumLay = ForumLay {}
@@ -398,6 +400,7 @@ pub fn App.forum_do(mut a: App, what: ForumDo) {
             if text == a.forum.query { return }
             // Titles here are found at once; Discord is asked once typing pauses.
             a.forum.query = text.clone()
+            a.forum.field = true
             a.forum.found.clear()
             a.forum.turn += 1
             a.forum.busy = !a.store.bot
@@ -425,6 +428,7 @@ pub fn App.forum_do(mut a: App, what: ForumDo) {
             a.forum.query = ""
             let _ = a.prefs.forum_tags.remove(channel)
             a.wish(.Save)
+            a.forum.field = true
             a.wish(.FocusField)
             a.forum_anew()
         }
@@ -472,6 +476,7 @@ pub fn App.forum_back(mut a: App) -> bool {
     if a.forum.query == "" { return false }
     a.forum.query = ""
     a.forum_anew()
+    a.forum.field = true
     a.wish(.FocusField)
     true
 }

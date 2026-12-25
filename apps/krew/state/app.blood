@@ -224,6 +224,12 @@ pub enum Msg {
     FindGo
     FindKey { by: i64 }
     FindTab
+    /// Ctrl+F, and with Shift: what was written, in a forum too.
+    FindFocus
+    /// Looks in the open channel alone, or in the whole server.
+    FindWhere(bool)
+    /// Lets go of a filter.
+    FindDrop { n: u64 }
     FindTake { n: u64 }
     Tray(Tray)
     Emojis(str)
@@ -472,7 +478,9 @@ pub struct Prefs {
     pub newer_put: str = ""
 }
 
-pub enum Quest { Channel(u64), Guild(u64), User(u64) }
+/// Where a name leads: also to a page of the settings, and to the line of it with that name.
+@derive(Eq, Show)
+pub enum Quest { Channel(u64), Guild(u64), User(u64), Page { leaf: Leaf, label: str } }
 pub struct Lead { pub what: Quest, pub label: str, pub note: str, pub news: bool = false }
 
 pub struct Profile { pub bio: str = "", pub accent: u32 = 0, pub pronouns: str = "", pub guilds: Vec<(u64, str)> = [], pub friends: Vec<u64> = [] }
@@ -736,6 +744,15 @@ pub struct App {
     pub hits_from: u64 = 0
     /// The search that `find` holds has been answered.
     pub find_done: bool = false
+    /// The filters that hold, each as it is written; whether only the open channel is searched, and whether anything was asked.
+    pub find_set: Vec<str> = []
+    pub find_here: bool = false
+    pub find_asked: bool = false
+    /// Why nothing came, in a sentence, and when it is asked again.
+    pub find_why: str = ""
+    pub find_due: i64 = 0
+    pub find_tries: u64 = 0
+    pub find_lay: FindLay = FindLay {}
     pub find_hints: Vec<Hint> = []
     /// The conversation shown beside the messages; its messages are in `hits`.
     pub chain: Chain = Chain {}
@@ -746,8 +763,13 @@ pub struct App {
     /// The suggestion that Enter takes.
     pub find_at: Option<u64> = .None
     pub find: str = ""
-    find_turn: u64 = 0
+    pub find_turn: u64 = 0
     pub query: str = ""
+    /// When Discord is asked for posts by the name that is typed to go to, as which question.
+    pub titles_due: i64 = 0
+    pub titles_turn: u64 = 0
+    /// The line of the settings to show once they are open.
+    pub form_seek: str = ""
     pub leads: Vec<Lead> = []
     pub lead_at: u64 = 0
     pub emoji_query: str = ""
@@ -850,7 +872,7 @@ pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .S
 pub fn App.full_stage(a: App) -> bool { !a.chat_shown() }
 
 pub fn App.panel_now(a: App) -> Panel {
-    if a.open == 0 || a.is_forum() { return .None }
+    if a.open == 0 || a.is_forum() && !(a.panel is .Find) { return .None }
     if a.panel is .People {
         if a.stage_large() || a.chat_at() is .Over { if !a.stage_people { return .None } } else if !a.prefs.people || a.is_narrow() { return .None }
         if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm { return .None } }
@@ -973,6 +995,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_log()
     a.arrange_bars()
     a.arrange_chain()
+    a.arrange_find()
     a.arrange_hits()
     // Until Discord hands out its list, and if it never does, the people known so far.
     if a.roll_old && (a.store.bot || a.store.roll.list == "") && a.place != 0 { a.store.roll = a.store.own_roll(a.place, 2_000) }
@@ -1301,7 +1324,7 @@ priv fn App.arrange_slides(mut a: App) needs { Meter } {
         a.chain.tall = right
         a.limit(.Side2, right, a.chain_room())
         if a.chain.stick { a.slides[i] = a.slide_most[i] }
-    } else { a.limit(.Side2, right, a.beside_h() - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
+    } else { a.limit(.Side2, right, a.beside_h() - if a.panel is .Find { a.find_lay.tall } else { 0.0 }) }
     a.arrange_forum()
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.page_h() - a.head() - 132.0)
     a.arrange_inbox()
@@ -1332,8 +1355,6 @@ const TALK_H: f32 = 46.0
 pub fn App.talk_h(a: App) -> f32 { if a.office() { 32.0 } else { TALK_H } }
 /// How far down in the list the first conversation is.
 pub fn App.talks_from(a: App) -> f32 { 88.0 }
-/// The room above what a search found: its field, and the words that narrow it.
-pub const FIND_TOP: f32 = 86.0
 /// The line that says how many were found.
 pub const FOUND_H: f32 = 22.0
 /// The line under each of them, with where it was said and the way there.
@@ -1425,7 +1446,9 @@ pub fn App.enter(mut a: App, channel: u64) {
         a.holds.insert(channel, Hold {})
         a.begin_left_off(channel)
     }
-    if a.panel is .Pins | .Find { a.panel = .People; a.hits.clear(); a.hit_sheets.clear() }
+    // What was found in a server stays beside what one opens of it.
+    let stays = a.panel is .Find && a.find_asked && !a.find_here && a.place != 0 && a.store.home_of(channel) == a.place && !a.is_narrow() && a.chat_at() is .Below | .Shut
+    if a.panel is .Pins | .Find && !stays { a.panel = .People; a.find_rest() }
     a.store.tidy(channel)
     if channel == 0 { a.prefs.last.insert(0, 0); a.remember(a.place, 0); a.wish(.Save); a.wish(.Title("Krew")); return }
     let .Some(c) = a.store.channels.get_cloned(channel) else { return }

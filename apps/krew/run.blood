@@ -181,6 +181,7 @@ priv fn App.beat_of(a: App) -> i64 {
     // Something is asked for as soon as the typing pauses.
     if a.form_due != 0 || (a.over is .Shelf && a.shelf.due != 0) { return 90_000_000 }
     if a.forum.due != 0 { return a.forum_beat() }
+    if a.find_due != 0 || a.titles_due != 0 { return 100_000_000 }
     if a.form.hold is .Some(_) && a.over is .Form && a.caret_blinks() { return 265_000_000 }
     if a.toasts.len() > 0 || a.about_to_go() { return 500_000_000 }
     // Who played which sound stays four seconds; a few more turns let it go.
@@ -833,7 +834,7 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
     let all = ui.key("all")
     if field {
         // The search over a forum's posts stands over them always.
-        if a.over is .None && a.is_forum() {
+        if a.over is .None && a.is_forum() && (a.forum.field || !(a.panel_now() is .Find)) {
             return .Some(all.child("main").index(0).child("in").child("forum").index(0).child("in").child("query").index(0).child("in").child("room").child("text"))
         }
         let home = match a.over {
@@ -900,6 +901,7 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
         "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.drawn = drawn; .None }
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
         "seen" => { p.until = a.tick; .Say("seen ${a.forum_seen()}") }
+        "found" => { p.until = a.tick; .Say("seen ${a.find_seen()}") }
         "do" => .Do(line.clone())
         "shot" => .Shot(w[1].clone())
         "shape" => .Shape(line.clone())
@@ -1000,7 +1002,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
         }
         .Emoji { .. } => return a.emoji_spot(name)
         .Inbox => return a.inbox_spot(name)
-        .None => { if a.chat_spot(name) is .Some(at) { return .Some(at) }; if a.forum_spot(name) is .Some(at) { return .Some(at) }; if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
+        .None => { if a.chat_spot(name) is .Some(at) { return .Some(at) }; if a.find_spot(name) is .Some(at) { return .Some(at) }; if a.forum_spot(name) is .Some(at) { return .Some(at) }; if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
             let .Some(m) = a.row_message(r) else { continue }
             let .Some(k) = a.laid.get_view(m.id) else { continue }
             for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.log_x() + w.x + 5.0, a.lip() + a.log_top() + r.y + w.y + w.h * 0.5)) } }

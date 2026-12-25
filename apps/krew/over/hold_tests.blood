@@ -119,7 +119,7 @@ test "the search suggests filters and what they take" {
         let _ = a.update(.Find("synth from:ann"))
         assert a.find_hints[0].put == "from:ana" && a.find_at is .Some(0)
         let _ = a.update(.FindGo)
-        assert a.find == "synth from:ana " && a.find_hints.len() == 0
+        assert a.find == "synth " && a.find_set == ["from:ana"] && a.find_hints.len() == 0
         let (q, wrong) = a.search_query()
         assert wrong == "" && q == "&content=synth&author_id=2"
         let _ = a.update(.Find("in:gen"))

@@ -206,6 +206,10 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     if images.len() > 0 { a.wish(.Release(images)) }
     a.panel = .People
     a.find = ""
+    a.find_set.clear()
+    a.find_here = false
+    a.find_rest()
+    a.titles_turn += 1
     a.close_chain()
     a.side_drafts.clear()
     a.find_hints.clear()
@@ -352,11 +356,9 @@ priv fn App.answer(mut a: App, move r: Reply) {
         .Reactors { message, emoji, people } => a.take_reactors(message, emoji, people)
         .Chain { channel, from, messages } => a.chain_came(channel, from, messages)
         .Pins { channel, messages } => if channel == a.open && a.panel is .Pins { a.hits = messages.clone(); a.hit_sheets.clear(); a.hits_busy = false }
-        .Found { turn, messages, total } => if turn == a.find_turn {
-            if a.hits_from == 0 { a.hits.clear(); a.hit_sheets.clear() }
-            for m in messages { a.hits.push(m.clone()) }
-            a.hits_from += FIND_PAGE; a.hits_all = total; a.find_done = true; a.hits_busy = false }
-        .Later { tag, seconds } => if tag is .Threads { channel, offset, turn } { a.forum_later(channel, offset, turn, seconds) }
+        .Found { turn, messages, rooms, total } => a.found(turn, messages, rooms, total)
+        .Titles { turn, threads } => a.titles_came(turn, threads)
+        .Later { tag, seconds } => match tag { .Threads { channel, offset, turn } => a.forum_later(channel, offset, turn, seconds), .Find { turn } => a.find_later(turn, seconds), _ => {} }
         .Threads { channel, offset, turn, threads, firsts, total, more } => a.forum_got(channel, offset, turn, threads, firsts, total, more)
         .Talk { channel, people } => {
             let _ = a.store.apply(.ChannelSet { channel: channel.clone(), people: people.clone() }, a.now)
@@ -405,7 +407,8 @@ priv fn App.answer(mut a: App, move r: Reply) {
             .Call(e) => { a.fail("${e.what}: $why"); if a.over is .Shelf { a.shelf.busy = false } }
             .Index { home } => { let _ = a.commands.remove(home) }
             .Threads { channel, turn, .. } => a.forum_refused(channel, turn, status)
-            .Pins { .. } | .Find { .. } => { a.hits_busy = false; a.fail(why) }
+            .Find { turn } => a.find_refused(turn, status)
+            .Pins { .. } => { a.hits_busy = false; a.fail(why) }
             _ => a.fail(why)
         }
     }
@@ -499,6 +502,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.pressed.retain { p => p.1 + 900_000 > now }
             if a.form_due != 0 && now >= a.form_due { a.ask_offers() }
             a.forum_tick()
+            a.find_tick()
+            if a.titles_due != 0 && now >= a.titles_due { a.ask_titles() }
             if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
@@ -572,11 +577,11 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .SlipMore { n } => a.take_more(n)
         .SlipMenu { n, x, y } => if n < a.shelf.rows.len() { a.menu(x, y, a.shelf.rows[n].more.clone()); a.under = true }
         .TakeShelf => a.take_shelf()
-        .Narrow(word) => { a.find = "${std.text.trim(a.find)}${if std.text.trim(a.find) == "" { "" } else { " " }}$word"; a.find_done = false; a.suggest_find(); a.wish(.FocusField) }
+        .Narrow(word) => { a.find = "${std.text.trim(a.find)}${if std.text.trim(a.find) == "" { "" } else { " " }}$word"; if word.ends_with(":") { a.suggest_find(); a.wish(.FocusField) } else { a.find = "${a.find} "; a.find_typed(a.find.clone()); if a.find_asked { a.search() }; a.wish(.FocusField) } }
         .Close => if a.over is .None && a.find_hints.len() > 0 { a.find_hints.clear(); a.find_at = .None } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
         .Panel(p) => a.toggle_panel(p)
         .OpenQuick => a.open_quick()
-        .Quick(t) => { a.query = t.clone(); a.gather_leads() }
+        .Quick(t) => { a.query = t.clone(); a.gather_leads(); a.titles_soon() }
         .QuickKey { by } => if a.leads.len() > 0 {
             let n = a.leads.len().to_i64()
             a.lead_at = ((a.lead_at.to_i64() + by + n) % n).to_u64()
@@ -586,9 +591,12 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         }
         .QuickGo => a.take_lead(a.lead_at)
         .QuickTake { n } => a.take_lead(n)
-        .Find(t) => { a.find = t.clone(); a.find_done = false; a.suggest_find() }
+        .Find(t) => { a.find_typed(t); if t == "" { a.wish(.FocusField) } }
         .FindGo => if a.find_at is .Some(n) { a.take_find(n) } else { a.find_hints.clear(); a.search() }
         .FindKey { by } => a.find_key(by)
+        .FindFocus => a.find_keyed()
+        .FindWhere(here) => a.find_where(here)
+        .FindDrop { n } => a.drop_filter(n)
         .FindTab => a.take_find(a.find_at ?? 0)
         .FindTake { n } => a.take_find(n)
         .Tray(t) => { if !a.chain.desk.on { a.chain.last = false }; a.open_tray(t) }
@@ -676,7 +684,7 @@ pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.cl
 
 pub fn App.close_top(mut a: App) {
     if a.forming() { a.form.waiting = .None }
-    if a.over is .None && a.is_forum() { if a.hints.len() == 0 { if a.forum_back() { return } } }
+    if a.over is .None && a.is_forum() && !(a.panel_now() is .Find && !a.forum.field) { if a.hints.len() == 0 { if a.forum_back() { return } } }
     // An open list of choices closes alone, and what is filled in stays.
     if a.forming() && a.form.open is .Some(_) { a.form.open = .None; a.form.query = ""; return }
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
@@ -691,7 +699,7 @@ pub fn App.close_top(mut a: App) {
     if a.grab is .Some(_) { a.grab = .None; return }
     if a.editing != 0 { a.stop_edit(); return }
     if a.reply_to != 0 { a.reply_to = 0; return }
-    if a.panel is .Pins | .Find { a.panel = .People; a.wish(.FocusBox); return }
+    if a.panel is .Pins | .Find && !(a.panel_now() is .None) { a.panel = .People; a.wish(.FocusBox); return }
     if a.panel is .Chain { a.close_from_keys(); return }
     // With nothing else open, Escape goes to the newest message and marks the channel read.
     let _ = a.jump_newest()
@@ -705,9 +713,7 @@ pub fn App.to_bottom(mut a: App) {
     if whole { a.read_here() } else if a.open != 0 { a.load(a.open, .Latest) }
 }
 
-priv fn App.toggle_panel(mut a: App, p: Panel) {
-    // In a forum Ctrl+F goes to the search over its posts, which stands over them always.
-    if p is .Find && a.is_forum() { a.wish(.FocusField); return }
+pub fn App.toggle_panel(mut a: App, p: Panel) {
     if a.panel is .Chain {
         a.close_chain()
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
@@ -720,11 +726,9 @@ priv fn App.toggle_panel(mut a: App, p: Panel) {
     }
     if a.panel == p { a.panel = .People; a.wish(.FocusBox); return }
     a.panel = p
-    a.hits.clear()
-    a.hit_sheets.clear()
-    a.hits_all = 0
+    a.find_rest()
     a.slides[Pane.Side2.ix()] = 0.0
-    if p is .Find { a.wish(.FocusField) }
+    if p is .Find { a.forum.field = false; a.wish(.FocusField) }
     if p is .Pins { a.hits_busy = true; a.wish(.Ask(Job { tag: .Pins { channel: a.open }, path: "/channels/${a.open}/pins" })) }
 }
 
@@ -736,50 +740,8 @@ pub fn encoded(text: str) -> str {
 
 /// The words a search understands, beside plain text.
 pub const NARROW: [(str, str); 7] = [("from:", "From"), ("in:", "In"), ("has:", "With"), ("mentions:", "To"), ("before:", "Before"), ("after:", "After"), ("pinned:yes", "Pinned")]
-const FIND_PAGE: u64 = 25
-
-/// What is typed into the search as Discord wants it asked, or what is wrong with it.
-pub fn App.search_query(a: App) -> (str, str) {
-    let out = ""
-    let words: Vec<str> = []
-    let guild = a.guild()
-    for w in std.text.trim(a.find).split_whitespace() {
-        let cut_at = w.find(":") ?? 0
-        let key = part(w, 0, cut_at)
-        let value = part(w, std.num.min(cut_at + 1, w.len()), w.len())
-        match key {
-            "from" | "mentions" => {
-                let id = a.person_called(value)
-                if id == 0 { return ("", "Nobody here is called “$value”") }
-                out = "$out&${if key == "from" { "author_id" } else { "mentions" }}=$id"
-            }
-            "in" => {
-                let id = a.room_called(value)
-                if id == 0 { return ("", "No channel here is called “$value”") }
-                out = "$out&channel_id=$id"
-            }
-            "has" => {
-                let kind = match std.text.lower(value) { "file" | "files" => "file", "picture" | "image" | "photo" => "image", "link" | "url" => "link", "video" => "video", "sound" | "audio" => "sound", "sticker" => "sticker", "poll" => "poll", "embed" => "embed", "forward" => "snapshot", _ => "" }
-                if kind == "" { return ("", "has: takes link, file, picture, video, sound, sticker, poll or embed") }
-                out = "$out&has=$kind"
-            }
-            "before" | "after" | "during" => {
-                let at = date_at(value, a.zone)
-                if at == 0 { return ("", "A day is written like 2026-12-24") }
-                if key != "after" { out = "$out&max_id=${id_at(if key == "during" { at + DAY } else { at })}" }
-                if key != "before" { out = "$out&min_id=${id_at(if key == "after" { at + DAY } else { at })}" }
-            }
-            "pinned" => out = "$out&pinned=${value != "no"}"
-            _ => words.push(w.clone())
-        }
-    }
-    if words.len() > 0 { out = "&content=${encoded(std.text.join(words, " "))}$out" }
-    let _ = guild
-    (out, "")
-}
-
 /// Someone by their name, wherever it is known from.
-priv fn App.person_called(a: App, text: str) -> u64 {
+pub fn App.person_called(a: App, text: str) -> u64 {
     let want = std.text.lower(text).replace("@", "")
     if want == "me" { return a.store.me.id }
     if all_digits(want) && want.len() > 14 { return num_in(want) }
@@ -797,7 +759,7 @@ priv fn App.person_called(a: App, text: str) -> u64 {
     best
 }
 
-priv fn App.room_called(a: App, text: str) -> u64 {
+pub fn App.room_called(a: App, text: str) -> u64 {
     let want = std.text.lower(text).replace("#", "")
     let best: u64 = 0
     let good: u64 = 0
@@ -805,40 +767,11 @@ priv fn App.room_called(a: App, text: str) -> u64 {
     best
 }
 
-priv fn App.search(mut a: App) {
-    if std.text.trim(a.find) == "" || a.open == 0 { return }
-    let (query, wrong) = a.search_query()
-    if wrong != "" { a.fail(wrong); return }
-    a.find_turn += 1
-    a.hits.clear()
-    a.hit_sheets.clear()
-    a.hits_from = 0
-    a.hits_all = 0
-    a.slides[Pane.Side2.ix()] = 0.0
-    a.hits_busy = true
-    a.ask_search(query)
-}
-
-/// The next stretch of what was found.
-pub fn App.search_on(mut a: App) {
-    if a.hits_busy || !a.find_done || a.hits_from >= a.hits_all || a.hits.len() == 0 { return }
-    let (query, wrong) = a.search_query()
-    if wrong != "" { return }
-    a.hits_busy = true
-    a.ask_search(query)
-}
-
-priv fn App.ask_search(mut a: App, query: str) {
-    let guild = a.guild()
-    let base = if guild != 0 { "/guilds/$guild" } else { "/channels/${a.open}" }
-    a.wish(.Ask(Job { tag: .Find { turn: a.find_turn }, path: "$base/messages/search?sort_by=timestamp&sort_order=desc&offset=${a.hits_from}$query" }))
-}
-
 priv fn App.take_lead(mut a: App, n: u64) {
     if n >= a.leads.len() { return }
-    let what = match a.leads[n].what { .Channel(id) => Quest.Channel(id), .Guild(id) => Quest.Guild(id), .User(id) => Quest.User(id) }
+    let what = a.leads[n].what.clone()
     a.over = .None
-    match what { .Channel(id) => a.enter(id), .Guild(id) => a.go(id), .User(id) => a.talk_to(id) }
+    match what { .Channel(id) => a.enter(id), .Guild(id) => a.go(id), .User(id) => a.talk_to(id), .Page { leaf, label } => { a.open_page(leaf); a.form_seek = label } }
 }
 
 pub fn App.talk_to(mut a: App, user: u64) {
@@ -1068,7 +1001,7 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
             }
             'i' | 'I' => { a.inbox_do(.Open); true }
             'k' | 'K' => { a.open_quick(); true }
-            'f' | 'F' => { if !(a.panel is .Find) { a.toggle_panel(.Find) }; true }
+            'f' | 'F' => { if m.shift { if !(a.panel_now() is .Find) { a.toggle_panel(.Find) } else { a.wish(.FocusField) } } else { a.find_keyed() }; true }
             'e' | 'E' => { a.open_tray(.Emoji); true }
             'g' | 'G' => { a.open_tray(.Gifs); true }
             's' | 'S' => { a.open_tray(.Stickers); true }

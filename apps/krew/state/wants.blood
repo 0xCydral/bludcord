@@ -118,6 +118,7 @@ priv fn gather(a: App, mut n: Needs) {
             let .Some(m) = a.row_message(r) else { continue }
             if a.laid.get_view(m.id) is .Some(k) { for w in k.sheet.words { if w.size > 0.0 { n.text(w.text) } } }
         }
+        for h in a.hits { n.text(a.found_in(h.channel)) }
         for h in a.hit_sheets { for w in h.words { if w.size > 0.0 { n.text(w.text) } } }
         n.text(shown_text(a.edit))
         for h in a.hints { if h.user != 0 { n.user(a, h.user) }; n.text(h.label); n.text(h.note) }
@@ -160,7 +161,7 @@ priv fn gather(a: App, mut n: Needs) {
         .Quick => for k in a.leads {
             n.text(k.label)
             n.text(k.note)
-            match k.what { .Channel(id) => n.channel(a, id), .Guild(id) => n.server(a, id), .User(id) => n.user(a, id) }
+            match k.what { .Channel(id) => n.channel(a, id), .Guild(id) => n.server(a, id), .User(id) => n.user(a, id), .Page { .. } => {} }
         }
         .Emoji { .. } => {
             y = 4.0 - a.slides[Pane.Emoji.ix()]
