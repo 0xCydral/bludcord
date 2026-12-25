@@ -448,6 +448,16 @@ pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
             let text = if on_page { "Scan the code in that window or use e-mail and password there. It closes by itself." } else if p.tight { warn } else { "Opens Discord's own page in a window of its own. If Discord asks for a captcha, this is the way." }
             let lines = wrap_plain(mut v, text, 14.5, wide, 4)
             for i in 0..lines.len() { say(mut v, lines[i], in_by, top + 34.0 + i.to_f32() * 21.0, wide + 6.0, 21.0, Pen { size: 14.5, color: s.dim }) }
+            // What one wants to know before typing a password anywhere.
+            if !on_page && !p.tight {
+                let all: [(Icon, str); 3] = [(.Shield, "Your password is typed into Discord's own page"), (.Eye, "Krew never looks at it, nor at your codes"), (.Lock, if std.os.target() is .Windows { "What keeps you signed in lies in Windows' own safe" } else { "What keeps you signed in lies in the system's own safe" })]
+                let ly = top + 43.0 + lines.len().to_f32() * 21.0
+                for i in 0u64..3 {
+                    icon(mut v, "sure", i, all[i].0, in_by, ly + i.to_f32() * 25.0 + 1.0, 17.0, s.dim)
+                    let t = cut(mut v, all[i].1, 13.5, 0, wide - 28.0)
+                    say(mut v, t, in_by + 27.0, ly + i.to_f32() * 25.0, wide - 24.0, 20.0, Pen { size: 13.5, color: s.dim })
+                }
+            }
             let more = if said != "" { wrap_plain(mut v, said, 14.0, wide, 2) } else { [] }
             for i in 0..more.len() { say(mut v, more[i], in_by, top + 42.0 + (lines.len() + i).to_f32() * 20.0, wide + 6.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.gold }) }
             let by = p.h - if !s.office { 50.0 } else if p.tight { 58.0 } else { 74.0 }
@@ -493,11 +503,13 @@ priv fn door_code(a: App, s: Skin, mut v: ui.View<Msg>, p: DoorPlan) {
     let y = at
     let head = wrap_plain(mut v, "With your phone", s.title(20.0), wide, 3)
     for line in head { say(mut v, line, left, y + if s.office { 10.0 } else { 0.0 }, wide + 10.0, 26.0, Pen { size: s.title(20.0), face: ui.FACE_BOLD, color: s.text }); y += 25.0 }
-    y += if s.office { 20.0 } else { 9.0 }
-    for i in 0..3 {
+    y += if s.office { 20.0 } else { 13.0 }
+    for i in 0u64..3 {
         let step: [str; 3] = ["Open Discord", "You, then Settings", "Scan QR code"]
-        for line in wrap_plain(mut v, step[i], 14.5, wide, 2) { say(mut v, line, left, y, wide + 6.0, 20.0, Pen { size: 14.5, color: s.dim }); y += 20.0 }
-        y += 6.0
+        // Each step has its number, as they are done one after the other.
+        slab(mut v, "step", i, left, y - 1.0, 22.0, 22.0, s, .Chip) { mut v => say(mut v, "${i + 1}", 0.0, 0.0, 22.0, 22.0, Pen { size: 12.5, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
+        for line in wrap_plain(mut v, step[i], 14.5, wide - 31.0, 2) { say(mut v, line, left + 31.0, y, wide - 25.0, 20.0, Pen { size: 14.5, color: s.dim }); y += 20.0 }
+        y += if p.tight { 6.0 } else { 14.0 }
     }
 }
 

@@ -16,6 +16,7 @@ What people who use Krew will notice, newest first.
   your screen straight stands under the choices it does not depend on. What you have chosen has a red edge.
 - **Settings**: what belongs together lies on one card, large windows show more at once, and the corner for the cards that tell of messages is
   chosen on a small picture of the desktop.
+- The page for signing in numbers the steps with the phone and says what happens to your password.
 - The arrow **Back to everyone** is seen on light pictures too.
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
