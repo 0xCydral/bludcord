@@ -4,5 +4,3 @@ Discord does not allow other programs for its accounts and may close an account 
 Krew and the parts it is made of are free software. Their licences are in the folder "licenses" beside the program.
 Krew's own follows.
 
-----------------------------------------------------------------------------------------------------
-
