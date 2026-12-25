@@ -436,11 +436,13 @@ priv fn segment(mut v: ui.View<Msg>, s: Skin, name: str, ix: u64, label: str, x:
     tap(mut v, name, ix, x, 0.0, if s.office { w - 1.0 } else { w }, 32.0, if s.office { ui.Style { radius: 4.0, bg: .Some(bg), hover_bg: .Some(mix(bg, if lit { s.back } else { s.text }, 0.12)) } } else if lit { ui.Style { radius: 8.0, ..s.make(.Lit) } } else { soft(s, 8.0) }, move msg) { mut v =>
         if lit { coat_as(mut v, s, .Lit, w, 32.0, 8.0) }
         let ink = if s.office { if lit { s.back } else if open { s.text } else { mix(s.dim, bg, 0.3) } } else if lit { s.hi } else if !open { s.faint } else if over { s.text } else { s.dim }
-        let shut = !open && !lit && width_of(mut v, label, 13.5, ui.FACE_MEDIUM) + 19.0 <= w
-        let tw = width_of(mut v, label, 13.5, ui.FACE_MEDIUM) + if shut { 13.0 } else { 0.0 }
+        // The lock is always there: a paler word alone does not say that it is shut. Where it is narrow the letters give way.
+        let shut = !open && !lit
+        let size: f32 = if shut && width_of(mut v, label, 13.0, ui.FACE_MEDIUM) + 19.0 > w { 12.0 } else { 13.0 }
+        let tw = width_of(mut v, label, size, ui.FACE_MEDIUM) + if shut { 13.0 } else { 0.0 }
         let from = std.f32.floor((w - tw) * 0.5)
         if shut { icon(mut v, "shut", 0, .Lock, from - 1.0, 10.5, 11.0, ink) }
-        say(mut v, label, from + if shut { 13.0 } else { 0.0 }, 0.0, tw + 8.0, 32.0, Pen { size: 13.5, face: if lit { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, color: ink })
+        say(mut v, label, from + if shut { 13.0 } else { 0.0 }, 0.0, tw + 8.0, 32.0, Pen { size, face: if lit { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, color: ink })
     }
 }
 
@@ -448,11 +450,11 @@ priv fn segment(mut v: ui.View<Msg>, s: Skin, name: str, ix: u64, label: str, x:
 priv fn draw_straight_line(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
     let hint = a.straight_to().len() == 0
     let ink = if hint { s.dim } else { s.text }
-    let word = cut(mut v, a.straight_word(), 13.5, 0, w - SHOW_PAD * 2.0 - 60.0)
+    let word = cut(mut v, a.straight_word(), 13.0, 0, w - SHOW_PAD * 2.0 - 60.0)
     icon(mut v, "straight", 0, .Friends, SHOW_PAD, y + 2.5, 16.0, if hint { s.dim } else { s.foam })
-    tell_line(mut v, a, word, SHOW_PAD + 25.0, y, w - SHOW_PAD * 2.0, 21.0, Pen { size: 13.5, color: ink })
+    tell_line(mut v, a, word, SHOW_PAD + 25.0, y, w - SHOW_PAD * 2.0, 21.0, Pen { size: 13.0, color: ink })
     if !hint { return }
-    let x = SHOW_PAD + 30.0 + width_of(mut v, word, 13.5, 0)
+    let x = SHOW_PAD + 30.0 + width_of(mut v, word, 13.0, 0)
     tap(mut v, "put_away", 0, x, y - 1.0, 23.0, 23.0, s.ghost(), .Showing(.PutAway)) { mut v => icon(mut v, "i", 0, .Cross, 5.5, 5.5, 12.0, s.dim) }
     if on(mut v, "put_away", 0) { tip(mut v, s, "Do not say this again", x + 12.0, y - 34.0) }
 }

@@ -1080,6 +1080,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
             for i in 0..f.also.len() { if f.also[i].label == name { return .Some((left + 72.0 + i.to_f32() * 104.0, foot)) } }
             for (i, y, _) in f.view {
                 let e = f.entries[i]
+                let left = left + a.entry_x(i)
                 let at = a.form_top() + y - a.slides[Pane.Form.ix()]
                 if e.label.starts_with(name) && e.kind is .Slide { return .Some((left + FORM_PAD + a.field_w() * 0.5, at + 36.0)) }
                 if e.label.starts_with(name) && e.kind is .Do { return .Some((left + FORM_PAD + a.field_w() - 56.0, at + 28.0)) }

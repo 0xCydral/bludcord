@@ -118,8 +118,8 @@ pub fn draw_post_head(a: App, s: Skin, mut v: ui.View<Msg>) {
     right -= HEAD_STEP
     let left = x + 12.0
     if c.locked { icon(mut v, "lock", 0, .Lock, left, high * 0.5 - 8.0, 16.0, s.dim); left += 22.0 }
-    let title = cut(mut v, c.name, 16.5, ui.FACE_SEMIBOLD, right - left - 10.0)
-    tell_line(mut v, a, title, left, 0.0, right - left, high, Pen { size: 16.5, face: ui.FACE_SEMIBOLD, color: s.hi })
+    let title = cut(mut v, c.name, 17.0, ui.FACE_SEMIBOLD, right - left - 10.0)
+    tell_line(mut v, a, title, left, 0.0, right - left, high, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.hi })
     if s.office { plate(mut v, x, a.head() - 1.0, a.main_w() - x, 1.0, 0.0, s.line) }
 }
 

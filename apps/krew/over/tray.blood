@@ -258,7 +258,7 @@ priv fn draw_tabs(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
         // The open one only takes the click, so that it does not close by mistake.
         tap(mut v, "tab", i, 12.0 + i.to_f32() * step, 9.0, step - 4.0, 34.0, if s.office { ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if lit { ui.Color.clear() } else { s.fade(s.text, 0.07) }) } } else { s.tab(lit) }, if lit { .Frame } else { .Tray(t) }) { mut v =>
             if lit { if s.office { stroke(mut v, step * 0.5 - 34.0, 30.0, 64.0, s.iris) } else { coat(mut v, s, .Lit, step - 4.0, 34.0) } }
-            say(mut v, name, 0.0, 0.0, step - 4.0, 34.0, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
+            say(mut v, name, 0.0, 0.0, step - 4.0, 34.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
         }
     }
 }
@@ -280,7 +280,7 @@ pub fn draw_tray_shelf(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: TRAY_TOP } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: SHELF_W }, h: .Fixed { pt: room }, style: clip }) { mut v =>
-            if k.view.len() == 0 { say(mut v, if k.busy { "Looking…" } else if k.wrong != "" { k.wrong.clone() } else if k.query != "" { "Nothing by that name" } else if a.only_stars { "The star on a GIF keeps it here" } else { "Nothing here yet" }, 0.0, 20.0, SHELF_W, 40.0, Pen { size: 14.5, color: s.dim, mid: true }) }
+            if k.view.len() == 0 { say(mut v, if k.busy { if k.query != "" { "Looking…" } else { "Fetching…" } } else if k.wrong != "" { k.wrong.clone() } else if k.query != "" { "Nothing by that name" } else if a.only_stars { "The star on a GIF keeps it here" } else { "Nothing here yet" }, 0.0, 20.0, SHELF_W, 40.0, Pen { size: 14.0, color: s.dim, mid: true }) }
             roll(a, mut v, .Shelf, SHELF_W, room) { mut v => for j in 0..k.view.len() {
                 let (i, x, y, w, sh) = k.view[j]
                 if y + sh < up || y > up + room { continue }
@@ -323,7 +323,7 @@ pub fn draw_emoji(a: App, s: Skin, mut v: ui.View<Msg>) {
         v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
             let up = a.slides[Pane.Emoji.ix()]
             let said: (str, f32, f32) = ("", 0.0, 0.0)
-            if a.emoji_hits.len() == 0 { say(mut v, "No emoji by that name", 0.0, 30.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true }) }
+            if a.emoji_hits.len() == 0 { say(mut v, "No emoji by that name", 0.0, 30.0, w, 30.0, Pen { size: 14.0, color: s.dim, mid: true }) }
             let g = a.scene()
             roll(a, mut v, .Emoji, w, room) { mut v =>
             let cy: f32 = 4.0

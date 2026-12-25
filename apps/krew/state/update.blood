@@ -1578,7 +1578,7 @@ priv fn App.quiet_items(a: App, g: u64, channel: u64) -> Vec<Item> {
             more.push(Item { label: "@everyone does not mean me", icon: if q.no_everyone { .Check } else { .People }, deed: .Deafen { guild: g, roles: false, on: !q.no_everyone } })
             more.push(Item { label: "Roles do not mean me", icon: if q.no_roles { .Check } else { .Shield }, deed: .Deafen { guild: g, roles: true, on: !q.no_roles } })
         }
-        out.push(Item { label: "Notices", icon: .Bell, deed: .More(more) })
+        out.push(Item { label: "Notifications", icon: .Bell, deed: .More(more) })
     }
     out
 }
@@ -1697,7 +1697,7 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
             if !a.store.bot { all.push(Item { label: "Folder", icon: .Folder, deed: .More(a.folder_items(id)) }) }
             all.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
             let own = if a.store.guilds.get_view(id) is .Some(g) { g.owner == a.store.me.id } else { false }
-            if !own { all.push(Item { label: "Leave server", icon: .Leave, deed: .LeaveGuild { guild: id }, hot: true }) }
+            if !own { all.push(Item { label: "Leave the server", icon: .Leave, deed: .LeaveGuild { guild: id }, hot: true }) }
         }
         .User(id) => {
             let g = a.guild()

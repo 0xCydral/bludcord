@@ -274,7 +274,7 @@ pub fn draw_stage(a: App, s: Skin, mut v: ui.View<Msg>) {
             let w: f32 = 128.0
             let x: f32 = 20.0
             let right = a.stage_w() - 20.0
-            say(mut v, line, x, 12.0, right - x - w - 12.0, 40.0, Pen { size: 15.5, face: ui.FACE_SEMIBOLD, color: if n == 0 { s.dim } else { s.text } })
+            say(mut v, line, x, 12.0, right - x - w - 12.0, 40.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: if n == 0 { s.dim } else { s.text } })
             if can { word_button(mut v, a, s, "join", 0, if dm { "Take the call" } else { "Join" }, right - w, 12.0, w, 40.0, s.iris, s.back, .InCall(.Join(a.open))) }
         }
         if s.office { plate(mut v, 0.0, a.stage_h - 1.0, a.stage_w(), 1.0, 0.0, s.line) }
@@ -561,7 +561,7 @@ pub fn draw_ringing(a: App, s: Skin, mut v: ui.View<Msg>) {
             let left = RING_H + if s.office { 18.0 } else { 4.0 }
             let shown = cut(mut v, a.store.title(id), 18.0, ui.FACE_BOLD, RING_W - left - 146.0)
             tell_line(mut v, a, shown, left, 34.0, RING_W - left - 140.0, 26.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text })
-            say(mut v, if people > 1 { "calls all of you" } else { "is calling" }, left, 60.0, RING_W - left - 140.0, 22.0, Pen { size: 14.5, color: s.dim })
+            say(mut v, if people > 1 { "calls all of you" } else { "is calling" }, left, 60.0, RING_W - left - 140.0, 22.0, Pen { size: 14.0, color: s.dim })
             tap(mut v, "no", 0, RING_W - 138.0, 38.0, 56.0, KEY_H, hot_style(s, 4.0), .InCall(.Refuse(id))) { mut v => hot(mut v, a, s, 56.0, KEY_H); icon(mut v, "i", 0, .HangUp, 16.0, 10.0, 24.0, s.on_wet) }
             tap(mut v, "yes", 0, RING_W - 74.0, 38.0, 56.0, KEY_H, if s.office { ui.Style { radius: 4.0, bg: .Some(s.foam), hover_bg: .Some(mix(s.foam, s.back, 0.16)) } } else { s.make(.Lead) }, .InCall(.Join(id))) { mut v => coat(mut v, s, .Lead, 56.0, KEY_H); icon(mut v, "i", 0, .Call, 16.0, 10.0, 24.0, s.back) }
             if on(mut v, "no", 0) { tip(mut v, s, "Not now", RING_W - 110.0, 86.0) }
@@ -576,7 +576,7 @@ pub fn draw_ringing(a: App, s: Skin, mut v: ui.View<Msg>) {
 pub fn draw_recorder(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
     put(mut v, "spoken", 0, a.box_x(), y + a.box_h - 45.0, w, 45.0, if s.office { ui.Style { radius: 13.0, bg: .Some(s.card), border_w: 1.0, border: .Some(s.fade(s.love, 0.5)), clip_children: true } } else { s.make(.Bar) }) { mut v =>
         coat(mut v, s, .Bar, w, 45.0)
-        if !a.rec.on { say(mut v, "One moment…", 18.0, 0.0, w, 45.0, Pen { size: 14.5, color: s.dim }); return }
+        if !a.rec.on { say(mut v, "One moment…", 18.0, 0.0, w, 45.0, Pen { size: 14.0, color: s.dim }); return }
         knob(mut v, s, "no", .Trash, 6.0, 4.0, 36.0, false, "Throw it away  Esc", .Spoken { send: false })
         if !s.office { plate(mut v, 52.0, 18.0, 9.0, 9.0, 4.5, s.love) }
         say(mut v, length_of(std.num.max(a.now - a.rec.since, 0).to_u64()), 66.0, 10.0, 52.0, 25.0, Pen { size: 14.0, face: FACE_NOTE, color: s.text })
@@ -630,7 +630,7 @@ pub fn draw_film(a: App, s: Skin, mut v: ui.View<Msg>) {
     let white = hue(0xf2f0fa)
     tap(mut v, "film", 0, x, y, w, h, ui.Style { radius: 12.0, bg: .Some(hue(0x080606)), clip_children: true }, .Film(.Toggle)) { mut v =>
         let there = moving_picture(mut v, a, "play:${r.id}", 0.0, 0.0, w, h, 0.0)
-        if r.wrong != "" { let t = cut(mut v, r.wrong, 13.5, 0, w - 30.0); say(mut v, t, 0.0, 0.0, w, h, Pen { size: 13.5, color: white, mid: true }) }
+        if r.wrong != "" { let t = cut(mut v, r.wrong, 13.0, 0, w - 30.0); say(mut v, t, 0.0, 0.0, w, h, Pen { size: 13.0, color: white, mid: true }) }
         else if !there { say(mut v, "Fetching…", 0.0, 0.0, w, h, Pen { size: 13.0, color: fade(white, 0.6), mid: true }) }
         else if r.held {
             put(mut v, "disc", 0, w * 0.5 - 34.0, h * 0.5 - 34.0, 68.0, 68.0, ui.Style { radius: 34.0, bg: .Some(fade(hue(0x080606), 0.6)) }) { mut v => icon(mut v, "i", 0, .Play, 19.0, 18.0, 32.0, white) }
