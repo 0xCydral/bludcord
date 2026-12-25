@@ -145,7 +145,6 @@ class Share {
     AVCodecContext* enc_ = nullptr;
     void* openh264_ = nullptr;  // ISVCEncoder* when OpenH264 is driven directly for live bitrate changes
     int enc_w_ = 0, enc_h_ = 0, enc_fps_ = 0;
-    float enc_real_fps_ = 0;
     int enc_rate_ = 0;
     int old_most_ = 0;
     SwsContext* sws_ = nullptr;

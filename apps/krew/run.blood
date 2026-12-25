@@ -259,7 +259,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let trim_at = a.tick + TRIM_AFTER
     let drops: u64 = 0
     let av: Option<desk.Child> = .None
-    let paper: Vec<u8> = []
+    let glow_buf: Vec<u8> = []
     let amiss = false
     // Which channel and which newest message what is on disk ends with.
     let past_of: (u64, u64) = (0, 0)
@@ -319,8 +319,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         if handle != known { desk.stamp("the window is there"); let _ = desk.Native.set_window(handle); let _ = desk.attach_window(); let _ = ui.FileDrops.listen(handle) }
         a.tell_time()
         let fresh = handle != known
-        // Only blood moved: it is drawn anew, and nothing is placed anew.
+        // Only blood or a moving picture changed: drawn anew without laying out the window.
         let wet = false
+        let framed = false
         known = handle
         if a.focused && !a.seen || a.tick >= looked + 400_000_000 {
             looked = a.tick
@@ -487,7 +488,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Upload { id, file, bytes } => a.hear(.Upload { id, file, bytes })
                 .Av(x) => {
                     match x {
-                        .Gone => { av = .None; for c in a.canvases { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } }; a.canvases.clear(); paper = [] }
+                        .Gone => { av = .None; for c in a.canvases { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } }; a.canvases.clear(); glow_buf = [] }
                         .Film { key, path } => {
                             let slot = a.canvas_slot(key)
                             if slot < SLOTS { let _ = desk.Native.film_open(slot, std.bytes.of_str(path)) }
@@ -498,11 +499,14 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                                 for i in 0..a.canvases.len() {
                                     if a.canvases[i].key != key { continue }
                                     let was = a.canvases[i].image
+                                    let was_w = a.canvases[i].w
+                                    let was_h = a.canvases[i].h
                                     let now = was
                                     let _ = r.with_window(FAR) { mut win => now = win.replace_image(was, f.frames[0].rgba, f.frames[0].w.to_u64(), f.frames[0].h.to_u64()) }
                                     a.canvases[i].image = now
                                     a.canvases[i].w = f.frames[0].w
                                     a.canvases[i].h = f.frames[0].h
+                                    if was != now || was_w != f.frames[0].w || was_h != f.frames[0].h { fresh = true } else { framed = true }
                                 }
                                 if a.glow_due(key) { a.take_glow(key, f.frames[0].rgba, f.frames[0].w.to_u64(), f.frames[0].h.to_u64()); let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }; fresh = true }
                             }
@@ -513,21 +517,32 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                             for i in 0..a.canvases.len() {
                                 if a.canvases[i].key != key { continue }
                                 let slot = a.canvases[i].slot
-                                let size = desk.Native.film_frame(slot, mut paper[0..0])
-                                let w = size >> 32
-                                let h = size & 0xffffffff
-                                if size == 0 { break }
-                                if paper.len() != w * h * 4 { paper = Vec.filled(w * h * 4, 0) }
-                                let _ = desk.Native.film_frame(slot, mut paper)
                                 let was = a.canvases[i].image
-                                let now = was
-                                let _ = r.with_window(FAR) { mut win => now = win.replace_image(was, paper, w, h) }
+                                let was_w = a.canvases[i].w
+                                let was_h = a.canvases[i].h
+                                let got = if handle != 0 { desk.Native.film_show(slot, handle, was.raw.to_u64()) } else { 0 }
+                                if got == 0 { break }
+                                let now = ui.ImageId { raw: (got >> 32).to_u32() }
+                                let w = ((got >> 16) & 0xffff).to_u32()
+                                let h = (got & 0xffff).to_u32()
                                 a.canvases[i].image = now
                                 // Whoever looked at every pixel of a large screen and is done with that gives the room back.
-                                if a.canvases[i].w.to_u64() * a.canvases[i].h.to_u64() > w * h * 3 { trim_at = a.tick + 1_000_000_000 }
-                                a.canvases[i].w = w.to_u32()
-                                a.canvases[i].h = h.to_u32()
-                                if a.glow_due(key) { let first = a.glow_of != key; a.take_glow(key, paper, w, h); let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }; if first { fresh = true } }
+                                if was_w.to_u64() * was_h.to_u64() > w.to_u64() * h.to_u64() * 3 { trim_at = a.tick + 1_000_000_000 }
+                                a.canvases[i].w = w
+                                a.canvases[i].h = h
+                                // Lay out again only when the image slot or picture size changed; otherwise just draw it.
+                                if was != now || was_w != w || was_h != h { fresh = true } else { framed = true }
+                                if a.glow_due(key) {
+                                    let first = a.glow_of != key
+                                    let gw: u64 = 144
+                                    let gh: u64 = 51
+                                    if glow_buf.len() != gw * gh * 4 { glow_buf = Vec.filled(gw * gh * 4, 0) }
+                                    if desk.Native.film_sample(slot, gw, gh, mut glow_buf) != 0 {
+                                        a.take_glow(key, glow_buf, gw, gh)
+                                        let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }
+                                        if first { fresh = true } else { framed = true }
+                                    }
+                                }
                                 break
                             }
                             if av is .Some(c) { let _ = c.say(std.bytes.of_str("{\"do\":\"seen\",\"key\":${quoted(key)}}\n")) }
@@ -535,7 +550,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                         .Dark(key) => {
                             for c in a.canvases { if c.key == key { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } } }
                             a.canvases.retain { c => c.key != key }
-                            if a.canvases.len() == 0 { paper = [] }
+                            if a.canvases.len() == 0 { glow_buf = [] }
                         }
                         _ => {}
                     }
@@ -746,7 +761,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             if a.wants_box || a.wants_field > 0 || a.wishes.len() > 0 { let _ = desk.Native.wake() }
             if a.seen { r.invalidate(FAR) }
         // While it moves the next beat draws it; only its last step is drawn by itself.
-        } else if wet && !a.hidden && a.seen && !(a.vein.moves() || a.newline.moves() || a.swells_move()) { r.invalidate(FAR) }
+        } else if (framed || wet && !(a.vein.moves() || a.newline.moves() || a.swells_move())) && !a.hidden && a.seen { r.invalidate(FAR) }
         if hid {
             match play.next(a, drawn) {
                 .None => {}

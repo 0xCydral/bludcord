@@ -837,7 +837,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
         .Devices(d) => { a.devices = Devices { inputs: [c.clone() for c in d.inputs], outputs: [c.clone() for c in d.outputs], cameras: [c.clone() for c in d.cameras] }; a.name_devices(); true }
         .Trouble(text) => { a.fail(text); true }
         .Sent { id, user, is, w, h } => { a.sent_as(id, user, is, w, h); true }
-        .Frame { key, w, h } => { a.frame_came(key, w, h); true }
+        .Frame { key, w, h } => a.frame_came(key, w, h)
         .Film { .. } | .Dark(_) => true
     }
 }

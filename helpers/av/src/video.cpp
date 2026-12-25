@@ -378,7 +378,6 @@ bool Share::open_encoder(int w, int h, int fps)
             if (svc->InitializeExt(&param) == cmResultSuccess) {
                 openh264_ = svc;
                 enc_rate_ = rate;
-                enc_real_fps_ = float(fps);
                 say("encoding %dx%d at %d kbit with openh264", w, h, enc_rate_ / 1000);
                 return true;
             }
@@ -506,8 +505,6 @@ void Share::run()
     auto src = av_frame_alloc();
     auto pkt = av_packet_alloc();
     int64_t step = 1000000 / plan.fps, next = now_us(), began = next, last_key = 0, last_sent = 0;
-    int64_t last_fresh_at = 0, fps_set_at = 0;
-    double ema_step_us = double(step);
     int still = 0;
     int w = 0, h = 0;
     std::unique_lock lock(m_);
@@ -644,24 +641,6 @@ void Share::run()
                                      src->color_range == AVCOL_RANGE_JPEG, sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16, 1 << 16);
             sws_scale(sws_, src->data, src->linesize, 0, src->height, yuv->data, yuv->linesize);
             int64_t at = now_us();
-            if (was_fresh) {
-                if (last_fresh_at > 0) {
-                    int64_t dt = at - last_fresh_at;
-                    if (dt > 5000 && dt < 500000) ema_step_us = ema_step_us * 0.85 + double(dt) * 0.15;
-                }
-                last_fresh_at = at;
-#if HAVE_OPENH264_DIRECT
-                if (openh264_ && at - fps_set_at > 500000) {
-                    // Tell OpenH264 the actual encode cadence so its bits/frame budget matches target bitrate.
-                    float real_fps = float(std::clamp(1000000.0 / std::max(ema_step_us, 1000.0), 5.0, double(plan.fps)));
-                    if (std::abs(real_fps - enc_real_fps_) > std::max(enc_real_fps_ * 0.12f, 2.0f)) {
-                        static_cast<ISVCEncoder*>(openh264_)->SetOption(ENCODER_OPTION_FRAME_RATE, &real_fps);
-                        enc_real_fps_ = real_fps;
-                        fps_set_at = at;
-                    }
-                }
-#endif
-            }
             yuv->pts = (at - began) / 1000;
             bool key = key_ && at - last_key > 300000;
             yuv->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;

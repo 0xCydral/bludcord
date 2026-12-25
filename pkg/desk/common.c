@@ -16,6 +16,7 @@
 
 // `ui`'s own. Its Blood side belongs to the one task that has the window.
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+extern uint64_t blood_ui_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h);
 
 // No event of the toolkit's own: it only ends the wait for one.
 #define WAKE_EVENT 0x4002u
@@ -103,7 +104,7 @@ bool desk_fit(const uint8_t *from, uint32_t w, uint32_t h, int64_t pitch, bool b
 }
 
 // `helpers/av/PROTOCOL.md` has the layout. Every value is read once and looked at before it is used.
-uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint64_t cap) {
+uint64_t desk_film_view(const uint8_t *at, uint64_t size, const uint8_t **pixels, uint64_t *bytes) {
     if (!at || size < 64) return 0;
     uint32_t magic, newest, dims[2];
     uint64_t from;
@@ -115,6 +116,49 @@ uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint6
     if (dims[0] == 0 || dims[1] == 0 || dims[0] > 8192 || dims[1] > 8192) return 0;
     const uint64_t all = (uint64_t)dims[0] * dims[1] * 4;
     if (from > size || all > size - from) return 0;
-    if (out && cap >= all) memcpy(out, at + from, all);
+    if (pixels) *pixels = at + from;
+    if (bytes) *bytes = all;
     return (uint64_t)dims[0] << 32 | dims[1];
+}
+
+uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint64_t cap) {
+    const uint8_t *px = NULL;
+    uint64_t all = 0;
+    const uint64_t dims = desk_film_view(at, size, &px, &all);
+    if (!dims) return 0;
+    if (out && cap >= all) memcpy(out, px, all);
+    return dims;
+}
+
+uint64_t desk_film_upload(const uint8_t *at, uint64_t size, uint64_t host, uint64_t image) {
+    if (host == 0) return 0;
+    const uint8_t *px = NULL;
+    uint64_t all = 0;
+    const uint64_t dims = desk_film_view(at, size, &px, &all);
+    if (!dims) return 0;
+    const uint64_t w = dims >> 32, h = dims & 0xffffffffu;
+    const uint64_t id = blood_ui_image(host, image, px, all, w, h);
+    if (id == 0 || id > 0xffffffffu) return 0;
+    return (id << 32) | (w << 16) | h;
+}
+
+uint64_t desk_film_sample_from(const uint8_t *at, uint64_t size, uint64_t sw, uint64_t sh, uint8_t *out, uint64_t cap) {
+    if (!out || sw == 0 || sh == 0 || sw > 8192 || sh > 8192 || cap < sw * sh * 4) return 0;
+    const uint8_t *px = NULL;
+    uint64_t all = 0;
+    const uint64_t dims = desk_film_view(at, size, &px, &all);
+    if (!dims) return 0;
+    const uint64_t w = dims >> 32, h = dims & 0xffffffffu;
+    for (uint64_t y = 0; y < sh; y++) {
+        uint64_t sy = (y * h + h / 2) / sh;
+        if (sy >= h) sy = h - 1;
+        const uint8_t *src_row = px + sy * w * 4;
+        uint8_t *dst_row = out + y * sw * 4;
+        for (uint64_t x = 0; x < sw; x++) {
+            uint64_t sx = (x * w + w / 2) / sw;
+            if (sx >= w) sx = w - 1;
+            memcpy(dst_row + x * 4, src_row + sx * 4, 4);
+        }
+    }
+    return 1;
 }

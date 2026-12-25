@@ -31,6 +31,11 @@ pub shareable extern service Native {
     fn film_close(slot: u64) -> u64 = "desk_film_close"
     /// The newest picture: its size as `w << 32 | h`, or 0. With room for it in `out`, also what is on it.
     fn film_frame(slot: u64, mut out: [u8]) -> u64 = "desk_film_frame"
+    /// Uploads the newest picture directly to the window's `image` slot, skipping any copy in between.
+    /// Answers `(image << 32) | (w << 16) | h`, or 0.
+    fn film_show(slot: u64, host: u64, image: u64) -> u64 = "desk_film_show"
+    /// Samples `w` x `h` RGBA pixels directly from the newest picture into `out`.
+    fn film_sample(slot: u64, w: u64, h: u64, mut out: [u8]) -> u64 = "desk_film_sample"
 
     /// The icon beside the clock: its tip and its menu (one line each), the click since the last
     /// time, and the one copy of the program for this user.

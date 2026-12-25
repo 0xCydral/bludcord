@@ -230,6 +230,16 @@ uint64_t desk_film_frame(uint64_t slot, uint8_t *out, uint64_t cap) {
     return desk_film_picture(film[slot].at, (uint64_t)film[slot].size, out, cap);
 }
 
+uint64_t desk_film_show(uint64_t slot, uint64_t host, uint64_t image) {
+    if (slot >= FILMS || !film[slot].at) return 0;
+    return desk_film_upload(film[slot].at, (uint64_t)film[slot].size, host, image);
+}
+
+uint64_t desk_film_sample(uint64_t slot, uint64_t sw, uint64_t sh, uint8_t *out, uint64_t cap) {
+    if (slot >= FILMS || !film[slot].at) return 0;
+    return desk_film_sample_from(film[slot].at, (uint64_t)film[slot].size, sw, sh, out, cap);
+}
+
 // ---- the notification area ----
 // Nothing of the kind on Linux and macOS: the calls answer "not here".
 uint64_t desk_tray_start(const uint8_t *tip, uint64_t tip_len, const uint8_t *menu, uint64_t menu_len) {

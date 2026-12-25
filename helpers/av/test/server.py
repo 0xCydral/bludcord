@@ -312,11 +312,12 @@ class Room:
             c.text(24, {"protocol_version": 1, "epoch": 1, "transition_id": self.transition + 1})
 
 class Server(asyncio.DatagramProtocol):
-    def __init__(self, dave=1, modes=MODES, beat=2000, line=None, line_users=None, twcc=True):
+    def __init__(self, dave=1, modes=MODES, beat=2000, line=None, line_users=None, twcc=True, feedback_pause=None):
         self.dave, self.modes, self.beat = dave, modes, beat
         self.line = line
         self.line_users = set(line_users) if line_users is not None else None
         self.twcc = twcc
+        self.feedback_pause = feedback_pause  # optional (min_s, max_s) random stalls in feedback/ping thread
         self.extra_ping_delay = 0.0  # optional extra delay (seconds) added to voice pings in tests
         self._by_addr = {}
         self.revoke_first, self.spoil = False, None
@@ -528,6 +529,8 @@ class Server(asyncio.DatagramProtocol):
                     return
                 arrive, q = res
                 extra = self.extra_ping_delay if c.room.name == "500" else 0.0
+                if self.feedback_pause and c.room.name == "500" and self.random.random() < 0.25:
+                    extra += self.random.uniform(self.feedback_pause[0], self.feedback_pause[1])
                 self.line.ping_rtts.append((now, (q + 2.0 * self.line.delay + extra) * 1000.0))
                 wait = max(0.0, arrive + self.line.delay + extra - now)
                 self.loop.call_later(wait, self.udp.sendto, reply, addr)
@@ -643,7 +646,10 @@ class Server(asyncio.DatagramProtocol):
 
     async def _twcc_loop(self):
         while True:
-            await asyncio.sleep(0.05)
+            wait = 0.05
+            if self.feedback_pause and self.random.random() < 0.25:
+                wait += self.random.uniform(self.feedback_pause[0], self.feedback_pause[1])
+            await asyncio.sleep(wait)
             for room in list(self.rooms.values()):
                 for c in list(room.conns.values()):
                     if c.up and c.twcc:

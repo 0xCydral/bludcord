@@ -35,6 +35,7 @@ std::mutex g_voice_rtt_m;
 double g_voice_base_rtt = 0;
 int64_t g_voice_base_at = 0;
 int g_voice_high_streak = 0;
+std::deque<std::pair<int64_t, int>> g_voice_samples;
 std::atomic<uint64_t> g_voice_spike_seq{0};
 std::atomic<int> g_voice_spike_excess{0};
 
@@ -43,6 +44,9 @@ void note_voice_rtt(int rtt_ms)
     int64_t now = now_ms();
     bool sharing = g_active_shares.load() > 0;
     std::lock_guard lock(g_voice_rtt_m);
+    g_voice_samples.push_back({now, rtt_ms});
+    while (!g_voice_samples.empty() && now - g_voice_samples.front().first > 1200) g_voice_samples.pop_front();
+
     if (g_voice_base_rtt <= 0 || rtt_ms < g_voice_base_rtt) {
         g_voice_base_rtt = rtt_ms;
         g_voice_base_at = now;
@@ -57,16 +61,45 @@ void note_voice_rtt(int rtt_ms)
         g_voice_high_streak = 0;
         return;
     }
+    // Judge voice RTT by the minimum over the last ~1 s AND require several consecutive late pings,
+    // so a single local scheduling hiccup on a busy PC never triggers a false share backoff.
+    double thresh = std::max(35.0, g_voice_base_rtt * 0.5);
     double excess = double(rtt_ms) - g_voice_base_rtt;
-    if (excess >= std::max(30.0, g_voice_base_rtt * 0.5)) {
+    if (excess >= thresh) {
         ++g_voice_high_streak;
-        if (excess >= 60.0 || g_voice_high_streak >= 2) {
-            g_voice_spike_excess.store(int(excess));
+        int recent_min = rtt_ms, recent_n = 0;
+        for (auto& [at, v] : g_voice_samples) {
+            if (now - at <= 1050) {
+                if (v < recent_min) recent_min = v;
+                ++recent_n;
+            }
+        }
+        double min_excess = double(recent_min) - g_voice_base_rtt;
+        if (g_voice_high_streak >= 3 && recent_n >= 3 && min_excess >= thresh) {
+            g_voice_spike_excess.store(int(min_excess));
             g_voice_spike_seq.fetch_add(1);
         }
     }
     else {
         g_voice_high_streak = 0;
+    }
+}
+
+// Test-only pause injector (active only under KREW_AV_TEST + KREW_AV_TEST_PAUSE) to prove
+// congestion control ignores 20-150 ms local thread stalls in sending and feedback.
+void maybe_test_pause(int64_t& next_at, std::mt19937& rng)
+{
+    static const bool enabled = testing() && getenv("KREW_AV_TEST_PAUSE") && *getenv("KREW_AV_TEST_PAUSE") == '1';
+    if (!enabled) return;
+    int64_t now = now_us();
+    if (!next_at) {
+        next_at = now + std::uniform_int_distribution<int64_t>(400000, 900000)(rng);
+        return;
+    }
+    if (now >= next_at) {
+        int64_t pause = std::uniform_int_distribution<int64_t>(20000, 150000)(rng);
+        sleep_us(pause);
+        next_at = now_us() + std::uniform_int_distribution<int64_t>(450000, 1100000)(rng);
     }
 }
 
@@ -338,7 +371,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
                   const uint8_t* head, size_t head_size, const uint8_t* p, size_t n);
     void send_audio(const uint8_t* opus, size_t size, uint32_t time, int level, bool plain);
     void send_video(const uint8_t* p, size_t n, bool key, int64_t at);
-    size_t send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport);
+    size_t send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport, int64_t* out_sent_us = nullptr);
     void send_rtcp(Bytes b);
     void start_desktop_sound(const std::string& source);
     void stop_desktop_sound();
@@ -396,6 +429,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     uint64_t pacer_active_fid_ = 0;
     bool pacer_stop_ = true;
     std::atomic<bool> pacer_need_key_{false};
+    int64_t last_pacer_key_ = 0;
     std::thread pacer_thread_;
 
     std::shared_ptr<Dave> dave_;
@@ -1227,7 +1261,7 @@ void Call::quiet(uint32_t time)
 }
 
 // With out_.m held. Returns approximate wire bytes (UDP payload + IP/UDP header).
-size_t Call::send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport)
+size_t Call::send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport, int64_t* out_sent_us)
 {
     auto& s = out_.video;
     // abs-send-time, transport number, playout delay 0, and which layer it is.
@@ -1247,6 +1281,8 @@ size_t Call::send_video_packet(const Out::Kept& k, bool again, uint16_t* out_tra
     auto& c = kVideoCodecs[0];
     if (again) send_rtp(s, c.rtx, k.marker, s.rtx_seq++, k.time, ext.data(), ext.size(), number, 2, k.payload.data(), k.payload.size());
     else send_rtp(s, c.type, k.marker, k.seq, k.time, ext.data(), ext.size(), nullptr, 0, k.payload.data(), k.payload.size());
+    // Stamp right at the socket call so waiting for out_.m or preemption before send never looks like line delay.
+    if (out_sent_us) *out_sent_us = now_us();
     ++s.packets;
     s.bytes += uint32_t(k.payload.size());
     return 16 + ext.size() + (again ? 2 : 0) + k.payload.size() + 20 + 28;
@@ -1329,6 +1365,8 @@ void Call::pacer_loop()
 {
     name_thread("av-pace");
     int64_t last = now_us();
+    int64_t next_pause = 0;
+    std::mt19937 pause_rng{std::random_device{}()};
     std::unique_lock plock(pacer_m_);
     while (!pacer_stop_) {
         if (pacer_rtx_.empty() && pacer_vid_.empty()) {
@@ -1336,11 +1374,17 @@ void Call::pacer_loop()
             last = now_us();
             if (pacer_stop_) break;
         }
+        plock.unlock();
+        maybe_test_pause(next_pause, pause_rng);
+        plock.lock();
+        if (pacer_stop_) break;
         int64_t now = now_us();
-        double dt = std::clamp(double(now - last), 0.0, 20000.0);
+        double dt = std::clamp(double(now - last), 0.0, 25000.0);
         last = now;
         double bps = std::max(pacer_bps_, 250000.0);
-        double max_burst = std::clamp(bps * 0.002 / 8.0, 1300.0, 3600.0);
+        // Allow up to ~5 ms of burst budget so a 5-15 ms late wakeup on a busy PC does not cap
+        // throughput to one packet per wakeup, while keeping 2 Mbit/s queues well under 40 ms.
+        double max_burst = std::clamp(bps * 0.005 / 8.0, 1300.0, 9000.0);
         pacer_budget_ = std::min(max_burst, pacer_budget_ + bps * dt / 8e6);
 
         // Drop stale RTX and unstarted frames older than ~100 ms before sending them onto the wire.
@@ -1380,25 +1424,25 @@ void Call::pacer_loop()
 
         uint16_t tseq = 0;
         size_t wire = 0;
-        int64_t sent_at = now_us();
+        int64_t sent_at = 0;
         {
             std::lock_guard lock(out_.m);
             if (out_.ready) {
                 auto& s = out_.video;
                 if (item.again) {
-                    wire = send_video_packet(item.pkt, true, &tseq);
+                    wire = send_video_packet(item.pkt, true, &tseq, &sent_at);
                 }
                 else {
                     item.pkt.seq = s.seq++;
                     auto& kept = out_.kept[item.pkt.seq % kKept];
                     kept = item.pkt;
-                    wire = send_video_packet(kept, false, &tseq);
+                    wire = send_video_packet(kept, false, &tseq, &sent_at);
                 }
                 s.last_time = item.pkt.time;
                 s.last_at = sent_at;
             }
         }
-        if (wire) cc_.on_sent(tseq, sent_at, wire);
+        if (wire && sent_at) cc_.on_sent(tseq, sent_at, wire);
 
         plock.lock();
         if (wire) pacer_budget_ -= double(wire);
@@ -1416,7 +1460,7 @@ void Call::apply_rate()
 {
     int target = cc_.target_bps();
     int pace = cc_.pacing_bps();
-    // Leave ~6% headroom for RTP, DAVE and IP/UDP headers so wire rate matches target.
+    // Leave ~6% headroom for RTP, DAVE and IP/UDP headers so wire rate sits cleanly near target.
     if (share_) share_->set_rate(std::max(Congestion::kMinRate, int(int64_t(target) * 94 / 100)));
     std::lock_guard plock(pacer_m_);
     pacer_bps_ = double(pace);
@@ -1587,7 +1631,10 @@ void Call::timers()
     }
     if (udp_ == kNoSocket || !out_.ready) return;
     if (share_) {
-        if (pacer_need_key_.exchange(false)) share_->need_key();
+        if (pacer_need_key_.exchange(false) && now - last_pacer_key_ >= 1500) {
+            last_pacer_key_ = now;
+            share_->need_key();
+        }
         uint64_t spike = g_voice_spike_seq.load();
         if (spike != last_voice_spike_) {
             last_voice_spike_ = spike;
