@@ -1,7 +1,7 @@
 /// The window: servers on the left, their channels, the user below, and the open page.
 namespace krew
 
-pub fn draw(a: App, mut v: ui.View<Msg>) {
+pub fn draw(mut a: App, mut v: ui.View<Msg>) {
     let s = skin_of(a.prefs.skin)
     v.look = a.look_no()
     let fine = std.num.max(a.scale, 1.0)

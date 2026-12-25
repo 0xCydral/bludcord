@@ -47,7 +47,8 @@ pub fn draw_log(a: App, s: Skin, mut v: ui.View<Msg>) {
         slider(a, s, mut v, .Log, a.log_w, 4.0, a.log_h - 8.0)
         draw_bars(a, s, mut v)
     }
-    v.on_input({ move ev => log_reply(a, move ev) })
+    let place = v.place
+    v.on_input({ move ev => sited_reply(place, log_reply(a, move ev)) })
     v.end(move hold)
 }
 
@@ -416,7 +417,8 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
             }
         }
     }
-    v.on_input({ move ev => box_reply(a, side, move ev) })
+    let place = v.place
+    v.on_input({ move ev => sited_reply(place, box_reply(a, side, move ev)) })
     v.end(move hold)
 }
 

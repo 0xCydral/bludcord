@@ -684,6 +684,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if desk.closes_to_tray(a.prefs.keep, std.os.target(), a.tray) { a.hide_to_tray() } else { quit = true }
         }
         .Quit => quit = true
+        .Here { right, what } => quit = a.do_here(right, move what)
     }
     // What stood before the picture over the whole window is gone: it is there again.
     if a.lens.wide && a.over is .None { a.over = .Wide }

@@ -367,6 +367,8 @@ pub enum Msg {
     Unroll { forum: u64 }
     /// What is done in a forum.
     Forum(ForumDo)
+    /// Pressed in one of two lists of messages that are open beside each other.
+    Here { right: bool, what: Vec<Msg> }
 }
 
 @derive(Copy, Eq, Show)
@@ -913,6 +915,9 @@ pub struct App {
     /// Turns left in which the caret is put into the field that opened. While a sheet fades in it
     /// is not there for the keyboard yet, so once is not enough.
     wants_field: u8 = 0
+    /// The other list of messages while two are open beside each other, and whether the one at the right is worked in.
+    pub rest: Room = Room {}
+    pub turned: bool = false
 }
 
 pub fn App.wish(mut a: App, move w: Wish) { a.wishes.push(move w) }

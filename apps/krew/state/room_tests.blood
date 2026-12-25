@@ -1,0 +1,48 @@
+/// Two lists of messages: what belongs to one goes there.
+namespace krew
+
+priv fn two_rooms() -> App {
+    let a = App { signed: true, focused: true, seen: true, w: 1_920.0, h: 1_080.0, link: .Up, now: 1_800_000_000_000 }
+    a.store = ready()
+    a.place = 100
+    a.enter(201)
+    a.edit = Edit.of("left words")
+    a.reply_to = 11
+    a.files = ["left.png"]
+    a.slides[Pane.Log.ix()] = 5.0
+    a.turn()
+    a.enter(201)
+    a.open = 9_001
+    a.edit = Edit.of("right words")
+    a
+}
+
+test "turning exchanges the lists whole, and turning again brings them back" {
+    let a = two_rooms()
+    assert a.two() && a.turned && a.open == 9_001 && a.edit.text == "right words" && a.reply_to == 0 && a.files.len() == 0
+    a.turn_to(true)
+    assert a.open == 9_001
+    a.turn_to(false)
+    assert !a.turned && a.open == 201 && a.edit.text == "left words" && a.reply_to == 11 && a.files == ["left.png"] && a.slides[Pane.Log.ix()] == 5.0
+    assert a.rest.open == 9_001 && a.rest.edit.text == "right words"
+}
+
+test "a press goes to the list it was in and stays there, what passes over a list does not" {
+    let a = two_rooms()
+    provide { Meter.Fixed } {
+        let _ = a.update(.Here { right: false, what: [.Unreply] })
+        assert !a.turned && a.open == 201 && a.reply_to == 0
+        let _ = a.update(.Here { right: true, what: [.Box(ui.InputEvent { kind: .Blur, x: 0.0, y: 0.0, mods: ui.Mods {}, rect: ui.Rect.new(0.0, 0.0, 1.0, 1.0), time_ns: 0 })] })
+        assert !a.turned && a.edit.text == "left words"
+        // Nothing is done elsewhere for a list that is gone.
+        a.rest = Room {}
+        a.reply_to = 11
+        let _ = a.update(.Here { right: true, what: [.Unreply] })
+        assert a.reply_to == 11
+    }
+}
+
+test "with one list a message is as it was" {
+    assert sited(0, .Unreply) is .Unreply && sited(PLACE_CARDS, .Unreply) is .Unreply
+    assert sited(PLACE_LEFT, .Unreply) is .Here { right: false, .. } && sited(PLACE_RIGHT, .Unreply) is .Here { right: true, .. }
+}

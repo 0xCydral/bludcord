@@ -320,7 +320,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if a.cards_beat() is .Some(ns) { sh.every_own("cards", std.time.Duration { ns }, .Told(.Beat)) }
             } else if a.cards_beat() is .Some(ns) { sh.every("cards", std.time.Duration { ns }, .Told(.Beat)) }
         },
-        { id, a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; draw(a, mut v) } },
+        { id, mut a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; draw(mut a, mut v) } },
         { mut a, move m, mut cmds =>
             a.tell_time()
             let handle = known
