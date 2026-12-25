@@ -109,6 +109,8 @@ pub enum Act {
     Copy(str)
     Retry
     Drop
+    /// Ends the reading aloud of a /tts message.
+    Silence
 }
 
 @derive(Eq, Show)
@@ -328,6 +330,8 @@ pub struct Scene {
     /// Whether messages stand close to each other, and how far in the first line of the words begins.
     pub tight: bool = false
     pub in_by: f32 = 0.0
+    /// The message being read aloud now, 0 for none: it shows a small speaker before its text.
+    pub reading: u64 = 0
 }
 
 /// Where messages stand: on the page, in the narrower lists beside it, or in Teams' bubbles.

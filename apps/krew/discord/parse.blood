@@ -278,7 +278,7 @@ pub fn message_of(n: std.json.DocNode) -> Message {
         id: jid(n, "id"), channel: jid(n, "channel_id"), guild: jid(n, "guild_id"), text: jstr(n, "content"), at: jtime(n, "timestamp"),
         edited: jstr(n, "edited_timestamp") != "", kind: jnum(n, "type"), pinned: jbool(n, "pinned"), everyone: jbool(n, "mention_everyone"),
         roles: jids(n, "mention_roles"), webhook: jid(n, "webhook_id") != 0 && jid(n, "application_id") == 0,
-        app: jid(n, "application_id"), flags: jnum(n, "flags"),
+        app: jid(n, "application_id"), flags: jnum(n, "flags"), tts: jbool(n, "tts"),
     }
     if jget(n, "author") is .Some(a) { m.author = user_of(a) }
     if jget(n, "nonce") is .Some(v) { m.nonce = v.as_str() ?? "${node_id(v)}" }

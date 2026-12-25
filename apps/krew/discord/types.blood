@@ -322,6 +322,8 @@ pub struct Message {
     /// Buttons and lists of a bot, and in newer messages everything they say.
     pub parts: Vec<Part> = []
     pub nonce: str = ""
+    /// Discord's `/tts`: the message is to be read aloud by those who allow it.
+    pub tts: bool = false
     pub delivery: Delivery = .Sent
     /// Grows with every change here, so a finished layout knows when it is old.
     pub rev: u64 = 0

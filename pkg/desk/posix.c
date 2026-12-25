@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -262,3 +263,109 @@ uint64_t desk_program(uint8_t *out, uint64_t cap) {
     memcpy(out, path, n);
     return n;
 }
+
+// ---- reading aloud ----
+// The program that reads is the one the desktop has: spd-say on Linux, say on macOS. The words come after
+// `--`, so that nothing in them is taken for an option.
+
+static const char *speech_program(void) {
+#ifdef __APPLE__
+    return "say";
+#else
+    return "spd-say";
+#endif
+}
+
+static bool speech_found(void) {
+    const char *name = speech_program();
+#ifdef __APPLE__
+    if (access("/usr/bin/say", X_OK) == 0) return true;
+#endif
+    const char *path = getenv("PATH");
+    if (!path) return false;
+    while (*path) {
+        const char *end = strchr(path, ':');
+        const size_t n = end ? (size_t)(end - path) : strlen(path);
+        if (n > 0 && n < 4000) {
+            char full[4096];
+            memcpy(full, path, n);
+            full[n] = '/';
+            strcpy(full + n + 1, name);
+            if (access(full, X_OK) == 0) return true;
+        }
+        if (!end) break;
+        path = end + 1;
+    }
+    return false;
+}
+
+uint64_t speech_ready_here(void) { return speech_found() ? 1 : 0; }
+
+/// Starts a program that says nothing here; 0 when it did not start.
+static pid_t speech_start(char *const argv[]) {
+    posix_spawn_file_actions_t acts;
+    posix_spawn_file_actions_init(&acts);
+    posix_spawn_file_actions_addopen(&acts, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&acts, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&acts, 2, "/dev/null", O_WRONLY, 0);
+    pid_t     pid = 0;
+    const int bad = posix_spawnp(&pid, argv[0], &acts, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&acts);
+    return bad ? 0 : pid;
+}
+
+/// Waits for it, at most `ms` when that is not 0. False when it still runs.
+static bool speech_wait(pid_t pid, uint64_t ms, uint64_t turn) {
+    for (uint64_t gone = 0;; gone += 10) {
+        const pid_t got = waitpid(pid, NULL, WNOHANG);
+        if (got == pid || (got < 0 && errno != EINTR)) return true;
+        if (ms ? gone >= ms : speech_over(turn)) return false;
+        nanosleep(&(struct timespec){ .tv_nsec = 10000000 }, NULL);
+    }
+}
+
+static void speech_kill(pid_t pid) {
+    kill(pid, SIGTERM);
+    if (speech_wait(pid, 200, 0)) return;
+    kill(pid, SIGKILL);
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+}
+
+uint64_t speech_say_here(const uint8_t *text, uint64_t len, uint64_t loud, uint64_t tongue, uint64_t turn, const uint8_t *device, uint64_t devlen) {
+    (void)device;
+    (void)devlen;
+    if (loud == 0 || len >= 100000 || !speech_found()) return 0;
+    char *words = malloc(len + 1);
+    if (!words) return 0;
+    memcpy(words, text, len);
+    words[len] = 0;
+#ifdef __APPLE__
+    (void)tongue;
+    // `say` takes orders between two such brackets; these are words.
+    for (char *p = words; (p = strstr(p, "[[")) != NULL;) p[0] = p[1] = ' ';
+    char *argv[] = { (char *)speech_program(), (char *)"--", words, NULL };
+#else
+    // It waits until all is said, else nobody would know when. Its loudness goes from -100 to 100, and 0 is the usual.
+    char volume[16];
+    snprintf(volume, sizeof volume, "%d", (int)(loud > 200 ? 200 : loud) - 100);
+    char *argv[] = { (char *)speech_program(), (char *)"-w", (char *)"-i", volume, NULL, NULL, NULL, NULL, NULL };
+    int   n = 4;
+    if (tongue) { argv[n++] = (char *)"-l"; argv[n++] = (char *)(tongue == 2 ? "es" : "en"); }
+    argv[n++] = (char *)"--";
+    argv[n] = words;
+#endif
+    const pid_t pid = speech_start(argv);
+    free(words);
+    if (!pid) return 0;
+    if (speech_wait(pid, 0, turn)) return 1;
+#ifndef __APPLE__
+    // The voice is a service: it goes on when the one who asked is gone, and is told to stop.
+    char       *quiet[] = { (char *)speech_program(), (char *)"-S", NULL };
+    const pid_t q = speech_start(quiet);
+    if (q && !speech_wait(q, 2000, 0)) speech_kill(q);
+#endif
+    speech_kill(pid);
+    return 1;
+}
+
+uint64_t desk_speech_probe(const uint8_t *text, uint64_t len, uint64_t tongue, uint64_t turn) { (void)text; (void)len; (void)tongue; (void)turn; return 0; }

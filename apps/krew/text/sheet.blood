@@ -126,8 +126,19 @@ pub fn lay_message(s: Store, g: Scene, mut c: Widths, m: Message, width: f32, to
     }
     if g.tight && (body == "" || m.forwarded) { y += g.line(); in_by = 0.0 }
     let edited = if m.edited { "(edited)" } else { "" }
+    // What is being read aloud shows a small speaker before its text; a click on it ends the reading.
+    let body_left = left
+    if g.reading != 0 && g.reading == m.id && body != "" {
+        // On the page it stands in the gap before the words, so that nothing moves when it goes.
+        let gap = g.cast is .Page && !g.tight
+        let sx = if gap { left - 15.5 } else if g.tight { left + in_by } else { left }
+        let size: f32 = if gap { 14.0 } else { 16.0 }
+        out.pics.push(Shown { x: sx, y: y + 4.0, w: size, h: size, what: .Icon(.Speaker), ink: .Link })
+        out.spots.push(Spot { x: sx - 2.0, y, w: size + 3.0, h: 21.0, act: .Silence, touch: .Glow, radius: 5.0, hint: "Stop reading aloud" })
+        if g.tight { in_by += 22.0 } else if !gap { body_left = left + 22.0 }
+    }
     if body != "" {
-        let t = set_mark(s, Scene { in_by, ..g.clone() }, mut c, read_mark(body), left, right, y, g.body(), edited)
+        let t = set_mark(s, Scene { in_by, ..g.clone() }, mut c, read_mark(body), body_left, right, y, g.body(), edited)
         let h = t.h
         out.lay(move t, 0.0, 0.0)
         y += h

@@ -323,8 +323,9 @@ pub fn emoji_wire(e: Emoji) -> str { if e.id == 0 { e.name.clone() } else { "<${
 pub fn App.take_hint(mut a: App, n: u64) {
     if n >= a.hints.len() { return }
     if a.hints[n].run != 0 { let (id, path) = (a.hints[n].run, a.hints[n].path.clone()); a.start_command(id, path); return }
-    let .Some((_, start, _)) = a.edit.hint() else { return }
     let h = a.hints[n].clone()
+    if h.tts { a.edit = Edit.of("/tts "); a.hints.clear(); a.caret_at = a.tick; return }
+    let .Some((_, start, _)) = a.edit.hint() else { return }
     a.edit.replace(start, a.edit.at, "${h.put} ")
     if h.put != h.wire { a.stand(h.put, h.wire) }
     a.hints.clear()

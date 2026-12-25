@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name in ("forum", "found") else [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"]}.get(name, []) + (["follows"] if name in ("forum", "found") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -243,13 +243,16 @@ class Run:
                     open(at, "w").write(real)
                 env.pop("XDG_RUNTIME_DIR", None)
                 run_dir = os.path.join(self.home, "run")
-                if name in ("pictures", "voice", "calls"):
+                if name in ("pictures", "voice", "calls", "tts"):
                     # The helper takes made-up devices and plays from this machine only when told that it is a test.
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
                     env.update(XDG_RUNTIME_DIR=run_dir, KREW_AV_TEST="1")
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
             if name == "spells":
                 env.update(KREW_TEST_WORDS=os.path.join(self.home, "words"), KREW_TEST_FORMATS="M/d/yyyy|h:mm tt")
+            if name == "tts":
+                # Never a speaker here: what the voice would say goes into this file.
+                env.update(KREW_TEST_SPEECH=os.path.join(self.home, "speech.txt"), KREW_TEST_SPEECH_HOLD=str(3000 * SLOW))
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
@@ -1236,6 +1239,32 @@ def main():
             wait 1200
         """, token="test-token")
 
+    def unkept():
+        # Neither the settings nor the drafts can be written: a file stands where their folders go. It is said once. When the way is
+        # free they are written by themselves, before the program ends.
+        spots = {}
+        def bar(home):
+            for top in ("config", "cache"):
+                os.makedirs(os.path.join(home, top), exist_ok=True)
+                spots[top] = os.path.join(home, top, "krew")
+                open(spots[top], "w").close()
+        def free():
+            for at in spots.values(): os.remove(at)
+        def look():
+            seen["there"] = [os.path.exists(os.path.join(spots[t], n)) for t, n in (("config", "prefs.json"), ("cache", "drafts.json"), ("cache", "past.json"))]
+        seen = {"there": []}
+        out["unkept"] = Run("unkept", """
+            wait 1500
+            click 40 105
+            wait 1200
+            type half a thought
+            wait 3500
+            shot 1.png
+            wait 40500
+            shot 2.png
+        """, token="test-token", before=bar, controls=[(7.0, free), (46.0, look)], slow=1)
+        out["unkept"].there = seen["there"]
+
     def unsent():
         # A message still on its way at Quit stands failed at the next start, and goes again with the same nonce.
         out["unsent"] = Run("unsent", """
@@ -1261,6 +1290,37 @@ def main():
             key enter
             wait 50
         """, token="test-token")
+
+    def tts():
+        # /tts written here goes as words marked to be read aloud and is read here once; Ana's waits behind it, shows the speaker,
+        # and a click on that ends it. What the voice says goes into a file, and each takes three seconds.
+        out["tts"] = Run("tts", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type /
+            wait 400
+            shot 1.png
+            key enter
+            wait 300
+            shot 2.png
+            type hello there
+            wait 200
+            shot 3.png
+            key enter
+            wait 700
+            type plain words
+            key enter
+            wait 3200
+            shot 4.png
+            click 416 698
+            wait 500
+            move 700 200
+            wait 200
+            shot 5.png
+            wait 1800
+        """, token="test-token", controls=[(6.0, {"say": "read **this** please", "with": {"tts": True}}),
+                                            (9.6, {"say": "from pictures", "in": "2002", "with": {"tts": True}})])
 
     def favs():
         # Favourites read from proto 2; a change keeps unknown bytes, is refused once as stale, then read anew and sent with the newer version.
@@ -1433,7 +1493,7 @@ def main():
             wait 700
         """, token="test-token", before=before)
 
-    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1845,6 +1905,9 @@ def main():
         check("drafts: what was left is on disk at the end", any(str(d.get("channel")) == "2001" and d.get("text") == "left for later" for d in drafts), kept)
         check("drafts: only for the owner to read", WINDOWS or (os.stat(path).st_mode & 0o777 == 0o600), os.path.exists(path) and oct(os.stat(path).st_mode & 0o777))
 
+    if "unkept" in out:
+        check("unkept: settings, drafts and the last messages are written by themselves once the disk takes them", out["unkept"].there == [True, True, True], out["unkept"].there)
+
     if "unsent" in out:
         c = out["unsent"]
         before = json.loads(c.before_second.get("drafts.json", "{}"))
@@ -1867,6 +1930,18 @@ def main():
         fpath = os.path.join(f.home, "cache", "krew", "drafts.json")
         fkept = json.loads(open(fpath).read()) if os.path.exists(fpath) else {}
         check("unsent: Quit waited for a short text and it arrived, so it is not kept", len(fsent) == 1 and fkept.get("unsent", []) == [], (fsent, fkept))
+
+    if "tts" in out:
+        c = out["tts"]
+        sent = [l["body"] for l in c.rest("POST", "/channels/2001/messages") if isinstance(l.get("body"), dict)]
+        mine = [b for b in sent if b.get("content") in ("hello there", "plain words")]
+        check("tts: /tts words goes as words with tts true, plain words with tts false",
+              len(mine) == 2 and any(b["content"] == "hello there" and b.get("tts") is True and b.get("nonce") for b in mine)
+              and any(b["content"] == "plain words" and b.get("tts") is False for b in mine), sent)
+        speech_path = os.path.join(c.home, "speech.txt")
+        speech = open(speech_path, encoding="utf-8").read().splitlines() if os.path.exists(speech_path) else []
+        check("tts: one's own is read once, then the other's, and the click on its speaker ends that; other channels are quiet",
+              speech == ["Me said hello there", "Ana \U0001f331 said read this please", "(ended)"], speech)
 
     if "uploads" in out:
         c = out["uploads"]

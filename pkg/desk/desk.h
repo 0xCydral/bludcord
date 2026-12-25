@@ -21,3 +21,17 @@ void desk_shrink(const uint8_t *from, uint32_t w, uint32_t h, int64_t pitch, boo
 /// One film's header, the same on every system. Reads the newest picture of the `size` bytes mapped at
 /// `at`: its size as `w << 32 | h`, or 0. With room for it in `out`, also copies what is on it.
 uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint64_t cap);
+
+/// Reading text aloud with the computer's voice. `say` waits until it ends, or until `stop` is called from another thread
+/// for its `turn` or a later one. In a test nothing is spoken and nothing is opened: what would be said is added to the file
+/// `KREW_TEST_SPEECH` names, and takes the milliseconds `KREW_TEST_SPEECH_HOLD` says.
+uint64_t desk_speech_ready(void);
+uint64_t desk_speech_say(const uint8_t *text, uint64_t len, uint64_t loud, uint64_t tongue, uint64_t turn, const uint8_t *device, uint64_t devlen);
+uint64_t desk_speech_stop(uint64_t turn);
+/// Whether a turn was ended.
+bool     speech_over(uint64_t turn);
+/// Windows: says the text into a file instead, and tells how many samples of it can be heard. 0 elsewhere.
+uint64_t desk_speech_probe(const uint8_t *text, uint64_t len, uint64_t tongue, uint64_t turn);
+
+uint64_t speech_ready_here(void);
+uint64_t speech_say_here(const uint8_t *text, uint64_t len, uint64_t loud, uint64_t tongue, uint64_t turn, const uint8_t *device, uint64_t devlen);

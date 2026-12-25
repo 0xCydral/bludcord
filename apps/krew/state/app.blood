@@ -40,6 +40,10 @@ pub enum Wish {
     /// A line for the helper program, which is started for it; or its end.
     Av(str)
     AvOff
+    /// Reads a message aloud with the computer's voice, and stops what is being read.
+    Speak(SpeakJob)
+    /// `turn` is the last that is to end.
+    SpeechStop(u64)
     /// A short sound the system plays itself, when the helper is not there.
     Chime(str)
     /// Writes the program's place to start with Windows, or takes it away.
@@ -376,7 +380,7 @@ pub struct Hold { pub stick: bool = true, pub id: u64 = 0, pub y: f32 = 0.0 }
 
 /// `day` and `minute` are when it was laid out, as far as it matters: a message says "Yesterday"
 /// from midnight on, and may say how long ago something was.
-pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, top: Top, day: i64 = 0, minute: i64 = 0 }
+pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, top: Top, day: i64 = 0, minute: i64 = 0, read: bool = false }
 
 @derive(Copy, Eq, Show)
 pub struct Seen {
@@ -431,9 +435,9 @@ pub struct Draft {
 }
 
 /// A message as it was sent, to send it again as it was if it does not arrive.
-pub struct Outgoing { channel: u64, wire: str, reply: Option<Quote> = .None, files: Vec<str> = [], ping: bool = true, veils: Vec<str> = [], sticker: Option<Sticker> = .None, spoken: Option<(str, f32, str)> = .None }
+pub struct Outgoing { channel: u64, wire: str, reply: Option<Quote> = .None, files: Vec<str> = [], ping: bool = true, veils: Vec<str> = [], sticker: Option<Sticker> = .None, spoken: Option<(str, f32, str)> = .None, tts: bool = false }
 
-pub struct Hint { pub label: str, pub note: str, pub put: str, pub wire: str, pub pic: Option<Pic> = .None, pub user: u64 = 0, pub run: u64 = 0, pub path: str = "" }
+pub struct Hint { pub label: str, pub note: str, pub put: str, pub wire: str, pub pic: Option<Pic> = .None, pub user: u64 = 0, pub run: u64 = 0, pub path: str = "", pub tts: bool = false }
 
 @derive(Eq)
 pub struct Toast { pub text: str, pub bad: bool, pub until: i64 }
@@ -509,6 +513,8 @@ pub struct Prefs {
     pub newer_at: i64 = 0
     pub newer_is: str = ""
     pub newer_put: str = ""
+    /// Discord's /tts messages read aloud: 0 in the channel looked at, 1 in every channel, 2 never.
+    pub tts: u8 = 0
 }
 
 /// Where a name leads: also to a page of the settings, and to the line of it with that name.
@@ -717,6 +723,15 @@ pub struct App {
     /// The program for sound and moving pictures.
     pub helper: Helper = .Off
     pub av_busy: i64 = 0
+    /// What it was told since it was started, until it says hello: said again if it falls over before that. How often it did, when it
+    /// is started again (0: nothing waits), and whether it was let go of and may still be on its way out.
+    pub av_said: Vec<str> = []
+    pub av_falls: u64 = 0
+    pub av_again: i64 = 0
+    pub av_leaves: bool = false
+    /// Whether this computer has a voice, and the /tts messages being read aloud.
+    pub voice: bool = false
+    pub speech: Speech = Speech {}
     /// The people of the open channel's call above its messages.
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
@@ -902,7 +917,7 @@ pub fn App.say(mut a: App, text: str, bad: bool) {
     a.toasts.push(Toast { text: text.clone(), bad, until: a.now + if bad { 7_000 } else { 3_000 } })
 }
 
-pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, dates: a.dates, scale: a.scale, cdn: a.site.cdn.clone() } }
+pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, dates: a.dates, scale: a.scale, cdn: a.site.cdn.clone(), reading: if a.speech.now is .Some(s) { s.id } else { 0 } } }
 
 /// The server the open channel belongs to, 0 for private ones.
 pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(c) { c.guild } else { 0 } }
@@ -1094,13 +1109,13 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
         let minute = if counts_time(l.msgs[i]) { g.now / 60_000 } else { 0 }
         let h: f32 = -1.0
         if laid.get_view(id) is .Some(k) {
-            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.top == tops[i] && k.day == day && k.minute == minute { h = k.sheet.own; deep.push(k.sheet.deep) }
+            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.top == tops[i] && k.day == day && k.minute == minute && k.read == (id == g.reading) { h = k.sheet.own; deep.push(k.sheet.deep) }
         }
         if h < 0.0 {
             let sheet = lay_message(s, g, mut widths, l.msgs[i], wide, tops[i])
             h = sheet.own
             deep.push(sheet.deep)
-            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, top: tops[i].clone(), day, minute })
+            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, top: tops[i].clone(), day, minute, read: id == g.reading })
         }
         out.ids.push(id)
         own.push(h)
@@ -1570,6 +1585,7 @@ pub fn App.enter(mut a: App, channel: u64) {
     a.close_chain()
     if channel != a.open {
         if a.editing != 0 { a.stop_edit() }
+        if a.prefs.tts == 0 { a.speech_stop() }
         a.keep_draft()
         a.open = channel
         a.take_draft()

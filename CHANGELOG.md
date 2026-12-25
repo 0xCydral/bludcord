@@ -2,6 +2,21 @@
 
 What people who use Krew will notice, newest first.
 
+## Unreleased
+
+- **Discord's own `/tts`.** `/tts` and some words send a message that is read aloud to everyone who has the channel open, in a call or not. It
+  stands first in the list one gets by typing `/`, where the server allows it, and in private chats. What others and you send that way is read by
+  this computer's own voice, in Spanish or English as the words are where such a voice is installed, as loud as you hear others in calls and on the
+  same output. A small speaker stands beside the message while it is read, and a click on it ends that. **Read /tts messages aloud** under
+  Notifications says where: in the channel you look at, in every channel, or never. Nothing is read from what you muted, from people you muted,
+  ignore or blocked, on Do not disturb, while you are deaf, or in streamer mode while it hides notifications.
+- When your settings, your drafts or the last messages cannot be saved, because the disk is full or the folder is locked, one line says so, and
+  Krew tries again every 30 seconds until it works. Before, they were lost without a word.
+- When the program for sound and films ends right at its start, Krew tries it again up to three times, and the call or film one asked for goes
+  on by itself. Before, one such start was enough to be without sound until the next start of Krew.
+- When that program ends in the middle of a call, nothing of it stays behind: a share, the ringing and an unfinished voice message end with it.
+- Moving stickers made of thousands of frames no longer hold Krew up, and the drop that waits for Discord hops slowly while you are in another window.
+
 ## 0.5.2
 
 - **The search is there in forums too**, behind the magnifier in the head of the page or with Ctrl+Shift+F. Ctrl+F goes to the search over the posts.

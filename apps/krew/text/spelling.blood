@@ -19,7 +19,9 @@ priv fn drawn_out(low: str) -> bool {
 pub fn words_to_spell(text: str, apart: Vec<(str, str)>) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let b = std.bytes.of_str(text)
-    if b.len() > 0 && b[0] == '/' { return out }
+    // Of commands only what Discord's own reads aloud is written by the user.
+    let after: u64 = if text.starts_with("/tts ") { 5 } else { 0 }
+    if b.len() > 0 && b[0] == '/' && after == 0 { return out }
     // Pieces that are left alone whole: code first, then what stands for a name.
     let shut: Vec<(u64, u64)> = []
     let i: u64 = 0
@@ -48,7 +50,7 @@ pub fn words_to_spell(text: str, apart: Vec<(str, str)>) -> Vec<(u64, u64)> {
             from += hit + p.0.len()
         }
     }
-    i = 0
+    i = after
     while i < b.len() {
         // One piece between two spaces.
         while i < b.len() && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t') { i += 1 }
@@ -98,7 +100,7 @@ test "only what is a word is looked up" {
     assert looked_up("don't stop-gap (really)") == ["don't", "stop", "gap", "really"]
     // Links, files, commands, names, emoji, numbers and code are left alone.
     assert looked_up("see https://example.com/wrogn and notes.txt or www.exampel.com") == ["see", "and", "or"]
-    assert looked_up("/giphy wrogn") == []
+    assert looked_up("/giphy wrogn") == [] && looked_up("/tts hola wrogn") == ["hola", "wrogn"]
     assert looked_up("@Ana Lucia mira :wrogn: y #genral b4 v2") == ["mira"]
     assert looked_up("run `let wrogn = 1` now ```lua\nwrogn\n``` ok") == ["run", "now", "ok"]
     assert looked_up("NASA iPhone OBS LOL") == []

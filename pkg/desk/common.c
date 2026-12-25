@@ -118,3 +118,51 @@ uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint6
     if (out && cap >= all) memcpy(out, at + from, all);
     return (uint64_t)dims[0] << 32 | dims[1];
 }
+
+// ---- reading aloud ----
+
+/// The last turn that was ended. A turn may be ended before it begins.
+static uint64_t speech_ended;
+
+bool speech_over(uint64_t turn) { return turn <= __atomic_load_n(&speech_ended, __ATOMIC_SEQ_CST); }
+
+static bool speech_named(const char *name) {
+    const char *is = getenv(name);
+    return is && *is;
+}
+
+/// No test is ever heard.
+static bool speech_testing(void) { return speech_named("KREW_AV_TEST") || speech_named("KREW_TEST_SERVER") || speech_named("KREW_TEST_SPEECH"); }
+
+static void speech_noted(const void *text, uint64_t len) {
+    const char *path = getenv("KREW_TEST_SPEECH");
+    FILE       *f = path && *path ? fopen(path, "ab") : NULL;
+    if (!f) return;
+    if (len) fwrite(text, 1, len, f);
+    fputc('\n', f);
+    fclose(f);
+}
+
+uint64_t desk_speech_ready(void) { return speech_testing() ? 1 : speech_ready_here(); }
+
+uint64_t desk_speech_say(const uint8_t *text, uint64_t len, uint64_t loud, uint64_t tongue, uint64_t turn, const uint8_t *device, uint64_t devlen) {
+    if (speech_over(turn)) return 0;
+    if (!speech_testing()) return speech_say_here(text, len, loud, tongue, turn, device, devlen);
+    speech_noted(text, len);
+    const char *hold = getenv("KREW_TEST_SPEECH_HOLD");
+    for (long left = hold ? strtol(hold, NULL, 10) : 0; left > 0; left -= 10) {
+        if (speech_over(turn)) { speech_noted("(ended)", 7); break; }
+#ifdef _WIN32
+        Sleep(10);
+#else
+        nanosleep(&(struct timespec){ .tv_nsec = 10000000 }, NULL);
+#endif
+    }
+    return 1;
+}
+
+uint64_t desk_speech_stop(uint64_t turn) {
+    uint64_t was = __atomic_load_n(&speech_ended, __ATOMIC_SEQ_CST);
+    while (was < turn && !__atomic_compare_exchange_n(&speech_ended, &was, turn, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {}
+    return 1;
+}

@@ -367,6 +367,8 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
         let caret = if edit.draft != "" { x0 + edit.draft.len() } else { edit.at }
         let line_of = row_at(lines, caret)
         let wrong: Vec<(u64, u64)> = if edit.draft == "" { a.misspelled(text, stands, if lit { .Some(edit.at) } else { .None }) } else { [] }
+        // Discord's own /tts, chosen: its name in colour, and what is to follow it.
+        let tts = !side && a.tts_command(text)
         for i in first..last {
             let r = lines[i]
             let ly = a.box_edge() * 0.5 + (i - first).to_f32() * LINE
@@ -384,7 +386,12 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
                 let ex = width_of(mut v, part(text, from, std.num.min(caret, to)), COMPOSE, 0)
                 plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.0, s.iris)
             }
-            draw_line(a, s, mut v, stands, part(text, from, to), ly, w)
+            if tts && from == 0 && to >= 4 {
+                let cw = width_of(mut v, "/tts", COMPOSE, 0)
+                tell_line(mut v, a, "/tts", 0.0, ly, w, LINE, Pen { size: COMPOSE, face: 0, color: s.link })
+                if text == "/tts" || text == "/tts " { tell_line(mut v, a, cut(mut v, "What is read aloud to everyone here", COMPOSE, 0, std.num.max(w - cw - 16.0, 0.0)), width_of(mut v, "/tts ", COMPOSE, 0) + 1.0, ly, w, LINE, Pen { size: COMPOSE, color: s.faint }) }
+                draw_line(a, s, mut v, stands, part(text, 4, to), ly, w, cw)
+            } else { draw_line(a, s, mut v, stands, part(text, from, to), ly, w, 0.0) }
             // A fine line under what is spelled wrong.
             for p in wrong {
                 if p.1 <= from || p.0 >= to { continue }
@@ -403,9 +410,9 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
 }
 
 /// A line of what is being written, with the names that stand for mentions in colour.
-priv fn draw_line(a: App, s: Skin, mut v: ui.View<Msg>, stands: Vec<(str, str)>, text: str, y: f32, w: f32) {
+priv fn draw_line(a: App, s: Skin, mut v: ui.View<Msg>, stands: Vec<(str, str)>, text: str, y: f32, w: f32, at: f32) {
     let from: u64 = 0
-    let x: f32 = 0.0
+    let x = at
     loop {
         let best: u64 = text.len()
         let len: u64 = 0
@@ -529,7 +536,7 @@ pub fn draw_hints(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, bottom: f32, w: 
             tap(mut v, "hint", i, 6.0, 6.0 + i.to_f32() * 38.0, w - 12.0, 38.0, ui.Style { radius: 9.0, bg: .Some(if i == a.hint_at { s.fade(s.text, 0.14) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.text, if i == a.hint_at { 0.16 } else { 0.1 })) }, .Suggest { n: i }) { mut v =>
                 if k.user != 0 { face(mut v, a, s, "f", 0, a.store.user(k.user), 9.0, 6.0, 26.0, AVATAR) }
                 else if k.pic is .Some(p) { let _ = picture(mut v, a, "f", 0, p, 10.0, 7.0, 24.0, 24.0, 0.0) }
-                else { icon(mut v, "f", 0, if k.run != 0 { .Slash } else if k.put.starts_with("@") { .People } else { .Hash }, 11.0, 8.0, 21.0, s.faint) }
+                else { icon(mut v, "f", 0, if k.tts { .Speaker } else if k.run != 0 { .Slash } else if k.put.starts_with("@") { .People } else { .Hash }, 11.0, 8.0, 21.0, s.faint) }
                 let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, w * 0.55)
                 tell_line(mut v, a, label, 46.0, 0.0, w, 38.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
                 let note = cut(mut v, k.note, 13.0, 0, w * 0.3)

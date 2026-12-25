@@ -33,7 +33,7 @@ pub fn prefs_json(p: Prefs) -> str {
     p.forum_tags.for_each { k, v => { if forum_tags != "" { forum_tags.push(",") }; forum_tags.push("\"$k\":[${std.text.join(["\"$x\"" for x in v], ",")}]") } }
     let forum_order = ""
     p.forum_order.for_each { k, v => { if forum_order != "" { forum_order.push(",") }; forum_order.push("\"$k\":$v") } }
-    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"chat_shut\":[${std.text.join(["\"$x\"" for x in p.chat_shut], ",")}],\"chat_w\":${p.chat_w},\"told_wide\":${p.told_wide},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"calm\":${p.calm},\"spell\":${p.spell},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},${if p.corner_spot is .Some(at) { "\"corner_x\":${at.0},\"corner_y\":${at.1}," } else { "" }}\"corner_w\":${p.corner_w},\"shut\":[$shut],\"thin\":[${std.text.join(["\"$x\"" for x in p.thin], ",")}],\"unfolded\":[$unfolded],\"last\":{$last},\"forum_tags\":{$forum_tags},\"forum_order\":{$forum_order},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"sound_favs\":[$sound_favs],\"ears\":${ears_json(p.ears)}}\n"
+    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"chat_shut\":[${std.text.join(["\"$x\"" for x in p.chat_shut], ",")}],\"chat_w\":${p.chat_w},\"told_wide\":${p.told_wide},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"tts\":${p.tts},\"calm\":${p.calm},\"spell\":${p.spell},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},${if p.corner_spot is .Some(at) { "\"corner_x\":${at.0},\"corner_y\":${at.1}," } else { "" }}\"corner_w\":${p.corner_w},\"shut\":[$shut],\"thin\":[${std.text.join(["\"$x\"" for x in p.thin], ",")}],\"unfolded\":[$unfolded],\"last\":{$last},\"forum_tags\":{$forum_tags},\"forum_order\":{$forum_order},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"sound_favs\":[$sound_favs],\"ears\":${ears_json(p.ears)}}\n"
 }
 
 priv fn ears_json(e: Ears) -> str {
@@ -113,6 +113,7 @@ pub fn prefs_of(text: str) -> Prefs {
     // Another name than before: what stands there under the old one was a version of the original.
     p.newer_is = jstr(n, "newer_own")
     p.newer_put = jstr(n, "newer_put")
+    if jget(n, "tts") is .Some(_) { p.tts = std.num.min(jnum(n, "tts"), 2).to_u8() }
     p.shut = jids(n, "shut")
     p.unfolded = jids(n, "unfolded")
     p.sound_favs = jids(n, "sound_favs")
@@ -143,12 +144,13 @@ pub fn load_prefs(home: Home) -> Prefs needs { std.sys.Fs } {
     prefs_of(text)
 }
 
-pub fn save_prefs(home: Home, p: Prefs) needs { std.sys.Fs } {
+pub fn save_prefs(home: Home, p: Prefs) -> bool needs { std.sys.Fs } {
     let dir = home.config.clone()
     try {
         std.sys.Fs.make_dir_all(dir)?
         std.sys.Fs.write_atomic("$dir/prefs.json", std.bytes.of_str(prefs_json(p)))?
-    } catch { _ => {} }
+        true
+    } catch { _ => false }
 }
 
 /// The folder beside this one that goes by the name before.
@@ -214,9 +216,32 @@ pub fn forget_token(home: Home) needs { std.sys.Fs, desk.Desk } {
 const PAST_FILE: str = "past.json"
 
 /// Messages are in it, so it is as private as the token.
-pub fn save_past(home: Home, text: str) needs { std.sys.Fs } { if home.cache != "" { let _ = write_own(home.cache, PAST_FILE, text) } }
+pub fn save_past(home: Home, text: str) -> bool needs { std.sys.Fs } { if home.cache != "" { write_own(home.cache, PAST_FILE, text) } else { false } }
 pub fn load_past(home: Home) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text("${home.cache}/$PAST_FILE")? } catch { _ => "" } }
 pub fn forget_past(home: Home) needs { std.sys.Fs } { std.sys.Fs.remove("${home.cache}/$PAST_FILE") catch { _ => {} } }
+
+/// How long after a failed write it is tried again, in nanoseconds.
+pub const KEEP_EVERY: u64 = 30_000_000_000
+
+/// One thing that is kept on disk: what is there, what is being written, and what a failure leaves behind.
+pub struct OnDisk { pub is: str = "", wants: str = "", busy: bool = false, at: u64 = 0, pub told: bool = false }
+
+/// Whether it is to be written now: it is another than what is there, nothing is being written, and no wait after a failure is on.
+pub fn OnDisk.due(k: OnDisk, now: str, tick: u64) -> bool { now != k.is && !k.busy && tick >= k.at }
+pub fn OnDisk.begins(mut k: OnDisk, now: str) { k.wants = now.clone(); k.busy = true }
+
+/// Written or not. True when the failure is to be told: once, until it works again.
+pub fn OnDisk.ended(mut k: OnDisk, ok: bool, tick: u64) -> bool {
+    k.busy = false
+    if ok { k.is = std.mem.replace(mut k.wants, ""); k.at = 0; k.told = false; return false }
+    k.at = tick + KEEP_EVERY
+    let first = !k.told
+    k.told = true
+    first
+}
+
+/// It was taken from the disk, and nothing of it is there.
+pub fn OnDisk.gone(mut k: OnDisk) { k.is = ""; k.wants = ""; k.at = 0; k.told = false }
 
 // ---- drafts, beside what was last on screen ----
 

@@ -21,3 +21,42 @@ test "a test server stays away from the Credential Manager" {
         assert save_token(home, "test-token") is .Nowhere
     }
 }
+
+test "prefs or what was last on screen that cannot be written say so and hold back nothing else" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/cfg/prefs.json") catch { _ => {} }
+        std.sys.Fs.make_dir_all("/cache/past.json") catch { _ => {} }
+        let home = Home { config: "/cfg", cache: "/cache" }
+        let p = Prefs { skin: 2, tts: 1 }
+        assert !save_prefs(home, p)
+        assert !save_past(home, "{\"form\":1}")
+        // When the way is clear they are written, and read back.
+        std.sys.Fs.remove_tree("/cfg") catch { _ => {} }
+        std.sys.Fs.remove_tree("/cache") catch { _ => {} }
+        assert save_prefs(home, p) && load_prefs(home).skin == 2 && load_prefs(home).tts == 1
+        assert save_past(home, "{\"form\":1}") && load_past(home) == "{\"form\":1}"
+        // No cache folder at all means nothing is kept there.
+        let none = Home { cache: "" }
+        assert !save_past(none, "x")
+    }
+}
+
+test "what could not be written is told once, tried again after 30 seconds, and told anew after it worked" {
+    let k = OnDisk { is: "a" }
+    assert !k.due("a", 0) && k.due("b", 0)
+    k.begins("b")
+    // While it is being written nothing else is begun, and it does not count as there yet.
+    assert !k.due("c", 0) && k.is == "a"
+    assert k.ended(false, 1_000) && k.is == "a" && k.told
+    assert !k.due("b", 1_000 + KEEP_EVERY - 1) && k.due("b", 1_000 + KEEP_EVERY) && KEEP_EVERY == 30_000_000_000
+    k.begins("b")
+    assert !k.ended(false, 2_000)
+    k.begins("c")
+    assert !k.ended(true, 3_000) && k.is == "c" && !k.told && !k.due("c", 3_000) && k.due("d", 3_000)
+    k.begins("d")
+    assert k.ended(false, 4_000)
+    // Taken away while it was being written: whatever comes back, it is written again.
+    k.begins("d")
+    k.gone()
+    assert !k.ended(true, 5_000) && k.due("d", 5_000)
+}

@@ -210,6 +210,24 @@ left off, uploads and favourites.
 - A new version (`state/newer.blood`): `App.newer_due()` once in 24 hours, chore `.Newest` asks, `App.newer_word()` is what is told until
   `Msg.PutNewer`. `App.newer_h()` is the room it takes from the list.
 
+## 11. Discord's own /tts
+
+- `Prefs.tts`: 0 "In the channel I look at", 1 "In every channel", 2 "Never"; one entry on the page Notifications. `App.voice` says whether
+  this computer has a voice, else the entry's hint says so. `App.tts_offered()` asks for the right `SEND_TTS`; `App.tts_command(text)` is
+  true for `/tts` and its words in the main box, without files, and `App.send` then sends the words with `tts`. While it is, the box
+  shows `/tts` in the colour of links and, before the first word, what is to follow.
+- Hearing: only a message that just came (`Effect.Heard`, one's own as `Effect.Echoed`) is offered to `App.speech_hear`. `App.may_speak(channel,
+  who)` has all the reasons not to, and is asked again before each and, in `App.speech_check`, while one is read. `App.speech` has `now` and
+  at most five in `queue`. `Wish.Speak(SpeakJob)` starts one, `News.Spoken(id)` ends it, `Wish.SpeechStop(turn)` ends that turn and all before.
+- On the page: `Scene.reading` is the message being read, and part of what a laid out message is remembered by (`Laid.read`). Its speaker
+  stands in the gap left of the words, so nothing moves; where there is no gap (bubbles, tight, beside a call) the words make room.
+- The voice is in `pkg/desk` (`speech.blood`, `win.c`, `posix.c`), on the thread of `speech_worker`. In a test (`KREW_AV_TEST`,
+  `KREW_TEST_SERVER`, `KREW_TEST_SPEECH`) nothing is heard: the words go into the file `KREW_TEST_SPEECH` names, for as long as
+  `KREW_TEST_SPEECH_HOLD` says in milliseconds.
+
+- Saving: `OnDisk` in `errands/keep.blood` remembers for the settings, the drafts and the last messages what is on the disk, and waits
+  `KEEP_EVERY` (30 s) after a write that failed. Each says so once until it works again; drafts and last messages share the sentence.
+
 ## Trying it by script
 
 `do try filming` and `do try newer` show streamer mode and the word about a version in the made-up account. In a test

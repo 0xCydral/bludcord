@@ -315,6 +315,47 @@ def voice():
     return r
 
 
+def falls():
+    """The helper ends twice before it says hello, and the call comes about all the same. Then it is killed in the middle of the call."""
+    first = os.path.join(work.name, "falls-helper")
+    open(first, "w").write(f"#!/bin/sh\necho x >> '{first}.starts'\n[ $(wc -l < '{first}.starts') -lt 3 ] && exit 1\nexec '{helper}' \"$@\"\n")
+    os.chmod(first, 0o755)
+
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        a = r.ana()
+        here = lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns
+        r.check("is in the call after two starts that failed", until(here, 14), open(f"{first}.starts").read())
+        r.check("is heard", good(lambda: av.hears(a, 440)) is True)
+        r.check("was started three times", len(open(f"{first}.starts").read().split()) == 3)
+        mine = subprocess.run(["pgrep", "-P", str(r.p.pid), "-f", helper], capture_output=True, text=True).stdout.split()
+        r.check("runs once", len(mine) == 1, mine)
+        for p in mine:
+            os.kill(int(p), 9)
+        r.check("leaves the call when it is killed", until(lambda: r.said(4)[-1]["channel_id"] is None, 5), r.said(4))
+
+    return Run("falls", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 1500
+        shot 1.png
+        wait 9000
+        shot 2.png
+        wait 2500
+        shot 3.png
+    """, told, extra_env={"KREW_AV": first}).go(during)
+
+
 def good(what):
     """True, or what went wrong."""
     try:
@@ -1092,6 +1133,8 @@ def push():
 
 
 runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small}
+if not WINDOWS:
+    runs["falls"] = falls
 if WINDOWS:
     runs["push"] = push
 
