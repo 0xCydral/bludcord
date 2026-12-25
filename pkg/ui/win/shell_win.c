@@ -72,7 +72,6 @@ _Static_assert(EV_QUIT == UI_INBOX_EV_QUIT, "EV_QUIT must match UI_INBOX_EV_QUIT
 #define MAX_HOTKEYS       16u
 #define BENCH_MAX         4096u
 #define TICK_NS           8333333uLL // ~120 Hz pacing while animating
-#define TICK_SHARE_NS     3000000uLL // a tick due this soon goes with the frame that is drawn anyway
 #define WM_APP_WAKE       (WM_APP + 1u)
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
@@ -318,8 +317,6 @@ typedef struct WinShell {
     // Animation, live --frames limit & headless script
     bool              animating;
     uint64_t          next_tick_ns;
-    uint64_t          woke_ns;   // when the last wait for input ended
-    bool              ticked;    // a tick was given out since the last frame
     int               script_step;
     int               script_len;
     int               live_frame_limit;
@@ -2705,13 +2702,9 @@ static uint64_t poll_internal(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf
     }
 
     now = mono_ns();
-    s->woke_ns = now;
-    // A tick that is nearly due goes with whatever ended the wait, such as a timer of the program: two frames within one refresh
-    // of the screen would each wait for a refresh of their own, and what the timer moves would move only in every other one.
-    if (drive_ticks && now + TICK_SHARE_NS >= s->next_tick_ns) {
+    if (drive_ticks && now >= s->next_tick_ns) {
         (void)push_event_shell(s, (HostEvent){ .kind = EV_TICK, .t_ns = now });
         s->next_tick_ns = now + TICK_NS;
-        s->ticked = true;
     }
     return drain_inbox(s, ev_buf, ev_cap);
 }
@@ -3306,9 +3299,6 @@ uint64_t blood_ui_present_frame(
     if (!offscreen_only) {
         bool active = (flags & 1uLL) != 0uLL;
         if (active && !s->animating) s->next_tick_ns = mono_ns() + TICK_NS;
-        // A frame that came of something else counts as one: the next tick is a whole step after it.
-        else if (active && !s->ticked) s->next_tick_ns = s->woke_ns + TICK_NS;
-        s->ticked = false;
         s->animating = active;
     }
     uint32_t qn = (uint32_t)(quad_count < UINT32_MAX ? quad_count : UINT32_MAX);

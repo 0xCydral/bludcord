@@ -213,6 +213,9 @@ class Run:
                                     ("google-chrome-stable", f"'{CHROME}' --headless=new \"$@\" 4>&1 | tee -a '{self.home}/heard' >&4" if CHROME else "exit 1")):
                     open(f"{tools}/{name_}", "w").write(f"#!/bin/sh\nfor x in {name_} \"$@\"; do printf '%s|' \"$x\"; done >> '{self.home}/called'\necho >> '{self.home}/called'\n{more}\n")
                     os.chmod(f"{tools}/{name_}", 0o755)
+                if name == "noticed":
+                    # As one that knows of clicks, and is clicked.
+                    open(f"{tools}/notify-send", "a").write("sleep 0.4\necho default\n")
                 if picked:
                     quoted = " ".join("'" + p.replace("'", "'\\''") + "'" for p in picked)
                     open(f"{tools}/zenity", "w").write(f"#!/bin/sh\nprintf '%s\\n' {quoted}\n")
@@ -437,7 +440,7 @@ def main():
         # There it would be the system's own dialog and notification, on the desktop of whoever runs this.
         if WINDOWS:
             play = play.replace("            pick File\n", "")
-        out["acts"] = Run("acts", play, token="test-token", controls=[] if WINDOWS else [(7.6, {"say": "a word in private", "in": "3001"})])
+        out["acts"] = Run("acts", play, token="test-token", controls=[])
 
     def files():
         # Saves a file that is no picture, twice; what was kept on disk long ago is cleared out meanwhile.
@@ -870,6 +873,10 @@ def main():
                                                   "channels": [{"id": "5001", "type": 0, "name": "compiler", "position": 0, "permission_overwrites": [], "last_message_id": None}],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
+    def noticed():
+        # The desktop's own notice is clicked: the message opens.
+        out["noticed"] = Run("noticed", "wait 1500\nclick 40 105\nwait 500\nblur\nwait 4500\nshot 1.png", token="test-token", controls=[(3.5, {"say": "open me", "in": "3001"})])
+
     def calls():
         # A click on a voice channel joins it; a second click only opens it; walking by keys never joins; Alt+Left goes back.
         out["calls"] = Run("calls", """
@@ -992,6 +999,7 @@ def main():
             wait 1800
             click 40 105
             wait 700
+            blur
             shot 1.png
             key ctrl+=
             key ctrl++
@@ -1018,7 +1026,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, calls, inbox, unread, uploads, favs)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, favs)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1088,10 +1096,14 @@ def main():
         else:
             check("sends a file", len(whole) == 1 and 'filename="a photo.png"' in whole[0] and '"attachments":[{"id":0,"filename":"a photo.png"}]' in whole[0] and "PNG" in whole[0], whole)
         check("writes in private", [l["body"]["content"] for l in c.rest("POST", "/channels/3001/messages")] == ["psst"])
-        if not WINDOWS:
-            check("tells of a private message elsewhere", any(x.startswith("notify-send|") and "a word in private" in x for x in c.called), c.called)
         posts = [l["body"] for l in c.rest("POST", "/channels/2003/threads")]
         check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it", posts)
+
+    if "noticed" in out:
+        c = out["noticed"]
+        told = [x for x in c.called if x.startswith("notify-send|")]
+        check("noticed: the notice offers a click", len(told) == 1 and "--action=default=Open" in told[0] and "open me" in told[0], c.called)
+        check("noticed: the click opens the message", any("/channels/3001/messages" in l["path"] for l in c.lines if l.get("rest") == "GET"), [l["path"] for l in c.lines if l.get("rest") == "GET"][-6:])
 
     if "filmed" in out:
         c = out["filmed"]
@@ -1262,7 +1274,9 @@ def main():
 
     if "files" in out:
         f = out["files"]
-        saved = {n: os.path.getsize(f"{f.home}/saved/{n}") for n in (os.listdir(f"{f.home}/saved") if os.path.isdir(f"{f.home}/saved") else [])}
+        # On Windows it is the folder for downloads of the test's own user.
+        into = os.path.join(f.home, "home", "Downloads") if WINDOWS else os.path.join(f.home, "saved")
+        saved = {n: os.path.getsize(os.path.join(into, n)) for n in (os.listdir(into) if os.path.isdir(into) else [])}
         check("saves a file whole, and never over another", saved == {"paper.txt": 2_700_000, "1-paper.txt": 2_700_000}, saved)
         kept = [n for n in ("0" * 32, "1" * 32, "notes.txt", "pasted/picture-1.png", "pasted/picture-2.png") if os.path.exists(f"{f.home}/cache/bludcord/{n}")]
         check("clears out old pictures and nothing else", kept == ["1" * 32, "notes.txt", "pasted/picture-2.png"], kept)

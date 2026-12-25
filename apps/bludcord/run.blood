@@ -277,7 +277,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if a.cards_beat() is .Some(ns) { sh.every_own("cards", std.time.Duration { ns }, .Told(.Beat)) }
             } else if a.cards_beat() is .Some(ns) { sh.every("cards", std.time.Duration { ns }, .Told(.Beat)) }
         },
-        { id, a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; desk.stamp("drawn"); draw(a, mut v) } },
+        { id, a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; draw(a, mut v) } },
         { mut a, move m, mut cmds =>
             a.tell_time()
             let handle = known
@@ -872,8 +872,9 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
             .None => .Lost(line)
         }
         "size" => .Post([spot(2, 0, w[1], w[2])])
-        // The window gets the keyboard.
+        // The window gets the keyboard, or somebody looks elsewhere.
         "focus" => .Post([(13, 0, 0, 0)])
+        "blur" => .Post([(12, 0, 0, 0)])
         "wheel" => { let d = spot(6, 0, "0", w[3]); .Post([spot(3, 0, w[1], w[2]), (d.0, d.1, 0, 0 - d.3)]) }
         "type" => {
             let text = part(line, 5, line.len())

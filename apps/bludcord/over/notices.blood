@@ -424,8 +424,9 @@ priv fn draw_answer_row(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, name: str
     }
     tap(mut v, "answer", 0, SLIP_PAD, top, w, SLIP_FIELD, ui.Style { cursor: .Some(.Text), ..s.make(.Well) }, .Told(.Write(id))) { mut v =>
         coat(mut v, s, .Well, w, SLIP_FIELD)
-        plate(mut v, 12.0, (SLIP_FIELD - 17.0) * 0.5, 2.0, 17.0, 1.0, s.own(0xff4a63, s.iris))
-        if c.text != "" { tell_line(mut v, a, cut(mut v, c.text, 14.0, 0, w - 32.0), 19.0, 0.0, w - 24.0, SLIP_FIELD, Pen { size: 14.0, color: s.text }) }
+        // What was begun stands where it is written.
+        if c.text == "" { plate(mut v, 12.0, (SLIP_FIELD - 17.0) * 0.5, 2.0, 17.0, 1.0, s.own(0xff4a63, s.iris)) }
+        if c.text != "" { tell_line(mut v, a, cut(mut v, c.text, 14.0, 0, w - 32.0), 13.0, 0.0, w - 24.0, SLIP_FIELD, Pen { size: 14.0, color: s.text }) }
         else { tell_line(mut v, a, hint, 19.0, 0.0, w - 24.0, SLIP_FIELD, Pen { size: 14.0, color: s.own(0x8c8383, s.faint) }) }
     }
 }

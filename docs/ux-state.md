@@ -222,4 +222,4 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - With `BLUDCORD_TEST_SERVER` they stand off the screen, unless `BLUDCORD_TEST_CARDS` is set.
 - In a script: `do try cards` as if this system had them and the window were behind another, `do tell private|long|called|picture|many|rich|
   emoji|wide|right|bare|call`, `do try clear`, `do around game` and `do around`, `do look N`, `do size N`, `do calm`; `near LINE` does a line in
-  the window of the cards (`near shot F`, `near move X Y`, `near click X Y`, `near focus`, `near type …`, `near key enter`).
+  the window of the cards; `blur` and `focus` say whether somebody looks at the window (`near shot F`, `near move X Y`, `near click X Y`, `near focus`, `near type …`, `near key enter`).
