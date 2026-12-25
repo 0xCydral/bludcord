@@ -1,4 +1,5 @@
 #include "video.hpp"
+#include "json.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,16 +7,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
-#include <libavutil/imgutils.h>
-#include <libavutil/opt.h>
 }
-
-#if defined(__has_include) && __has_include(<wels/codec_api.h>)
-#define HAVE_OPENH264_DIRECT 1
-#include <wels/codec_api.h>
-#else
-#define HAVE_OPENH264_DIRECT 0
-#endif
 
 static AVCodecID id_of(Codec c)
 {
@@ -41,7 +33,12 @@ static const AVCodec* decoder(int id)
     return avcodec_find_decoder(AVCodecID(id));
 }
 
-bool can_decode(Codec c) { return decoder(id_of(c)) != nullptr; }
+bool can_decode(Codec c)
+{
+    // For tests: somebody who cannot take everything, as "AV1,H265".
+    static const std::string no = getenv("KREW_AV_TEST") && getenv("KREW_AV_NO_DECODE") ? getenv("KREW_AV_NO_DECODE") : "";
+    return no.find(codec_info(c).name) == std::string::npos && decoder(id_of(c)) != nullptr;
+}
 
 void close_codec(AVCodecContext* c) { avcodec_free_context(&c); }
 
@@ -117,7 +114,8 @@ void Watcher::run()
     Codec now = Codec::None;
     auto pkt = av_packet_alloc();
     auto pic = av_frame_alloc();
-    int w = 0, h = 0, failures = 0;
+    int w = 0, h = 0, failures = 0, count = 0;
+    int64_t took = 0, took_most = 0;  // decoding and scaling, for the log
     std::unique_lock lock(m_);
     while (!stop_) {
         wake_.wait(lock, [&] { return stop_ || poked_ || !queue_.empty(); });
@@ -144,6 +142,7 @@ void Watcher::run()
             if (dec && av_new_packet(pkt, int(f.data.size())) == 0) {
                 memcpy(pkt->data, f.data.data(), f.data.size());
                 if (f.key) pkt->flags |= AV_PKT_FLAG_KEY;
+                int64_t began = now_us();
                 int r = avcodec_send_packet(dec, pkt);
                 av_packet_unref(pkt);
                 bool got = false;
@@ -154,6 +153,14 @@ void Watcher::run()
                     film_.offer(pic, 0);
                     av_frame_unref(pic);
                 }
+                took += now_us() - began;
+                took_most = std::max(took_most, now_us() - began);
+                if (++count >= 300) {
+                    say("watch: %d pictures of %dx%d in %s, %.1f ms each (at most %.1f)", count, w, h, codec_info(codec).name, took / 1e3 / count, took_most / 1e3);
+                    count = 0;
+                    took = took_most = 0;
+                }
+                if (!got) say("watch: nothing came of a picture of %zu bytes (%d, key %d)", f.data.size(), r, int(f.key));
                 if (r < 0 || (!got && ++failures > 10)) {
                     failures = 0;
                     bad_();
@@ -170,6 +177,28 @@ void Watcher::run()
 
 // ---- our own
 
+bool Yield::add(int coarse, int64_t at, int fps)
+{
+    if (coarse < 0) return false;
+    if (!since_) since_ = at;
+    mean_ = mean_ < 0 ? coarse : mean_ + (coarse - mean_) * 2 / std::max(4, fps);
+    // Measured with a game in motion: coarser than 33, a picture three quarters as wide looks better at the same rate; half as wide
+    // only when that is not enough. A step makes it about 5 finer, so between these bounds it cannot swing.
+    if (mean_ > (level_ ? 37 : 33) && level_ < 2 && at - since_ > 1500000) {
+        // It got better for nothing: next time it waits longer.
+        if (rose_ && at - rose_ < 15000000) wait_ = std::min<int64_t>(wait_ * 2, 60000000);
+        ++level_;
+    }
+    else if (mean_ < 25 && level_ > 0 && at - since_ > wait_) {
+        --level_;
+        rose_ = at;
+    }
+    else return false;
+    since_ = at;
+    mean_ = -1;
+    return true;
+}
+
 static void normalize(Share::Plan& plan)
 {
     if (plan.w > 0) plan.w = std::clamp(plan.w, 64, 3840) / 2 * 2;
@@ -179,23 +208,10 @@ static void normalize(Share::Plan& plan)
     plan.fps = std::clamp(plan.fps, 1, 60);
 }
 
-int share_natural_rate(int w, int h, int fps)
-{
-    // About 0.07 bits for a pixel at 30 pictures a second; more pictures cost less each.
-    double most = 0.07 * double(std::max(1, w)) * double(std::max(1, h)) * std::pow(fps / 30.0, 0.7) * 30;
-    return int(std::clamp(most, 300000.0, 16000000.0));
-}
-
-int share_top_rate(int w, int h, int fps)
-{
-    // Never above 8 Mbit/s unless Discord's server allows more by its own word.
-    return std::min(share_natural_rate(w, h, fps), 8000000);
-}
-
 Share::Share(Plan plan, Send send, std::function<void()> began, std::function<void(std::string)> ended,
-             std::function<void(std::string)> renewed)
+             std::function<void(std::string)> renewed, std::function<bool()> room, Coded coded)
   : plan_(std::move(plan)), send_(std::move(send)), began_(std::move(began)), ended_(std::move(ended)),
-    renewed_(std::move(renewed)), newest_(av_frame_alloc())
+    renewed_(std::move(renewed)), room_(std::move(room)), coded_(std::move(coded)), newest_(av_frame_alloc())
 {
     normalize(plan_);
     next_plan_ = plan_;
@@ -223,19 +239,38 @@ Share::~Share()
     }
     thread_.join();
     av_frame_free(&newest_);
-    sws_freeContext(sws_);
 }
 
 void Share::mirror(bool on, const std::string& key, int w, int h)
 {
     std::unique_ptr<Film> old;
     std::lock_guard lock(mirror_m_);
-    if (!on) old = std::move(mirror_);
+    mirror_w_ = w;
+    mirror_h_ = h;
+    if (!on) {
+        old = std::move(mirror_);
+        mirror_scaler_.reset();
+    }
     else if (mirror_) mirror_->size(w, h);
     else mirror_ = std::make_unique<Film>(key, w, h, [this] {
         mirror_poked_ = true;
         poke();
     });
+}
+
+// With mirror_m_ held.
+void Share::show_self(const AVFrame* f)
+{
+    if (!f->hw_frames_ctx) return mirror_->offer(f, 0);
+    AVFrame *here = av_frame_alloc(), *small = nullptr;
+    // Small already when it leaves the card.
+    if (!mirror_scaler_ || !mirror_scaler_->fits(f)) mirror_scaler_ = open_card_scaler(f);
+    int w, h;
+    fit(f->width, f->height, mirror_w_, mirror_h_, w, h);
+    if (mirror_scaler_) small = mirror_scaler_->make(f, w, h);
+    if (fetch(small ? small : f, here)) mirror_->offer(here, 0);
+    av_frame_free(&small);
+    av_frame_free(&here);
 }
 
 void Share::poke()
@@ -257,178 +292,48 @@ void Share::set_rate(int bps)
     rate_ = std::clamp(bps, 150000, 16000000);
 }
 
-static void encoder_rate(AVCodecContext* c, int rate)
+bool Share::open_encoder(int w, int h, int fps, int most, const AVFrame* like)
 {
-    c->bit_rate = c->rc_max_rate = rate;
-    // About 200 ms of VBV buffer so keyframes do not burst across the line.
-    c->rc_buffer_size = std::max(rate / 5, 30000);
+    enc_.reset();
+    if (!rate_) rate_ = std::min(most, 2500000);
+    EncoderPlan p;
+    p.w = w;
+    p.h = h;
+    p.fps = fps;
+    p.rate = enc_rate_ = std::min<int>(rate_, most);
+    p.card = like ? like->hw_frames_ctx : nullptr;
+    enc_card_ = nullptr;
+    Codec wanted = want_codec_;
+    p.codec = wanted == bad_codec_ ? Codec::H264 : wanted;
+    if (p.card && card_failed_ < 3 && now_us() >= card_again_) {
+        enc_ = open_card_encoder(p);
+        if (!enc_ && p.codec != Codec::H264) {
+            bad_codec_ = p.codec;
+            p.codec = Codec::H264;
+            enc_ = open_card_encoder(p);
+        }
+        if (enc_) enc_card_ = p.card->data;
+    }
+    if (!enc_) {
+        p.codec = Codec::H264;
+        enc_ = open_soft_encoder(p);
+    }
+    opened_for_ = wanted;
+    if (codec_.exchange(p.codec) != p.codec && coded_) coded_(p.codec);
+    if (enc_) say("encoding %dx%d at %d kbit with %s", w, h, p.rate / 1000, enc_->name());
+    if (enc_ && told_encoder_ != enc_->name()) emit(Obj().s("on", "encoder").s("name", told_encoder_ = enc_->name()).b("card", enc_card_).done());
+    return enc_ != nullptr;
 }
 
-void Share::update_encoder_rate(int rate)
+// Another one is opened with the next picture. A card that fails gives way to the processor at once, and gets two more chances.
+void Share::encoder_failed()
 {
-#if HAVE_OPENH264_DIRECT
-    if (openh264_) {
-        auto* svc = static_cast<ISVCEncoder*>(openh264_);
-        int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 16000000));
-        SBitrateInfo mi_all{SPATIAL_LAYER_ALL, max_rate};
-        SBitrateInfo bi_all{SPATIAL_LAYER_ALL, rate};
-        SBitrateInfo mi0{SPATIAL_LAYER_0, max_rate};
-        SBitrateInfo bi0{SPATIAL_LAYER_0, rate};
-        svc->SetOption(ENCODER_OPTION_MAX_BITRATE, &mi_all);
-        svc->SetOption(ENCODER_OPTION_MAX_BITRATE, &mi0);
-        svc->SetOption(ENCODER_OPTION_BITRATE, &bi_all);
-        svc->SetOption(ENCODER_OPTION_BITRATE, &bi0);
-        enc_rate_ = rate;
-        return;
+    say("the encoder %s failed", enc_->name());
+    if (enc_card_) {
+        ++card_failed_;
+        card_again_ = now_us() + 10000000;
     }
-#endif
-    if (enc_) {
-        encoder_rate(enc_, rate);
-        enc_rate_ = rate;
-    }
-}
-
-bool Share::open_encoder(int w, int h, int fps)
-{
-    close_encoder();
-    most_ = share_top_rate(w, h, fps);
-    if (!rate_) rate_ = std::min(most_, 2500000);
-    else if (rate_ > share_natural_rate(w, h, fps)) rate_ = share_natural_rate(w, h, fps);
-    old_most_ = most_;
-    enc_w_ = w;
-    enc_h_ = h;
-    enc_fps_ = fps;
-    int cores = std::max(2, int(std::thread::hardware_concurrency()));
-    if (auto codec = avcodec_find_encoder_by_name("libx264")) {
-        auto c = avcodec_alloc_context3(codec);
-        c->width = w;
-        c->height = h;
-        c->pix_fmt = AV_PIX_FMT_YUV420P;
-        c->time_base = {1, 1000};
-        c->framerate = {fps, 1};
-        c->gop_size = fps * 60;
-        c->max_b_frames = 0;
-        c->thread_count = w * h > 1000000 ? std::min(8, cores) : 2;
-        c->colorspace = AVCOL_SPC_BT709;
-        c->color_primaries = AVCOL_PRI_BT709;
-        c->color_trc = AVCOL_TRC_BT709;
-        c->color_range = AVCOL_RANGE_MPEG;
-        encoder_rate(c, rate_);
-        AVDictionary* o = nullptr;
-        av_dict_set(&o, "preset", w * h * fps > 1280 * 720 * 45 ? "superfast" : "veryfast", 0);
-        av_dict_set(&o, "tune", "zerolatency", 0);
-        av_dict_set(&o, "profile", "baseline", 0);
-        av_dict_set(&o, "forced-idr", "1", 0);
-        int r = avcodec_open2(c, codec, &o);
-        av_dict_free(&o);
-        if (r == 0) {
-            enc_ = c;
-            enc_rate_ = rate_;
-            say("encoding %dx%d at %d kbit with libx264", w, h, enc_rate_ / 1000);
-            return true;
-        }
-        close_codec(c);
-    }
-#if HAVE_OPENH264_DIRECT
-    {
-        // Drive OpenH264 directly: FFmpeg's libopenh264 wrapper never updates bitrate after open
-        // and leaves frame timestamps zeroed, which breaks live congestion control.
-        ISVCEncoder* svc = nullptr;
-        if (WelsCreateSVCEncoder(&svc) == 0 && svc) {
-            int quiet = WELS_LOG_QUIET;
-            svc->SetOption(ENCODER_OPTION_TRACE_LEVEL, &quiet);
-            SEncParamExt param{};
-            svc->GetDefaultParams(&param);
-            int rate = rate_;
-            int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 16000000));
-            param.iUsageType = CAMERA_VIDEO_REAL_TIME;
-            param.iPicWidth = w;
-            param.iPicHeight = h;
-            param.iTargetBitrate = rate;
-            param.iMaxBitrate = max_rate;
-            param.iRCMode = RC_TIMESTAMP_MODE;
-            param.fMaxFrameRate = float(fps);
-            param.iTemporalLayerNum = 1;
-            param.iSpatialLayerNum = 1;
-            param.iComplexityMode = w * h > 1000000 ? LOW_COMPLEXITY : MEDIUM_COMPLEXITY;
-            param.uiIntraPeriod = unsigned(fps * 60);
-            param.eSpsPpsIdStrategy = CONSTANT_ID;
-            param.bPrefixNalAddingCtrl = false;
-            param.iEntropyCodingModeFlag = 0;
-            param.bEnableFrameSkip = true;
-            param.bEnableDenoise = false;
-            param.bEnableBackgroundDetection = true;
-            param.bEnableAdaptiveQuant = true;
-            param.bEnableLongTermReference = false;
-            param.iLoopFilterDisableIdc = 0;
-            param.iMultipleThreadIdc = static_cast<unsigned short>(w * h > 1000000 ? std::min(8, cores) : 2);
-            auto& l0 = param.sSpatialLayers[0];
-            l0.iVideoWidth = w;
-            l0.iVideoHeight = h;
-            l0.fFrameRate = float(fps);
-            l0.iSpatialBitrate = rate;
-            l0.iMaxSpatialBitrate = max_rate;
-            l0.uiProfileIdc = PRO_BASELINE;
-            l0.bColorDescriptionPresent = true;
-            l0.bFullRange = false;
-            l0.uiColorMatrix = AVCOL_SPC_BT709;
-            l0.uiColorPrimaries = AVCOL_PRI_BT709;
-            l0.uiTransferCharacteristics = AVCOL_TRC_BT709;
-            l0.bVideoSignalTypePresent = true;
-            if (svc->InitializeExt(&param) == cmResultSuccess) {
-                openh264_ = svc;
-                enc_rate_ = rate;
-                enc_real_fps_ = float(fps);
-                say("encoding %dx%d at %d kbit with openh264", w, h, enc_rate_ / 1000);
-                return true;
-            }
-            WelsDestroySVCEncoder(svc);
-        }
-    }
-#endif
-    if (auto codec = avcodec_find_encoder_by_name("libopenh264")) {
-        auto c = avcodec_alloc_context3(codec);
-        c->width = w;
-        c->height = h;
-        c->pix_fmt = AV_PIX_FMT_YUV420P;
-        c->time_base = {1, 1000};
-        c->framerate = {fps, 1};
-        c->gop_size = fps * 60;
-        c->max_b_frames = 0;
-        c->thread_count = w * h > 1000000 ? std::min(8, cores) : 2;
-        c->colorspace = AVCOL_SPC_BT709;
-        c->color_primaries = AVCOL_PRI_BT709;
-        c->color_trc = AVCOL_TRC_BT709;
-        c->color_range = AVCOL_RANGE_MPEG;
-        encoder_rate(c, rate_);
-        AVDictionary* o = nullptr;
-        av_dict_set(&o, "rc_mode", "bitrate", 0);
-        av_dict_set(&o, "allow_skip_frames", "1", 0);
-        int r = avcodec_open2(c, codec, &o);
-        av_dict_free(&o);
-        if (r == 0) {
-            enc_ = c;
-            enc_rate_ = rate_;
-            say("encoding %dx%d at %d kbit with libopenh264", w, h, enc_rate_ / 1000);
-            return true;
-        }
-        close_codec(c);
-    }
-    return false;
-}
-
-void Share::close_encoder()
-{
-#if HAVE_OPENH264_DIRECT
-    if (openh264_) {
-        auto* svc = static_cast<ISVCEncoder*>(openh264_);
-        svc->Uninitialize();
-        WelsDestroySVCEncoder(svc);
-        openh264_ = nullptr;
-    }
-#endif
-    close_codec(enc_);
-    enc_ = nullptr;
+    enc_.reset();
 }
 
 void Share::run()
@@ -463,12 +368,15 @@ void Share::run()
             if (first.exchange(false)) began_();
             {
                 std::lock_guard lock(mirror_m_);
-                if (mirror_) mirror_->offer(f, 0);
+                if (mirror_) show_self(f);
             }
             std::lock_guard lock(m_);
             if (gen.load() != my) return;
             av_frame_unref(newest_);
             if (av_frame_ref(newest_, f) == 0) fresh_ = true;
+            ++cost_offered_;
+            int64_t gap = now_us() - std::exchange(offered_at_, now_us());
+            if (gap < 500000) offered_apart_ = offered_apart_ ? offered_apart_ + (gap - offered_apart_) / 8 : gap;
             wake_.notify_all();
         };
         auto gone = [&, my](std::string reason) {
@@ -503,12 +411,16 @@ void Share::run()
         }
     }
     auto yuv = av_frame_alloc();
-    auto src = av_frame_alloc();
-    auto pkt = av_packet_alloc();
+    AVFrame *src = av_frame_alloc(), *here = av_frame_alloc(), *small = nullptr;
+    // How long the steps take, for the log.
+    struct { int n = 0, offered = 0; int64_t scale = 0, scale_most = 0, encode = 0, encode_most = 0; } cost;
+    auto tell_cost = [&] {
+        if (cost.n) say("%d pictures of %d, scaled in %.1f ms (at most %.1f), encoded in %.1f ms (at most %.1f)", cost.n, cost.offered, cost.scale / 1e3 / cost.n,
+                        cost.scale_most / 1e3, cost.encode / 1e3 / cost.n, cost.encode_most / 1e3);
+        cost = {};
+    };
     int64_t step = 1000000 / plan.fps, next = now_us(), began = next, last_key = 0, last_sent = 0;
-    int64_t last_fresh_at = 0, fps_set_at = 0;
-    double ema_step_us = double(step);
-    int still = 0;
+    int still = 0, settled = 0;  // times the same picture was sent, and how often that brought hardly anything
     int w = 0, h = 0;
     std::unique_lock lock(m_);
     while (!stop_ && !over) {
@@ -531,6 +443,7 @@ void Share::run()
                     plan_ = target;
                 }
                 plan = target;
+                yield_.reset();
                 step = 1000000 / plan.fps;
                 last_key = 0;
                 key_ = true;
@@ -569,14 +482,15 @@ void Share::run()
             if (seen) {
                 if (first.exchange(false)) began_();
                 std::lock_guard mirror_lock(mirror_m_);
-                if (mirror_) mirror_->offer(seen, 0);
+                if (mirror_) show_self(seen);
             }
             av_frame_free(&seen);
             source.reset();
             source = std::move(next_source);
             plan = target;
+            yield_.reset();
             step = 1000000 / plan.fps;
-            still = 0;
+            still = settled = 0;
             last_key = 0;
             next = now_us();
             key_ = true;
@@ -584,24 +498,33 @@ void Share::run()
             lock.lock();
             continue;
         }
-        // New pictures are sent as they come; one that stays is repeated 3 times to make it sharp,
-        // then once a second, so that nobody takes the silence for a broken line.
+        // New pictures are sent as they come. One that stays is repeated until that makes it no sharper, for a second at
+        // most, then once a second, so that nobody takes the silence for a broken line.
         bool have = newest_->width > 0 && quality_ > 0;
-        bool due = have && (fresh_ || key_ || still < 3 || now_us() - last_sent > 1000000);
+        bool due = have && (fresh_ || key_ || (still < plan.fps && settled < 3) || now_us() - last_sent > 1000000);
         int64_t now = now_us();
         if (!due) {
             if (have) wake_.wait_for(lock, std::chrono::milliseconds(1000));
             else wake_.wait(lock);
             continue;
         }
-        if (now < next) {
+        // One that comes a little early goes at once: the source keeps the pace too.
+        if (now < next - (fresh_ ? step / 3 : 0)) {
             wake_.wait_for(lock, std::chrono::microseconds(next - now),
                            [&] { return stop_ || over || mirror_poked_ || change_pending_; });
             continue;
         }
-        next = std::max(next + step, now - step);
+        if (room_ && !room_()) {
+            wake_.wait_for(lock, std::chrono::milliseconds(4), [&] { return stop_ || over || mirror_poked_ || change_pending_; });
+            continue;
+        }
+        int64_t beat = plan.clear && yield_.level() ? step * (yield_.level() == 1 ? 3 : 6) / 2 : step;
+        next = std::max(next + beat, now - beat);
         bool was_fresh = fresh_;
+        int64_t apart = offered_apart_;
+        cost.offered += std::exchange(cost_offered_, 0);
         still = was_fresh ? 0 : still + 1;
+        if (was_fresh) settled = 0;
         fresh_ = false;
         av_frame_unref(src);
         if (av_frame_ref(src, newest_) < 0) break;
@@ -615,112 +538,100 @@ void Share::run()
             shrink = k > 0.75 ? 1 : k > 0.5 ? 0.75 : k > 0.3 ? 0.5 : 0.3;
         }
         if (quality_ <= 50) shrink = std::min(shrink, 0.5);
+        // A picture that gives way in size keeps the bits of the one it stands for: that is what makes it finer.
         int nw, nh;
         fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
-        if (nw != w || nh != h || (!enc_ && !openh264_)) {
+        int most = share_natural_rate(nw, nh, plan.fps);
+        if (!plan.clear && yield_.level() && box_h * shrink > 400) shrink *= yield_.level() == 1 ? 0.75 : 0.5;
+        fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
+        // Scaled where it lies; what the card cannot do is fetched and done here.
+        int64_t before = now_us();
+        av_frame_free(&small);
+        if (src->hw_frames_ctx && !no_card_scaler_) {
+            if (!card_scaler_ || !card_scaler_->fits(src)) card_scaler_ = open_card_scaler(src);
+            if (card_scaler_) small = card_scaler_->make(src, nw, nh);
+            else no_card_scaler_ = true;
+        }
+        // The processor steps in for a card only for a while.
+        bool other_card = enc_card_ ? !small || small->hw_frames_ctx->data != enc_card_ : small && card_failed_ < 3 && now_us() >= card_again_ && card_again_;
+        bool other_codec = want_codec_ != opened_for_ || (codec_ != Codec::H264 && codec_ == bad_codec_);
+        if (nw != w || nh != h || !enc_ || other_card || other_codec) {
             w = nw;
             h = nh;
-            av_frame_unref(yuv);
-            yuv->format = AV_PIX_FMT_YUV420P;
-            yuv->width = w;
-            yuv->height = h;
-            yuv->colorspace = AVCOL_SPC_BT709;
-            yuv->color_range = AVCOL_RANGE_MPEG;
-            if (av_frame_get_buffer(yuv, 0) < 0 || !open_encoder(w, h, plan.fps)) {
+            if (!open_encoder(w, h, plan.fps, most, small)) {
                 lock.lock();
                 over = true;
                 over_why = "There is no H.264 encoder on this computer.";
                 break;
             }
+            if (other_card) card_again_ = 0;
+            av_frame_unref(yuv);
+            yuv->format = enc_card_ ? int(AV_PIX_FMT_NV12) : enc_->format();
+            yuv->width = w;
+            yuv->height = h;
+            yuv->colorspace = AVCOL_SPC_BT709;
+            yuv->color_range = AVCOL_RANGE_MPEG;
+            if (av_frame_get_buffer(yuv, 0) < 0) {
+                lock.lock();
+                over = true;
+                over_why = "There is not enough memory.";
+                break;
+            }
             key_ = true;
         }
-        if (int r = rate_; r > 0 && std::abs(r - enc_rate_) > std::max(enc_rate_ / 20, 40000)) {
-            update_encoder_rate(r);
-        }
-        sws_ = sws_getCachedContext(sws_, src->width, src->height, AVPixelFormat(src->format), w, h, AV_PIX_FMT_YUV420P,
-                                    SWS_BILINEAR, nullptr, nullptr, nullptr);
-        if (sws_ && av_frame_make_writable(yuv) == 0) {
-            sws_setColorspaceDetails(sws_, sws_getCoefficients(src->colorspace == AVCOL_SPC_BT709 ? SWS_CS_ITU709 : SWS_CS_ITU601),
-                                     src->color_range == AVCOL_RANGE_JPEG, sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16, 1 << 16);
-            sws_scale(sws_, src->data, src->linesize, 0, src->height, yuv->data, yuv->linesize);
+        // An encoder that takes the chosen pace for granted gets more for each picture when fewer come.
+        double slow = enc_->by_time() ? 1 : std::clamp(double(std::max(apart, beat)) / double(step), 1.0, 4.0);
+        if (int r = int(std::min<int>(rate_, most) * slow); std::abs(r - enc_rate_) > std::max(enc_rate_ / 20, 40000)) enc_->rate(enc_rate_ = r);
+        const AVFrame* from = small ? small : src;
+        AVFrame* give = enc_card_ ? small : yuv;
+        if (enc_card_ || ((!from->hw_frames_ctx || fetch(from, here)) && av_frame_make_writable(yuv) == 0
+                          && scaler_.scale(from->hw_frames_ctx ? here : from, yuv))) {
             int64_t at = now_us();
-            if (was_fresh) {
-                if (last_fresh_at > 0) {
-                    int64_t dt = at - last_fresh_at;
-                    if (dt > 5000 && dt < 500000) ema_step_us = ema_step_us * 0.85 + double(dt) * 0.15;
-                }
-                last_fresh_at = at;
-#if HAVE_OPENH264_DIRECT
-                if (openh264_ && at - fps_set_at > 500000) {
-                    // Tell OpenH264 the actual encode cadence so its bits/frame budget matches target bitrate.
-                    float real_fps = float(std::clamp(1000000.0 / std::max(ema_step_us, 1000.0), 5.0, double(plan.fps)));
-                    if (std::abs(real_fps - enc_real_fps_) > std::max(enc_real_fps_ * 0.12f, 2.0f)) {
-                        static_cast<ISVCEncoder*>(openh264_)->SetOption(ENCODER_OPTION_FRAME_RATE, &real_fps);
-                        enc_real_fps_ = real_fps;
-                        fps_set_at = at;
-                    }
-                }
-#endif
-            }
-            yuv->pts = (at - began) / 1000;
             bool key = key_ && at - last_key > 300000;
-            yuv->pict_type = key ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
             if (key) {
                 key_ = false;
                 last_key = at;
             }
             last_sent = at;
-#if HAVE_OPENH264_DIRECT
-            if (openh264_) {
-                auto* svc = static_cast<ISVCEncoder*>(openh264_);
-                SSourcePicture sp{};
-                sp.iColorFormat = videoFormatI420;
-                sp.iPicWidth = w;
-                sp.iPicHeight = h;
-                sp.uiTimeStamp = (at - began) / 1000;
-                for (int i = 0; i < 3; ++i) {
-                    sp.iStride[i] = yuv->linesize[i];
-                    sp.pData[i] = yuv->data[i];
-                }
-                if (key) svc->ForceIntraFrame(true);
-                SFrameBSInfo fbi{};
-                if (svc->EncodeFrame(&sp, &fbi) == cmResultSuccess && fbi.eFrameType != videoFrameTypeSkip) {
-                    size_t total = 0;
-                    for (int li = 0; li < fbi.iLayerNum; ++li)
-                        for (int ni = 0; ni < fbi.sLayerInfo[li].iNalCount; ++ni)
-                            total += size_t(fbi.sLayerInfo[li].pNalLengthInByte[ni]);
-                    if (total > 0) {
-                        Bytes out_buf;
-                        out_buf.reserve(total);
-                        for (int li = 0; li < fbi.iLayerNum; ++li) {
-                            size_t lbytes = 0;
-                            for (int ni = 0; ni < fbi.sLayerInfo[li].iNalCount; ++ni)
-                                lbytes += size_t(fbi.sLayerInfo[li].pNalLengthInByte[ni]);
-                            out_buf.insert(out_buf.end(), fbi.sLayerInfo[li].pBsBuf, fbi.sLayerInfo[li].pBsBuf + lbytes);
-                        }
-                        send_(out_buf.data(), out_buf.size(), fbi.eFrameType == videoFrameTypeIDR, at);
-                        if (std::exchange(tell_renewed, false) && renewed_) renewed_(std::string());
-                    }
-                }
+            cost.scale += at - before;
+            cost.scale_most = std::max(cost.scale_most, at - before);
+            size_t size = 0;
+            bool gave_key = false;
+            bool good = enc_->encode(give, key, (at - began) / 1000, [&](const uint8_t* p, size_t n, bool is_key) {
+                size += n;
+                gave_key |= is_key;
+                send_(p, n, is_key, at);
+                if (std::exchange(tell_renewed, false) && renewed_) renewed_(std::string());
+            });
+            // An encoder leaves pictures out to keep its rate, this one too. When nothing moves no other would follow, and who
+            // waits for it would see nothing.
+            if (key && !gave_key) {
+                key_ = true;
+                last_key = 0;
             }
-            else
-#endif
-            if (enc_ && avcodec_send_frame(enc_, yuv) == 0)
-                while (avcodec_receive_packet(enc_, pkt) == 0) {
-                    send_(pkt->data, size_t(pkt->size), pkt->flags & AV_PKT_FLAG_KEY, at);
-                    av_packet_unref(pkt);
-                    if (std::exchange(tell_renewed, false) && renewed_) renewed_(std::string());
-                }
+            ++cost.n;
+            cost.encode += now_us() - at;
+            cost.encode_most = std::max(cost.encode_most, now_us() - at);
+            if (cost.n >= 600) tell_cost();
+            if (was_fresh && yield_.add(enc_->coarse(), at, plan.fps)) say("%s gives way: %d", plan.clear ? "the pace" : "the size", yield_.level());
+            settled = !was_fresh && size < size_t(std::min<int>(rate_, enc_rate_) / 8 / plan.fps / 10) ? settled + 1 : 0;
+            if (!good) {
+                encoder_failed();
+                key_ = true;
+            }
         }
         lock.lock();
     }
     bool told = over && !stop_;
     lock.unlock();
+    tell_cost();
     source.reset();
-    close_encoder();
-    av_packet_free(&pkt);
+    enc_.reset();
     av_frame_free(&yuv);
     av_frame_free(&src);
+    av_frame_free(&here);
+    av_frame_free(&small);
+    card_scaler_.reset();
     av_frame_free(&early);
     if (told) ended_(over_why);
 }

@@ -100,25 +100,15 @@ bool copy_picture(PictureKind kind, int width, int height, const RawBuffer& src,
     return true;
 }
 
-int kind_rank(PictureKind kind, bool large)
+// Which kind is taken where size and rate are the same: what was not squeezed first.
+int kind_rank(PictureKind kind)
 {
-    if (large) {
-        switch (kind) {
-        case PictureKind::Mjpg: return 0;
-        case PictureKind::Nv12: return 1;
-        case PictureKind::Yuy2: return 2;
-        case PictureKind::Rgb32: return 3;
-        case PictureKind::None: break;
-        }
-    }
-    else {
-        switch (kind) {
-        case PictureKind::Nv12: return 0;
-        case PictureKind::Yuy2: return 1;
-        case PictureKind::Rgb32: return 2;
-        case PictureKind::Mjpg: return 3;
-        case PictureKind::None: break;
-        }
+    switch (kind) {
+    case PictureKind::Nv12: return 0;
+    case PictureKind::Yuy2: return 1;
+    case PictureKind::Rgb32: return 2;
+    case PictureKind::Mjpg: return 3;
+    case PictureKind::None: break;
     }
     return 4;
 }
@@ -146,7 +136,8 @@ int pick_by_size_rate(const std::vector<NativePicture>& types, std::vector<int> 
         if (!n) best_score = score;
         else if (score < best_score - 1e-12
                  || (std::abs(score - best_score) <= 1e-12
-                     && (area(i) > area(best) || (area(i) == area(best) && rate_of(t) > rate_of(types[size_t(best)]))))) {
+                     && (area(i) > area(best) || (area(i) == area(best) && (rate_of(t) > rate_of(types[size_t(best)])
+                         || (rate_of(t) == rate_of(types[size_t(best)]) && kind_rank(t.kind) < kind_rank(types[size_t(best)].kind))))))) {
             best = i;
             best_score = score;
         }
@@ -158,13 +149,10 @@ int pick_by_size_rate(const std::vector<NativePicture>& types, std::vector<int> 
 int choose_type(const std::vector<NativePicture>& types, int want_w, int want_h, int want_fps)
 {
     if (types.empty() || want_w <= 0 || want_h <= 0 || want_fps <= 0) return -1;
-    bool large = int64_t(want_w) * want_h > 640 * 480;
-    int best_rank = 4;
-    for (auto& t : types) best_rank = std::min(best_rank, kind_rank(t.kind, large));
-    if (best_rank == 4) return -1;
+    // Large and fast enough comes first: many cameras give 1080p at 5 pictures a second in one kind and at 30 in another.
     std::vector<int> pick;
     for (int i = 0; i < int(types.size()); ++i)
-        if (kind_rank(types[size_t(i)].kind, large) == best_rank) pick.push_back(i);
+        if (kind_rank(types[size_t(i)].kind) < 4) pick.push_back(i);
     return pick_by_size_rate(types, std::move(pick), want_w, want_h, want_fps);
 }
 
