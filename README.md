@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon/krew.svg" width="128" alt="Krew's icon: a red drop with a face, shaped as a speech bubble"></p>
+<p align="center"><img src="assets/icon/krew-moving.svg" width="128" alt="Krew's icon: a glass speech bubble, half full of blood that sways"></p>
 <h1 align="center">Krew</h1>
 
 A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and
@@ -9,7 +9,7 @@ window, one program of about 16 MB (9 MB on Windows) without a browser in it. Ca
 ![Going anywhere](docs/quick.png)
 ![A chain beside its channel](docs/chain.png)
 ![In a call](docs/call.png)
-![The page for signing in, with its drop](docs/drop.png)
+![The page for signing in](docs/drop.png)
 
 The pictures show `krew --demo`, a made-up account that works without a network.
 
@@ -26,7 +26,7 @@ Linux is where it is written and used. The other two are built and drawn once by
 been used for a day by anyone. The Linux and Windows builds need an x86-64 processor with AVX2; Windows needs version 1903
 or newer.
 
-On Windows, closing the window leaves Krew running beside the clock with the red drop. Its icon brings the window back
+On Windows, closing the window leaves Krew running beside the clock. Its icon brings the window back
 with a click, and a right click opens the window, mutes or unmutes, leaves a call or quits. **Keep running when closed** in
 the settings turns that off, and starting `krew.exe` again shows the running window instead of a second one.
 

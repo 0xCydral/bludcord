@@ -197,18 +197,17 @@ pub fn draw_tools(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, low: f32) {
     let now = if a.tabbed() { a.tray_now() } else { Option<Tray>.None }
     if !s.office {
         for i in 0..all.len() {
-            let (key, sign, tray, name, msg): (str, Icon, Option<Tray>, str, Msg) = match all[i] {
-                .Voice => ("voice", .Mic, .None, "Voice message", .Do(.Record { channel: a.open }))
-                .Gifs => ("gifs", .Gif, .Some(.Gifs), "GIFs  $CTRL G", .Tray(.Gifs))
-                .Stickers => ("stickers", .Sticker, .Some(.Stickers), "Stickers  $CTRL S", .Tray(.Stickers))
-                .Emoji => ("emoji", .Smile, .Some(.Emoji), "Emoji  $CTRL E", .Tray(.Emoji))
+            let (key, sign, tray, msg): (str, Icon, Option<Tray>, Msg) = match all[i] {
+                .Voice => ("voice", .Mic, .None, .Do(.Record { channel: a.open }))
+                .Gifs => ("gifs", .Gif, .Some(.Gifs), .Tray(.Gifs))
+                .Stickers => ("stickers", .Sticker, .Some(.Stickers), .Tray(.Stickers))
+                .Emoji => ("emoji", .Smile, .Some(.Emoji), .Tray(.Emoji))
             }
             let x = w - 6.0 - (all.len() - i).to_f32() * TOOL_STEP
             let over = on(mut v, key, 0)
             let ink = if over || tray is .Some(_) && tray == now { s.hi } else { s.dim }
             let gif = sign is .Gif
             tap(mut v, key, 0, x, low, 36.0, 36.0, soft(s, 0.0), move msg) { mut v => if gif { say(mut v, "GIF", 0.0, 0.0, 36.0, 36.0, Pen { size: 13.0, face: ui.FACE_BOLD, color: ink, mid: true }) } else { icon(mut v, "i", 0, sign, 7.0, 7.0, 22.0, ink) } }
-            if over && now is .None { tip(mut v, s, name, std.num.min(x + 18.0, w - 60.0), low - 32.0) }
         }
         return
     }

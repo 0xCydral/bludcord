@@ -349,8 +349,8 @@ pub fn office_talk(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) {
 // ---- over the messages ----
 
 /// Who or what is open, its pages as tabs, and what can be done there.
-pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
-    let .Some(c) = a.store.channels.get_cloned(a.open) else { return }
+pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
+    let .Some(c) = a.store.channels.get_cloned(id) else { return }
     let y: f32 = 5.0
     if c.kind is .Dm && c.people.len() > 0 {
         let u = a.store.user(c.people[0])
@@ -360,14 +360,14 @@ pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
             if !(st is .Offline | .Hidden) { office_dot(mut v, s, "dot", 0, st, 20.0, 20.0, 14.0, s.ground) }
         }
     } else {
-        tap(mut v, "fold", 0, 20.0, y, 32.0, 32.0, ui.Style { radius: if c.guild == 0 { 16.0 } else { 6.0 }, bg: .Some(hue(0xe8ebfa)), hover_bg: .Some(hue(0xdcdff7)) }, .Fold) { mut v => icon(mut v, "i", 0, channel_icon(a, a.open), 6.0, 6.0, 20.0, s.iris) }
+        tap(mut v, "fold", 0, 20.0, y, 32.0, 32.0, ui.Style { radius: if c.guild == 0 { 16.0 } else { 6.0 }, bg: .Some(hue(0xe8ebfa)), hover_bg: .Some(hue(0xdcdff7)) }, .Fold) { mut v => icon(mut v, "i", 0, channel_icon(a, id), 6.0, 6.0, 20.0, s.iris) }
     }
     let threads = c.kind is .Text | .News
     let phone = c.kind is .Dm | .Group && !a.store.bot && !a.in_call(c.id)
-    let away = !(a.call.state is .Off) && a.call.channel != a.open && a.prefs.folded
+    let away = !(a.call.state is .Off) && a.call.channel != id && a.prefs.folded
     // From the right end inwards.
     let right = w - 46.0
-    if !a.is_forum() && !a.store.bot { knob(mut v, s, "find", .Search, right, y - 2.0, 36.0, a.panel is .Find, "", .Panel(.Find)); if on(mut v, "find", 0) { tip(mut v, s, "Search  $CTRL F", right - 16.0, y + 40.0) }; right -= 38.0 }
+    if !a.store.bot { knob(mut v, s, "find", .Search, right, y - 2.0, 36.0, a.panel_now() is .Find, "", .Panel(.Find)); if on(mut v, "find", 0) { tip(mut v, s, "Search  $CTRL ${if c.kind is .Forum { "SHIFT F" } else { "F" }}", right - 16.0, y + 40.0) }; right -= 38.0 }
     if !(c.kind is .Dm | .Forum) { knob(mut v, s, "people", .People, right, y - 2.0, 36.0, a.panel_now() is .People, "People", .Panel(.People)); right -= 38.0 }
     if a.in_call(c.id) { chat_knob(a, s, mut v, right, y - 2.0); right -= 38.0 }
     if away { knob(mut v, s, "tocall", .Live, right, y - 2.0, 36.0, true, "To the call", .InCall(.Goto)); right -= 38.0 }
@@ -381,11 +381,11 @@ pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         right -= 8.0
     }
     let tabs: Vec<(str, Msg, bool)> = [(if c.guild == 0 { "Chat" } else { "Posts" }, .Bottom, !(a.panel is .Pins))]
-    if threads { tabs.push(("Threads", .Do(.List(.Threads { channel: a.open, old: false })), false)) }
-    if !a.is_forum() { tabs.push(("Pinned", .Panel(.Pins), a.panel is .Pins)) }
+    if threads { tabs.push(("Threads", .Do(.List(.Threads { channel: id, old: false })), false)) }
+    if !(c.kind is .Forum) { tabs.push(("Pinned", .Panel(.Pins), a.panel is .Pins)) }
     let all: f32 = 0.0
     for t in tabs { all += width_of(mut v, t.0, 14.0, ui.FACE_SEMIBOLD) + 18.0 }
-    let name = cut(mut v, a.store.title(a.open), 18.0, ui.FACE_BOLD, std.num.max(right - 64.0 - all - 16.0, 70.0))
+    let name = cut(mut v, a.store.title(id), 18.0, ui.FACE_BOLD, std.num.max(right - 64.0 - all - 16.0, 70.0))
     let nw = width_of(mut v, name, 18.0, ui.FACE_BOLD)
     tell_line(mut v, a, name, 64.0, y, nw + 8.0, 32.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text })
     let x = 64.0 + nw + 14.0

@@ -239,17 +239,6 @@ pub fn App.suggest_again(mut a: App) {
     if first && !a.find_done && !a.hits_busy && (word.starts_with("from:") || word.starts_with("mentions:")) { a.suggest_find() }
 }
 
-/// Puts suggestion `n` into the search in place of the word it was made for.
-pub fn App.take_find(mut a: App, n: u64) {
-    if n >= a.find_hints.len() { return }
-    let put = a.find_hints[n].put.clone()
-    let keep = part(a.find, 0, a.find.len() - find_word(a.find).len())
-    a.find = "$keep$put${if put.ends_with(":") { "" } else { " " }}"
-    a.find_done = false
-    a.suggest_find()
-    a.wish(.FocusField)
-}
-
 pub fn App.find_key(mut a: App, by: i64) {
     let n = a.find_hints.len().to_i64()
     if n == 0 { return }

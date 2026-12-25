@@ -34,6 +34,8 @@ pub enum Effect {
     Fresh
     /// Someone wrote; `ping` when it is addressed to the signed-in user, `loud` when a notice is wanted.
     Heard { message: Message, ping: bool, loud: bool }
+    /// The user's own /tts came back, wherever they wrote it.
+    Echoed(Message)
     ChannelLost { id: u64 }
     GuildLost { id: u64 }
 }
@@ -59,6 +61,8 @@ pub struct Store {
     pub quiet: Map<u64, Quiet> = Map.new()
     pub bonds: Map<u64, Bond> = Map.new()
     pub ignored: Vec<u64> = []
+    /// What the user calls their friends, in private and in the list of friends.
+    pub pals: Map<u64, str> = Map.new()
     pub voices: Map<u64, Voice> = Map.new()
     pub logs: Map<u64, Log> = Map.new()
     pub typing: Vec<Typist> = []
@@ -136,8 +140,9 @@ pub fn Store.member(s: Store, guild: u64, user: u64) -> Option<view Member> from
     all.get_view(user)
 }
 
-/// The nickname in this server, else the display name.
+/// The nickname in this server, or in private the one the user gave them, else the display name.
 pub fn Store.name_in(s: Store, guild: u64, user: u64) -> str {
+    if guild == 0 { if s.pals.get_cloned(user) is .Some(n) { return n } }
     if s.member(guild, user) is .Some(m) { if m.nick != "" { return m.nick.clone() } }
     s.user(user).shown()
 }
@@ -175,6 +180,13 @@ pub fn Store.presence(s: Store, user: u64) -> Presence {
     s.seen.get_cloned(user) ?? Presence {}
 }
 
+/// Another name for a friend, or with none the one they have.
+pub fn Store.call_pal(mut s: Store, user: u64, name: str) {
+    if (s.pals.get_cloned(user) ?? "") == name { return }
+    if name == "" { s.pals.remove(user) } else { s.pals.insert(user, name.clone()) }
+    s.rename(user)
+}
+
 pub fn Store.bond(s: Store, user: u64) -> Bond { s.bonds.get_cloned(user) ?? .None }
 
 // ---- channels ----
@@ -202,7 +214,7 @@ pub fn Store.title(s: Store, channel: u64) -> str {
     let .Some(c) = s.channels.get_view(channel) else { return "" }
     if c.name != "" { return c.name.clone() }
     let out = ""
-    for p in c.people { out = if out == "" { s.user(p).shown() } else { "$out, ${s.user(p).shown()}" } }
+    for p in c.people { out = if out == "" { s.name_in(0, p) } else { "$out, ${s.name_in(0, p)}" } }
     if out == "" { "Unnamed" } else { out }
 }
 
@@ -237,6 +249,8 @@ pub enum Line {
     Voice { user: u64 }
     /// The server's events, over its channels.
     Plans { count: u64 }
+    /// So many posts of the forum `id` more than stand under it, or than would if not `all` were shown.
+    More { id: u64, count: u64, all: bool }
 }
 
 /// Calls stand under what is written, in every category.
@@ -250,8 +264,8 @@ pub fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
 }
 
 /// The server's channels that may be seen, under their categories. A shut category still shows
-/// what is unread in it, and the open channel.
-pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line> {
+/// what is unread in it, and the open channel. `whole` are the forums with all their posts under them.
+pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64, whole: Vec<u64>) -> Vec<Line> {
     let out: Vec<Line> = []
     let .Some(all) = s.inside.get_view(guild) else { return out }
     let manages = s.may(guild, MANAGE_CHANNELS)
@@ -267,23 +281,40 @@ pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line>
             if !c.archived { threads.push_entry(c.parent, id) }
         } else if c.parent == 0 || !s.channels.contains(c.parent) { loose.push(id) } else { under.push_entry(c.parent, id) }
     }
-    for id in s.sorted(move loose) { s.add_lines(mut out, id, threads, false, open) }
+    for id in s.sorted(move loose) { s.add_lines(mut out, id, threads, false, open, whole) }
     for g in s.sorted(move groups) {
         let kids = s.sorted(under.get_cloned(g) ?? [])
         // An empty one is only of use to those who can put something in it.
         if kids.len() == 0 && !(manages && s.can(g, MANAGE_CHANNELS)) { continue }
         let closed = shut.contains(g)
         out.push(.Group { id: g, shut: closed })
-        for id in kids { s.add_lines(mut out, id, threads, closed, open) }
+        for id in kids { s.add_lines(mut out, id, threads, closed, open, whole) }
     }
     out
 }
 
-priv fn Store.add_lines(s: Store, mut out: Vec<Line>, id: u64, threads: Map<u64, Vec<u64>>, closed: bool, open: u64) {
+/// So many posts stand under a forum in the list of channels.
+pub const POSTS_UNDER: u64 = 5
+
+priv fn Store.add_lines(s: Store, mut out: Vec<Line>, id: u64, threads: Map<u64, Vec<u64>>, closed: bool, open: u64, all: Vec<u64>) {
     if !closed || id == open || s.unread(id) { out.push(.Item { id, deep: false }) }
-    for t in s.sorted(threads.get_cloned(id) ?? []) {
-        if !closed || t == open || s.unread(t) { out.push(.Item { id: t, deep: true }) }
+    let kids = s.sorted(threads.get_cloned(id) ?? [])
+    let more: u64 = 0
+    if (if s.channels.get_view(id) is .Some(c) { c.kind is .Forum } else { false }) {
+        // Under a forum stand only the posts the user follows, those written in last; all others are in the forum itself.
+        kids.retain { t => t == open || (if s.channels.get_view(t) is .Some(c) { c.joined } else { false }) }
+        kids.sort_by_key { t => ALL - s.newest(t) }
+        if closed { kids.retain { t => t == open || s.unread(t) } }
+        if kids.len() > POSTS_UNDER {
+            more = kids.len() - POSTS_UNDER
+            if closed || !all.contains(id) {
+                for i in POSTS_UNDER..kids.len() { if kids[i] == open { kids[POSTS_UNDER - 1] = open } }
+                kids.truncate(POSTS_UNDER)
+            }
+        }
     }
+    for t in kids { if !closed || t == open || s.unread(t) { out.push(.Item { id: t, deep: true }) } }
+    if more > 0 && !closed { out.push(.More { id, count: more, all: all.contains(id) }) }
     if closed { return }
     s.voices.for_each { user, v => if v.channel == id { out.push(.Voice { user }) } }
 }
@@ -638,6 +669,8 @@ priv fn Store.begin(mut s: Store, b: Start) {
     s.bonds.clear()
     for (id, k) in b.bonds { s.bonds.insert(id, k) }
     s.ignored = [u for u in b.ignored]
+    s.pals.clear()
+    for (id, name) in b.pals { s.pals.insert(id, name.clone()) }
     for (id, p) in b.seen { s.seen.insert(id, p.clone()) }
     s.ready = true
     s.epoch += 1
@@ -813,7 +846,8 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
             if guild != 0 { s.quiet.remove(guild) }
             for (id, q) in all { s.quiet.insert(id, q) }
         }
-        .BondSet { user, bond, person, ignored } => {
+        .BondSet { user, bond, person, ignored, pal } => {
+            s.call_pal(user, pal)
             s.ignored.retain { u => u != user }
             if ignored { s.ignored.push(user) }
             if person is .Some(u) { s.meet(u) }
@@ -869,7 +903,7 @@ priv fn Store.said(mut s: Store, message: Message, member: Option<Member>, now: 
     s.typing.retain { t => !(t.channel == channel && t.user == m.author.id) && t.until > now }
     // Without the newest page the message would sit next to a gap.
     s.logs.modify(channel) { mut l => if l.tail { l.put(m.clone()) } else if l.busy { l.late.push(m.clone()) } }
-    if mine || again { [] } else { [.Heard { loud: s.tells(m, ping), message: move m, ping }] }
+    if again { [] } else if mine { if m.tts { [.Echoed(move m)] } else { [] } } else { [.Heard { loud: s.tells(m, ping), message: move m, ping }] }
 }
 
 priv fn Roll.shuffle(mut r: Roll, m: Shuffle) {

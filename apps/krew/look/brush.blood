@@ -498,6 +498,11 @@ pub fn line_field(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, hint: str, va
 
 /// The same, one of several by the same key, with or without a sign in front.
 pub fn text_field(mut v: ui.View<Msg>, s: Skin, key: str, n: u64, i: Option<Icon>, hint: str, value: str, x: f32, y: f32, w: f32, h: f32, send: |move str| -> Msg) {
+    field_with(mut v, s, key, n, i, hint, value, x, y, w, h, 0.0, send)
+}
+
+/// The same with `keep` left free at its right end, for what is drawn over it there.
+pub fn field_with(mut v: ui.View<Msg>, s: Skin, key: str, n: u64, i: Option<Icon>, hint: str, value: str, x: f32, y: f32, w: f32, h: f32, keep: f32, send: |move str| -> Msg) {
     let hold = v.open_stack_at(key, n, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
     let style = v.style(s.well(false))
     let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
@@ -506,7 +511,7 @@ pub fn text_field(mut v: ui.View<Msg>, s: Skin, key: str, n: u64, i: Option<Icon
     if i is .Some(i) { icon(mut v, "i", 0, i, 11.0, (h - 17.0) * 0.5, 17.0, s.faint); left = 30.0 }
     // A taller field would set its text at the top, so it is kept low and in the middle.
     let low: f32 = 27.0
-    let inner = v.open_stack("room", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, pad: ui.Insets { left, top: (h - low) * 0.5, right: 4.0 } })
+    let inner = v.open_stack("room", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, pad: ui.Insets { left, top: (h - low) * 0.5, right: 4.0 + keep } })
     let fs = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), pressed_border: .Some(ui.Color.clear()), color: .Some(if value == "" { s.faint } else { s.text }), caret_ink: .Some(s.rose), font: ui.Font.sized(14.5, face_in(v.look, 0)) })
     v.field("text", hint, value, ui.FieldSpec { w: .Fill, h: .Fixed { pt: low }, style: fs }, send)
     v.end(move inner)

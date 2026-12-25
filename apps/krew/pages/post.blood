@@ -1,0 +1,133 @@
+/// A post beside its forum. It stands where the messages stand beside a call, with the same edge and the same rules (`beside.blood`);
+/// what is at the left is the forum. The post is what is open: writing, search and keys go to it. Where there is no room for both it has
+/// the page, as it has when it is opened from elsewhere.
+namespace krew
+
+/// Two posts stand beside each other in a forum this wide.
+const TWO_POSTS: f32 = 1_282.0
+const POST_MOST: f32 = 900.0
+const HEAD_STEP: f32 = 36.0
+
+/// Whether a post stands beside its forum now.
+pub fn App.post_beside(a: App) -> bool {
+    if a.forum.aside == 0 || a.open != a.forum.aside || !a.chat_fits() { return false }
+    if a.store.channels.get_view(a.open) is .Some(c) { c.parent == a.forum.of } else { false }
+}
+
+/// Whether a forum is on the screen, by itself or with a post beside it; which one, and how wide it is.
+pub fn App.forum_shows(a: App) -> bool { a.is_forum() || a.post_beside() }
+pub fn App.forum_home(a: App) -> u64 { if a.is_forum() { a.open } else { a.forum.of } }
+pub fn App.forum_w(a: App) -> f32 { if a.post_beside() { a.stage_w() } else { a.log_w } }
+
+/// How wide the head of what stands at the left is, of `w`.
+pub fn App.forum_shown_w(a: App, w: f32) -> f32 { if a.post_beside() { a.stage_w() } else { w } }
+
+/// Whether the keyboard, when it goes to a field, goes to the search over the posts.
+pub fn App.forum_takes(a: App) -> bool { a.forum_shows() && (a.forum.field || a.is_forum() && !(a.panel_now() is .Find)) }
+/// Whether Escape is for the forum's search first.
+pub fn App.forum_escapes(a: App) -> bool { if a.is_forum() { !(a.panel_now() is .Find && !a.forum.field) } else { a.post_beside() && a.forum.field && !a.box_on } }
+
+/// How wide the post is while nobody pulled: so that the forum keeps two posts beside each other where that is possible.
+pub fn App.post_even(a: App) -> f32 {
+    let w = a.main_w() * 0.42
+    if a.main_w() - TWO_POSTS >= 600.0 { w = std.num.min(w, a.main_w() - TWO_POSTS) }
+    std.f32.floor(std.num.min(w, POST_MOST))
+}
+
+/// Before another channel is opened: a post of the forum on the screen will stand beside it.
+pub fn App.place_post(mut a: App, channel: u64) {
+    let near = if a.store.channels.get_view(channel) is .Some(c) { a.forum_shows() && c.kind is .Thread && c.parent == a.forum_home() } else { false }
+    // What was found in the whole server stays, and then there is no third place beside it.
+    let found = a.panel_now() is .Find && a.find_asked && !a.find_here && !a.is_narrow()
+    if near && !found {
+        // One post after another is one step: the way back leads to the forum.
+        if a.post_beside() && channel != a.open { a.trail_instead(a.open) }
+        a.forum.aside = channel
+        a.forum.show = true
+        a.forum.field = false
+        a.stage_people = false
+    } else if near || channel != a.forum.aside && channel != a.forum.of { a.forum.aside = 0 }
+}
+
+/// Closes the post; the forum is as it was. False when none stands there.
+pub fn App.close_post(mut a: App) -> bool {
+    if !a.post_beside() { return false }
+    let forum = a.forum.of
+    if a.trail.at > 0 && a.trail.at < a.trail.places.len() && a.trail.places[a.trail.at - 1].channel == forum { let _ = a.back() }
+    // A place that is gone may have led elsewhere.
+    if a.open != forum { a.enter(forum) }
+    true
+}
+
+/// Gives it the whole page.
+pub fn App.post_whole(mut a: App) {
+    if !a.post_beside() { return }
+    a.forum.aside = 0
+    a.wish(.FocusBox)
+}
+
+/// Other posts stand in a row than before: what was in sight stays, and coming back the list is where it was.
+pub fn App.keep_sight(mut a: App, cols: u64, list: Vec<u64>) {
+    let i = Pane.Forum.ix()
+    let now = a.slides[i]
+    let to = now
+    if cols != a.forum.lay.cols && list.len() > 0 && cols > 0 {
+        if a.forum.was is .Some(w) && w.0 == a.forum.lay.cols && (w.2 - now).abs() < 1.0 { to = w.1; a.forum.was = .None } else {
+            if now > FORUM_TOP {
+                let step = POST_H + POST_GAP
+                let row = ((now - FORUM_TOP) / step).to_u64()
+                let id = list[std.num.min(row * cols, list.len() - 1)]
+                for k in 0..a.forum.list.len() { if a.forum.list[k] == id { to = a.post_y(k) + now - FORUM_TOP - row.to_f32() * step } }
+            }
+            a.forum.was = .Some((cols, now, to))
+        }
+    }
+    // The post that was just opened is in sight.
+    if a.forum.show {
+        a.forum.show = false
+        for k in 0..a.forum.list.len() { if a.forum.list[k] == a.open {
+            let y = a.post_y(k)
+            let seen = to
+            if y + POST_H > to + a.forum_h() { to = y + POST_H + POST_GAP - a.forum_h() }
+            if y < to { to = y - FORUM_TOP }
+            if seen != to { if a.forum.was is .Some(w) { a.forum.was = .Some((w.0, w.1, to)) } }
+        } }
+    }
+    a.slides[i] = to
+}
+
+/// The post's own part of the head: its title, and what can be done with it.
+pub fn draw_post_head(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let .Some(c) = a.store.channels.get_view(a.open) else { return }
+    let x = a.chat_x()
+    // In Teams' look names stand a little higher.
+    let high = a.head() - if s.office { 10.0 } else { 0.0 }
+    let right = a.main_w() - if a.store.bot || s.office { 10.0 } else { 56.0 }
+    head_knob(s, mut v, "shutpost", .Cross, right - 34.0, 34.0, false, "Close  ESC", .Forum(.Shut))
+    right -= HEAD_STEP
+    head_knob(s, mut v, "wholepost", .Expand, right - 34.0, 34.0, false, "Open whole", .Forum(.Whole))
+    right -= HEAD_STEP
+    head_knob(s, mut v, "people", .People, right - 34.0, 34.0, a.panel_now() is .People, "People", .Panel(.People))
+    right -= HEAD_STEP
+    head_knob(s, mut v, "pins", .Pin, right - 34.0, 34.0, a.panel is .Pins, "Pinned", .Panel(.Pins))
+    right -= HEAD_STEP
+    let left = x + 12.0
+    if c.locked { icon(mut v, "lock", 0, .Lock, left, high * 0.5 - 8.0, 16.0, s.dim); left += 22.0 }
+    let title = cut(mut v, c.name, 16.5, ui.FACE_SEMIBOLD, right - left - 10.0)
+    tell_line(mut v, a, title, left, 0.0, right - left, high, Pen { size: 16.5, face: ui.FACE_SEMIBOLD, color: s.hi })
+    if s.office { plate(mut v, x, a.head() - 1.0, a.main_w() - x, 1.0, 0.0, s.line) }
+}
+
+/// Where something of it stands in the window, by its name, for scripts.
+pub fn App.post_spot(a: App, name: str) -> Option<(f32, f32)> {
+    if !a.post_beside() { return .None }
+    let right = a.main_x() + a.main_w() - if a.store.bot || a.office() { 10.0 } else { 56.0 }
+    let y = a.lip() + a.head() * 0.5
+    match name {
+        "Close the post" => .Some((right - 17.0, y))
+        "Open whole" => .Some((right - 17.0 - HEAD_STEP, y))
+        "Pins of the post" => .Some((right - 17.0 - HEAD_STEP * 3.0, y))
+        "The edge" => .Some((a.log_x() - 3.0, a.lip() + a.head() + 200.0))
+        _ => .None
+    }
+}

@@ -15,7 +15,7 @@ import atexit, concurrent.futures, os, re, shutil, subprocess, sys, tempfile
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Of the C library only the part that belongs to Visual Studio is linked in: every Windows has the rest.
 LIBS = """advapi32 bcrypt d2d1 d3d12 dcomp dwmapi dwrite dxgi dxguid gdi32 imm32 kernel32 legacy_stdio_definitions libcmt libvcruntime ole32
-    oleaut32 shell32 synchronization ucrt user32 uuid windowscodecs ws2_32""".split()
+    oleaut32 sapi shell32 synchronization ucrt user32 uuid windowscodecs ws2_32""".split()
 
 
 def studio():

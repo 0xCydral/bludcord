@@ -31,9 +31,9 @@ test "the first event fills the account" {
 
 test "channels are listed in order, without the hidden ones" {
     let s = ready()
-    assert s.lines(100, [], 0) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: false }, .Item { id: 201, deep: false }, .Item { id: 203, deep: false }, .Voice { user: 2 }]
+    assert s.lines(100, [], 0, []) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: false }, .Item { id: 201, deep: false }, .Item { id: 203, deep: false }, .Voice { user: 2 }]
     // Shut, it still shows what is unread.
-    assert s.lines(100, [200], 0) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: true }, .Item { id: 201, deep: false }]
+    assert s.lines(100, [200], 0, []) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: true }, .Item { id: 201, deep: false }]
 }
 
 test "unread and pings" {
@@ -170,15 +170,15 @@ test "one's roles in a server outlast connecting again, and with them the channe
     let all: Vec<Line> = [.Group { id: 200, shut: false }, .Item { id: 201, deep: false }]
     let s = Store.new()
     let _ = s.apply(ev("READY", text, 0), 0)
-    assert s.lines(100, [], 0) == all
+    assert s.lines(100, [], 0, []) == all
     let _ = s.apply(ev("READY", text, 0), 0)
-    assert s.lines(100, [], 0) == all
+    assert s.lines(100, [], 0, []) == all
     // Back after it was down, without a word on who is in it.
     let _ = s.apply(ev("GUILD_CREATE", "$hall}", 1), 0)
-    assert s.lines(100, [], 0) == all
+    assert s.lines(100, [], 0, []) == all
     // A role that is taken away is gone.
     let _ = s.apply(ev("GUILD_MEMBER_UPDATE", "{\"guild_id\":\"100\",\"user\":{\"id\":\"1\",\"username\":\"me\"},\"roles\":[]}", 1), 0)
-    assert s.lines(100, [], 0) == []
+    assert s.lines(100, [], 0, []) == []
 }
 
 /// As Discord hands it out: without a word of the server it is in.

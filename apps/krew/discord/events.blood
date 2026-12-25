@@ -24,6 +24,8 @@ pub struct Start {
     pub reads: Vec<(u64, Read)> = []
     pub quiet: Vec<(u64, Quiet)> = []
     pub bonds: Vec<(u64, Bond)> = []
+    /// What the user calls their friends.
+    pub pals: Vec<(u64, str)> = []
     /// Those whose words the user does not want to see.
     pub ignored: Vec<u64> = []
     pub seen: Vec<(u64, Presence)> = []
@@ -96,7 +98,7 @@ pub enum Event {
     ReadTo { channel: u64, message: u64, pings: u64 }
     /// All that is muted in a server, itself included; 0 stands for private conversations.
     Muted { guild: u64, all: Vec<(u64, Quiet)> }
-    BondSet { user: u64, bond: Bond, person: Option<User>, ignored: bool = false }
+    BondSet { user: u64, bond: Bond, person: Option<User>, ignored: bool = false, pal: str = "" }
     Voiced(Voice)
     /// The user, and what they pay for: 0 nothing, 1 Classic, 2 Nitro, 3 Basic.
     Me { user: User, nitro: Option<u64> }
@@ -170,6 +172,7 @@ pub fn start_of(n: std.json.DocNode) -> Start {
     jeach(n, "relationships") { r =>
         s.bonds.push((jid(r, "id"), bond_of(jnum(r, "type"))))
         if jbool(r, "user_ignored") { s.ignored.push(jid(r, "id")) }
+        if jstr(r, "nickname") != "" { s.pals.push((jid(r, "id"), jstr(r, "nickname"))) }
         if jget(r, "user") is .Some(u) { s.people.push(user_of(u)) }
     }
     jeach(n, "presences") { p => s.seen.push(seen_of(p)) }
@@ -387,7 +390,7 @@ pub fn event_of(kind: str, n: std.json.DocNode, me: u64) -> Option<Event> {
         }
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => {
             let person: Option<User> = if jget(n, "user") is .Some(u) { .Some(user_of(u)) } else { .None }
-            .Some(.BondSet { user: jid(n, "id"), bond: bond_of(jnum(n, "type")), person, ignored: jbool(n, "user_ignored") })
+            .Some(.BondSet { user: jid(n, "id"), bond: bond_of(jnum(n, "type")), person, ignored: jbool(n, "user_ignored"), pal: jstr(n, "nickname") })
         }
         "RELATIONSHIP_REMOVE" => .Some(.BondSet { user: jid(n, "id"), bond: .None, person: .None })
         "VOICE_STATE_UPDATE" => .Some(.Voiced(voice_of(n, jid(n, "guild_id"))))

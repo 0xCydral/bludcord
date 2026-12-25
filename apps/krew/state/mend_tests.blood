@@ -310,8 +310,8 @@ layer Abroad: std.sys.Clock {
 test "times are those of the place" {
     let a = App {}
     provide { std.sys.Clock = Abroad } { a.tell_time() }
-    assert clock_of(a.now, a.zone) == "17:30"
-    assert date_of(a.now, a.zone) == "23 December 2026"
+    assert clock_of(a.now, a.local()) == "17:30"
+    assert date_of(a.now, a.local()) == "23 December 2026"
 }
 
 // ---- pages of history that are late ----

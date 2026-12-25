@@ -1,0 +1,153 @@
+/// A post beside its forum.
+namespace krew
+
+priv fn post_app(w: f32, h: f32) -> App {
+    let a = App { now: 1_800_000_000_000, tick: 5_000_000_000, signed: true, focused: true, seen: true, w, h, scale: 1.0, link: .Up }
+    a.store = ready()
+    a.place = 100
+    let _ = a.store.apply(.ChannelSet { channel: Channel { id: 205, guild: 100, kind: .Forum, name: "questions", tags: [Label { id: 1, name: "Help" }] }, people: [] }, 0)
+    a.enter(201)
+    a.enter(205)
+    let all: Vec<Channel> = [Channel { id: 501 + i, guild: 100, kind: .Thread, name: "Post $i", parent: 205, last: 9_000 - i, count: 3, tagged: [1] } for i in 0u64..40]
+    a.forum_got(205, 0, a.forum.turn, all, [], 40, false)
+    settle_post(mut a)
+    a
+}
+priv fn settle_post(mut a: App) { provide { Meter.Fixed } { a.arrange() } }
+
+test "a post opens beside its forum where both have room, with two posts in a row on a large screen" {
+    for (w, h, cols) in [(2_560.0f32, 1_440.0f32, 2u64), (1_920.0f32, 1_080.0f32, 1u64), (1_366.0f32, 768.0f32, 1u64)] {
+        let a = post_app(w, h)
+        a.enter(503)
+        settle_post(mut a)
+        assert a.post_beside() && a.chat_at() is .Beside && a.forum.lay.cols == cols && a.forum.list.len() == 40
+        assert a.stage_w() + a.chat_w() == a.main_w() && a.log_x() == a.main_x() + a.stage_w() && a.log_top() == a.head()
+        // Both stay readable.
+        assert a.forum.lay.card >= 520.0 && a.log_w >= 400.0 && a.forum.lay.new_x + a.forum.lay.new_w <= a.stage_w()
+        assert a.box_w() + a.box_x() < a.log_w
+        a.forum_do(.Whole)
+        settle_post(mut a)
+        assert !a.post_beside() && a.open == 503 && a.log_x() == a.main_x()
+    }
+    // Without room it has the page, as before.
+    let a = post_app(1_000.0, 700.0)
+    a.enter(503)
+    settle_post(mut a)
+    assert !a.post_beside() && a.open == 503 && a.log_x() == a.main_x()
+}
+
+test "closing the post brings the forum back as it was" {
+    let a = post_app(2_560.0, 1_440.0)
+    a.forum_do(.Query("post"))
+    a.forum_do(.Tag(1))
+    a.forum_got(205, 0, a.forum.turn, [], [], 0, false)
+    settle_post(mut a)
+    assert a.forum.lay.cols == 3
+    let i = Pane.Forum.ix()
+    a.slides[i] = 250.0
+    settle_post(mut a)
+    a.wishes.clear()
+    a.enter(508)
+    settle_post(mut a)
+    // What was in sight stays, and so does the post that was opened.
+    assert a.forum.lay.cols == 2 && a.slides[i] > 250.0 && a.post_y(7) + POST_H > a.slides[i] && a.post_y(7) < a.slides[i] + a.forum_h()
+    a.close_top()
+    settle_post(mut a)
+    assert a.open == 205 && a.forum.lay.cols == 3 && a.slides[i] == 250.0 && a.forum.query == "post" && a.forum_tags(205) == [1u64]
+    // Nothing is asked anew for that.
+    for w in a.wishes { if w is .Ask(j) { assert !(j.tag is .Threads { .. }) } }
+}
+
+test "the way back closes the post, then leaves the forum, however many were read" {
+    let a = post_app(1_920.0, 1_080.0)
+    for id in [503u64, 507, 510] { a.enter(id); settle_post(mut a); assert a.post_beside() }
+    assert a.back() && a.open == 205
+    assert a.back() && a.open == 201
+    // Forward again they are where they were.
+    assert a.forward() && a.open == 205 && a.forward() && a.open == 510
+    settle_post(mut a)
+    assert a.post_beside()
+    // By the cross it is the same step.
+    a.forum_do(.Shut)
+    assert a.open == 205 && a.back() && a.open == 201
+}
+
+test "each post keeps its draft, and the forum its own" {
+    let a = post_app(1_920.0, 1_080.0)
+    a.edit = Edit.of("a new post")
+    a.enter(503)
+    assert a.edit.text == ""
+    a.edit = Edit.of("one")
+    a.enter(507)
+    a.edit = Edit.of("two")
+    a.enter(503)
+    assert a.edit.text == "one"
+    a.forum_do(.Shut)
+    assert a.edit.text == "a new post"
+    a.enter(507)
+    assert a.edit.text == "two"
+}
+
+test "Escape first empties the search one is in, else it closes the post" {
+    let a = post_app(1_920.0, 1_080.0)
+    a.enter(503)
+    settle_post(mut a)
+    a.find_keyed()
+    a.forum_do(.Query("post 1"))
+    assert a.forum_takes()
+    a.close_top()
+    assert a.forum.query == "" && a.open == 503
+    a.forum_do(.Query("post 1"))
+    // With the keyboard back in the post's box the search stays.
+    a.box_on = true
+    a.close_top()
+    assert a.open == 205 && a.forum.query == "post 1"
+}
+
+test "the edge between them is remembered for posts alone, and what is opened stands in the post's place" {
+    let a = post_app(1_920.0, 1_080.0)
+    a.enter(503)
+    settle_post(mut a)
+    let even = a.chat_w()
+    a.chat_do(.Take)
+    a.chat_do(.Pull(a.main_x() + a.main_w() - 500.0))
+    a.chat_do(.Drop)
+    settle_post(mut a)
+    assert a.chat_w() == 500.0 && a.prefs.chat_w == CHAT_W && prefs_of(prefs_json(a.prefs)).post_w == 500
+    a.chat_do(.Even)
+    assert a.chat_w() == even && a.prefs.post_w == 0
+    a.toggle_panel(.Find)
+    settle_post(mut a)
+    assert a.chat_covered() && a.panel_now() is .Find && a.forum_shows() && !a.forum_takes()
+    a.close_top()
+    assert a.post_beside() && !a.chat_covered()
+    a.close_top()
+    assert a.open == 205
+}
+
+test "to go to a message uncovers it, and what was found in the server stays beside a post" {
+    let a = post_app(1_920.0, 1_080.0)
+    a.enter(503)
+    settle_post(mut a)
+    a.toggle_panel(.Pins)
+    settle_post(mut a)
+    assert a.chat_covered()
+    a.jump(503, 77)
+    assert !a.chat_covered() && a.seek == 77 && a.post_beside()
+    a.forum_do(.Shut)
+    a.toggle_panel(.Find)
+    a.find_typed("words")
+    a.search()
+    a.found(a.find_turn, [Message { id: 7, channel: 507, text: "words" }], [], 1)
+    a.enter(507)
+    settle_post(mut a)
+    assert !a.post_beside() && a.panel_now() is .Find && a.hits.len() == 1
+}
+
+test "from elsewhere a post has the page" {
+    let a = post_app(1_920.0, 1_080.0)
+    a.enter(201)
+    a.enter(503)
+    settle_post(mut a)
+    assert !a.post_beside() && a.chat_at() is .Below
+}

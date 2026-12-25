@@ -11,6 +11,8 @@ pub enum Duty {
     Myself
     Nick { guild: u64, user: u64 }
     Note { user: u64 }
+    /// What the user calls a friend.
+    Pal { user: u64 }
     NewServer
     Join
     Invite { channel: u64 }
@@ -18,6 +20,8 @@ pub enum Duty {
     NewRoom { guild: u64, parent: u64, group: bool }
     Room { id: u64 }
     Thread { channel: u64, message: u64 }
+    /// A new post in a forum: its title, its text, its marks and files.
+    NewPost { channel: u64 }
     Name { channel: u64 }
     Role { guild: u64, id: u64 }
     /// What a role, or a member, may do in one channel.
@@ -41,7 +45,7 @@ pub enum Duty {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Looks, Do, Caps }
+pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Looks, Do, Caps, Sign }
 
 /// Where the choices of an entry come from.
 @derive(Copy, Eq, Show)
@@ -121,6 +125,8 @@ pub fn Form.pick(f: Form, key: str) -> str { for e in f.entries { if e.key == ke
 /// The first entry that takes a file.
 pub fn Form.first_file(f: Form) -> Option<u64> { for i in 0..f.entries.len() { if f.entries[i].kind is .File { return .Some(i) } }; .None }
 pub fn Form.has(f: Form, key: str) -> bool { for e in f.entries { if e.key == key { return true } }; false }
+/// What is chosen in a list of choices.
+pub fn Form.chosen(f: Form, key: str) -> Vec<str> { for e in f.entries { if e.key == key { return [x.clone() for x in e.chosen] } }; [] }
 
 /// The first entry to write in.
 pub fn Form.first_field(f: Form) -> Option<u64> {
@@ -269,6 +275,7 @@ pub fn App.open_form(mut a: App, duty: Duty) {
     f.waiting = .None
     if f.said == "" { f.said = "Saved" }
     a.form = move f
+    a.post_from_box = false
     a.over = .Form
     a.slides[Pane.Form.ix()] = 0.0
     a.wish(.FocusField)
@@ -304,6 +311,9 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             line("nick", "Nickname", if a.store.member(guild, user) is .Some(m) { m.nick.clone() } else { "" }, a.store.user(user).shown(), false, 32)
         ] }
         .Note { user } => Form { title: "Note about ${a.store.name_in(a.guild(), user)}", note: "Only you can see this.", said: "Noted", entries: [tall("note", "Note", a.notes.get_cloned(user) ?? "", 256)] }
+        .Pal { user } => Form { title: "What you call ${a.store.user(user).shown()}", note: "In private and among your friends. Only you see it.", said: "The name is changed", entries: [
+            line("nick", "Name", a.store.pals.get_cloned(user) ?? "", a.store.user(user).shown(), false, 32)
+        ] }
         .NewServer => Form { title: "A server of your own", yes: "Create", said: "Your server is there", entries: [line("name", "Name", "${a.store.me.shown()}'s server", "", true, 100), art("icon", "Picture", "None yet", false)] }
         .Join => Form { title: "Join a server", yes: "Join", said: "You are in", entries: [line("code", "Invitation", "", "https://discord.gg/…", true, 0)] }
         .Invite { channel } => Form { title: "Invite people", note: "To #${a.store.title(channel)}", yes: "Make a link", said: "The link is on the clipboard", entries: [
@@ -341,6 +351,20 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             f
         }
         .Name { channel } => Form { title: "Name this conversation", said: "Renamed", entries: [line("name", "Name", if a.store.channels.get_view(channel) is .Some(c) { c.name.clone() } else { "" }, a.store.title(channel), false, 100)] }
+        .NewPost { channel } => {
+            let c = a.store.channels.get_cloned(channel) ?? Channel { id: channel }
+            let need = c.wants_mark()
+            let keeper = a.store.can(channel, MANAGE_THREADS)
+            let f = Form { title: "New post", note: "In #${a.store.title(channel)}", yes: "Post", said: "Posted", entries: [
+                line("name", "Title", "", "What is it about?", true, 100)
+                tall("text", "Text", "", 2000)
+            ] }
+            let marks = [Choice { label: t.name.clone(), value: "${t.id}", emoji: t.emoji.clone() } for t in c.tags if keeper || !t.kept]
+            if marks.len() > 0 { f.entries.push(Entry { key: "tags", label: if need { "Marks, at least one" } else { "Marks" }, kind: .Pick, hint: "Up to five", picks: marks, most: 5, needed: need }) }
+            // Each file makes room for the next, ten at most.
+            for i in 0u64..10 { f.entries.push(Entry { after: if i == 0 { "" } else { "file${i - 1}" }, ..art("file$i", if i == 0 { "Files" } else { "" }, if i == 0 { "Pictures or other files, if you like" } else { "One more" }, false) }) }
+            f
+        }
         .Role { guild, id } => a.role_form(guild, id)
         .Access { channel, who, member } => {
             let o = Overwrite { id: who }
@@ -524,7 +548,7 @@ priv fn App.wrong_in(a: App) -> str {
         if !f.shows(i) { continue }
         let text = if e.kind is .Tall { e.edit.text } else { e.text }
         let empty = match e.kind { .Line | .Tall | .File | .Swatch => std.text.trim(text) == "", .Pick => e.chosen.len() == 0, _ => false }
-        if e.needed && empty { return "“${e.label}” is still empty" }
+        if e.needed && empty { if e.key == "tags" { return "Choose at least one mark" }; return "“${e.label}” is still empty" }
         if e.long > 0 && char_count(text) > e.long { return "“${e.label}” is too long by ${char_count(text) - e.long}" }
         if e.kind is .Swatch && !empty && color_of(e.text) is .None { return "A colour looks like #c4a7e7" }
     }
@@ -546,6 +570,25 @@ priv fn App.form_job(mut a: App, verb: Verb, path: str, body: str) { a.wish(.Mai
 
 /// The pictures of the form, which go inside the request as text.
 priv fn App.arts(a: App) -> Vec<str> { [e.text.clone() for e in a.form.entries if e.kind is .File && e.text != ""] }
+
+/// A new post as Discord wants it.
+pub fn post_json(title: str, marks: Vec<str>, text: str, files: str) -> str {
+    let tags = if marks.len() > 0 { ",\"applied_tags\":[${std.text.join(["\"$x\"" for x in marks], ",")}]" } else { "" }
+    "{\"name\":${quoted(title)},\"auto_archive_duration\":4320$tags,\"message\":{\"content\":${quoted(text)}$files}}"
+}
+
+/// Files that were picked or dropped go into entry `from`; a new post takes the others too, as far as there is room.
+pub fn App.form_files(mut a: App, paths: Vec<str>, from: u64) {
+    let left = 0u64
+    for i in from..a.form.entries.len() {
+        if left >= paths.len() { return }
+        if !(a.form.entries[i].kind is .File) || (i > from && a.form.entries[i].text != "") { continue }
+        a.write_field(i, paths[left])
+        left += 1
+        if !(a.form.duty is .NewPost { .. }) { return }
+    }
+    if left > 0 && left < paths.len() { a.fail("Ten files at most go with one post") }
+}
 
 /// What stands in a request for its picture `n` until the request is sent.
 pub fn art_mark(n: u64) -> str { "%PICTURE$n%" }
@@ -606,6 +649,7 @@ priv fn App.carry_out(mut a: App) -> str {
         }
         .Nick { guild, user } => { b.str("nick", f.text("nick")); a.form_job(.Patch, "/guilds/$guild/members/${if user == a.store.me.id { "@me" } else { "$user" }}", b.done()) }
         .Note { user } => { a.notes.insert(user, f.text("note")); b.str("note", f.text("note")); a.form_job(.Put, "/users/@me/notes/$user", b.done()) }
+        .Pal { user } => { b.word("nickname", f.text("nick")); a.form_job(.Patch, "/users/@me/relationships/$user", b.done()) }
         .NewServer => { b.str("name", f.text("name")); if f.text("icon") != "" { b.str("icon", art_mark(0)) } else { b.raw("icon", "null") }; a.form_job(.Post, "/guilds", b.done()) }
         .Join => {
             let code = invite_code(f.text("code"))
@@ -649,6 +693,20 @@ priv fn App.carry_out(mut a: App) -> str {
             if message == 0 { b.num("type", if f.on("private") { 12 } else { 11 }) }
             a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: if message == 0 { "/channels/$channel/threads" } else { "/channels/$channel/messages/$message/threads" }, body: b.done() }))
             a.over = .None
+        }
+        .NewPost { channel } => {
+            let title = f.text("name")
+            let text = a.wired(f.text("text"))
+            if char_count(text) > 2_000 { return "The text is too long by ${char_count(text) - 2_000}" }
+            let slow = a.slow_text(channel)
+            if slow != "" { return slow }
+            let files = a.arts()
+            for p in files { if a.file_size(p) > a.upload_limit(channel) { return "${file_name(p)} is ${size_of(a.file_size(p))}; the limit here is ${size_of(a.upload_limit(channel))}" } }
+            if text == "" && files.len() == 0 { text = title.clone() }
+            let veils = if a.post_from_box { a.veils.clone() } else { [] }
+            let names = [a.sent_file_name(p, veils) for p in files]
+            let body = post_json(title, f.chosen("tags"), text, a.attachments_json(files, veils))
+            a.wish(.Mail(Job { tag: .Form { turn: f.turn }, verb: .Post, path: "/channels/$channel/threads", body, files, veils, names }))
         }
         .Name { channel } => { b.word("name", f.text("name")); a.form_job(.Patch, "/channels/$channel", b.done()) }
         .Role { guild, id } => {
@@ -748,6 +806,16 @@ pub fn App.formed(mut a: App, turn: u64, r: Formed) {
         }
         .NewServer | .Join => { a.expect = if r.guild != 0 { r.guild } else { r.id }; a.expect_room = r.channel; a.go_expected() }
         .NewRoom { group, .. } => if !group && r.id != 0 { a.expect_room = r.id; a.expect = 0; a.go_expected() }
+        .NewPost { channel } => {
+            a.slow_note(channel)
+            // What was begun in the box at the foot has gone out with this.
+            if a.post_from_box { let _ = a.drafts.remove(channel); if a.open == channel { a.empty_box() } }
+            a.expect_room = r.id
+            a.expect = 0
+            a.go_expected()
+        }
+        // Discord tells of it too, but not every time.
+        .Pal { user } => a.store.call_pal(user, a.form.text("nick"))
         .Event { guild, .. } => a.open_shelf(.Events { guild })
         .Role { guild, .. } => a.open_shelf(.Roles { guild })
         .Access { channel, .. } => a.open_shelf(.Access { channel })

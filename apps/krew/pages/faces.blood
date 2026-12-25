@@ -2,12 +2,13 @@
 namespace krew
 
 /// Beyond these the rest are only counted at the way home.
-const MOST_FACES: u64 = 8
+const MOST_FACES: u64 = 5
 
 /// The conversations that wait for the user, the newest first.
 pub fn App.faces_now(a: App) -> Vec<u64> {
     let out: Vec<u64> = []
-    if !a.signed || a.store.bot { return out }
+    // At home they stand in the list of conversations already.
+    if !a.signed || a.store.bot || a.place == 0 && !a.prefs.folded { return out }
     for id in a.store.talks() { if out.len() < MOST_FACES && a.store.pings(id) > 0 { out.push(id) } }
     out
 }

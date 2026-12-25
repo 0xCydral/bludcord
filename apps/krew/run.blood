@@ -15,6 +15,8 @@ const TRIM_AFTER: u64 = 3_000_000_000
 /// How often what is on screen is written down for the next start, when it changed.
 const PAST_EVERY: u64 = 30_000_000_000
 const PAST_SOON: u64 = 1_500_000_000
+/// How often the sign that waits for Discord is drawn while the window has not got the focus.
+pub const SLOW_HOP: i64 = 250_000_000
 /// How often drafts are written down while they change.
 const DRAFTS_EVERY: u64 = 3_000_000_000
 /// So many pictures let go of at once are worth a trim.
@@ -30,8 +32,10 @@ struct Lines {
     loads: view std.sync.Channel<Load>
     secrets: view std.sync.Channel<Secret>
     knocks: view std.sync.Channel<Knock>
+    spells: view std.sync.Channel<SpellAsk>
     av: view std.sync.Channel<desk.Child>
     notes: view std.sync.Channel<Notice>
+    speaks: view std.sync.Channel<SpeakJob>
     news: view std.sync.Channel<News>
     key: view std.sync.Shared<std.sync.Mutex<Pass>>
 }
@@ -75,8 +79,10 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     let secrets = std.sync.Channel.unbounded<Secret>()
     let done = std.sync.Channel.unbounded<bool>()
     let knocks = std.sync.Channel.unbounded<Knock>()
+    let spells = std.sync.Channel.unbounded<SpellAsk>()
     let av = std.sync.Channel.unbounded<desk.Child>()
     let notes = std.sync.Channel.unbounded<Notice>()
+    let speaks = std.sync.Channel.unbounded<SpeakJob>()
     let news = std.sync.Channel.unbounded<News>()
     let key = std.sync.Shared.new_mutex<Pass>(Pass {})
     let gauge = std.sync.Shared.new_mutex<Gauge>(Gauge {})
@@ -103,18 +109,20 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         let door = fork { door_worker(site, home, knocks, news) }
         let ear = fork { av_worker(av, news) }
         let eye = fork { note_worker(notes, news) }
-        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, av, notes, news, key })
+        let pen = fork { spell_worker(home, spells, news) }
+        let voice = fork { speech_worker(speaks, news) }
+        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, spells, av, notes, speaks, news, key })
         let _ = orders.try_send(.Stop)
-        orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); av.close(); notes.close()
+        orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); spells.close(); av.close(); notes.close(); speaks.close()
         // Whether the token stays is seen through, unless the keyring keeps everyone waiting.
         let by = std.sys.Clock.now() + 5_000_000_000
         while !(done.try_recv() is .Ok(_)) && std.sys.Clock.now() < by { std.sys.Clock.sleep(std.time.millis(10)) }
         // A request may still wait for Discord; there is nobody left to tell the answer.
         std.sys.Process.exit(code)
-        std.tasks.Task.join_ok(move line); std.tasks.Task.join_ok(move post)
+        std.tasks.Task.join_ok(move line); std.tasks.Task.join_ok(move post); std.tasks.Task.join_ok(move pen)
         std.tasks.Task.join_ok(move r1); std.tasks.Task.join_ok(move r2); std.tasks.Task.join_ok(move r3)
         std.tasks.Task.join_ok(move m1); std.tasks.Task.join_ok(move m2); std.tasks.Task.join_ok(move m3); std.tasks.Task.join_ok(move m4)
-        std.tasks.Task.join_ok(move h1); std.tasks.Task.join_ok(move h2); std.tasks.Task.join_ok(move l1); std.tasks.Task.join_ok(move l2); std.tasks.Task.join_ok(move vault); std.tasks.Task.join_ok(move door); std.tasks.Task.join_ok(move ear); std.tasks.Task.join_ok(move eye)
+        std.tasks.Task.join_ok(move h1); std.tasks.Task.join_ok(move h2); std.tasks.Task.join_ok(move l1); std.tasks.Task.join_ok(move l2); std.tasks.Task.join_ok(move vault); std.tasks.Task.join_ok(move door); std.tasks.Task.join_ok(move ear); std.tasks.Task.join_ok(move eye); std.tasks.Task.join_ok(move voice)
         code
     }
     std.sync.Channel.release(move orders)
@@ -124,10 +132,12 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     std.sync.Channel.release(move chores)
     std.sync.Channel.release(move loads)
     std.sync.Channel.release(move secrets)
+    std.sync.Channel.release(move spells)
     std.sync.Channel.release(move done)
     std.sync.Channel.release(move knocks)
     std.sync.Channel.release(move av)
     std.sync.Channel.release(move notes)
+    std.sync.Channel.release(move speaks)
     std.sync.Channel.release(move news)
     std.sync.Shared.release_mutex(move key)
     std.sync.Shared.release_mutex(move gauge)
@@ -154,10 +164,23 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
     }
 }
 
+/// Writes the settings when they are others than those on the disk, and says once when that does not work.
+priv fn save_now(home: Home, mut a: App, mut saved: OnDisk) needs { std.sys.Fs } {
+    let now = prefs_json(a.prefs)
+    // Set back to what is there: nothing is left to do.
+    if now == saved.is { saved.told = false; return }
+    if !saved.due(now, a.tick) { return }
+    saved.begins(now)
+    if saved.ended(save_prefs(home, a.prefs), a.tick) { a.fail("Settings could not be saved. Krew keeps trying") }
+}
+
 /// How long until the window has something new to show by itself.
 pub fn App.beat(a: App) -> i64 {
-    if a.hidden || !a.seen { return a.beat_of() }
-    std.num.min(a.beat_of(), std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
+    let next = std.num.min(a.beat_of(), if a.hidden || !a.seen { 10_000_000_000 } else { a.sign_beat() ?? 10_000_000_000 })
+    // The helper is tried again then, also beside the clock.
+    if a.av_again != 0 { next = std.num.min(next, std.num.max(a.av_again - a.now, 0) * 1_000_000 + 1_000_000) }
+    if a.hidden || !a.seen { return next }
+    std.num.min(next, std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
 }
 
 priv fn App.beat_of(a: App) -> i64 {
@@ -167,8 +190,9 @@ priv fn App.beat_of(a: App) -> i64 {
     if a.auto_idle { return 250_000_000 }
     // Beside the clock nothing is drawn and the liquid stands still.
     if a.hidden || !a.seen { return 10_000_000_000 }
-    if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if a.vein.moves() || a.glides() { return QUICK_FRAME }
+    // Typing has paused for a moment: then the words are looked up.
+    if a.spell.due != 0 { return std.num.max(a.spell.due - a.now, 0) * 1_000_000 + 1_000_000 }
     if a.carry_pull().1 != 0.0 { return FRAME }
     if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return a.swell_step().to_i64() }
@@ -181,10 +205,12 @@ priv fn App.beat_of(a: App) -> i64 {
     if (a.box_on || a.chain.desk.on) && a.focused && a.caret_blinks() { return 265_000_000 }
     // Something is asked for as soon as the typing pauses.
     if a.form_due != 0 || (a.over is .Shelf && a.shelf.due != 0) { return 90_000_000 }
+    if a.forum.due != 0 { return a.forum_beat() }
+    if a.find_due != 0 || a.titles_due != 0 { return 100_000_000 }
     if a.form.hold is .Some(_) && a.over is .Form && a.caret_blinks() { return 265_000_000 }
     if a.toasts.len() > 0 || a.about_to_go() { return 500_000_000 }
     // Who played which sound stays four seconds; a few more turns let it go.
-    if a.board_live() { return 250_000_000 }
+    if a.board_beat() is .Some(ns) { return ns }
     // A slow mode countdown is shown once a second, only while one looks at that channel.
     if a.slow_shown() { return 1_000_000_000 }
     // The moment the ten minutes without input are up.
@@ -200,6 +226,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
 } {
     let tray_on = tray_wanted(demo, script)
     let a = App { site: site.clone(), demo, prefs: if demo { Prefs {} } else { load_prefs(home) }, tray: tray_on, hidden: hidden && tray_on }
+    a.voice = !demo && desk.speech_ready()
     a.starts = desk.start_with_windows()
     let hid = script != ""
     let tested = std.sys.Env.var_non_empty("KREW_TEST_SERVER") is .Some(_) && std.sys.Env.var_non_empty("KREW_TEST_CARDS") is .None
@@ -250,23 +277,21 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let last_flash = false
     let last_dot = false
     let was_settings = false
-    // Whose colours the sleeping drop has and how fine it is; how fine the other is, and whether it moved.
+    // Whose colours the sleeping drop has and how fine it is.
     let napped: (u64, f32) = (99, 0.0)
-    let dropped: f32 = 0.0
-    let stirs = false
-    let saved = prefs_json(a.prefs)
+    let saved = OnDisk { is: prefs_json(a.prefs) }
     let told: Option<(f32, f32)> = .None
     // Starting, and an account's first message, take much memory for a moment.
     let trim_at = a.tick + TRIM_AFTER
     let drops: u64 = 0
     let av: Option<desk.Child> = .None
-    let paper: Vec<u8> = []
+    let glow_buf: Vec<u8> = []
     let amiss = false
     // Which channel and which newest message what is on disk ends with.
-    let past_of: (u64, u64) = (0, 0)
+    let past = OnDisk {}
     let past_at = a.tick + PAST_EVERY
     // The drafts as they were last written, and when to look whether they changed.
-    let drafts_of = ""
+    let drafts = OnDisk {}
     let drafts_at = a.tick + DRAFTS_EVERY
     let drawn: u64 = 0
     let carded: u64 = 0
@@ -306,7 +331,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 return
             }
             if !(m is .Tick) { a.stirred = true }
-            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.newline.moves() || a.swells_move()) && !a.glides() && a.now >= a.flash_until
+            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.newline.moves() || a.swells_move() || a.sign.slosh.moves) && !a.glides() && a.now >= a.flash_until
             provide { Meter.Host(handle, a.look_no()) } { if a.update(move m) { cmds.quit() } }
             // Nothing can be measured before there is a window; and it is measured in the letters of the look it has now.
             // Where nothing but blood moves, everything else stays where it is.
@@ -320,8 +345,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         if handle != known { desk.stamp("the window is there"); let _ = desk.Native.set_window(handle); let _ = desk.attach_window(); let _ = ui.FileDrops.listen(handle) }
         a.tell_time()
         let fresh = handle != known
-        // Only blood moved: it is drawn anew, and nothing is placed anew.
+        // Only blood or a moving picture changed: drawn anew without laying out the window.
         let wet = false
+        let framed = false
         known = handle
         if a.focused && !a.seen || a.tick >= looked + 400_000_000 {
             looked = a.tick
@@ -359,6 +385,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             let _ = r.with_window(FAR) { mut win => let _ = win.set_ui_scale(a.sized * 10) }
             fresh = true
         }
+        // Whoever changed how Windows writes dates comes back with that in mind.
+        if a.focused != a.dates_seen { a.dates_seen = a.focused; if a.focused { a.write_dates(home_dates(home)) } }
         if a.film_due() { let _ = k.chores.try_send(.Films) }
         if a.newer_due() { let _ = k.chores.try_send(.Newest) }
         let shape = r.pointer_shape(FAR)
@@ -376,13 +404,15 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         }
         if known != 0 && !a.hidden {
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
-            let was = a.pet.here
-            if a.pet_turn(px, py) { fresh = true; stirs = a.pet.here }
-            // What it took to show it is given back.
-            if was && !a.pet.here {
-                let _ = r.with_window(FAR) { mut win => win.release_image(a.drop.image) }
-                a.drop = Wet {}
-                trim_at = a.tick + 1_000_000_000
+            let was = a.sign.open
+            if a.sign_turn(px, py) || was != a.sign.open {
+                if a.signed && a.store.ready && was == a.sign.open { wet = true } else { fresh = true }
+                let _ = r.with_window(FAR) { mut win =>
+                    if a.sign.small.fresh { a.sign.small.fresh = false; a.sign.small.image = win.replace_image(a.sign.small.image, a.sign.small.rgba, a.sign.small.w, a.sign.small.h) }
+                    if a.sign.large.fresh { a.sign.large.fresh = false; a.sign.large.image = win.replace_image(a.sign.large.image, a.sign.large.rgba, a.sign.large.w, a.sign.large.h) }
+                    // What it took to show it is given back.
+                    if !a.sign.open && !a.sign.large.image.is_none() { win.release_image(a.sign.large.image); a.sign.large = Sheen {} }
+                }
             }
             if a.door_turn() { fresh = true }
             if trial is .Tide && a.call.began > a.now - 6_000_000 { a.call.began -= 6_120_000 }
@@ -396,8 +426,6 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     if a.wets.more.fresh { a.wets.more.fresh = false; a.wets.more.image = win.replace_image(a.wets.more.image, a.wets.more.rgba, a.wets.more.w, a.wets.more.h); a.wets.more.rgba = [] }
                     if a.wets.halo.fresh { a.wets.halo.fresh = false; a.wets.halo.image = win.replace_image(a.wets.halo.image, a.wets.halo.rgba, a.wets.halo.w, a.wets.halo.h); a.wets.halo.rgba = [] }
                     if a.wets.breath.fresh { a.wets.breath.fresh = false; a.wets.breath.image = win.replace_image(a.wets.breath.image, a.wets.breath.rgba, a.wets.breath.w, a.wets.breath.h); a.wets.breath.rgba = [] }
-                    a.wets.home.image = win.replace_image(a.wets.home.image, a.wets.home.rgba, a.wets.home.w, a.wets.home.h)
-                    a.wets.home.rgba = []
                 }
             }
             if a.signed && !a.office() && a.seen {
@@ -418,15 +446,19 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         if over != a.dragging { a.dragging = over; fresh = true }
         let paths = ui.dropped_files()
         if paths.len() > 0 { a.note_sizes(paths.clone()); a.hear(.Dropped { paths }); fresh = true }
+        a.speech_check()
         if a.tick >= past_at {
             past_at = a.tick + PAST_EVERY
-            let now = a.past_ends()
-            if now != past_of && a.keeps_past() { past_of = now; let _ = k.secrets.try_send(.Past(a.recap_json())) }
+            let ends = a.past_ends()
+            let now = "${ends.0} ${ends.1}"
+            if a.keeps_past() && past.due(now, a.tick) { past.begins(now); let _ = k.secrets.try_send(.Past(a.recap_json())) }
         }
+        // What could not be written is tried again by itself.
+        if saved.told { save_now(home, mut a, mut saved) }
         if a.tick >= drafts_at {
             drafts_at = a.tick + DRAFTS_EVERY
             let now = a.drafts_json()
-            if now != drafts_of && a.keeps_past() { drafts_of = now.clone(); let _ = k.secrets.try_send(.Drafts(now)) }
+            if a.keeps_past() && drafts.due(now, a.tick) { drafts.begins(now); let _ = k.secrets.try_send(.Drafts(now)) }
         }
         if trim_at != 0 && a.tick >= trim_at { let _ = desk.Native.trim(); trim_at = 0 }
         // Pictures are taken a few at a time, so that a wall of them does not hold the window up.
@@ -488,7 +520,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Upload { id, file, bytes } => a.hear(.Upload { id, file, bytes })
                 .Av(x) => {
                     match x {
-                        .Gone => { av = .None; for c in a.canvases { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } }; a.canvases.clear(); paper = [] }
+                        .Gone | .Absent => { av = .None; for c in a.canvases { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } }; a.canvases.clear(); glow_buf = [] }
                         .Film { key, path } => {
                             let slot = a.canvas_slot(key)
                             if slot < SLOTS { let _ = desk.Native.film_open(slot, std.bytes.of_str(path)) }
@@ -499,11 +531,14 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                                 for i in 0..a.canvases.len() {
                                     if a.canvases[i].key != key { continue }
                                     let was = a.canvases[i].image
+                                    let was_w = a.canvases[i].w
+                                    let was_h = a.canvases[i].h
                                     let now = was
                                     let _ = r.with_window(FAR) { mut win => now = win.replace_image(was, f.frames[0].rgba, f.frames[0].w.to_u64(), f.frames[0].h.to_u64()) }
                                     a.canvases[i].image = now
                                     a.canvases[i].w = f.frames[0].w
                                     a.canvases[i].h = f.frames[0].h
+                                    if was != now || was_w != f.frames[0].w || was_h != f.frames[0].h { fresh = true } else { framed = true }
                                 }
                                 if a.glow_due(key) { a.take_glow(key, f.frames[0].rgba, f.frames[0].w.to_u64(), f.frames[0].h.to_u64()); let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }; fresh = true }
                             }
@@ -514,21 +549,32 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                             for i in 0..a.canvases.len() {
                                 if a.canvases[i].key != key { continue }
                                 let slot = a.canvases[i].slot
-                                let size = desk.Native.film_frame(slot, mut paper[0..0])
-                                let w = size >> 32
-                                let h = size & 0xffffffff
-                                if size == 0 { break }
-                                if paper.len() != w * h * 4 { paper = Vec.filled(w * h * 4, 0) }
-                                let _ = desk.Native.film_frame(slot, mut paper)
                                 let was = a.canvases[i].image
-                                let now = was
-                                let _ = r.with_window(FAR) { mut win => now = win.replace_image(was, paper, w, h) }
+                                let was_w = a.canvases[i].w
+                                let was_h = a.canvases[i].h
+                                let got = if handle != 0 { desk.Native.film_show(slot, handle, was.raw.to_u64()) } else { 0 }
+                                if got == 0 { break }
+                                let now = ui.ImageId { raw: (got >> 32).to_u32() }
+                                let w = ((got >> 16) & 0xffff).to_u32()
+                                let h = (got & 0xffff).to_u32()
                                 a.canvases[i].image = now
                                 // Whoever looked at every pixel of a large screen and is done with that gives the room back.
-                                if a.canvases[i].w.to_u64() * a.canvases[i].h.to_u64() > w * h * 3 { trim_at = a.tick + 1_000_000_000 }
-                                a.canvases[i].w = w.to_u32()
-                                a.canvases[i].h = h.to_u32()
-                                if a.glow_due(key) { let first = a.glow_of != key; a.take_glow(key, paper, w, h); let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }; if first { fresh = true } }
+                                if was_w.to_u64() * was_h.to_u64() > w.to_u64() * h.to_u64() * 3 { trim_at = a.tick + 1_000_000_000 }
+                                a.canvases[i].w = w
+                                a.canvases[i].h = h
+                                // Lay out again only when the image slot or picture size changed; otherwise just draw it.
+                                if was != now || was_w != w || was_h != h { fresh = true } else { framed = true }
+                                if a.glow_due(key) {
+                                    let first = a.glow_of != key
+                                    let gw: u64 = 144
+                                    let gh: u64 = 51
+                                    if glow_buf.len() != gw * gh * 4 { glow_buf = Vec.filled(gw * gh * 4, 0) }
+                                    if desk.Native.film_sample(slot, gw, gh, mut glow_buf) != 0 {
+                                        a.take_glow(key, glow_buf, gw, gh)
+                                        let _ = r.with_window(FAR) { mut win => a.glow.image = win.replace_image(a.glow.image, a.glow.rgba, a.glow.w, a.glow.h) }
+                                        if first { fresh = true } else { framed = true }
+                                    }
+                                }
                                 break
                             }
                             if av is .Some(c) { let _ = c.say(std.bytes.of_str("{\"do\":\"seen\",\"key\":${quoted(key)}}\n")) }
@@ -536,7 +582,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                         .Dark(key) => {
                             for c in a.canvases { if c.key == key { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } } }
                             a.canvases.retain { c => c.key != key }
-                            if a.canvases.len() == 0 { paper = [] }
+                            if a.canvases.len() == 0 { glow_buf = [] }
                         }
                         _ => {}
                     }
@@ -546,7 +592,18 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Renewed { old, new } => a.hear(.Renewed { old, new })
                 .Films(on) => a.hear(.Films(on))
                 .Newest(tag) => a.hear(.Newest(tag))
+                .Speller => a.hear(.Speller)
+                .Spelled(all) => { a.hear(.Spelled(all)); fresh = true }
                 .Noticed { channel, message } => a.hear(.Noticed { channel, message })
+                .Written { drafts: d, ok } => {
+                    // They stand on the same disk, so one sentence is enough for both.
+                    let known = past.told || drafts.told
+                    let first = if d { drafts.ended(ok, a.tick) } else { past.ended(ok, a.tick) }
+                    // The last page is looked at only now and then: at the latest when it may be tried again, or that would slip by a whole round.
+                    if !d && !ok { past_at = a.tick + KEEP_EVERY }
+                    if first && !known { a.fail("Drafts and the last messages could not be saved. Krew keeps trying") }
+                }
+                .Spoken(id) => a.hear(.Spoken(id))
             }
         }
         if left == 0 { let _ = desk.Native.wake() }
@@ -595,6 +652,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     let files = ui.file_list(got)
                     if files.len() > 0 { a.note_sizes(files.clone()); a.hear(.Picked { paths: files }) } else if got != "" { if a.form.hold is .Some(n) && a.over is .Form { a.form.entries[n].edit.write(got.replace("\r", "")) } else { a.pasted(got) } } else if !(a.over is .Form) { let _ = k.chores.try_send(.PastePicture) }
                 }
+                .Spell(all) => { let _ = k.spells.try_send(.Words([w.clone() for w in all])) }
+                .SpellAdd(word) => { let _ = k.spells.try_send(.Add(word.clone())) }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
                 // On Linux the program that shows it can say that it was clicked.
                 .Notify { title, body, channel, message } => if channel != 0 && std.os.target() is .Linux { let _ = k.notes.try_send(Notice { title: title.clone(), body: body.clone(), channel, message }) }
@@ -603,15 +662,17 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     k.enter(home, token, a.store.status)
                     if keep { let _ = k.secrets.try_send(.Keep(token.clone())) }
                 }
-                .NoPast => if !demo { past_of = (0, 0); let _ = k.secrets.try_send(.NoPast) }
+                .NoPast => if !demo { past.gone(); drafts.gone(); let _ = k.secrets.try_send(.NoPast) }
                 .Renew(token) => if !demo { let _ = k.secrets.try_send(.Keep(token.clone())) }
                 .Leave { forget } => if !demo {
+                    past.gone()
+                    drafts.gone()
                     k.key.with_mutex { mut p => p = Pass { turn: p.turn + 1 } }
                     let _ = k.orders.try_send(.Stop)
                     if forget { let _ = k.secrets.try_send(.Forget) }
                 }
                 .Knock(on) => if demo { if on is .Phone { a.hear(.Door(.Code("https://discord.com/ra/made-up-and-of-no-use-to-anyone-at-all-000"))) } } else { let _ = k.knocks.try_send(on) }
-                .Save => if !demo { let now = prefs_json(a.prefs); if now != saved { save_prefs(home, a.prefs); saved = now } }
+                .Save => if !demo { save_now(home, mut a, mut saved) }
                 .FocusBox => a.wants_box = true
                 .Front => {
                     a.hidden = false
@@ -622,11 +683,13 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Av(line) => if demo { for n in trial.av(line) ?? demo_av(line, a.store.me.id) { let _ = k.news.try_send(.Av(n.clone())) }; let _ = desk.Native.wake() } else {
                     if av is .None {
                         av = desk.Child.start([helper.clone()], .Input)
-                        if av is .Some(c) { let _ = k.av.try_send(c) } else { let _ = k.news.try_send(.Av(.Gone)); let _ = desk.Native.wake() }
+                        if av is .Some(c) { let _ = k.av.try_send(c) } else { let _ = k.news.try_send(.Av(.Absent)); let _ = desk.Native.wake() }
                     }
                     if av is .Some(c) { let _ = c.say(std.bytes.of_str("$line\n")) }
                 }
                 .AvOff => if av is .Some(c) { c.hush() }
+                .Speak(j) => { let _ = k.speaks.try_send(j.clone()) }
+                .SpeechStop(turn) => if !demo { desk.speech_stop(turn) }
                 .Chime(what) => if !demo { let _ = desk.chime(what.clone()) }
                 .StartWith(on) => { a.starts = desk.set_start_with_windows(on); fresh = true }
                 .Trash(path) => std.sys.Fs.remove(path) catch { _ => {} }
@@ -726,12 +789,6 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         let _ = r.with_window(FAR) { mut win => win.set_pixels(fine) }
         if fresh && !a.hidden {
             provide { Meter.Host(handle, a.look_no()) } { a.arrange() }
-            if stirs || a.pet.here && a.scale != dropped {
-                stirs = false
-                dropped = a.scale
-                a.paint_pet()
-                let _ = r.with_window(FAR) { mut win => a.drop.image = win.replace_image(a.drop.image, a.drop.rgba, a.drop.w, a.drop.h) }
-            }
             if a.signed && known != 0 && (a.prefs.skin.to_u64(), a.scale) != napped {
                 napped = (a.prefs.skin.to_u64(), a.scale)
                 a.paint_nap()
@@ -747,7 +804,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             if a.wants_box || a.wants_field > 0 || a.wishes.len() > 0 { let _ = desk.Native.wake() }
             if a.seen { r.invalidate(FAR) }
         // While it moves the next beat draws it; only its last step is drawn by itself.
-        } else if wet && !a.hidden && a.seen && !(a.vein.moves() || a.newline.moves() || a.swells_move()) { r.invalidate(FAR) }
+        } else if (framed || wet && !(a.vein.moves() || a.newline.moves() || a.swells_move())) && !a.hidden && a.seen { r.invalidate(FAR) }
         if hid {
             match play.next(a, drawn) {
                 .None => {}
@@ -767,6 +824,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         }
     }
     // The window is gone at once. A short text on its way gets two seconds to arrive; uploads are not waited for.
+    if !demo { desk.speech_stop(a.speech.turn) }
     r.close()
     if !demo {
         let by = std.sys.Clock.now() + 2_000_000_000
@@ -780,8 +838,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
             if a.waiting_text() { std.sys.Clock.sleep(std.time.millis(10)) }
         }
-        save_prefs(home, a.prefs)
-        if a.keeps_past() { save_past(home, a.recap_json()); let _ = save_drafts(home, a.drafts_json()) }
+        let _ = save_prefs(home, a.prefs)
+        if a.keeps_past() { let _ = save_past(home, a.recap_json()); let _ = save_drafts(home, a.drafts_json()) }
     }
     if amiss { 3 } else { 0 }
 }
@@ -832,6 +890,10 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
     a.wishes.retain { w => !(w is .FocusBox) }
     let all = ui.key("all")
     if field {
+        // The search over a forum's posts stands over them always.
+        if a.over is .None && a.forum_takes() {
+            return .Some(all.child("main").index(0).child("in").child("forum").index(0).child("in").child("query").index(0).child("in").child("room").child("text"))
+        }
         let home = match a.over {
             .Quick => all.child("over").child("quick").index(0).child("in").child("query")
             .Emoji { .. } => all.child("over").child("emoji").index(0).child("in").child("query")
@@ -895,6 +957,8 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
         "window" => .None
         "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.drawn = drawn; .None }
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
+        "seen" => { p.until = a.tick; .Say("seen ${a.forum_seen()}") }
+        "found" => { p.until = a.tick; .Say("seen ${a.find_seen()}") }
         "do" => .Do(line.clone())
         "shot" => .Shot(w[1].clone())
         "shape" => .Shape(line.clone())
@@ -995,7 +1059,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
         }
         .Emoji { .. } => return a.emoji_spot(name)
         .Inbox => return a.inbox_spot(name)
-        .None => { if a.chat_spot(name) is .Some(at) { return .Some(at) }; if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
+        .None => { if a.chat_spot(name) is .Some(at) { return .Some(at) }; if a.find_spot(name) is .Some(at) { return .Some(at) }; if a.forum_spot(name) is .Some(at) { return .Some(at) }; if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
             let .Some(m) = a.row_message(r) else { continue }
             let .Some(k) = a.laid.get_view(m.id) else { continue }
             for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.log_x() + w.x + 5.0, a.lip() + a.log_top() + r.y + w.y + w.h * 0.5)) } }

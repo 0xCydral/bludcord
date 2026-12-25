@@ -33,6 +33,8 @@ pub const POLLS: u64 = 562949953421312
 pub const ADMIN: u64 = 8
 pub const VIEW: u64 = 1024
 pub const SEND: u64 = 2048
+/// Have messages read aloud: Discord's own `/tts`.
+pub const SEND_TTS: u64 = 4096
 pub const MANAGE_MESSAGES: u64 = 8192
 pub const ATTACH: u64 = 32768
 pub const HISTORY: u64 = 65536

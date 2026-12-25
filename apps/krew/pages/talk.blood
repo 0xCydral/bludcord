@@ -30,12 +30,17 @@ pub fn draw_log(a: App, s: Skin, mut v: ui.View<Msg>) {
             else if l.top { nothing(a, s, mut v, a.log_w, a.log_h, "Nothing here yet", "Say the first word") }
             return
         }
+        let timed: (i64, f32) = (0, 0.0)
         if a.rows.len() > 0 {
             let first = a.rows[0]
             let n = a.rows.len()
             v.list("rows", ui.Box { w: .Fill, h: .Fill }, ui.ListAt { first: first.ix, end: first.ix + n, anchor: first.ix, top: first.y, sticky: .None, count: l.msgs.len() + 1 }) { mut v =>
-                for r in a.rows { draw_row(a, s, mut v, r, l.top, l.busy) }
+                for r in a.rows { let at = draw_row(a, s, mut v, r, l.top, l.busy); if at != 0 { timed = (at, r.y) } }
             }
+        }
+        if timed.0 != 0 && a.over is .None {
+            let t = whole_time(timed.0, a.local())
+            tip(mut v, s, t, width_of(mut v, t, 13.0, ui.FACE_MEDIUM) * 0.5 + 16.0, if timed.1 < 32.0 { timed.1 + 28.0 } else { timed.1 - 29.0 })
         }
         if a.hover != 0 && a.grab is .None { draw_bar(a, s, mut v) }
         if a.on_react.message != 0 && a.grab is .None { draw_reactors(a, s, mut v) }
@@ -66,11 +71,14 @@ priv fn skeleton(a: App, s: Skin, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_row(a: App, s: Skin, mut v: ui.View<Msg>, r: Seen, top: bool, busy: bool) {
+/// Answers with when it was written, if the mouse is on the time beside it.
+priv fn draw_row(a: App, s: Skin, mut v: ui.View<Msg>, r: Seen, top: bool, busy: bool) -> i64 {
+    let at: i64 = 0
     let g = v.open_stack_ix(r.ix, ui.Box { w: .Fixed { pt: a.log_w }, h: .Fixed { pt: r.h } })
     if r.ix == 0 { if top { beginning(a, s, mut v) } else if busy { say(mut v, "Fetching older messages…", 0.0, 0.0, a.log_w, r.h, Pen { size: 13.0, color: s.dim, mid: true }) } }
-    if a.row_message(r) is .Some(m) { if a.laid.get_view(m.id) is .Some(k) { draw_message(a, s, mut v, m, k, r) } }
+    if a.row_message(r) is .Some(m) { if a.laid.get_view(m.id) is .Some(k) { draw_message(a, s, mut v, m, k, r); if on(mut v, "time", 0) { at = m.at } } }
     v.end(move g)
+    at
 }
 
 priv fn beginning(a: App, s: Skin, mut v: ui.View<Msg>) {
@@ -80,7 +88,7 @@ priv fn beginning(a: App, s: Skin, mut v: ui.View<Msg>) {
     if s.office && other != 0 { face(mut v, a, s, "big", 0, a.store.user(other), 18.0, 26.0, 52.0, AVATAR) } else if other != 0 { face(mut v, a, s, "big", 0, a.store.user(other), 20.0, 24.0, 56.0, AVATAR) } else { put(mut v, "big", 0, 20.0, 24.0, 52.0, 52.0, ui.Style { radius: 18.0, squircle: true, bg: .Some(if s.office { s.fade(s.iris, 0.18) } else { s.card }) }) { mut v => icon(mut v, "i", 0, channel_icon(a, a.open), 12.0, 12.0, 28.0, if s.office { s.iris } else { s.dim }) } }
     let shown = cut(mut v, s.head(title), 34.0, FACE_TALL, a.log_w - 60.0)
     tell_line(mut v, a, shown, 20.0, 82.0, a.log_w - 40.0, 40.0, Pen { size: if s.office { 24.0 } else { 34.0 }, face: FACE_TALL, color: s.text })
-    say(mut v, if dm { "This is where your conversation begins." } else { "This is where the channel begins." }, 20.0, 119.0, a.log_w - 40.0, 20.0, Pen { size: 14.5, color: s.dim })
+    say(mut v, if dm { "This is where your conversation begins." } else { "This is where ${std.text.lower(a.here_word()).replace("this ", "the ")} begins." }, 20.0, 119.0, a.log_w - 40.0, 20.0, Pen { size: 14.5, color: s.dim })
 }
 
 /// How far down in the window a message of the list begins.
@@ -107,9 +115,9 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     else if m.id == a.reply_to || m.id == a.editing { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.iris, 0.11)) }
     else if lit && !s.office { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.text, 0.075)) }
     if m.is_talk() && s.office {
-        if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.zone), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
-    } else if m.is_talk() && a.tight() { say(mut v, clock_of(m.at, a.zone), 0.0, from + tight_line(m), gutter(.Page) - 20.0, PAGE_LINE, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true })
-    } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { say(mut v, clock_of(m.at, a.zone), 0.0, from + 1.0, gutter(.Page) - 20.0, PAGE_LINE, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true }) }
+        if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.local()), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
+    } else if m.is_talk() && a.tight() { time_beside(a, s, mut v, m.at, from + tight_line(m))
+    } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { time_beside(a, s, mut v, m.at, from + 1.0) }
     if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
     let past = a.log_x() + gutter(a.cast())
     let top = a.lip() + a.log_top() + r.y
@@ -128,6 +136,13 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
 /// Where in the window a laid message begins, and what the card of someone in it has to stand clear of besides their name.
 @derive(Copy)
 pub struct SheetSpot { pub x: f32, pub y: f32, pub left: f32, pub right: f32 }
+
+/// The time of a message left of its words; the mouse on it gets the day too.
+priv fn time_beside(a: App, s: Skin, mut v: ui.View<Msg>, at: i64, y: f32) {
+    let w = gutter(.Page) - 20.0
+    tap(mut v, "time", 0, 0.0, y, w, PAGE_LINE, ui.Style { cursor: .Some(.Default) }, .Frame) { mut v => say(mut v, clock_of(at, a.local()), 0.0, 0.0, w, PAGE_LINE, Pen { size: if a.dates.half { 11.0 } else { 13.0 }, face: FACE_NOTE, color: s.faint, end: true }) }
+
+}
 
 /// A laid message: plates, words, pictures and what can be clicked.
 pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale: bool, at: SheetSpot) {
@@ -197,7 +212,7 @@ pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale:
             _ => .Act { id, act: p.act.clone() }
         }
         let glow = if p.touch is .Glow { s.fade(s.text, 0.09) } else { ui.Color.clear() }
-        tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(glow) }, does) { mut v =>
+        tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(glow), cursor: if p.act == .None { .Some(.Default) } else { .None } }, does) { mut v =>
             if over && p.touch is .Under { plate(mut v, 0.0, p.h * 0.5 + 8.0, p.w, 1.0, 0.0, s.fade(s.text, 0.6)) }
         }
         if p.act is .React(_) { continue }
@@ -242,13 +257,24 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
     put(mut v, "tools", 0, at_x, at_y, w, 36.0, if s.office { ui.Style { bg: .Some(s.card), radius: 11.0, border_w: 1.0, border: .Some(s.raise), shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.45 } } else { ui.Style { shadow_blur: 10.0, shadow_dy: 5.0, ..s.make(.Sheet) } }) { mut v =>
         coat(mut v, s, .Sheet, w, 36.0)
         let x: f32 = 3.0
+
         if react { knob(mut v, s, "react", .Smile, x, 2.0, 32.0, false, "", .ReactBar { id }); x += 32.0 }
         if write { knob(mut v, s, "reply", .Reply, x, 2.0, 32.0, false, "", .Do(.Reply { id })); x += 32.0 }
         if chain { knob(mut v, s, "chain", .Chat, x, 2.0, 32.0, false, "", .Do(.Chain { id })); x += 32.0 }
         if mine { knob(mut v, s, "edit", .Edit, x, 2.0, 32.0, false, "", .Do(.Edit { id })); x += 32.0 }
         knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.log_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0, link: "" })
     }
+    // What they do is said above them, so that it does not lie on the message; below where there is no room.
+    let home = v.id_at("tools", 0).child("in")
+    let x = at_x + 3.0
+    for (key, name, there) in [("react", "React", react), ("reply", "Reply", write), ("chain", "Open chain", chain), ("edit", "Edit", mine), ("more", "More", true)] {
+        if !there { continue }
+        let id = home.child(key).index(0).child("in")
+        if v.is_hovered(id) { tip(mut v, s, name, x + 16.0, if at_y < 34.0 { at_y + 40.0 } else { at_y - 32.0 }) }
+        x += 32.0
+    }
 }
+
 
 // ---- writing ----
 
@@ -272,6 +298,11 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     if a.rec.on || a.rec.path != "" { draw_recorder(a, s, mut v, y, w); return }
     if a.hints.len() > 0 && !a.hint_side { draw_hints(a, s, mut v, a.box_x(), y, w) }
     let extra = a.compose_more()
+    draw_writing(a, s, mut v, c, y, w, extra)
+    box_tips(a, s, mut v, a.box_x(), y, w)
+}
+
+priv fn draw_writing(a: App, s: Skin, mut v: ui.View<Msg>, c: Channel, y: f32, w: f32, extra: f32) {
     put(mut v, "compose", 0, a.box_x(), y, w, a.box_h + extra, if s.office { ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(0xc7c7c7)), clip_children: true } } else { s.make(.Bar) }) { mut v =>
         coat(mut v, s, .Bar, w, a.box_h + extra)
         let top: f32 = 0.0
@@ -279,7 +310,11 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
         if a.files_room() > 0.0 { draw_going(a, s, mut v, top, w); if a.files.len() > 0 { draw_cards(a, s, mut v, top + a.going().len().to_f32() * 40.0, w) }; top += a.files_room() }
         let low = top + a.box_h - 41.0
         if s.office { knob(mut v, s, "attach", .Plus, w - 90.0, low, 36.0, false, "", .Plus) }
-        else { let over = on(mut v, "attach", 0); tap(mut v, "attach", 0, 6.0, low, 36.0, 36.0, soft(s, 0.0), .Plus) { mut v => icon(mut v, "i", 0, .Plus, 8.0, 8.0, 20.0, if over { s.hi } else { s.dim }) } }
+        else {
+            let over = on(mut v, "attach", 0)
+            tap(mut v, "attach", 0, 6.0, low, 36.0, 36.0, soft(s, 0.0), .Plus) { mut v => icon(mut v, "i", 0, .Plus, 8.0, 8.0, 20.0, if over { s.hi } else { s.dim }) }
+
+        }
         if s.office {
             plate(mut v, w - 49.0, low + 8.0, 1.0, 20.0, 0.0, hue(0xd1d1d1))
             if a.box_on { plate(mut v, 0.0, a.box_h + extra - 2.0, w, 2.0, 0.0, s.iris) }
@@ -297,6 +332,27 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
             icon(mut v, "i", 0, if a.editing != 0 { .Check } else { .Send }, 8.5, 8.0, 20.0, if s.office && ready { s.iris } else { s.faint })
         }
     }
+}
+
+/// What the buttons in the box do, said over them: outside of the box, which begins too close above.
+priv fn box_tips(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, w: f32) {
+    let home = v.id_at("compose", 0).child("in")
+    if !s.office && a.over is .None {
+        let all = a.tools()
+        let top = y + a.compose_more() + a.box_h - 41.0 - 33.0
+        for i in 0..all.len() {
+            let (key, name) = match all[i] { .Voice => ("voice", "Voice message"), .Gifs => ("gifs", "GIFs  $CTRL G"), .Stickers => ("stickers", "Stickers  $CTRL S"), .Emoji => ("emoji", "Emoji  $CTRL E") }
+            if v.is_hovered(home.child(key).index(0).child("in")) { tip(mut v, s, name, x + std.num.min(w + 12.0 - (all.len() - i).to_f32() * TOOL_STEP, w - 60.0), top) }
+        }
+        if v.is_hovered(home.child("attach").index(0).child("in")) { tip(mut v, s, "Files, polls and more", x + 72.0, top) }
+        if v.is_hovered(home.child("send").index(0).child("in")) { tip(mut v, s, if a.editing != 0 { "Save  Enter" } else { "Send  Enter" }, x + a.send_x(w) + 18.0, top) }
+    }
+    if a.reply_to == 0 && a.editing == 0 { return }
+    let off = home.child("nevermind").index(0).child("in")
+    let ping = home.child("ping").index(0).child("in")
+    let t = if v.is_hovered(off) { if a.editing != 0 { "Leave it as it was" } else { "Do not reply" } } else if v.is_hovered(ping) { if a.reply_ping { "They are told of it" } else { "They are not told of it" } } else { return }
+    let k = width_of(mut v, t, 13.0, ui.FACE_MEDIUM) * 0.5 + 10.0
+    tip(mut v, s, t, std.num.min(x + w - if v.is_hovered(off) { 26.0 } else { 64.0 }, x + w - k), y - 31.0)
 }
 
 /// Where the button that sends is in the box: left of the tools.
@@ -321,6 +377,9 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
         // While something is composed there is no selection, only the caret after it.
         let caret = if edit.draft != "" { x0 + edit.draft.len() } else { edit.at }
         let line_of = row_at(lines, caret)
+        let wrong: Vec<(u64, u64)> = if edit.draft == "" { a.misspelled(text, stands, if lit { .Some(edit.at) } else { .None }) } else { [] }
+        // Discord's own /tts, chosen: its name in colour, and what is to follow it.
+        let tts = !side && a.tts_command(text)
         for i in first..last {
             let r = lines[i]
             let ly = a.box_edge() * 0.5 + (i - first).to_f32() * LINE
@@ -338,7 +397,19 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
                 let ex = width_of(mut v, part(text, from, std.num.min(caret, to)), COMPOSE, 0)
                 plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.0, s.iris)
             }
-            draw_line(a, s, mut v, stands, part(text, from, to), ly, w)
+            if tts && from == 0 && to >= 4 {
+                let cw = width_of(mut v, "/tts", COMPOSE, 0)
+                tell_line(mut v, a, "/tts", 0.0, ly, w, LINE, Pen { size: COMPOSE, face: 0, color: s.link })
+                if text == "/tts" || text == "/tts " { tell_line(mut v, a, cut(mut v, "What is read aloud to everyone here", COMPOSE, 0, std.num.max(w - cw - 16.0, 0.0)), width_of(mut v, "/tts ", COMPOSE, 0) + 1.0, ly, w, LINE, Pen { size: COMPOSE, color: s.faint }) }
+                draw_line(a, s, mut v, stands, part(text, 4, to), ly, w, cw)
+            } else { draw_line(a, s, mut v, stands, part(text, from, to), ly, w, 0.0) }
+            // A fine line under what is spelled wrong.
+            for p in wrong {
+                if p.1 <= from || p.0 >= to { continue }
+                let sx = width_of(mut v, part(text, from, std.num.max(p.0, from)), COMPOSE, 0)
+                let ex = width_of(mut v, part(text, from, std.num.min(p.1, to)), COMPOSE, 0)
+                plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.75, if s.blood { s.rose } else { s.love })
+            }
             if i == line_of && lit && a.focused && a.caret_shows() {
                 let cx = width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), COMPOSE, 0)
                 plate(mut v, cx, ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose)
@@ -350,9 +421,9 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
 }
 
 /// A line of what is being written, with the names that stand for mentions in colour.
-priv fn draw_line(a: App, s: Skin, mut v: ui.View<Msg>, stands: Vec<(str, str)>, text: str, y: f32, w: f32) {
+priv fn draw_line(a: App, s: Skin, mut v: ui.View<Msg>, stands: Vec<(str, str)>, text: str, y: f32, w: f32, at: f32) {
     let from: u64 = 0
-    let x: f32 = 0.0
+    let x = at
     loop {
         let best: u64 = text.len()
         let len: u64 = 0
@@ -407,6 +478,7 @@ priv fn draw_answer(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         }
     }
     knob(mut v, s, "nevermind", .Cross, w - 40.0, 3.0, 28.0, false, "", .Unreply)
+
     plate(mut v, if s.office { 0.0 } else { 14.0 }, 33.0, if s.office { w } else { w - 28.0 }, 1.0, 0.0, if s.office { s.line } else { s.fade(s.text, 0.12) })
 }
 
@@ -475,7 +547,7 @@ pub fn draw_hints(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, bottom: f32, w: 
             tap(mut v, "hint", i, 6.0, 6.0 + i.to_f32() * 38.0, w - 12.0, 38.0, ui.Style { radius: 9.0, bg: .Some(if i == a.hint_at { s.fade(s.text, 0.14) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(s.text, if i == a.hint_at { 0.16 } else { 0.1 })) }, .Suggest { n: i }) { mut v =>
                 if k.user != 0 { face(mut v, a, s, "f", 0, a.store.user(k.user), 9.0, 6.0, 26.0, AVATAR) }
                 else if k.pic is .Some(p) { let _ = picture(mut v, a, "f", 0, p, 10.0, 7.0, 24.0, 24.0, 0.0) }
-                else { icon(mut v, "f", 0, if k.run != 0 { .Slash } else if k.put.starts_with("@") { .People } else { .Hash }, 11.0, 8.0, 21.0, s.faint) }
+                else { icon(mut v, "f", 0, if k.tts { .Speaker } else if k.run != 0 { .Slash } else if k.put.starts_with("@") { .People } else { .Hash }, 11.0, 8.0, 21.0, s.faint) }
                 let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, w * 0.55)
                 tell_line(mut v, a, label, 46.0, 0.0, w, 38.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
                 let note = cut(mut v, k.note, 13.0, 0, w * 0.3)

@@ -69,7 +69,7 @@ test "without the helper a film opens where it is and the helper is not tried ag
     let f = File { id: 5, name: "film.mp4", mime: "video/mp4", url: "https://cdn.discordapp.com/attachments/1/5/film.mp4" }
     let a = looker([f.clone()], [])
     a.av("devices", "")
-    let _ = a.heard_av(.Gone)
+    let _ = a.heard_av(.Absent)
     assert a.helper is .Missing
     let said = a.toasts.len()
     a.wishes.clear()
@@ -129,7 +129,11 @@ test "a message's menu copies the link in it, and says which link is the message
     let _ = one.store.touch(201, 6000) { mut m => m.text = "see https://a.example/page" }
     one.menu_message(6000, 10.0, 10.0, .None, "")
     assert copied_by(one, "Copy link") == "https://a.example/page"
-    assert labels(one).contains("Copy message link")
+    assert !labels(one).contains("Copy message link")
+    let bare = looker([], [])
+    let _ = bare.store.touch(201, 6000) { mut m => m.text = "no link" }
+    bare.menu_message(6000, 10.0, 10.0, .None, "")
+    assert labels(bare).contains("Copy message link") && !labels(bare).contains("Copy link")
     // With two, the one under the mouse, or else it asks.
     let two = looker([], [])
     let _ = two.store.touch(201, 6000) { mut m => m.text = "https://a.example/page and [that](https://b.example/a/very/long/way/down/to/it)" }

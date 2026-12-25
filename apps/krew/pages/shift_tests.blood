@@ -16,13 +16,13 @@ priv fn hall(owner: u64) -> App {
 
 /// The list as it is said: channels by number, a category with a colon.
 priv fn hall_said(a: App) -> str {
-    std.text.join([match l { .Group { id, .. } => "$id:", .Item { id, .. } => "$id", .Voice { user } => "@$user", .Plans { .. } => "events" } for l in a.store.lines(1, a.prefs.shut, 0)], " ")
+    std.text.join([match l { .Group { id, .. } => "$id:", .Item { id, .. } => "$id", .Voice { user } => "@$user", .Plans { .. } => "events", .More { .. } => "more" } for l in a.store.lines(1, a.prefs.shut, 0, [])], " ")
 }
 
 /// What comes of letting go of `held` in the middle of a line, or so much further down.
 priv fn dropped(held: u64, on: u64, more: f32) -> str {
     let a = hall(9)
-    let list = a.store.lines(1, [], 0)
+    let list = a.store.lines(1, [], 0, [])
     let y: f32 = 0.0
     for l in list {
         if match l { .Group { id, .. } => id == on, .Item { id, .. } => id == on, _ => false } { break }

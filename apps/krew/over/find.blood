@@ -1,0 +1,374 @@
+/// The search in what was written: where it looks, its filters as chips, and what Discord says. The filters' names and what they
+/// suggest are in `hold.blood`.
+namespace krew
+
+pub const FIND_PAGE: u64 = 25
+/// How often a server is asked again that Discord is still sorting.
+const FIND_TRIES: u64 = 8
+
+/// Where things stand over what was found.
+pub struct FindLay {
+    pub tall: f32 = 86.0
+    /// The filters that hold: which, where and how wide.
+    pub chips: Vec<(u64, f32, f32, f32)> = []
+}
+
+/// The words of the search: the filters that hold, then what is written.
+pub fn App.find_words(a: App) -> Vec<str> {
+    let out = a.find_set.clone()
+    for w in a.find.split_whitespace() { out.push(w.clone()) }
+    out
+}
+
+/// What one word asks of Discord, or what is wrong with it; `.None` for a word that is only looked for.
+pub fn App.filter_asks(a: App, w: str) -> Option<(str, str)> {
+    let cut_at = w.find(":") ?? 0
+    let key = std.text.lower(part(w, 0, cut_at))
+    let value = part(w, std.num.min(cut_at + 1, w.len()), w.len())
+    match key {
+        "from" | "mentions" => {
+            let id = a.person_called(value)
+            if id == 0 { return .Some(("", "Nobody here is called “$value”")) }
+            .Some(("&${if key == "from" { "author_id" } else { "mentions" }}=$id", ""))
+        }
+        "in" => {
+            let id = a.room_called(value)
+            if id == 0 { return .Some(("", "No channel here is called “$value”")) }
+            .Some(("&channel_id=$id", ""))
+        }
+        "has" => {
+            let kind = match std.text.lower(value) { "file" | "files" => "file", "picture" | "image" | "photo" => "image", "link" | "url" => "link", "video" => "video", "sound" | "audio" => "sound", "sticker" => "sticker", "poll" => "poll", "embed" => "embed", "forward" => "snapshot", _ => "" }
+            if kind == "" { return .Some(("", "has: takes link, file, picture, video, sound, sticker, poll or embed")) }
+            .Some(("&has=$kind", ""))
+        }
+        "before" | "after" | "during" => {
+            let at = date_at(value, a.zone)
+            if at == 0 { return .Some(("", "A day is written like 2026-12-24")) }
+            let out = ""
+            if key != "after" { out = "&max_id=${id_at(if key == "during" { at + DAY } else { at })}" }
+            if key != "before" { out = "$out&min_id=${id_at(if key == "after" { at + DAY } else { at })}" }
+            .Some((out, ""))
+        }
+        "pinned" => .Some(("&pinned=${value != "no"}", ""))
+        _ => .None
+    }
+}
+
+/// The search as Discord wants it asked, or what is wrong with it.
+pub fn App.search_query(a: App) -> (str, str) {
+    let out = ""
+    let words: Vec<str> = []
+    let placed = false
+    for w in a.find_words() {
+        match a.filter_asks(w) {
+            .Some(p) => { if p.1 != "" { return ("", p.1.clone()) }; out = "$out${p.0}"; if w.starts_with("in:") { placed = true } }
+            .None => words.push(w.clone())
+        }
+    }
+    if words.len() > 0 { out = "&content=${encoded(std.text.join(words, " "))}$out" }
+    // A channel that is named goes before the one that is open.
+    if a.find_here && a.guild() != 0 && !placed { out = "$out&channel_id=${a.open}" }
+    (out, "")
+}
+
+/// What a filter says on its chip.
+pub fn App.filter_name(a: App, w: str) -> str {
+    let cut_at = w.find(":") ?? 0
+    let key = part(w, 0, cut_at)
+    let value = part(w, std.num.min(cut_at + 1, w.len()), w.len())
+    match key {
+        "from" | "mentions" => { let id = a.person_called(value); "${if key == "from" { "From" } else { "To" }} ${if id == a.store.me.id { "you" } else if id != 0 { a.store.name_in(a.guild(), id) } else { value }}" }
+        "in" => { let id = a.room_called(value); "In ${if id != 0 { a.store.title(id) } else { value }}" }
+        "has" => "With ${if value == "embed" || value == "file" { "an" } else { "a" }} $value".replace("an file", "a file")
+        "pinned" => if value == "no" { "Not pinned" } else { "Pinned" }
+        _ => "${capital(key)} $value"
+    }
+}
+
+/// Makes a chip of a filter. Of days and pins only one of a kind can hold.
+priv fn App.hold_filter(mut a: App, w: str) {
+    let key = part(w, 0, (w.find(":") ?? 0) + 1)
+    if key == "before:" || key == "after:" || key == "during:" || key == "pinned:" { a.find_set.retain { x => !x.starts_with(key) } }
+    if !a.find_set.contains(w) { a.find_set.push(w.clone()) }
+}
+
+/// Takes finished filters out of what is written; the word still being written stays unless `all`.
+priv fn App.gather_filters(mut a: App, all: bool) -> bool {
+    let words: Vec<str> = [w.clone() for w in a.find.split(" ")]
+    let left: Vec<str> = []
+    let took = false
+    for i in 0..words.len() {
+        let w = words[i].clone()
+        let done = all || i + 1 < words.len()
+        let good = if a.filter_asks(w) is .Some(p) { p.1 == "" && !w.ends_with(":") } else { false }
+        if done && good { a.hold_filter(w); took = true } else { left.push(w) }
+    }
+    if took {
+        a.find = std.text.join(left, " ")
+        if std.text.trim(a.find) == "" { a.find = "" }
+    }
+    took
+}
+
+/// What is typed into the search.
+pub fn App.find_typed(mut a: App, text: str) {
+    a.find = text.clone()
+    let _ = a.gather_filters(false)
+    a.find_done = false
+    a.find_why = ""
+    a.suggest_find()
+}
+
+/// Puts suggestion `n` into the search in place of the word it was made for; what is whole becomes a chip.
+pub fn App.take_find(mut a: App, n: u64) {
+    if n >= a.find_hints.len() { return }
+    let put = a.find_hints[n].put.clone()
+    let keep = part(a.find, 0, a.find.len() - find_word(a.find).len())
+    a.find = "$keep$put"
+    a.find_done = false
+    if !put.ends_with(":") { a.find = "$keep"; a.hold_filter(put) }
+    a.suggest_find()
+    a.find_anew()
+    a.wish(.FocusField)
+}
+
+/// Lets go of a filter.
+pub fn App.drop_filter(mut a: App, n: u64) {
+    if n < a.find_set.len() { let _ = a.find_set.remove(n) catch { _ => return } }
+    a.find_anew()
+    a.wish(.FocusField)
+}
+
+/// Where the search looks: in the open channel, or in the whole server.
+pub fn App.find_where(mut a: App, here: bool) {
+    if a.find_here == here { return }
+    a.find_here = here
+    a.find_anew()
+    a.wish(.FocusField)
+}
+
+/// What is shown answers another question now: it is asked anew, if anything was searched for before.
+priv fn App.find_anew(mut a: App) {
+    if !a.find_asked { return }
+    if a.find_words().len() == 0 { a.find_rest(); return }
+    a.search()
+}
+
+/// Nothing is looked for.
+pub fn App.find_rest(mut a: App) {
+    a.find_turn += 1
+    a.hits.clear()
+    a.hit_sheets.clear()
+    a.hits_from = 0
+    a.hits_all = 0
+    a.hits_busy = false
+    a.find_done = false
+    a.find_asked = false
+    a.find_why = ""
+    a.find_due = 0
+    a.find_tries = 0
+}
+
+pub fn App.search(mut a: App) {
+    let _ = a.gather_filters(true)
+    if a.find_words().len() == 0 || a.open == 0 { return }
+    let (query, wrong) = a.search_query()
+    a.find_rest()
+    a.find_asked = true
+    a.slides[Pane.Side2.ix()] = 0.0
+    if wrong != "" { a.find_why = wrong; return }
+    a.hits_busy = true
+    a.ask_search(query)
+}
+
+/// The next stretch of what was found.
+pub fn App.search_on(mut a: App) {
+    if a.hits_busy || !a.find_done || a.hits_from >= a.hits_all || a.hits.len() == 0 { return }
+    let (query, wrong) = a.search_query()
+    if wrong != "" { return }
+    a.hits_busy = true
+    a.ask_search(query)
+}
+
+priv fn App.ask_search(mut a: App, query: str) {
+    let guild = a.guild()
+    let base = if guild != 0 { "/guilds/$guild" } else { "/channels/${a.open}" }
+    a.wish(.Ask(Job { tag: .Find { turn: a.find_turn }, path: "$base/messages/search?sort_by=timestamp&sort_order=desc&offset=${a.hits_from}$query" }))
+}
+
+pub fn App.found(mut a: App, turn: u64, messages: Vec<Message>, rooms: Vec<Channel>, total: u64) {
+    if turn != a.find_turn { return }
+    // Posts and threads that were not known here come with what was written in them.
+    for c in rooms { let _ = a.store.apply(.ChannelSet { channel: Channel { guild: if c.guild != 0 { c.guild } else { a.guild() }, ..c.clone() }, people: [] }, a.now) }
+    if a.hits_from == 0 { a.hits.clear(); a.hit_sheets.clear() }
+    for m in messages { a.hits.push(m.clone()) }
+    a.hits_from += FIND_PAGE
+    a.hits_all = total
+    a.find_done = true
+    a.hits_busy = false
+    a.find_tries = 0
+}
+
+/// Discord is still sorting the server and says when to ask again.
+pub fn App.find_later(mut a: App, turn: u64, seconds: u64) {
+    if turn != a.find_turn { return }
+    a.find_tries += 1
+    if a.find_tries >= FIND_TRIES { a.find_refused(turn, 202); return }
+    a.find_due = a.now + (std.num.min(std.num.max(seconds, 1), 15) * 1000).to_i64()
+}
+
+pub fn App.find_refused(mut a: App, turn: u64, status: u16) {
+    if turn != a.find_turn { return }
+    a.hits_busy = false
+    a.find_due = 0
+    // What was found before stays when only more of it did not come.
+    if a.hits.len() > 0 { a.hits_all = a.hits.len(); return }
+    a.find_why = match status {
+        202 => "Discord is still sorting what was written here"
+        401 | 403 => "Discord does not let you search here"
+        429 => "Discord asks to wait a little"
+        _ => "Discord did not answer"
+    }
+}
+
+pub fn App.find_tick(mut a: App) {
+    if a.find_due == 0 || a.now < a.find_due { return }
+    a.find_due = 0
+    if !a.hits_busy { return }
+    if !(a.panel is .Find) { a.find_rest(); return }
+    let (query, _) = a.search_query()
+    a.ask_search(query)
+}
+
+/// Ctrl+F: in a forum the search over its posts, elsewhere the one in what was written.
+pub fn App.find_keyed(mut a: App) {
+    if a.forum_shows() { a.forum.field = true; a.wish(.FocusField); return }
+    a.toggle_panel(.Find)
+}
+
+/// What the search looks through, by name.
+pub fn App.find_place(a: App) -> str {
+    let .Some(c) = a.store.channels.get_view(a.open) else { return "" }
+    if c.guild == 0 || a.find_here { a.store.title(a.open) } else { a.store.guild_name(c.guild) }
+}
+
+/// What the open channel is, as it is said to the user.
+pub fn App.here_word(a: App) -> str {
+    let .Some(c) = a.store.channels.get_view(a.open) else { return "This channel" }
+    if c.kind is .Forum { return "This forum" }
+    if c.kind is .Thread { return if a.store.channels.get_view(c.parent) is .Some(p) { if p.kind is .Forum { "This post" } else { "This thread" } } else { "This thread" } }
+    "This channel"
+}
+
+/// Where a found message is from: a thread with what it belongs to before it.
+pub fn App.found_in(a: App, channel: u64) -> str {
+    let .Some(c) = a.store.channels.get_view(channel) else { return "A channel you do not see" }
+    if c.kind is .Thread && a.store.channels.contains(c.parent) { return "${a.store.title(c.parent)}  ›  ${a.store.title(channel)}" }
+    a.store.title(channel)
+}
+
+// ---- how it looks ----
+
+/// Works out the room over what was found.
+pub fn App.arrange_find(mut a: App) needs { Meter } {
+    if !(a.panel_now() is .Find) { return }
+    let right = a.beside_w() - 12.0
+    let l = FindLay { tall: if a.guild() != 0 { 142.0 } else { 98.0 } }
+    let x: f32 = 12.0
+    let y = l.tall - 4.0
+    for i in 0..a.find_set.len() {
+        let k = std.num.min(std.f32.ceil(a.widths.of(a.filter_name(a.find_set[i]), 13.0, ui.FACE_MEDIUM)) + 34.0, right - 12.0)
+        if x + k > right && x > 12.0 { x = 12.0; y += 34.0 }
+        l.chips.push((i, x, y, k))
+        x += k + 6.0
+    }
+    if l.chips.len() > 0 { l.tall = y + 28.0 + 10.0 }
+    a.find_lay = l
+}
+
+/// Over what was found: the field, where it looks, what can be asked for, and the filters that hold.
+pub fn draw_find_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
+    let cross = a.find != ""
+    field_with(mut v, s, "find", 0, .Some(.Search), "Search", a.find, 12.0, 12.0, w - 24.0, 36.0, if cross { 30.0 } else { 0.0 }, { move t => Msg.Find(move t) })
+    if cross {
+        let over = on(mut v, "empty", 0)
+        tap(mut v, "empty", 0, w - 44.0, 16.0, 28.0, 28.0, soft(s, 8.0), .Find("")) { mut v => icon(mut v, "i", 0, .Cross, 7.0, 7.0, 14.0, if over { s.hi } else { s.dim }) }
+    }
+    let y: f32 = 58.0
+    if a.guild() != 0 {
+        slab(mut v, "where", 0, 12.0, y, w - 24.0, 36.0, s, .Well) { mut v =>
+            let k = (w - 32.0) * 0.5
+            for i in 0u64..2 {
+                let lit = (i == 1) == a.find_here
+                tap(mut v, "side", i, 4.0 + i.to_f32() * k, 4.0, k, 28.0, if lit { ui.Style { radius: 7.0, ..s.make(.Lit) } } else { soft(s, 7.0) }, .FindWhere(i == 1)) { mut v =>
+                    if lit { coat_as(mut v, s, .Lit, k, 28.0, 7.0) }
+                    let name = cut(mut v, if i == 0 { a.store.guild_name(a.guild()) } else { a.here_word() }, 13.5, ui.FACE_SEMIBOLD, k - 16.0)
+                    let nw = width_of(mut v, name, 13.5, ui.FACE_SEMIBOLD)
+                    tell_line(mut v, a, name, (k - nw) * 0.5, 0.0, nw + 6.0, 28.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: if !lit { s.dim } else if s.office { s.on_fill() } else { s.hi } })
+                }
+            }
+        }
+        y += 46.0
+    }
+    // Words that begin a filter; what they take is suggested then.
+    let x: f32 = 12.0
+    for i in 0..NARROW.len() {
+        let (word, name) = NARROW[i]
+        if word == "in:" && a.guild() == 0 { continue }
+        let k = width_of(mut v, name, 13.0, ui.FACE_MEDIUM) + 14.0
+        if x + k > w - 8.0 { break }
+        let over = on(mut v, "narrow", i)
+        tap(mut v, "narrow", i, x, y, k, 26.0, soft(s, 8.0), .Narrow(word.clone())) { mut v => say(mut v, name, 0.0, 0.0, k, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim }, mid: true }) }
+        x += k + 1.0
+    }
+    for (i, x, y, k) in a.find_lay.chips {
+        if i >= a.find_set.len() { continue }
+        press(mut v, "held", i, x, y, k, 28.0, s, .ChipMine, .FindDrop { n: i }) { mut v =>
+            let name = cut(mut v, a.filter_name(a.find_set[i]), 13.0, ui.FACE_MEDIUM, k - 32.0)
+            tell_line(mut v, a, name, 10.0, 0.0, k - 26.0, 28.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.hi })
+            icon(mut v, "i", 0, .Cross, k - 21.0, 8.5, 11.0, s.hi)
+        }
+    }
+}
+
+/// Where nothing was found, or nothing was asked for yet: why, and the way on.
+pub fn draw_find_empty(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
+    let place = a.find_place()
+    let (text, note, word, what): (str, str, str, Msg) =
+        if a.hits_busy { (if a.find_tries > 0 { "Discord is still sorting what was written" } else { "Looking…" }, if a.find_tries > 0 { "It is asked again in a moment" } else { "" }, "", .FindGo) }
+        else if a.find_why != "" { (a.find_why.clone(), "", "Try again", .FindGo) }
+        else if a.find_done && a.guild() != 0 && a.find_here { ("Nothing found", "in $place", "Look in the whole server", .FindWhere(false)) }
+        else if a.find_done { ("Nothing found", if a.find_set.len() > 0 { "A click on a filter lets go of it" } else { "in $place" }, "", .FindGo) }
+        else { ("Look for what was written", "in $place. Enter searches", "", .FindGo) }
+    let one = cut(mut v, text, 15.0, ui.FACE_SEMIBOLD, w - 24.0)
+    say(mut v, one, 12.0, 40.0, w - 24.0, 24.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
+    if note != "" {
+        let two = cut(mut v, note, 13.5, 0, w - 24.0)
+        let nw = width_of(mut v, two, 13.5, 0)
+        tell_line(mut v, a, two, (w - nw) * 0.5, 64.0, nw + 6.0, 22.0, Pen { size: 13.5, color: s.dim })
+    }
+    if word == "" { return }
+    let k = width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD) + 32.0
+    press(mut v, "way", 0, std.f32.floor((w - k) * 0.5), if note != "" { 98.0 } else { 78.0 }, k, 34.0, s, .Button, move what) { mut v => say(mut v, word, 0.0, 0.0, k, 34.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
+}
+
+/// What the search shows, for tests.
+pub fn App.find_seen(a: App) -> str {
+    let hits = std.text.join(["[${quoted(a.found_in(m.channel))},${quoted(m.text)}]" for m in a.hits], ",")
+    let chips = std.text.join([quoted(a.filter_name(w)) for w in a.find_set], ",")
+    "{\"open\":${a.panel_now() is .Find},\"in\":${quoted(a.find_place())},\"text\":${quoted(a.find)},\"chips\":[$chips],\"why\":${quoted(a.find_why)},\"busy\":${a.hits_busy},\"hits\":[$hits],\"leads\":[${std.text.join(["[${quoted(l.label)},${quoted(l.note)}]" for l in a.leads], ",")}]}"
+}
+
+/// Where something of the search stands in the window, by its name, for scripts.
+pub fn App.find_spot(a: App, name: str) -> Option<(f32, f32)> {
+    let top = a.lip() + a.head()
+    let left = a.main_x() + a.beside_x()
+    if !(a.panel_now() is .Find) { return if name == "Search messages" && a.is_forum() { .Some((a.main_x() + a.main_w() - if a.office() { 28.0 } else { 74.0 }, a.lip() + a.head() * 0.5)) } else { .None } }
+    let w = a.beside_w()
+    if name == "In the server" { return .Some((left + w * 0.25, top + 76.0)) }
+    if name == "In this channel" { return .Some((left + w * 0.75, top + 76.0)) }
+    if name == "First found" { return .Some((left + a.hit_w() - 26.0, top + a.find_lay.tall + FOUND_H + 12.0 + if a.hit_sheets.len() > 0 { a.hit_sheets[0].h + 14.0 } else { 0.0 })) }
+    if name == "Look in the whole server" || name == "Try the search again" { return .Some((left + w * 0.5, top + a.find_lay.tall + if name == "Try the search again" { 95.0 } else { 115.0 })) }
+    for (i, x, y, k) in a.find_lay.chips { if i < a.find_set.len() { if a.filter_name(a.find_set[i]) == name { return .Some((left + x + k * 0.5, top + y + 14.0)) } } }
+    .None
+}
