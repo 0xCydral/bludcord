@@ -193,6 +193,7 @@ priv fn App.beat_of(a: App) -> i64 {
     if a.vein.moves() || a.glides() { return QUICK_FRAME }
     // Typing has paused for a moment: then the words are looked up.
     if a.spell.due != 0 { return std.num.max(a.spell.due - a.now, 0) * 1_000_000 + 1_000_000 }
+    if a.carry_pull().1 != 0.0 { return FRAME }
     if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return a.swell_step().to_i64() }
     // Three marks that go on by a step.

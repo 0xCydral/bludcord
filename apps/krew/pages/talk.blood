@@ -119,17 +119,23 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     } else if m.is_talk() && a.tight() { time_beside(a, s, mut v, m.at, from + tight_line(m))
     } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { time_beside(a, s, mut v, m.at, from + 1.0) }
     if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
-    draw_sheet(a, s, mut v, k.sheet, m.id, m.delivery is .Sending)
+    let past = a.log_x() + gutter(a.cast())
+    let top = a.lip() + a.log_top() + r.y
+    draw_sheet(a, s, mut v, k.sheet, m.id, m.delivery is .Sending, SheetSpot { x: a.log_x(), y: top, left: a.w, right: past - 8.0 })
     if a.tune.id != "" && a.tune.message == m.id { draw_tune(a, s, mut v, k.sheet) }
     if k.top.first && m.is_talk() && !a.tight() && !(s.office && m.author.id == a.store.me.id && !m.webhook) {
         let y = if s.office { k.sheet.seat } else { avatar_top(m, k.top, .Page) }
         let k = seat_w(a.cast())
-        tap(mut v, "face", 0, seat(a.cast()), y, k, k, ui.Style { radius: AVATAR * 0.5, hover_opacity: .Some(0.85) }, .Card { user: m.author.id, x: a.log_x() + gutter(a.cast()), y: a.h * 0.3 }) { mut v =>
+        tap(mut v, "face", 0, seat(a.cast()), y, k, k, ui.Style { radius: AVATAR * 0.5, hover_opacity: .Some(0.85) }, .Card { user: m.author.id, x: past, y: top + y }) { mut v =>
             face(mut v, a, s, "f", 0, m.author, 0.0, 0.0, k, AVATAR)
             if s.office && !m.webhook { let st = a.store.presence(m.author.id).status; if !(st is .Offline | .Hidden) { office_dot(mut v, s, "dot", 0, st, 21.0, 21.0, 15.0, s.ground) } }
         }
     }
 }
+
+/// Where in the window a laid message begins, and what the card of someone in it has to stand clear of besides their name.
+@derive(Copy)
+pub struct SheetSpot { pub x: f32, pub y: f32, pub left: f32, pub right: f32 }
 
 /// The time of a message left of its words; the mouse on it gets the day too.
 priv fn time_beside(a: App, s: Skin, mut v: ui.View<Msg>, at: i64, y: f32) {
@@ -139,7 +145,7 @@ priv fn time_beside(a: App, s: Skin, mut v: ui.View<Msg>, at: i64, y: f32) {
 }
 
 /// A laid message: plates, words, pictures and what can be clicked.
-pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale: bool) {
+pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale: bool, at: SheetSpot) {
     for p in k.plates {
         if p.fill is .Stamp || p.fill is .Call && !s.office && a.revealed(id, p.veil) {
             if p.fill is .Call { put(mut v, "me", spot_key(p.x, p.y), p.x, p.y, p.w, p.h, ui.Style { radius: 6.0, bg: .Some(s.fade(s.love, 0.40)), border_w: v.hair, border: .Some(s.fade(s.rose, 0.5)), blocks_input: false }) { mut _ => } } else { pool(mut v, a, s, p.x, p.y, p.w, p.h) }
@@ -192,16 +198,21 @@ pub fn draw_sheet(a: App, s: Skin, mut v: ui.View<Msg>, k: Sheet, id: u64, pale:
         let p = k.spots[i].clone()
         if p.act is .Reveal { n } {
             if a.revealed(id, n) { continue }
-            let big = n >= 1000
-            tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(if big { s.raise } else { ui.Color.clear() }), hover_bg: .Some(if big { mix(s.raise, s.text, 0.08) } else { s.fade(s.text, 0.12) }) }, .Act { id, act: p.act.clone() }) { mut v =>
+            // Hidden words have a bar of their own; larger things lie under a lid with an eye.
+            let big = n >= 1000 || p.h > 40.0
+            tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(if big { s.raise } else { ui.Color.clear() }), hover_bg: .Some(if big { mix(s.raise, s.text, 0.08) } else { s.fade(s.text, 0.12) }), cursor: .Some(.Pointer) }, .Act { id, act: p.act.clone() }) { mut v =>
                 if big { icon(mut v, "eye", 0, .Eye, p.w * 0.5 - 13.0, p.h * 0.5 - 13.0, 26.0, s.dim) }
             }
             continue
         }
         if !a.revealed(id, p.veil) { continue }
         let over = on(mut v, "spot", i)
+        let does: Msg = match p.act {
+            .Who { user } => .Card { user, x: a.card_x(std.num.min(at.x + p.x, at.left), std.num.max(at.x + p.x + p.w, at.right)), y: at.y + p.y }
+            _ => .Act { id, act: p.act.clone() }
+        }
         let glow = if p.touch is .Glow { s.fade(s.text, 0.09) } else { ui.Color.clear() }
-        tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(glow), cursor: if p.act == .None { .Some(.Default) } else { .None } }, .Act { id, act: p.act.clone() }) { mut v =>
+        tap(mut v, "spot", i, p.x, p.y, p.w, p.h, ui.Style { radius: p.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(glow), cursor: if p.act == .None { .Some(.Default) } else { .None } }, does) { mut v =>
             if over && p.touch is .Under { plate(mut v, 0.0, p.h * 0.5 + 8.0, p.w, 1.0, 0.0, s.fade(s.text, 0.6)) }
         }
         if p.act is .React(_) { continue }
@@ -251,7 +262,7 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
         if write { knob(mut v, s, "reply", .Reply, x, 2.0, 32.0, false, "", .Do(.Reply { id })); x += 32.0 }
         if chain { knob(mut v, s, "chain", .Chat, x, 2.0, 32.0, false, "", .Do(.Chain { id })); x += 32.0 }
         if mine { knob(mut v, s, "edit", .Edit, x, 2.0, 32.0, false, "", .Do(.Edit { id })); x += 32.0 }
-        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.log_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0 })
+        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.log_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0, link: "" })
     }
     // What they do is said above them, so that it does not lie on the message; below where there is no room.
     let home = v.id_at("tools", 0).child("in")

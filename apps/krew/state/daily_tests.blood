@@ -109,15 +109,16 @@ test "a private chat that waits stands above the servers until it is read" {
     provide { Meter.Fixed } {
         let a = two_servers()
         a.arrange()
-        assert a.rail_talks == [300] && a.rail_first() == 76.0 + a.rung()
+        assert a.faces == [300] && a.rail_first() == 76.0 + a.rung()
         let _ = a.update(.Open { id: 300 })
+        assert a.store.mark_read(300)
         a.arrange()
-        assert a.rail_talks == [] && a.rail_first() == 76.0
-        // In Teams' look the rail stays as it is there.
+        assert a.faces == [] && a.rail_first() == 76.0
+        // In Teams' look it stands there too.
         let b = two_servers()
         b.prefs.skin = OFFICE
         b.arrange()
-        assert b.rail_talks == []
+        assert b.faces == [300]
     }
 }
 

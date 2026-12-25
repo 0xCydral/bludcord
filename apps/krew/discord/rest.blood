@@ -67,6 +67,8 @@ pub enum Fix {
     /// Which answers were on before.
     Vote { channel: u64, id: u64, was: Vec<(u64, bool)> }
     Quiet { id: u64, quiet: Quiet }
+    /// How a server's channels were put before; back to it if nobody moved them since.
+    Rooms { was: Vec<Stand>, now: Vec<Stand> }
 }
 
 pub struct Job {

@@ -80,7 +80,8 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
 
 ## What it does
 
-- servers, server folders, channels, threads, forums, private and group conversations, friends
+- servers and server folders, put in order with the mouse (one server on another makes a folder), channels and categories, moved the
+  same way where you may change them, threads, forums, private and group conversations, friends
 - sending, answering, forwarding, editing, deleting, reactions and who gave them (rest on one for the names, right
   click for everyone), pins, files (picked, pasted or dragged in), GIFs,
   stickers, polls, voice messages, typing, unread marks, the server tags people wear
@@ -103,6 +104,8 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
   does not say what it is
 - Markdown, code with colours, embeds, Discord's own and the usual emoji
 - what is meant for you, a mention or an answer to you, stands on red
+- who wrote to you in private, or in a group, stands with their face above the servers until you have read it
+- spoilers, opened with a click; the preview of a hidden link is hidden with it
 - notifications: on Windows cards of its own above the clock, to open, answer or put away; elsewhere the desktop's own
 - four looks after [blood-lang.org](https://blood-lang.org) and one after Microsoft Teams, with its own
   letters or the system's
@@ -195,7 +198,7 @@ Krew still runs and does everything but calls, films and voice messages: films a
 
 `.github/workflows/build.yml` tests and builds for Linux on every push, and for macOS and Windows when asked to (Actions, Build,
 Run workflow), since in a private repository their minutes count twice and ten times. To release, set `VERSION` in `apps/krew/errands/wire.blood`,
-commit, and push a tag with that number:
+commit, and push a tag with that number. The page of the release begins with that version's part of `CHANGELOG.md`:
 
     git tag v0.1.0 && git push origin v0.1.0
 

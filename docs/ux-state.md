@@ -309,7 +309,7 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 
 ## 15. Every day
 
-- `App.rail_talks` are the private chats that wait, above the servers; `rail_first()` counts them in. `without_muted` thins the list of a server
+- `App.faces` are the private chats that wait, above the servers (`pages/faces.blood`); `rail_first()` counts them in. `without_muted` thins the list of a server
   (`Prefs.thin`), `side_calls()` is how far a call out of sight is, `turn_side` keeps where each list stood.
 - `bond_items(user)` is what one can do about a person wherever they are met; what cannot be undone goes through `sure`. `Store.pals` are the user's own
   names for friends, and `name_in(0, user)` answers with them.

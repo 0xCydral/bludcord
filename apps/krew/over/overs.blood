@@ -205,7 +205,10 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     // Who shows their screen: a small picture of it, where the window has the room.
     let live = a.is_live(user) && a.h > 640.0
     let h = 222.0 + extra + (if live { 178.0 } else { 0.0 }) + (if g != 0 { if a.store.member(g, user) is .Some(m) { if m.joined != 0 { 17.0 } else { 0.0 } } else { 0.0 } } else { 0.0 }) + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
-    floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), CARD_W, h, 17.0, { move ev => still(move ev) }) { mut v =>
+    // Over the channels it leaves the panels at the foot of the list free, where one's own line is.
+    let low = if x < a.main_x() && !s.office { ME_H + 4.0 + if a.call.state is .Off { 0.0 } else { VOICE_H } } else { 8.0 }
+    let y = std.num.max(std.num.min(y, a.h - h - low), 6.0)
+    floating(mut v, s, "card", x, y, CARD_W, h, 17.0, { move ev => still(move ev) }) { mut v =>
         // The light of their own picture, unless they chose a colour.
         plate(mut v, 0.0, 0.0, CARD_W, 92.0, 0.0, mix(s.card, tint, if s.blood { 0.42 } else { 0.55 }))
         if info.accent == 0 && !s.office { if haze_pic(u, CARD_W, a.scene()) is .Some(p) { let _ = picture(mut v, a, "haze", 0, p, 0.0, 0.0, CARD_W, 92.0, 0.0) } }
@@ -371,7 +374,10 @@ priv fn draw_about(a: App, s: Skin, mut v: ui.View<Msg>, channel: u64) {
     let w = std.num.min(ABOUT_W, a.w - 40.0)
     let room = a.about_room()
     let h = room + 72.0
-    floating(mut v, s, "about", std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.4), w, h, 18.0, { move ev => wheel(.Form, move ev) }) { mut v =>
+    let x = std.f32.floor((a.w - w) * 0.5)
+    let y = std.f32.floor((a.h - h) * 0.4)
+    let spot = SheetSpot { x, y: y + 62.0 - a.slides[Pane.Form.ix()], left: x, right: x + w }
+    floating(mut v, s, "about", x, y, w, h, 18.0, { move ev => wheel(.Form, move ev) }) { mut v =>
         icon(mut v, "i", 0, channel_icon(a, channel), 22.0, 23.0, 20.0, s.dim)
         let name = cut(mut v, a.store.title(channel), s.title(24.0), ui.FACE_BOLD, w - 110.0)
         tell_line(mut v, a, name, 50.0, 17.0, w - 100.0, 32.0, Pen { size: s.title(24.0), face: ui.FACE_BOLD, color: s.text })
@@ -379,7 +385,7 @@ priv fn draw_about(a: App, s: Skin, mut v: ui.View<Msg>, channel: u64) {
         let clip = v.style(ui.Style { clip_children: true })
         let hold = v.open_stack_at("words", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: 62.0 } })
         v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
-            roll(a, mut v, .Form, w, room) { mut v => draw_sheet(a, s, mut v, a.about, 0, false) }
+            roll(a, mut v, .Form, w, room) { mut v => draw_sheet(a, s, mut v, a.about, 0, false, spot) }
             slider(a, s, mut v, .Form, w, 4.0, room - 8.0)
         }
         v.end(move hold)

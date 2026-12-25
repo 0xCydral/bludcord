@@ -765,10 +765,10 @@ priv fn App.carry_out(mut a: App) -> str {
         .Folder { guild } => {
             let all = a.store.rail_folders()
             let color = color_of(f.text("color")) ?? 0
+            let fresh = fresh_folder(all, a.now)
             for x in mut all {
                 if !x.guilds.contains(guild) { continue }
-                // Any number will do, as long as no other folder has it.
-                if x.id == 0 { x.id = (id_at(a.now) >> 10) & 0x7FFF_FFFF }
+                if x.id == 0 { x.id = fresh }
                 x.name = f.text("name"); x.color = color
             }
             a.set_folders(all)

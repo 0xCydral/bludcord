@@ -185,11 +185,15 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
     let named: u64 = 0
     let shut = ""
     let beside: f32 = 0.0
-    let asks: u64 = 0
-    a.store.bonds.for_each { _, b => if b is .Asking { asks += 1 } }
     let home = a.place == 0
-    let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.store.direct_pings() + asks, .Add, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
-    let y = a.rail_first()
+    let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.home_calls(), .Add, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
+    let y = a.face_first()
+    for id in a.faces {
+        let over = rail_place(mut v, a, s, "talker", id, y, a.store.title(id), a.open == id, a.store.pings(id), .Channel(id), .Open { id }) { mut v, _ => talk_face(a, s, mut v, id, 17.0, 5.0, 26.0) }
+        if over { shut = a.store.title(id); beside = y - up }
+        y += a.rung()
+    }
+    y = a.rail_first()
     let n: u64 = 1
     for k in a.rail {
         if y > up - 60.0 && y < up + h {
@@ -269,7 +273,7 @@ priv fn call_mark(mut v: ui.View<Msg>, n: u64, right: f32, h: f32) { if n > 0 { 
 pub fn office_group(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, shut: bool, y: f32) {
     let w = a.side_w()
     let over = on(mut v, "group", id)
-    tap(mut v, "group", id, 8.0, y + 8.0, w - 16.0, 24.0, ui.Style { radius: 4.0 }, .Shut { id }) { mut v =>
+    tap_in(mut v, "group", id, 8.0, y + 8.0, w - 16.0, 24.0, ui.Style { radius: 4.0, opacity: a.room_pale(id) }, .Shut { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
         icon(mut v, "i", 0, if shut { .Right } else { .Down }, 5.0, 5.0, 14.0, if over { s.text } else { s.faint })
         let name = cut(mut v, a.store.title(id), 13.0, 0, w - 60.0)
         tell_line(mut v, a, name, INSET - 8.0, 0.0, w - 50.0, 24.0, Pen { size: 13.0, color: if over { s.text } else { hue(0x616161) } })
@@ -282,7 +286,7 @@ pub fn office_channel(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool,
     let news = a.store.unread(id)
     let pings = a.store.pings(id)
     let h: f32 = if deep { 29.0 } else { 32.0 }
-    tap_in(mut v, "line", id, 8.0, y + 1.0, w, h, row_style(s, here), .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
+    tap_in(mut v, "line", id, 8.0, y + 1.0, w, h, ui.Style { opacity: a.room_pale(id), ..row_style(s, here) }, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
         // Only what is not plain talk is told apart.
         let kind = channel_icon(a, id)
         let x: f32 = if deep { 68.0 } else { 52.0 }

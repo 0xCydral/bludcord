@@ -111,7 +111,7 @@ pub const SHELF_ROOM: f32 = 430.0
 pub const SLIP: f32 = 48.0
 
 priv fn row(icon: Icon, label: str, note: str, deed: Deed) -> Slip { Slip { icon, label: label.clone(), note: note.clone(), deed: .Some(deed.clone()) } }
-priv fn call(verb: Verb, path: str, body: str, what: str, said: str) -> Deed { .Call(Errand { verb, path: path.clone(), body: body.clone(), what: what.clone(), said: said.clone(), again: true }) }
+pub fn call(verb: Verb, path: str, body: str, what: str, said: str) -> Deed { .Call(Errand { verb, path: path.clone(), body: body.clone(), what: what.clone(), said: said.clone(), again: true }) }
 /// Asks first.
 pub fn sure(title: str, text: str, yes: str, then: Deed) -> Deed { .Sure { title: title.clone(), text: text.clone(), yes: yes.clone(), then: [then.clone()] } }
 
@@ -546,6 +546,7 @@ priv fn sticker_slip(k: Sticker, sc: Scene, lock: Lock) -> Slip {
     Slip { label: k.name.clone(), icon: .Sticker, pic: .Some(sticker_pic(k, 96.0, true, sc)), w: 112.0, h: 112.0, deed: .Some(.SendSticker(k.clone())), lock }
 }
 
+/// The server a channel is in, or 0.
 pub fn Store.home_of(s: Store, channel: u64) -> u64 { if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 } }
 
 /// Takes in what Discord answered.
