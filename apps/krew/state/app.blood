@@ -324,6 +324,10 @@ pub enum Msg {
     Fav(FavDo)
     /// Moves someone into another call, when the user may.
     MovePerson { user: u64, channel: u64 }
+    /// All the posts one follows under a forum in the list of channels, or only some.
+    Unroll { forum: u64 }
+    /// What is done in a forum.
+    Forum(ForumDo)
 }
 
 @derive(Copy, Eq, Show)
@@ -435,6 +439,9 @@ pub struct Prefs {
     pub unfolded: Vec<u64> = []
     /// The channel last open in each server, 0 for private ones.
     pub last: Map<u64, u64> = Map.new()
+    /// The marks chosen in each forum, and its order: 0 last active, 1 newest.
+    pub forum_tags: Map<u64, Vec<u64>> = Map.new()
+    pub forum_order: Map<u64, u64> = Map.new()
     /// The emoji and stickers used last, newest first.
     pub handy: Vec<Emoji> = []
     pub handy_stickers: Vec<Sticker> = []
@@ -477,8 +484,6 @@ pub struct Plan { pub name: str = "", pub about: str = "", pub place: str = "", 
 /// What Discord said to a form.
 @derive(Eq, Show)
 pub struct Formed { pub id: u64 = 0, pub code: str = "", pub guild: u64 = 0, pub channel: u64 = 0 }
-
-pub struct Post { pub channel: u64, pub first: str = "", pub who: u64 = 0 }
 
 pub struct App {
     pub store: Store = Store.new()
@@ -757,10 +762,13 @@ pub struct App {
     pub list: Vec<Line> = []
     pub tab: Tab = .Online
     pub friend_name: str = ""
-    pub posts: Vec<Post> = []
-    pub posts_of: u64 = 0
+    pub forum: Forum = Forum {}
+    /// The forums under which all posts one follows are listed.
+    pub unrolled: Vec<u64> = []
     /// A new post is on its way; what was written stays until Discord has it.
     pub posting: bool = false
+    /// The form for a new post was filled from the box at the foot.
+    pub post_from_box: bool = false
     pub profiles: Map<u64, Profile> = Map.new()
     pub roll_old: bool = true
     roll_upto: u64 = 0
@@ -829,8 +837,11 @@ pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.
 /// The server the open channel belongs to, 0 for private ones.
 pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(c) { c.guild } else { 0 } }
 
-/// The height left for a forum's posts above the box for a new one.
-pub fn App.forum_h(a: App) -> f32 { if a.store.can_send(a.open) { a.log_h } else { a.page_h() - a.head() } }
+/// The height left for a forum's posts above the box for a new one, under the bar with its search.
+pub fn App.forum_h(a: App) -> f32 {
+    let all = if a.store.can_send(a.open) { a.log_h } else { a.page_h() - a.head() }
+    std.num.max(all - a.forum.lay.bar - if a.store.can_send(a.open) { 8.0 } else { 0.0 }, 40.0)
+}
 
 pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Forum } else { false } }
 
@@ -957,7 +968,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_mic()
     a.arrange_screens()
     a.rail = a.rail_marks()
-    a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
+    a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open, a.unrolled) }
     if !a.office() { let n = if a.store.guilds.get_view(a.place) is .Some(g) { g.plans } else { 0 }; if n > 0 { let _ = a.list.insert(0, .Plans { count: n }) catch { _ => {} } } }
     a.arrange_log()
     a.arrange_bars()
@@ -1269,7 +1280,7 @@ priv fn App.arrange_hits(mut a: App) needs { Meter } {
 }
 
 /// Lets each scrolling list know how long it is.
-priv fn App.arrange_slides(mut a: App) {
+priv fn App.arrange_slides(mut a: App) needs { Meter } {
     let side: f32 = 16.0
     if a.place == 0 { side += a.store.direct.len().to_f32() * a.talk_h() + a.talks_from() + 4.0 } else { for l in a.list { side += a.line_h(l) } }
     a.limit(.Rail, a.rail_first() + (a.rail.len() + if a.office() { 1 } else { 2 }).to_f32() * a.rung() + 20.0, a.h - 8.0)
@@ -1291,7 +1302,7 @@ priv fn App.arrange_slides(mut a: App) {
         a.limit(.Side2, right, a.chain_room())
         if a.chain.stick { a.slides[i] = a.slide_most[i] }
     } else { a.limit(.Side2, right, a.beside_h() - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
-    a.limit(.Forum, a.posts.len().to_f32() * 84.0 + 40.0, a.forum_h())
+    a.arrange_forum()
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.page_h() - a.head() - 132.0)
     a.arrange_inbox()
     a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
@@ -1329,7 +1340,7 @@ pub const FOUND_H: f32 = 22.0
 pub const HIT_FOOT: f32 = 30.0
 pub fn App.line_h(a: App, l: Line) -> f32 {
     let office = a.office()
-    match l { .Group { .. } => if office { 34.0 } else { 38.0 }, .Item { deep, .. } => if deep && office { 30.0 } else { 34.0 }, .Voice { .. } => if office { 28.0 } else { 32.0 }, .Plans { .. } => 34.0 }
+    match l { .Group { .. } => if office { 34.0 } else { 38.0 }, .Item { deep, .. } => if deep && office { 30.0 } else { 34.0 }, .Voice { .. } => if office { 28.0 } else { 32.0 }, .Plans { .. } => 34.0, .More { .. } => if office { 28.0 } else { 30.0 } }
 }
 pub fn App.seat_h(a: App, s: Seat) -> f32 { match s { .Head { .. } => if a.office() { 36.0 } else { 43.0 }, _ => if a.office() { 44.0 } else { 42.0 } } }
 
@@ -1384,7 +1395,7 @@ pub fn App.go(mut a: App, place: u64) {
     let last = a.prefs.last.get_cloned(place) ?? 0
     if place != 0 && !(a.store.channels.contains(last) && a.store.can(last, VIEW)) {
         last = 0
-        for l in a.store.lines(place, [], 0) {
+        for l in a.store.lines(place, [], 0, []) {
             if l is .Item { id, .. } { if a.store.channels.get_view(id) is .Some(c) { if last == 0 && c.kind is .Text | .News { last = id } } }
         }
     }
@@ -1425,7 +1436,7 @@ pub fn App.enter(mut a: App, channel: u64) {
     a.wish(.Save)
     a.wish(.FocusBox)
     a.wish(.Title("${if c.guild != 0 { "#" } else { "" }}${a.store.title(channel)} — Krew"))
-    if c.kind is .Forum { a.posts.clear(); a.posts_of = channel; a.slides[Pane.Forum.ix()] = 0.0; a.load_posts(channel); return }
+    if c.kind is .Forum { a.open_forum(channel); return }
     let ready = if a.store.logs.get_view(channel) is .Some(l) { l.tail && l.msgs.len() > 0 } else { false }
     if !same { a.holds.insert(channel, Hold {}) }
     if !ready {
@@ -1473,13 +1484,6 @@ pub fn App.take_draft(mut a: App) {
     a.reply_to = d.reply_to
     a.reply_ping = d.reply_ping
     if a.files.len() > 0 { a.wish(.CheckFiles) }
-}
-
-priv fn App.load_posts(mut a: App, channel: u64) {
-    let path = if a.store.bot { "/channels/$channel/threads/archived/public?limit=50" } else { "/channels/$channel/threads/search?archived=false&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=0" }
-    // A bot is told the open threads by the gateway; only the older ones have to be asked for.
-    if a.store.bot { a.store.channels.for_each { id, c => if c.kind is .Thread && c.parent == channel { a.posts.push(Post { channel: id, who: c.owner }) } } }
-    a.wish(.Ask(Job { tag: .Threads { channel }, path }))
 }
 
 /// Asks Discord for the open server's member list and typing.

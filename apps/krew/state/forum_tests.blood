@@ -1,0 +1,361 @@
+/// Forums: the search over their posts, their marks and order, what Discord may answer, the keys, new posts, and the list of
+/// channels under them.
+namespace krew
+
+const FORUM_NOW: i64 = 1_800_000_000_000
+
+priv fn forum_app() -> App {
+    let a = App { now: FORUM_NOW, signed: true, focused: true, w: 1366.0, h: 768.0, scale: 1.0 }
+    a.store = ready()
+    a.link = .Up
+    a.open = 205
+    a.place = 100
+    a.forum = Forum { of: 205, turn: 5 }
+    a.store.channels.insert(205, Channel { id: 205, guild: 100, kind: .Forum, name: "questions", flags: CHANNEL_REQUIRE_TAG, tags: [Label { id: 1, name: "Help", emoji: Emoji { name: "🛠️" } }, Label { id: 2, name: "Bug", emoji: Emoji { name: "🐞" } }, Label { id: 3, name: "News", kept: true }] })
+    a
+}
+
+priv fn forum_threads() -> Vec<Channel> {
+    [
+        Channel { id: 501, guild: 100, kind: .Thread, name: "Filter oscillates", parent: 205, owner: 2, count: 4, last: 9000, tagged: [1] }
+        Channel { id: 502, guild: 100, kind: .Thread, name: "Pinned guide", parent: 205, owner: 3, count: 2, last: 8000, tagged: [2], flags: CHANNEL_PINNED }
+        Channel { id: 503, guild: 100, kind: .Thread, name: "Una canción vieja", parent: 205, owner: 2, count: 7, last: 7000, tagged: [1, 2], archived: true }
+    ]
+}
+
+priv fn forum_firsts() -> Vec<Message> {
+    let pic = File { id: 1, name: "a.png", mime: "image/png", url: "https://example.com/a.png", w: 40, h: 30 }
+    [Message { id: 501, channel: 501, guild: 100, author: User { id: 2, name: "ana" }, text: "first words" }, Message { id: 502, channel: 502, guild: 100, author: User { id: 3, name: "ben" }, text: "pinned words", files: [pic] }]
+}
+
+priv fn forum_full() -> App {
+    let a = forum_app()
+    a.forum_got(205, 0, 5, forum_threads(), forum_firsts(), 3, false)
+    a.wishes.clear()
+    a
+}
+
+priv fn forum_asked(a: App) -> Vec<Job> {
+    let out: Vec<Job> = []
+    for w in a.wishes { if w is .Ask(j) { if j.tag is .Threads { .. } { out.push(j.clone()) } } }
+    out
+}
+
+test "a title is found by any of its words, without accents and in any order" {
+    assert forum_fits("Una canción vieja", "cancion") && forum_fits("Una canción vieja", "VIEJA una") && forum_fits("Una cancion", "canción")
+    assert forum_fits("anything", "") && !forum_fits("Una canción vieja", "nueva cancion")
+}
+
+test "titles that are here are found at once, and Discord is asked when typing pauses" {
+    provide { Meter.Fixed } {
+        let a = forum_full()
+        assert a.forum.posts.len() == 3 && !a.forum.busy && a.forum.loaded && a.forum.why == ""
+        assert a.forum_post(502) is .Some(p) && p.pic is .Some(f) && f.name == "a.png" && p.first == "pinned words"
+        // Pinned ones stand first, then the last one written in.
+        assert a.forum_shown() == [502u64, 501, 503]
+        a.forum_do(.Query("cancion"))
+        assert a.forum_shown() == [503u64] && a.forum.due == FORUM_NOW + 300 && forum_asked(a).len() == 0
+        a.now += 299
+        let _ = a.update(.Tick)
+        assert forum_asked(a).len() == 0
+        a.now += 1
+        let _ = a.update(.Tick)
+        let l = forum_asked(a)
+        // Without `archived` both open and old posts come: with it only one of the two would.
+        assert l.len() == 1 && l[0].path.starts_with("/channels/205/threads/search?") && l[0].path.contains("&name=cancion") && !l[0].path.contains("archived") && l[0].path.contains("sort_by=last_message_time")
+        let .Threads { turn, offset, .. } = l[0].tag else { assert false; return }
+        assert turn == a.forum.turn && offset == 0
+        // An answer to a question that was replaced is dropped.
+        a.forum_got(205, 0, turn - 1, [Channel { id: 599, guild: 100, kind: .Thread, name: "Late", parent: 205 }], [], 1, false)
+        assert a.forum.posts.len() == 3 && a.forum.busy
+        // What Discord finds is shown, also when it knows the word by another form.
+        a.forum_got(205, 0, turn, [Channel { id: 504, guild: 100, kind: .Thread, name: "Songs of old", parent: 205, last: 6000 }], [], 1, false)
+        assert a.forum_shown() == [503u64, 504]
+        // Emptied, everything known is there again without waiting.
+        a.forum_do(.Query(""))
+        assert a.forum_shown() == [502u64, 501, 503, 504]
+    }
+}
+
+test "marks and order narrow a forum, are asked of Discord, and are kept" {
+    let a = forum_full()
+    a.forum_do(.Tag(2))
+    assert a.forum_tags(205) == [2u64] && a.forum_shown() == [502u64, 503]
+    assert forum_asked(a).len() == 1 && forum_asked(a)[0].path.contains("&tag=2")
+    // Several marks: any of them fits.
+    a.wishes.clear()
+    a.forum_do(.Tag(1))
+    assert a.forum_shown().len() == 3 && forum_asked(a)[0].path.contains("tag_setting=match_some") && forum_asked(a)[0].path.contains("&tag=2&tag=1")
+    a.wishes.clear()
+    a.forum_do(.Order(true))
+    assert a.forum_shown() == [502u64, 503, 501] && forum_asked(a)[0].path.contains("sort_by=creation_time")
+    let p = prefs_of(prefs_json(a.prefs))
+    assert p.forum_tags.get_cloned(205) == .Some([2u64, 1]) && p.forum_order.get_cloned(205) == .Some(1)
+    // A mark the forum gave up would hide everything without being seen, so it no longer counts.
+    a.prefs.forum_tags.insert(205, [77])
+    assert a.forum_tags(205).len() == 0 && a.forum_shown().len() == 3
+    // Back to everything with one press.
+    a.forum_do(.Tag(1))
+    a.forum_do(.Query("zzz"))
+    assert a.forum_shown().len() == 0 && a.forum_narrow()
+    a.forum_do(.All)
+    assert !a.forum_narrow() && a.forum_shown().len() == 3
+}
+
+test "a forum goes on at its end, and an empty answer ends it" {
+    let a = forum_app()
+    a.forum_got(205, 0, 5, forum_threads(), forum_firsts(), 30, true)
+    a.forum_next()
+    a.forum_next()
+    let l = forum_asked(a)
+    assert l.len() == 1 && l[0].path.contains("offset=3") && a.forum.busy
+    a.forum_got(205, 3, 5, [Channel { id: 504, guild: 100, kind: .Thread, name: "Another", parent: 205, last: 9500 }], [], 30, true)
+    assert a.forum.from == 4 && a.forum.more && a.forum_shown() == [502u64, 504, 501, 503]
+    // Discord may say there is more and send nothing: that is the end, not a question forever.
+    a.forum_next()
+    a.forum_got(205, 4, 5, [], [], 30, true)
+    a.wishes.clear()
+    a.forum_next()
+    assert !a.forum.more && forum_asked(a).len() == 0 && a.forum.posts.len() == 4
+}
+
+test "a forum Discord is still sorting is asked again when it says, and not for ever" {
+    let a = forum_app()
+    a.forum_reload()
+    let turn = a.forum.turn
+    a.wishes.clear()
+    a.forum_later(205, 0, turn, 2)
+    assert a.forum.due == FORUM_NOW + 2_000 && a.forum.busy && a.forum.why == ""
+    a.now += 1_999
+    a.forum_tick()
+    assert forum_asked(a).len() == 0
+    a.now += 1
+    a.forum_tick()
+    // The same question: an answer to it counts.
+    assert forum_asked(a).len() == 1 && a.forum.turn == turn && a.forum.due == 0
+    for _ in 0..7 { a.forum_later(205, 0, turn, 1) }
+    assert a.forum.why == "Discord is still sorting this forum" && !a.forum.busy
+    a.wishes.clear()
+    a.forum_do(.Again)
+    assert forum_asked(a).len() == 1 && a.forum.why == "" && a.forum.tries == 0
+}
+
+test "what Discord refuses is one calm sentence, and what is here stays" {
+    for (status, why) in [(403u16, "Discord does not let you look through the posts here"), (429u16, "Discord asks to wait a little"), (500u16, "Discord did not answer")] {
+        let a = forum_full()
+        a.forum_reload()
+        a.forum_refused(205, a.forum.turn, status)
+        assert a.forum.why == why && !a.forum.busy && a.forum_shown().len() == 3 && a.toasts.len() == 0 && a.forum_last_word() == why
+    }
+    // Nothing came at all: posts the gateway told of are there.
+    let a = forum_app()
+    a.store.channels.insert(510, Channel { id: 510, guild: 100, kind: .Thread, name: "Told of", parent: 205, last: 511 })
+    a.forum_refused(205, 5, 0)
+    assert a.forum_shown() == [510u64]
+}
+
+test "a post is left the way it was found, and nothing moves while one looks" {
+    provide { Meter.Fixed } {
+        let a = forum_full()
+        a.forum_do(.Query("filter"))
+        a.forum_do(.Go)
+        a.arrange()
+        a.forum_do(.Go)
+        assert a.open == 501
+        // Someone writes in the last one meanwhile.
+        let _ = a.store.channels.modify(503) { mut c => c.last = 9_900 }
+        assert a.forum.query == "filter" && a.forum_shown() == [501u64]
+        a.enter(205)
+        assert a.forum.query == "filter" && a.forum_shown() == [501u64]
+        a.forum_do(.Query(""))
+        assert a.forum_shown() == [502u64, 503, 501]
+        // While it is open the order holds.
+        let _ = a.store.channels.modify(501) { mut c => c.last = 9_950 }
+        assert a.forum_shown() == [502u64, 503, 501]
+        // A new post is there at once, and its first words when they come.
+        a.hear(.Event(.ChannelSet { channel: Channel { id: 9_990, guild: 100, kind: .Thread, name: "Fresh", parent: 205, owner: 2, last: 9_990 }, people: [] }))
+        assert a.forum_shown() == [502u64, 9_990, 503, 501]
+        a.hear(.Event(.Said { message: Message { id: 9_990, channel: 9_990, author: User { id: 2, name: "ana" }, text: "it begins" }, member: .None }))
+        assert a.forum_post(9_990) is .Some(p) && p.first == "it begins"
+    }
+}
+
+test "the arrows go from post to post, Enter opens, and Escape goes back step by step" {
+    provide { Meter.Fixed } {
+        let a = forum_full()
+        a.arrange()
+        assert a.forum.lay.cols == 1 && a.forum.list == [502u64, 501, 503]
+        a.forum_do(.Move { dx: 0, dy: 1 })
+        a.forum_do(.Move { dx: 0, dy: 1 })
+        assert a.forum.at == 501
+        a.forum_do(.Move { dx: 0, dy: -1 })
+        a.forum_do(.Move { dx: 0, dy: -1 })
+        assert a.forum.at == 0
+        // Two in a row where there is room, and the last one is reached from above it.
+        a.w = 1920.0
+        a.h = 1080.0
+        a.arrange()
+        assert a.forum.lay.cols == 2
+        a.forum_do(.Move { dx: 0, dy: 1 })
+        a.forum_do(.Move { dx: 1, dy: 0 })
+        assert a.forum.at == 501
+        a.forum_do(.Move { dx: 0, dy: 1 })
+        assert a.forum.at == 503
+        // The mark first, then the search.
+        a.forum_do(.Query("filter"))
+        a.arrange()
+        a.forum_do(.Move { dx: 0, dy: 1 })
+        a.close_top()
+        assert a.forum.at == 0 && a.forum.query == "filter"
+        a.close_top()
+        assert a.forum.query == "" && a.forum_shown().len() == 3
+    }
+}
+
+test "the bar fits every width, and no mark is out of reach" {
+    provide { Meter.Fixed } {
+        let a = forum_full()
+        let _ = a.store.channels.modify(205) { mut c => c.tags = [Label { id: i + 1, name: "Mark number $i" } for i in 0u64..20] }
+        for w in [620.0f32, 760.0, 1_000.0, 1_240.0, 1_366.0, 1_920.0, 2_560.0] {
+            a.w = w
+            for wide in [false, true] {
+                a.forum.wide = wide
+                a.arrange()
+                let l = a.forum.lay
+                assert l.field_w >= 100.0 && l.new_x + l.new_w <= a.log_w - FORUM_EDGE + 0.5
+                assert l.order_x + l.orders[0] + l.orders[1] + 8.0 <= a.log_w - FORUM_EDGE + 0.5
+                for i in 0..l.chips.len() {
+                    let c = l.chips[i]
+                    assert c.1 >= FORUM_EDGE && c.2 + CHIP_H <= l.bar
+                    if i > 0 { let b = l.chips[i - 1]; assert b.2 < c.2 || b.1 + b.3 < c.1 }
+                }
+                assert l.chips.len() + l.hidden == 20 && (wide || l.hidden > 0) && l.more is .Some(m) && m.1 + CHIP_H <= l.bar
+            }
+        }
+    }
+}
+
+test "a new post in a forum is a form with title, text, files and the marks that are demanded" {
+    let a = forum_full()
+    a.forum_do(.New)
+    let f = a.form
+    assert f.title == "New post" && f.entries[0].key == "name" && f.entries[1].kind is .Tall && f.entries[2].key == "tags" && f.entries[2].needed && f.entries[2].most == 5
+    // A mark only those who look after the threads may give is not offered.
+    assert f.entries[2].picks.len() == 2
+    a.submit()
+    assert a.form.wrong.contains("Title")
+    a.write_field(0, "A title")
+    a.submit()
+    assert a.form.wrong == "Choose at least one mark"
+    a.choose(2, "1")
+    a.choose(2, "2")
+    // Escape closes the list of marks, not the form with what was written.
+    a.form.open = .Some(2)
+    a.close_top()
+    assert a.over is .Form && a.form.open is .None && a.form.text("name") == "A title"
+    a.form.entries[1].edit = Edit.of("Some text")
+    a.form_files(["one.png", "two.png"], 3)
+    assert a.form.entries[4].text == "two.png" && a.form.shows(5) && !a.form.shows(6)
+    a.submit()
+    let sent: Option<Job> = .None
+    for w in a.wishes { if w is .Mail(j) { sent = .Some(j.clone()) } }
+    let .Some(j) = sent else { assert false; return }
+    assert j.path == "/channels/205/threads" && j.body.contains("\"name\":\"A title\"") && j.body.contains("\"applied_tags\":[\"1\",\"2\"]") && j.body.contains("\"content\":\"Some text\"") && j.files.len() == 2 && j.arts.len() == 0
+    // It stays until Discord has it: refused, nothing is lost.
+    assert a.over is .Form && a.form.busy
+    a.hear(.Reply(.Failed { tag: j.tag.clone(), status: 400, why: "Not like this" }))
+    assert a.over is .Form && a.form.wrong == "Not like this" && a.form.text("name") == "A title"
+    a.submit()
+    a.store.channels.insert(700, Channel { id: 700, guild: 100, kind: .Thread, name: "A title", parent: 205 })
+    a.formed(a.form.turn, Formed { id: 700 })
+    assert a.over is .None && a.open == 700
+}
+
+test "the box at the foot asks for a mark where one is needed, and keeps what was written" {
+    let a = forum_full()
+    a.edit = Edit.of("A title\nand the rest")
+    a.files = ["one.png"]
+    a.send()
+    assert a.over is .Form && a.form.text("name") == "A title" && a.form.text("text") == "and the rest" && a.form.entries[3].text == "one.png" && a.form.wrong.contains("mark")
+    assert a.edit.text != ""
+    a.choose(2, "1")
+    a.submit()
+    a.formed(a.form.turn, Formed { id: 700 })
+    assert a.edit.text == "" && a.files.len() == 0
+    // Without such a rule it goes out as it is.
+    let _ = a.store.channels.modify(205) { mut c => c.flags = 0 }
+    a.wishes.clear()
+    a.edit = Edit.of("Just a title")
+    a.send()
+    let body = ""
+    for w in a.wishes { if w is .Mail(j) { if j.tag is .Talk { body = j.body.clone() } } }
+    assert body.contains("\"name\":\"Just a title\"") && body.contains("\"content\":\"Just a title\"") && !body.contains("applied_tags")
+}
+
+priv fn under(s: Store, open: u64, all: Vec<u64>) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for x in s.lines(100, [], open, all) { match x { .Item { id, deep } => if deep && id > 500 { out.push(x.clone()) }, .More { .. } => out.push(x.clone()), _ => {} } }
+    out
+}
+
+test "only the posts one follows stand under a forum, five of them and a way to more" {
+    let s = ready()
+    let _ = s.apply(.ChannelSet { channel: Channel { id: 205, guild: 100, kind: .Forum, name: "questions", position: 6 }, people: [] }, 0)
+    for i in 0u64..8 { let _ = s.apply(.ChannelSet { channel: Channel { id: 501 + i, guild: 100, kind: .Thread, name: "Post $i", parent: 205, joined: i < 7, last: 900 + i }, people: [] }, 0) }
+    // The last ones written in, and not the one that is not followed.
+    assert under(s, 0, []) == [.Item { id: 507, deep: true }, .Item { id: 506, deep: true }, .Item { id: 505, deep: true }, .Item { id: 504, deep: true }, .Item { id: 503, deep: true }, .More { id: 205, count: 2, all: false }]
+    // The one that is open is always there.
+    assert under(s, 501, [])[4] == .Item { id: 501, deep: true } && under(s, 508, []).contains(.Item { id: 508, deep: true })
+    assert under(s, 0, [205]).len() == 8 && under(s, 0, [205])[7] == .More { id: 205, count: 2, all: true }
+    // Under a folded category stands what is unread, and no more of it than elsewhere.
+    s.channels.insert(200, Channel { id: 200, guild: 100, kind: .Category, name: "Folded" })
+    let _ = s.channels.modify(205) { mut c => c.parent = 200 }
+    for i in 0u64..7 { s.reads.insert(501 + i, Read { last: 1 }) }
+    let shut: Vec<Line> = [x.clone() for x in s.lines(100, [200], 0, [205])]
+    let posts: u64 = 0
+    for x in shut { if x is .Item { deep: true, id } { if id > 500 { posts += 1 } }; assert !(x is .More { .. }) }
+    assert posts == 5
+}
+
+test "going to a name leads to the channel before the posts called alike" {
+    let a = forum_full()
+    let _ = a.store.apply(.ChannelSet { channel: Channel { id: 520, guild: 100, kind: .Thread, name: "Question about knobs", parent: 205, last: 99_000 }, people: [] }, 0)
+    a.query = "quest"
+    a.gather_leads()
+    assert a.leads.len() == 2 && a.leads[0].label == "questions" && a.leads[1].label == "Question about knobs"
+}
+
+test "a post says how many messages are new to the user, and only what it knows" {
+    let a = forum_full()
+    assert a.post_new(501) == 0
+    a.store.reads.insert(501, Read { last: 7500 })
+    assert a.store.unread(501) && a.post_new(501) == 0
+    a.store.logs.insert(501, Log { msgs: [Message { id: 7100, channel: 501 }, Message { id: 8000, channel: 501 }, Message { id: 9000, channel: 501 }], tail: true })
+    assert a.post_new(501) == 2
+    // The page here begins after what was read, so there may be more.
+    a.store.reads.insert(501, Read { last: 7000 })
+    assert a.post_new(501) == 0
+    let _ = a.store.mark_read(501)
+    assert a.post_new(501) == 0 && !a.store.unread(501)
+}
+
+test "the field of the threads shelf asks Discord by name once typing pauses" {
+    provide { Meter.Fixed } {
+        let a = forum_app()
+        a.open = 201
+        a.over = .Shelf
+        a.shelf = Shelf { stock: .Threads { channel: 201, old: false }, turn: 3 }
+        a.seek_shelf("old notes")
+        assert a.shelf.due == FORUM_NOW + 350
+        a.now += 350
+        let _ = a.update(.Tick)
+        let l: Vec<Job> = []
+        for w in a.wishes { if w is .Ask(j) { if j.tag is .Stock { .. } { l.push(j.clone()) } } }
+        assert l.len() == 1 && l[0].path.contains("/channels/201/threads/search?archived=false") && l[0].path.contains("&name=old%20notes")
+        // A bot is not asked: its threads come with the gateway.
+        a.store.bot = true
+        a.shelf.due = 0
+        a.seek_shelf("new")
+        assert a.shelf.due == 0
+    }
+}

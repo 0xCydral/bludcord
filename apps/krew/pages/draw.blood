@@ -114,6 +114,17 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
                 }
             }
             if a.open == 0 && a.place == 0 { v.key(.Enter, ui.Mods {}, .FriendGo) }
+            if a.is_forum() {
+                v.key(.Down, ui.Mods {}, .Forum(.Move { dx: 0, dy: 1 }))
+                v.key(.Up, ui.Mods {}, .Forum(.Move { dx: 0, dy: -1 }))
+                v.key(.PageDown, ui.Mods {}, .Slide { pane: .Forum, by: a.forum_h() * 0.85 })
+                v.key(.PageUp, ui.Mods {}, .Slide { pane: .Forum, by: a.forum_h() * -0.85 })
+                if a.forum.at != 0 {
+                    v.key(.Left, ui.Mods {}, .Forum(.Move { dx: -1, dy: 0 }))
+                    v.key(.Right, ui.Mods {}, .Forum(.Move { dx: 1, dy: 0 }))
+                }
+                if a.forum.at != 0 || a.forum.query != "" { v.key(.Enter, ui.Mods {}, .Forum(.Go)) }
+            }
         }
         _ => {}
     }
@@ -366,6 +377,7 @@ priv fn draw_channels(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
                 .Item { id, deep } => channel_line(a, s, mut v, id, deep, y)
                 .Voice { user } => voice_line(a, s, mut v, user, y)
                 .Plans { count } => plans_line(a, s, mut v, count, y)
+                .More { id, count, all } => more_line(a, s, mut v, id, count, all, y)
             }
         }
         n += 1
@@ -432,6 +444,17 @@ priv fn plans_line(a: App, s: Skin, mut v: ui.View<Msg>, count: u64, y: f32) {
         icon(mut v, "i", 0, .Date, 8.0, 7.0, 20.0, s.faint)
         say(mut v, "Events", 36.0, 0.0, 120.0, 34.0, Pen { size: 15.5, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim } })
         say(mut v, "$count", w - 78.0, 0.0, 70.0, 34.0, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true })
+    }
+}
+
+/// Under a forum: the other posts one follows, or fewer of them.
+priv fn more_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, count: u64, all: bool, y: f32) {
+    let w = a.side_w() - 16.0
+    let over = on(mut v, "unroll", id)
+    let ink = if over { s.text } else { s.dim }
+    tap(mut v, "unroll", id, 36.0, y + 1.0, w - 36.0, 28.0, soft(s, 8.0), .Unroll { forum: id }) { mut v =>
+        icon(mut v, "i", 0, if all { .Up } else { .Down }, 8.0, 7.0, 14.0, ink)
+        say(mut v, if all { "Show fewer" } else { "Show $count more" }, 32.0, 0.0, w - 76.0, 28.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: ink })
     }
 }
 

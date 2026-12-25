@@ -73,7 +73,7 @@ pub fn App.hear(mut a: App, move n: News) {
             a.dragging = false
             if paths.len() == 0 { a.fail("Only files can be dropped here"); return }
             if a.forming() {
-                for i in 0..a.form.entries.len() { if a.form.entries[i].kind is .File { a.write_field(i, paths[0]); return } }
+                a.form_files(paths, 0)
                 return
             }
             if a.open == 0 || !a.store.can_send(a.open) { a.fail("Nothing can be sent here"); return }
@@ -87,7 +87,7 @@ pub fn App.hear(mut a: App, move n: News) {
             a.wish(.FocusBox)
         }
         .Picked { paths } => {
-            if a.over is .Form { if paths.len() > 0 { a.write_field(a.form.picking, paths[0]) }; return }
+            if a.over is .Form { a.form_files(paths, a.form.picking); return }
             let aside = a.go_beside()
             for p in paths { if a.files.len() < 10 && !a.files.contains(p) { a.files.push(p.clone()) } }
             if aside { a.leave_side() }
@@ -166,7 +166,8 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.emoji_hits.clear()
     a.emoji_heads.clear()
     a.emoji_locks.clear()
-    a.posts.clear()
+    a.forum = Forum { turn: a.forum.turn + 1 }
+    a.unrolled.clear()
     a.heard.clear()
     a.board_sounds.clear()
     a.board_asked.clear()
@@ -355,23 +356,14 @@ priv fn App.answer(mut a: App, move r: Reply) {
             if a.hits_from == 0 { a.hits.clear(); a.hit_sheets.clear() }
             for m in messages { a.hits.push(m.clone()) }
             a.hits_from += FIND_PAGE; a.hits_all = total; a.find_done = true; a.hits_busy = false }
-        .Threads { channel, threads, firsts } => {
-            if channel != a.posts_of { return }
-            for t in threads {
-                let _ = a.store.apply(.ChannelSet { channel: t.clone(), people: [] }, a.now)
-                let first = ""
-                let who = t.owner
-                for m in firsts { if m.channel == t.id { first = flat_text(a.store, t.guild, m.text); who = m.author.id; a.store.meet(m.author) } }
-                a.posts.retain { p => p.channel != t.id }
-                a.posts.push(Post { channel: t.id, first, who })
-            }
-        }
+        .Later { tag, seconds } => if tag is .Threads { channel, offset, turn } { a.forum_later(channel, offset, turn, seconds) }
+        .Threads { channel, offset, turn, threads, firsts, total, more } => a.forum_got(channel, offset, turn, threads, firsts, total, more)
         .Talk { channel, people } => {
             let _ = a.store.apply(.ChannelSet { channel: channel.clone(), people: people.clone() }, a.now)
             if a.posting && channel.parent != 0 {
                 a.posting = false
                 let _ = a.drafts.remove(channel.parent)
-                if a.open == channel.parent { a.edit = Edit {}; a.stands.clear(); a.files.clear(); a.veils.clear(); a.reply_to = 0 }
+                if a.open == channel.parent { a.empty_box() }
             }
             a.enter(channel.id)
         }
@@ -412,6 +404,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
             .Stock { turn, .. } => { if a.over is .Shelf && a.shelf.turn == turn { a.shelf.busy = false; a.shelf.wrong = why.clone() }; a.fail(why) }
             .Call(e) => { a.fail("${e.what}: $why"); if a.over is .Shelf { a.shelf.busy = false } }
             .Index { home } => { let _ = a.commands.remove(home) }
+            .Threads { channel, turn, .. } => a.forum_refused(channel, turn, status)
             .Pins { .. } | .Find { .. } => { a.hits_busy = false; a.fail(why) }
             _ => a.fail(why)
         }
@@ -505,6 +498,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.store.unhush(now)
             a.pressed.retain { p => p.1 + 900_000 > now }
             if a.form_due != 0 && now >= a.form_due { a.ask_offers() }
+            a.forum_tick()
             if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
@@ -527,6 +521,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Upload(what) => a.upload_do(what)
         .Fav(what) => a.fav_do(what)
         .MovePerson { user, channel } => { let _ = a.move_to_call(user, channel) }
+        .Forum(what) => a.forum_do(what)
+        .Unroll { forum } => if a.unrolled.contains(forum) { a.unrolled.retain { x => x != forum } } else { a.unrolled.push(forum) }
         .Shut { id } => { if a.prefs.shut.contains(id) { a.prefs.shut.retain { x => x != id } } else { a.prefs.shut.push(id) }; a.wish(.Save) }
         .Log(ev) => a.log_input(ev)
         .Box(ev) => { if ev.kind is .Focus { a.chain.last = false }; if a.hint_side { a.hints.clear(); a.hint_side = false }; quit = a.box_input(ev) }
@@ -680,7 +676,9 @@ pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.cl
 
 pub fn App.close_top(mut a: App) {
     if a.forming() { a.form.waiting = .None }
-    if a.over is .Settings && a.form.open is .Some(_) { a.form.open = .None; a.form.query = ""; return }
+    if a.over is .None && a.is_forum() { if a.hints.len() == 0 { if a.forum_back() { return } } }
+    // An open list of choices closes alone, and what is filled in stays.
+    if a.forming() && a.form.open is .Some(_) { a.form.open = .None; a.form.query = ""; return }
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if a.lens.wide && !(a.over is .Wide) { a.over = .Wide; return }
@@ -708,6 +706,8 @@ pub fn App.to_bottom(mut a: App) {
 }
 
 priv fn App.toggle_panel(mut a: App, p: Panel) {
+    // In a forum Ctrl+F goes to the search over its posts, which stands over them always.
+    if p is .Find && a.is_forum() { a.wish(.FocusField); return }
     if a.panel is .Chain {
         a.close_chain()
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
@@ -1051,6 +1051,8 @@ pub fn App.grabbed(a: App) -> str {
 priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
     match k {
         .Escape => { a.close_top(); true }
+        .PageUp if a.is_forum() => { a.slide_by(.Forum, a.forum_h() * -0.85); true }
+        .PageDown if a.is_forum() => { a.slide_by(.Forum, a.forum_h() * 0.85); true }
         .PageUp => { a.glide += a.log_h * 0.85; let _ = a.holds.modify(a.open) { mut h => h.stick = false }; true }
         .PageDown => { a.glide -= a.log_h * 0.85; true }
         .Left if m.opt => { let _ = a.back(); true }
@@ -1186,6 +1188,17 @@ priv fn App.box_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool needs { Meter }
         }
     }
     if a.global_key(k, m) { return false }
+    // With nothing written the arrows go through the posts of a forum.
+    if a.is_forum() && a.edit.text == "" && a.files.len() == 0 && !m.shift && !m.cmd && !m.opt {
+        match k {
+            .Up => { a.forum_do(.Move { dx: 0, dy: -1 }); return false }
+            .Down => { a.forum_do(.Move { dx: 0, dy: 1 }); return false }
+            .Left => { a.forum_do(.Move { dx: -1, dy: 0 }); return false }
+            .Right => { a.forum_do(.Move { dx: 1, dy: 0 }); return false }
+            .Enter => { a.forum_do(.Go); return false }
+            _ => {}
+        }
+    }
     match k {
         .Enter => if m.shift || m.opt { a.typed("\n") } else { a.send() }
         .Backspace => { a.edit.erase(false, m.cmd); a.suggest() }
@@ -1279,6 +1292,9 @@ pub fn App.send(mut a: App) {
     a.to_bottom()
 }
 
+/// Lets go of what is in the box: it has been sent.
+pub fn App.empty_box(mut a: App) { a.edit = Edit {}; a.stands.clear(); a.files.clear(); a.veils.clear(); a.reply_to = 0 }
+
 /// A forum's post: the first line names it, the rest is its first message.
 priv fn App.start_post(mut a: App, wire: str) {
     if a.posting { return }
@@ -1287,11 +1303,23 @@ priv fn App.start_post(mut a: App, wire: str) {
     let rest = std.text.trim(part(wire, end, wire.len()))
     if title == "" { a.fail("A post needs a title: the first line"); return }
     if char_count(title) > 100 { a.fail("The first line is the title, and it takes 100 characters"); return }
+    // Where a post needs a mark the form asks for it, with what is written here already in it.
+    if (if a.store.channels.get_view(a.open) is .Some(c) { c.wants_mark() } else { false }) {
+        let own = std.text.trim(a.edit.text)
+        let cut_at = own.find("\n") ?? own.len()
+        a.open_form(.NewPost { channel: a.open })
+        a.write_field(0, std.text.trim(part(own, 0, cut_at)))
+        a.form.entries[1].edit = Edit.of(std.text.trim(part(own, cut_at, own.len())))
+        a.form_files(a.files.clone(), 0)
+        a.post_from_box = true
+        a.form.wrong = "Posts here need a mark: choose one"
+        return
+    }
     if rest == "" && a.files.len() == 0 { rest = title.clone() }
     a.posting = true
     let names = [a.sent_file_name(p, a.veils) for p in a.files]
     a.slow_note(a.open)
-    a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/channels/${a.open}/threads", body: "{\"name\":${quoted(title)},\"auto_archive_duration\":4320,\"message\":{\"content\":${quoted(rest)}${a.attachments_json(a.files, a.veils)}}}", files: a.files.clone(), veils: a.veils.clone(), names }))
+    a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/channels/${a.open}/threads", body: post_json(title, [], rest, a.attachments_json(a.files, a.veils)), files: a.files.clone(), veils: a.veils.clone(), names }))
 }
 
 /// Text that comes out as it is where Markdown is read.
@@ -1600,7 +1628,7 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
 /// A channel of a server that the user may invite to: the open one, or the first.
 priv fn App.front_room(a: App, g: u64) -> u64 {
     if a.guild() == g && a.store.can(a.open, INVITE) { if a.store.channels.get_view(a.open) is .Some(c) { if !(c.kind is .Thread) { return a.open } } }
-    for l in a.store.lines(g, [], 0) { if l is .Item { id, .. } { if a.store.can(id, INVITE) { return id } } }
+    for l in a.store.lines(g, [], 0, []) { if l is .Item { id, .. } { if a.store.can(id, INVITE) { return id } } }
     0
 }
 
@@ -1813,7 +1841,8 @@ priv fn App.notice(mut a: App, e: Event) {
         .Offers { nonce, choices } => a.offered(nonce, choices)
         .Reacted { message, user, emoji, add, .. } => a.reacted(message, user, emoji, add)
         .ReactsGone { message, .. } => a.forget_reactors(message)
-        .Said { .. } | .Edited { .. } | .Unsaid { .. } => a.chain_news(e)
+        .Said { .. } | .Edited { .. } | .Unsaid { .. } => { a.chain_news(e); a.forum_hear(e) }
+        .ChannelSet { .. } => a.forum_hear(e)
         .CallAt { .. } | .Seated { .. } | .Ring { .. } | .Stream { .. } | .StreamAt { .. } | .StreamGone { .. } | .Played { .. } | .Voiced(_) => a.call_news(e)
         _ => {}
     }

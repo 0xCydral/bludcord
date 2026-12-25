@@ -46,7 +46,15 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
             if what == "" { continue }
             n += 1
             let id = if what == "engine room" { ENGINE } else { n }
-            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, slow: if what == "recipes" { 30 } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..room(id, TIDE, kind, what, i.to_i64(), parent) })
+            let made = room(id, TIDE, kind, what, i.to_i64(), parent)
+            if what == "help" {
+                made.tags = demo_labels()
+                made.flags = CHANNEL_REQUIRE_TAG
+                // Of those one follows some went on since one looked.
+                let posts = demo_posts(id, TIDE, now)
+                for i in 0..22 { rooms.push(posts[i].0.clone()); reads.push((posts[i].0.id, Read { last: if i % 5 == 1 { posts[i].0.id } else { posts[i].0.last } })) }
+            }
+            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, slow: if what == "recipes" { 30 } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..made })
             if state > 0 { reads.push((id, Read { last: 1, pings: if state == 3 { 2 } else { 0 } })) }
             if what == "maps" { rooms.push(Channel { count: 7, ..room(8_300_090, TIDE, .Thread, "north is wrong", 0, id) }) }
         }

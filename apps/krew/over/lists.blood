@@ -164,7 +164,8 @@ pub fn App.gather_leads(mut a: App) {
                 let fit = near(c.name, text)
                 if fit > 0 {
                     let home = if c.guild == a.place { 0 } else { 1 }
-                    found.push((10 - fit + home, ALL - c.last, Lead { what: .Channel(id), label: c.name.clone(), note: a.store.guild_name(c.guild), news: a.store.unread(id) }))
+                    // A channel comes before threads and posts called alike, which are many and were written in later.
+                    found.push((10 - fit + home + if c.kind is .Thread { 1 } else { 0 }, ALL - c.last, Lead { what: .Channel(id), label: c.name.clone(), note: a.store.guild_name(c.guild), news: a.store.unread(id) }))
                 }
             }
         }

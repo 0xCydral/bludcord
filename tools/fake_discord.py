@@ -10,7 +10,7 @@ Only the standard library is used, and `openssl` for the phone's side of the sig
 """
 import socket, base64, hashlib, json, os, socketserver, struct, subprocess, sys, tempfile, threading, time, zlib
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 EPOCH = 1420070400000
 TOKEN = "test-token"
@@ -96,6 +96,12 @@ GUILD_SOUNDS = [{"sound_id": "701", "name": "airhorn", "emoji_id": None, "emoji_
                 {"sound_id": "702", "name": "quack", "emoji_id": None, "emoji_name": "🦆"}]
 DEFAULT_SOUNDS = [{"sound_id": "1", "name": "ba-dum", "emoji_id": None, "emoji_name": "🥁"}]
 _sound_ogg = [b""]
+# Forum marks; threads and which of them the user follows.
+FORUM_TAGS = [{"id": "301", "name": "Help", "emoji_id": None, "emoji_name": "🛠️"},
+              {"id": "302", "name": "Bug", "emoji_id": None, "emoji_name": "🐞"},
+              {"id": "303", "name": "Guide", "emoji_id": None, "emoji_name": "📘"}]
+threads = []
+followed = set()
 # One wears the tag of the server, one has put it away.
 ANA["primary_guild"] = {"identity_guild_id": GUILD, "identity_enabled": True, "tag": "DRIP", "badge": "b1"}
 BEN["primary_guild"] = {"identity_guild_id": GUILD, "identity_enabled": False, "tag": "DRIP", "badge": "b1"}
@@ -119,6 +125,35 @@ def fill():
            "url": f"{BASE}/cdn/attachments/1/77/hill.png", "proxy_url": f"{BASE}/cdn/attachments/1/77/hill.png"}
     channels[PICS] = [message(PICS, ANA, "a hill", now - 500, attachments=[pic])]
     channels[DM] = [message(DM, ANA, "hi there", now - 300)]
+
+    def thread(parent, guild, name, at, owner, tags, archived=False, pinned=False, count=3, picture=False, is_followed=False, last_at=None):
+        tid = new_id(at)
+        last_at = last_at if last_at is not None else at + count * 60
+        step = (last_at - at) / max(count, 1)
+        ms = []
+        for k in range(count):
+            m = message(tid, owner if k == 0 else [ANA, BEN][k % 2], name if k == 0 else f"Reply {k} to {name}", at=at + step * (k + 1))
+            m["guild_id"] = guild
+            ms.append(m)
+        if picture:
+            ms[0]["attachments"] = [dict(pic, url=f"{BASE}/cdn/attachments/1/77/hill.png", proxy_url=f"{BASE}/cdn/attachments/1/77/hill.png")]
+        channels[tid] = ms
+        t = {"id": tid, "type": 11, "name": name, "parent_id": parent, "guild_id": guild, "owner_id": owner["id"], "message_count": count,
+             "last_message_id": ms[-1]["id"], "applied_tags": tags, "flags": 2 if pinned else 0, "thread_metadata": {"archived": archived, "locked": False}}
+        threads.append(t)
+        if is_followed:
+            followed.add(tid)
+        return t
+
+    # Posts of the forum "questions": pinned first, old ones archived, a few with a picture, and more than one page.
+    for i in range(31):
+        name = "Read this first" if i == 0 else ("How does it work?" if i == 1 else ("Old bug from last year" if i == 2 else f"Question about part {i}"))
+        tags = ["303"] if i == 0 else (["301", "302"] if i % 5 == 0 else [["301"], ["302"], ["303"]][i % 3])
+        created = now - (32 - i) * 3600
+        last = max(created + 120, now - ((i * 7) % 31) * 600)
+        thread(FORUM, GUILD, name, created, [ANA, BEN][i % 2], tags, archived=(i in (2, 27, 28, 29, 30)), pinned=(i == 0), count=2 + (i % 9), picture=(i in (1, 2)), is_followed=(i in (0, 1, 3, 4, 5, 6, 7)), last_at=last)
+    thread(GENERAL, GUILD, "Release notes", now - 9000, ANA, [], count=3)
+    thread(GENERAL, GUILD, "Old release notes", now - 19000, BEN, [], archived=True, count=2)
 
 
 def film(name):
@@ -163,8 +198,10 @@ def ready():
             "guilds": [{"id": GUILD, "name": "Test Hall", "icon": "i1", "owner_id": ME["id"] if KEEPER else ANA["id"], "member_count": 3,
                         "roles": [{"id": GUILD, "name": "@everyone", "permissions": str(((1 << 21 | 1 << 20 | 1 << 9) if CALLS else 0) | ((1 << 46) if CALLS or VOICE_MESSAGES else 0) | 1 << 49 | 1 << 38 | 1 << 31 | 1 << 10 | 1 << 11 | 1 << 6 | 1 << 15 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False},
                                   {"id": "2100", "name": "Hosts", "permissions": "0", "position": 2, "color": 0x3E8FB0, "hoist": True, "mentionable": True}],
-                        "channels": [ch(GENERAL, 0, "general", 0, topic="Talk"), ch(PICS, 0, "pictures", 1), ch(FORUM, 15, "questions", 2)] + ([ch("2004", 2, "Stairwell", 3)] if CALLS else []),
-                        "members": [{"user": ME, "roles": []}, {"user": ANA, "roles": ["2100"]}], "emojis": [], "presences": [], "voice_states": [], "threads": []}] + crowd(),
+                        "channels": [ch(GENERAL, 0, "general", 0, topic="Talk"), ch(PICS, 0, "pictures", 1), ch(FORUM, 15, "questions", 2, available_tags=FORUM_TAGS, flags=16)] + ([ch("2004", 2, "Stairwell", 3)] if CALLS else []),
+                        "members": [{"user": ME, "roles": []}, {"user": ANA, "roles": ["2100"]}], "emojis": [], "presences": [], "voice_states": [],
+                        # Of the open threads Discord tells at once those the user follows.
+                        "threads": [{**t, "member": {"id": t["id"], "user_id": ME["id"], "flags": 0}} for t in threads if FOLLOWS and t["id"] in followed and not t["thread_metadata"]["archived"]]}] + crowd(),
             "private_channels": [ch(DM, 1, "", 0, recipients=[ANA])],
             "read_state": [{"id": GENERAL, "last_message_id": (channels[GENERAL][10]["id"] if OLD_READ else channels[GENERAL][99]["id"]), "mention_count": 0}],
             "relationships": [{"id": ANA["id"], "type": 1, "user": ANA}], "presences": [{"user": {"id": ANA["id"]}, "status": "online", "activities": []}]}
@@ -269,6 +306,8 @@ KEEPER = "keeper" in sys.argv
 BOT = "bot" in sys.argv
 # With "calls" there is a voice channel that all may use.
 CALLS = "calls" in sys.argv
+# The user follows posts of the forum from the start.
+FOLLOWS = "follows" in sys.argv
 # With "voice-messages" all may send voice messages, without adding a voice channel.
 VOICE_MESSAGES = "voice-messages" in sys.argv
 if "lose-script" in sys.argv:
@@ -466,6 +505,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do(self, verb):
         path, _, query = self.path.partition("?")
+        self.raw_query = query
         if path.rstrip("/") == "/gateway":
             return self.gateway()
         if path.rstrip("/") == "/qr":
@@ -728,6 +768,10 @@ class Handler(BaseHTTPRequestHandler):
                     m["referenced_message"] = next((x for x in all_ if x["id"] == o["message_reference"]["message_id"]), None)
                 all_.append(m)
                 log(said=m["id"], nonce=o.get("nonce"), content=o["content"])
+                for t in threads:
+                    if t["id"] == p[1]:
+                        t["message_count"] = t.get("message_count", 0) + 1
+                        t["last_message_id"] = m["id"]
                 tell_all("MESSAGE_CREATE", m)
                 return self.answer(200, m)
             if p[-1] == "ack":
@@ -749,16 +793,74 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(204)
         if p[-1] == "pins":
             return self.answer(200, channels[p[1]][:1])
+        if p[0] == "channels" and len(p) >= 4 and p[2] == "threads" and verb == "GET":
+            qq = parse_qs(self.raw_query)
+            got = [t for t in threads if t.get("parent_id") == p[1]]
+            if p[3] == "archived":
+                got = [t for t in got if t["thread_metadata"].get("archived")]
+                return self.answer(200, {"threads": got, "members": [{"id": t["id"], "user_id": ME["id"]} for t in got if t["id"] in followed], "has_more": False})
+            if p[3] == "search":
+                want = qq.get("name", [""])[0].lower()
+                if p[1] == FORUM and "forum sorted" not in limited:
+                    # The first time a server is searched Discord still sorts it. It says so in the body alone, without a header.
+                    limited.add("forum sorted")
+                    return self.answer(202, {"message": "Index not yet available. Try again later", "code": 110000, "documents_indexed": 0, "retry_after": 1})
+                if want == "not for you":
+                    return self.answer(403, {"message": "Missing Access", "code": 50001})
+                if want == "part 3" and "forum hurried" not in limited:
+                    limited.add("forum hurried")
+                    return self.answer(429, {"message": "You are being rate limited.", "retry_after": 0.4, "global": False}, Retry_After="1", X_RateLimit_Scope="user")
+                if want == "hollow":
+                    # It can say that there is more and send nothing.
+                    return self.answer(200, {"threads": [], "members": [], "first_messages": [], "has_more": True, "total_results": 3})
+                tags = qq.get("tag", [])
+                setting = qq.get("tag_setting", ["match_some"])[0]
+                archived = qq.get("archived", [""])[0]
+                sort_by = qq.get("sort_by", ["last_message_time"])[0]
+                order = qq.get("sort_order", ["desc"])[0]
+                limit = min(int(qq.get("limit", ["25"])[0]), 25)
+                offset = int(qq.get("offset", ["0"])[0])
+                # Only the open ones, only the old ones, or both when nothing is said.
+                if archived:
+                    got = [t for t in got if t["thread_metadata"].get("archived") == (archived == "true")]
+                if want:
+                    # Words are found by their beginning, and "defect" is a word the title need not have.
+                    got = [t for t in got if all(any(n.startswith(w) for n in t["name"].lower().split()) for w in want.replace("defect", "bug").split())]
+                if tags:
+                    if setting == "match_all":
+                        got = [t for t in got if all(x in t.get("applied_tags", []) for x in tags)]
+                    else:
+                        got = [t for t in got if any(x in t.get("applied_tags", []) for x in tags)]
+                key = (lambda t: int(t["last_message_id"] or t["id"])) if sort_by == "last_message_time" else (lambda t: int(t["id"]))
+                got.sort(key=key, reverse=(order != "asc"))
+                page = got[offset:offset + limit]
+                firsts = [channels[t["id"]][0] for t in page if channels.get(t["id"])]
+                members = [{"id": t["id"], "user_id": ME["id"], "join_timestamp": "2026-01-01T00:00:00+00:00", "flags": 0} for t in page if t["id"] in followed]
+                return self.answer(200, {"threads": page, "members": members, "first_messages": firsts, "has_more": offset + limit < len(got), "total_results": len(got)})
+            return self.answer(200, {"threads": [], "members": [], "has_more": False})
+        if p[0] == "guilds" and len(p) == 4 and p[2:] == ["threads", "active"] and verb == "GET":
+            got = [t for t in threads if t.get("guild_id") == p[1] and not t["thread_metadata"].get("archived")]
+            return self.answer(200, {"threads": got, "members": []})
         if "threads" in p and verb == "POST":
-            t = {"id": new_id(), "type": 11, "name": (o or {}).get("name", "?"), "parent_id": p[1], "guild_id": GUILD, "owner_id": ME["id"], "message_count": 0, "thread_metadata": {"archived": False}}
-            channels[t["id"]] = [message(t["id"], ME, o["message"]["content"])]
-            t["last_message_id"] = channels[t["id"]][0]["id"]
+            if o is None:
+                try:
+                    o = json.loads(raw.split(b'name="payload_json"')[1].split(b"\r\n\r\n", 1)[1].split(b"\r\n--")[0])
+                except Exception:
+                    o = {}
+            if p[1] == FORUM and not o.get("applied_tags"):
+                return self.answer(400, {"message": "A tag is required to create a forum post in this channel", "code": 40067})
+            names = [x.split(b'"')[0].decode() for x in raw.split(b'filename="')[1:]] if raw else []
+            tid = new_id()
+            msg = message(tid, ME, (o.get("message") or {}).get("content", ""))
+            msg["attachments"] = [{"id": new_id(), "filename": n, "size": 40, "url": f"{BASE}/cdn/attachments/{tid}/9/{i}.png", "proxy_url": f"{BASE}/cdn/attachments/{tid}/9/{i}.png", "width": 320, "height": 200, "content_type": "image/png"} for i, n in enumerate(names)]
+            channels[tid] = [msg]
+            member = {"id": tid, "user_id": ME["id"], "join_timestamp": "2026-01-01T00:00:00+00:00", "flags": 0}
+            t = {"id": tid, "type": 11, "name": o.get("name", "?"), "parent_id": p[1], "guild_id": GUILD, "owner_id": ME["id"], "message_count": 1,
+                 "last_message_id": msg["id"], "applied_tags": o.get("applied_tags", []), "flags": 0, "thread_metadata": {"archived": False}, "member": member}
+            threads.append(t)
+            followed.add(tid)
             tell_all("THREAD_CREATE", {**t, "newly_created": True})
             return self.answer(201, t)
-        if "threads" in p:
-            t = {"id": "2500", "type": 11, "name": "How does it work?", "parent_id": FORUM, "guild_id": GUILD, "owner_id": BEN["id"], "message_count": 4,
-                 "last_message_id": new_id(), "thread_metadata": {"archived": False}}
-            return self.answer(200, {"threads": [t], "members": [], "has_more": False, "total_results": 1, "first_messages": channels.setdefault("2500", [message("2500", BEN, "I mean it")])})
         if p[-1] == "search" and "sorted" not in limited:
             limited.add("sorted")
             return self.answer(202, {"message": "Index not yet available. Try again later", "code": 110000, "documents_indexed": 0, "retry_after": 1})
