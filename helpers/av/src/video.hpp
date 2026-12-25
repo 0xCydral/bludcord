@@ -141,7 +141,7 @@ class Share {
     void run();
     void poke();
     void show_self(const AVFrame* f);
-    bool open_encoder(int w, int h, int fps, const AVFrame* like);
+    bool open_encoder(int w, int h, int fps, int most, const AVFrame* like);
     void encoder_failed();
     Plan plan_;
     Send send_;

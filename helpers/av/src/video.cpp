@@ -291,10 +291,9 @@ void Share::set_rate(int bps)
     rate_ = std::clamp(bps, 150000, 16000000);
 }
 
-bool Share::open_encoder(int w, int h, int fps, const AVFrame* like)
+bool Share::open_encoder(int w, int h, int fps, int most, const AVFrame* like)
 {
     enc_.reset();
-    int most = share_natural_rate(w, h, fps);
     if (!rate_) rate_ = std::min(most, 2500000);
     EncoderPlan p;
     p.w = w;
@@ -537,8 +536,11 @@ void Share::run()
             shrink = k > 0.75 ? 1 : k > 0.5 ? 0.75 : k > 0.3 ? 0.5 : 0.3;
         }
         if (quality_ <= 50) shrink = std::min(shrink, 0.5);
-        if (!plan.clear && yield_.level() && box_h * shrink > 400) shrink *= yield_.level() == 1 ? 0.75 : 0.5;
+        // A picture that gives way in size keeps the bits of the one it stands for: that is what makes it finer.
         int nw, nh;
+        fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
+        int most = share_natural_rate(nw, nh, plan.fps);
+        if (!plan.clear && yield_.level() && box_h * shrink > 400) shrink *= yield_.level() == 1 ? 0.75 : 0.5;
         fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
         // Scaled where it lies; what the card cannot do is fetched and done here.
         int64_t before = now_us();
@@ -554,7 +556,7 @@ void Share::run()
         if (nw != w || nh != h || !enc_ || other_card || other_codec) {
             w = nw;
             h = nh;
-            if (!open_encoder(w, h, plan.fps, small)) {
+            if (!open_encoder(w, h, plan.fps, most, small)) {
                 lock.lock();
                 over = true;
                 over_why = "There is no H.264 encoder on this computer.";
@@ -577,7 +579,7 @@ void Share::run()
         }
         // An encoder that takes the chosen pace for granted gets more for each picture when fewer come.
         double slow = enc_->by_time() ? 1 : std::clamp(double(std::max(apart, beat)) / double(step), 1.0, 4.0);
-        if (int r = int(std::min<int>(rate_, share_natural_rate(w, h, plan.fps)) * slow); std::abs(r - enc_rate_) > std::max(enc_rate_ / 20, 40000)) enc_->rate(enc_rate_ = r);
+        if (int r = int(std::min<int>(rate_, most) * slow); std::abs(r - enc_rate_) > std::max(enc_rate_ / 20, 40000)) enc_->rate(enc_rate_ = r);
         const AVFrame* from = small ? small : src;
         AVFrame* give = enc_card_ ? small : yuv;
         if (enc_card_ || ((!from->hw_frames_ctx || fetch(from, here)) && av_frame_make_writable(yuv) == 0
