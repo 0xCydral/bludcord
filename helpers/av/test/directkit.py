@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helper import Fail, Helper
 from overlan import OverlanFake, make_state
 from server import Server
+from overline import Net
 
 
 def loopback(n, group=1):
@@ -48,7 +49,7 @@ def members_of(parties, exclude_id, **changes):
 class StreamRoom:
     """A made-up Discord with a stream call; `party` with own=True shares, the others watch."""
     def __init__(self, binary, folder, count=2, group=1, dave=1, names=None, overlan_names=None, server_id="900", channel="77",
-                 users=None, join_voice=False, env=None, direct_known=None, mic="quiet:"):
+                 users=None, join_voice=False, env=None, direct_known=None, mic="quiet:", line=False):
         self.folder = folder
         self.addresses = loopback(count, group)
         names = names or ["p%d" % i for i in range(count)]
@@ -58,9 +59,14 @@ class StreamRoom:
         self.s = Server(dave=dave)
         self.s.groups[server_id] = int(server_id) - 1
         self.parties = []
+        self.net = None
+        if line:
+            # Everybody knows everybody, and a made-up network lies between them.
+            self.net = Net(self.addresses, self.addresses[0].rsplit(".", 1)[0] + ".")
+            direct_known = {i: [{"member": j + 1, "user": users[j], "ok": True} for j in range(count) if j != i] for i in range(count)}
         # Every snapshot lists everyone else first; helpers start after the fakes.
         for i in range(count):
-            members = [{"id": j + 1, "name": overlan_names[j], "address": self.addresses[j], "online": True, "path": "direct", "rtt": 40,
+            members = [{"id": j + 1, "name": overlan_names[j], "address": self.net.address(i, j) if line else self.addresses[j], "online": True, "path": "direct", "rtt": 40,
                         "loss": 0, "jitter": 1} for j in range(count) if j != i]
             p = Party(binary, folder, names[i], self.addresses[i], i + 1, overlan_names[i], members, env=env, mic=mic)
             self.parties.append(p)
@@ -97,8 +103,33 @@ class StreamRoom:
     def answer(self, party, member, user, ok=True):
         party.h.do("direct_who", id=party.call_id, member=member, user=user, ok=ok)
 
+    def share(self, **how):
+        """The first one shares its (made-up) screen, the others look at it."""
+        me = self.parties[0]
+        me.h.do("screen", id="mine", on=True, source="", **{"w": 640, "h": 360, "fps": 30, "sound": False, **how})
+        me.h.wait(on="sharing", id="mine", timeout=8, **{"is": True})
+        for p in self.parties[1:]:
+            p.h.wait(on="video", user=self.users[0], timeout=8)
+            p.h.do("look", id="theirs", user=self.users[0], on=True, w=320, h=320)
+
+    def wait_way(self, party, way, timeout=12, since=None):
+        """Until this one's pictures come this way; the watch as it was told."""
+        def there(ws): return any(w["way"] == way for w in ws)
+        return party.h.wait(on="direct", id=party.call_id, timeout=timeout, since=since, watches=there)["watches"][0]
+
+    def watch(self, party):
+        """The newest word on what this one watches."""
+        es = [e for e in party.h.all(since=0, on="direct", id=party.call_id) if e["watches"]]
+        return es[-1]["watches"][0] if es else None
+
+    def by_discord(self):
+        """Packets of pictures the made-up Discord got from the one who shares."""
+        c = self.s.conn(self.server_id, self.users[0])
+        return c.stats.get(c.ssrc + 1, {"got": 0})["got"]
+
     def close(self):
         for p in self.parties:
             p.close()
+        if self.net: self.net.close()
         try: self.s.close()
         except Exception: pass

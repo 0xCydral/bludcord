@@ -429,10 +429,12 @@ void Watch::latest(Snapshot& out, uint64_t& generation) const
     generation = generation_;
 }
 
-Snapshot Watch::latest() const
+void Watch::renew(Snapshot& out, uint64_t& generation) const
 {
     std::lock_guard lock(m_);
-    return snap_;
+    if (generation == generation_) return;
+    out = snap_;
+    generation = generation_;
 }
 
 void Watch::loop()

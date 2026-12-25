@@ -168,6 +168,60 @@ void Watcher::run()
     close_codec(dec);
 }
 
+// ---- one source for several
+
+Feed::Feed() : last_(av_frame_alloc()) {}
+
+Feed::~Feed() { av_frame_free(&last_); }
+
+void Feed::offer(AVFrame* f)
+{
+    std::lock_guard lock(m_);
+    av_frame_unref(last_);
+    av_frame_ref(last_, f);
+    for (auto& [number, got] : got_) got(f);
+}
+
+int Feed::join(Camera::Got got)
+{
+    std::lock_guard lock(m_);
+    if (last_->width > 0) got(last_);
+    got_[next_] = std::move(got);
+    return next_++;
+}
+
+void Feed::leave(int number)
+{
+    std::lock_guard lock(m_);
+    got_.erase(number);
+}
+
+void Feed::size(int& w, int& h) const
+{
+    std::lock_guard lock(m_);
+    w = last_->width;
+    h = last_->height;
+}
+
+namespace {
+
+class Fed : public Camera {
+  public:
+    Fed(std::shared_ptr<Feed> feed, Got got) : feed_(std::move(feed)), number_(feed_->join(std::move(got))) {}
+    ~Fed() override { feed_->leave(number_); }
+
+  private:
+    std::shared_ptr<Feed> feed_;
+    int number_;
+};
+
+} // namespace
+
+std::unique_ptr<Camera> open_feed(std::shared_ptr<Feed> feed, Camera::Got got)
+{
+    return std::make_unique<Fed>(std::move(feed), std::move(got));
+}
+
 // ---- our own
 
 static void normalize(Share::Plan& plan)
@@ -199,6 +253,8 @@ Share::Share(Plan plan, Send send, std::function<void()> began, std::function<vo
 {
     normalize(plan_);
     next_plan_ = plan_;
+    to_ = std::move(plan_.to);
+    source_fps_ = plan_.source_fps;
     thread_ = std::thread([this] { run(); });
 }
 
@@ -292,9 +348,9 @@ void Share::update_encoder_rate(int rate)
 bool Share::open_encoder(int w, int h, int fps)
 {
     close_encoder();
-    most_ = share_top_rate(w, h, fps);
+    most_ = allowed_ ? allowed_ : share_top_rate(w, h, fps);
     if (!rate_) rate_ = std::min(most_, 2500000);
-    else if (rate_ > share_natural_rate(w, h, fps)) rate_ = share_natural_rate(w, h, fps);
+    else if (int most = allowed_ ? allowed_ : share_natural_rate(w, h, fps); rate_ > most) rate_ = most;
     old_most_ = most_;
     enc_w_ = w;
     enc_h_ = h;
@@ -466,6 +522,7 @@ void Share::run()
                 std::lock_guard lock(mirror_m_);
                 if (mirror_) mirror_->offer(f, 0);
             }
+            if (to_) to_->offer(f);
             std::lock_guard lock(m_);
             if (gen.load() != my) return;
             av_frame_unref(newest_);
@@ -484,9 +541,10 @@ void Share::run()
             over_why = std::move(reason);
             wake_.notify_all();
         };
+        if (cfg.from) return open_feed(cfg.from, std::move(got));
         // Opening a portal may wait for the person to choose a window; the destructor waits with us then.
         if (cfg.what == "camera") return open_camera(cfg.device, cfg.w, cfg.h, cfg.fps, std::move(got), std::move(gone), why);
-        return open_screen(cfg.source, cfg.fps, std::move(got), std::move(gone), why, [this] {
+        return open_screen(cfg.source, std::max(cfg.fps, source_fps_), std::move(got), std::move(gone), why, [this] {
             std::lock_guard lock(m_);
             return stop_;
         });
@@ -569,6 +627,7 @@ void Share::run()
             }
             if (seen) {
                 if (first.exchange(false)) began_();
+                if (to_) to_->offer(seen);
                 std::lock_guard mirror_lock(mirror_m_);
                 if (mirror_) mirror_->offer(seen, 0);
             }
@@ -619,6 +678,7 @@ void Share::run()
         int nw, nh;
         fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
         if (nw != w || nh != h || (!enc_ && !openh264_)) {
+            allowed_ = plan.most;
             w = nw;
             h = nh;
             av_frame_unref(yuv);

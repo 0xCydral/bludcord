@@ -1606,7 +1606,7 @@ def direct_hello():
             except socket.timeout: pass
         ok(got, "the member not in the call got no hello")
         hello = got[0]
-        ok(hello[:4] == b"KD\x01\x01" and len(hello) == 80, hello[:8], len(hello))
+        ok(hello[:4] == b"KD\x01\x01" and len(hello) == 75, hello[:8], len(hello))
         ok(b"Friend1" not in hello[4:] and b"900" not in hello[4:], "readable hello")
 
         # Nor can that member send it on as their own: to neither of the two is "Spy" ever anybody.
@@ -1673,6 +1673,58 @@ def direct_known():
         r.wait_peer(b, "1", ok=True)
         time.sleep(0.3)
         ok(not a.h.all(on="direct_ask") and not b.h.all(on="direct_ask"), "asked although it was known")
+    finally:
+        r.close()
+
+def gaps(h, key, since):
+    """When pictures were shown since then, and the longest time between two."""
+    at = [e["_t"] for e in h.all(since=since, on="frame", key=key)]
+    return len(at), max((b - a for a, b in zip(at, at[1:])), default=99)
+
+@test
+def direct_watch():
+    """A shared screen comes straight from Krew to Krew, whole on a bad line, and Discord carries nothing twice."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, group=4, line=True)
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.08
+        r.share()
+        b.h.wait(on="frame", key="call:theirs:1", timeout=6)
+        w = r.wait_way(b, "direct")
+        time.sleep(1)                             # what was under way, and Discord's word to the encoder
+        sees(b.h, "call:theirs:1")
+        n, i, t = r.by_discord(), len(b.h.events), time.monotonic()
+        time.sleep(4)
+        shown, gap = gaps(b.h, "call:theirs:1", i)
+        rate = shown / (time.monotonic() - t)
+        ok(rate >= 52 / SLOW, "pictures a second", rate)      # Discord's share has 30
+        ok(gap < 0.15 * SLOW, "stood still for", gap)
+        ok(r.by_discord() - n <= 2, "sent by Discord as well", r.by_discord() - n)
+        w = r.watch(b)
+        ok((w["w"], w["h"], w["fps"]) == (1280, 720, 60), w)
+        near(w["rtt"], 82, 25, "round trip")
+        # Six packets of a hundred get lost: what is seen stays whole.
+        r.net.loss = 0.06
+        time.sleep(1.5)
+        i, t, before = len(b.h.events), time.monotonic(), r.watch(b)
+        time.sleep(4)
+        shown, gap = gaps(b.h, "call:theirs:1", i)
+        rate = shown / (time.monotonic() - t)
+        ok(rate >= 50 / SLOW, "pictures a second with loss", rate)
+        ok(gap < 0.4 * SLOW, "stood still with loss for", gap)
+        w = r.watch(b)
+        ok(w["way"] == "direct" and w["asked"] + w["repaired"] > before["asked"] + before["repaired"], w)
+        sees(b.h, "call:theirs:1")
+        ok(r.net.biggest <= 1228, "a packet Overlan may have to split", r.net.biggest)
+        ok(not [e for e in b.h.all(since=0, on="dark")], "went dark")
+        print("note: with loss %.0f pictures a second, longest gap %.0f ms, held %d ms" % (rate, gap * 1000, w["held"]))
+        # Looked away: nothing is sent any more, and its encoder goes.
+        b.h.do("look", id="theirs", user="1", on=False)
+        time.sleep(1)
+        n = r.net.sent[0]
+        time.sleep(1)
+        ok(r.net.sent[0] - n < 2000, "sent to nobody", r.net.sent[0] - n)
     finally:
         r.close()
 

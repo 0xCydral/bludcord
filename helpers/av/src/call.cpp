@@ -309,6 +309,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
         Codec codec = Codec::None;
         std::unique_ptr<Watcher> watcher;
         int64_t asked = 0, since = 0;
+        direct::Way way = direct::Way::Discord;
         std::shared_ptr<std::atomic<bool>> bad = std::make_shared<std::atomic<bool>>(false);
     };
 
@@ -350,6 +351,8 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     void set_share_active(bool on);
     void apply_rate();
     void direct_tick();
+    void start_direct();
+    void direct_way(const std::string& user, direct::Way way);
 
     const std::string id_;
     const bool stream_, own_;
@@ -424,6 +427,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     int mirror_w_ = 0, mirror_h_ = 0;
     std::shared_ptr<direct::Direct> direct_;
     int64_t direct_at_ = 0;
+    std::shared_ptr<Feed> feed_;  // our screen's pictures, for those who watch directly
     uint64_t share_number_ = 0;
     std::atomic<bool> sound_stop_{true};
     std::thread sound_thread_;
@@ -451,10 +455,7 @@ void Call::run()
     state("joining");
     if (!stream_) sound::add_talker(shared_from_this());
     if (!own_) sound::add(voices_);
-    if (stream_) {
-        direct_ = std::make_shared<direct::Direct>(id_, own_, server_.user, direct::Sink{});
-        direct_->start();
-    }
+    if (stream_) start_direct();
     std::string why;
     int code = 0;
     while (!quit_) {
@@ -524,6 +525,44 @@ void Call::run()
     ended_ = true;
 }
 
+void Call::start_direct()
+{
+    std::weak_ptr<Call> self = weak_from_this();
+    direct::Sink sink;
+    sink.way = [self](const std::string& user, direct::Way way) {
+        if (auto c = self.lock()) c->post([c = c.get(), user, way] { c->direct_way(user, way); });
+    };
+    sink.frame = [self](const std::string& user, Codec codec, Frame frame) {
+        auto c = self.lock();
+        if (!c) return;
+        c->post([c = c.get(), user, codec, f = std::make_shared<Frame>(std::move(frame))] {
+            auto k = c->looks_.find(user);
+            if (k == c->looks_.end() || !k->second.watcher) return;
+            if (k->second.way == direct::Way::Discord) {
+                // We look anew, or Discord's took over: the direct side does not know it yet.
+                if (c->direct_) c->direct_->overtaken(user);
+                return;
+            }
+            k->second.watcher->frame(codec, std::move(*f));
+        });
+    };
+    direct_ = std::make_shared<direct::Direct>(id_, own_, server_.user, std::move(sink));
+    direct_->start();
+}
+
+// The pictures of this user come another way now. The last one stands until that way brings one.
+void Call::direct_way(const std::string& user, direct::Way way)
+{
+    auto it = looks_.find(user);
+    if (it == looks_.end() || it->second.way == way) return;
+    auto& k = it->second;
+    k.way = way;
+    k.in.reset();
+    k.since = now_ms();
+    k.asked = 0;
+    wants_dirty_ = true;
+}
+
 // What the direct side needs to know, once a turn.
 void Call::direct_tick()
 {
@@ -536,19 +575,9 @@ void Call::direct_tick()
         std::array<uint8_t, 32> k{};
         if (dave_->epoch_authenticator(k.data())) v.keys.push_back(k);
     }
-    if (share_) {
-        Share::Plan p = share_->plan();
-        v.sharing = true;
-        v.what = p.what;
-        v.device = p.device;
-        v.source = p.source;
-        v.w = p.w;
-        v.h = p.h;
-        v.fps = p.fps;
-        v.sound = p.sound;
-    }
+    if (share_) v.feed = feed_;
     for (auto& [user, k] : looks_)
-        if (k.watcher && k.w > 0 && k.h > 0) v.looks[user] = {k.w, k.h};
+        if (k.watcher && k.w > 0 && k.h > 0) v.looks.insert(user);
     for (auto& [user, u] : users_) v.users.insert(user);
     v.scope = server_.channel + "/" + server_.server;
     direct_->set(std::move(v));
@@ -992,6 +1021,10 @@ void Call::send_wants()
     }
     for (auto& [user, k] : looks_) {
         if (!k.ssrc) continue;
+        if (k.way == direct::Way::Direct) {
+            o.i(std::to_string(k.ssrc), 0);
+            continue;
+        }
         o.i(std::to_string(k.ssrc), 100);
         if (k.w > 0 && k.h > 0) pixels.i(std::to_string(k.ssrc), int64_t(k.w) * k.h);
     }
@@ -1117,6 +1150,7 @@ void Call::video_packet(const Rtp& h, const uint8_t* payload)
 {
     for (auto& [user, k] : looks_) {
         if (!k.ssrc || (h.ssrc != k.ssrc && h.ssrc != k.rtx)) continue;
+        if (k.way == direct::Way::Direct) return;  // what was still under way
         Rtp r = h;
         if (h.ssrc == k.rtx) {
             if (h.size < 2 || !k.in) return;
@@ -1153,6 +1187,11 @@ void Call::frames(const std::string& user, Look& k)
         }
         f.data = std::move(plain);
         f.other.clear();
+        if (k.way == direct::Way::Both) {
+            // Discord's are here while the direct ones are silent: enough waiting.
+            k.way = direct::Way::Discord;
+            if (direct_) direct_->overtaken(user);
+        }
         if (k.watcher) k.watcher->frame(k.codec, std::move(f));
         f = {};
     }
@@ -1506,6 +1545,15 @@ void Call::share(Share::Plan plan, bool on)
     clear_pacer();
     start_pacer();
     set_share_active(true);
+    feed_.reset();
+    if (direct_ && what == "screen") {
+        plan.to = feed_ = std::make_shared<Feed>();
+        // Who watches directly may get more pictures a second than Discord allows this account.
+        overlan::Snapshot snap;
+        uint64_t generation;
+        overlan::watch().latest(snap, generation);
+        if (snap.usable()) plan.source_fps = 60;
+    }
     share_ = std::make_unique<Share>(plan,
         [this](const uint8_t* p, size_t n, bool key, int64_t at) { send_video(p, n, key, at); },
         [this, what, number] {
@@ -1633,6 +1681,7 @@ void Call::timers()
         if (spike != last_voice_spike_) {
             last_voice_spike_ = spike;
             cc_.on_voice_spike(double(g_voice_spike_excess.load()), now_us());
+            if (direct_) direct_->voice_spike(double(g_voice_spike_excess.load()));
             apply_rate();
         }
     }
@@ -1663,7 +1712,7 @@ void Call::timers()
         if (u.talking && now - u.heard > 350) talking(user, false);
     uint32_t self = out_.audio.ssrc;
     for (auto& [user, k] : looks_) {
-        if (!k.ssrc) continue;
+        if (!k.ssrc || k.way == direct::Way::Direct) continue;
         if (k.in) {
             if (k.bad->exchange(false)) k.in->need_key();
             frames(user, k);

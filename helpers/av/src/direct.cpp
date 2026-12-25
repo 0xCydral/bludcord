@@ -1,15 +1,14 @@
 #include "direct.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 
 #include <sodium.h>
 
 #include "json.hpp"
-#include "util.hpp"
 #include "video.hpp"
 
 namespace direct {
@@ -17,11 +16,30 @@ namespace direct {
 namespace {
 
 constexpr uint8_t kVersion = 1;
-enum Type : uint8_t { kHello = 1 };
+enum Type : uint8_t { kHello = 1, kJoin = 2, kAccept = 3 };  // and kSealedType
 
-constexpr int64_t kHelloEveryMs = 2000;
-constexpr int64_t kPeerExpireMs = 10000;
+constexpr int64_t kSecond = 1000000;
+constexpr int64_t kHelloEvery = 2 * kSecond;
+constexpr int64_t kPeerGone = 10 * kSecond;
 constexpr int64_t kOldKeyMs = 10000;
+
+// The viewer's side.
+constexpr int64_t kQuiet = 600000;         // silent this long: Discord's pictures are asked for as well
+constexpr int64_t kSilent = 1500000;       // and this long: it is over
+constexpr int64_t kGoodAgain = 10 * kSecond;
+constexpr int64_t kManyChanges = 300 * kSecond;
+constexpr int64_t kStayMs = 600000;        // with Discord, after three changes within those five minutes
+constexpr int64_t kMostFrozenMs = 3000;    // of ten seconds
+constexpr int kWellKbit = 5000;            // enough to begin with, before the line is known
+
+// The sharer's side.
+struct Size {
+    int w, h, fps, least, most;  // least: bits a second below which the next smaller one looks better
+};
+constexpr Size kSizes[] = {{2560, 1440, 60, 8000000, 25000000}, {1920, 1080, 60, 4500000, 16000000}, {1920, 1080, 30, 0, 10000000}};
+constexpr int kSizeCount = int(std::size(kSizes));
+constexpr int kLeastBps = 2000000;     // below, Discord's stream is no worse
+constexpr int kRelayedMost = 8000000;  // through Overlan's server, which somebody pays for
 
 // Who the user said somebody is, shared by all stream calls in this helper:
 // (Overlan member, Discord user id) -> what is known about it.
@@ -48,74 +66,66 @@ bool take_ask(uint32_t member, const std::string& user)
     return true;
 }
 
-// The hello key: BLAKE2b of which call it is, keyed with the DAVE epoch authenticator. Only members of
-// the stream call's MLS group hold that authenticator, and it changes whenever somebody joins or
-// leaves. So a member of the network who is not in the call can neither read a hello nor make one,
-// and Discord's servers, which never see the authenticator, cannot either. It does not protect
-// against somebody who is in the call and claims to be another who is: that is what the question
-// "says to be NAME, is that right?" is for.
+// The key of hellos and handshakes: BLAKE2b of which call it is, keyed with the DAVE epoch
+// authenticator. Only members of the stream call's MLS group hold that authenticator, and it changes
+// whenever somebody joins or leaves. So a member of the network who is not in the call can neither
+// read a hello nor make one, and Discord's servers, which never see the authenticator, cannot
+// either. It does not protect against somebody who is in the call and claims to be another who is:
+// that is what the question "says to be NAME, is that right?" is for.
 void hello_key(const std::array<uint8_t, 32>& auth, const std::string& scope, uint8_t out[32])
 {
     std::string label = "krew-direct/hello/v1|" + scope;
     crypto_generichash(out, 32, reinterpret_cast<const uint8_t*>(label.data()), label.size(), auth.data(), auth.size());
 }
 
-uint8_t our_codecs()
+// The keys of one viewer's line: from a fresh X25519 exchange, so that nobody else can read it, not
+// even others in the call, and nobody later who learns the call's key. False for a worthless half.
+bool line_keys(const std::array<uint8_t, 32>& secret, const std::array<uint8_t, 32>& theirs, const std::array<uint8_t, 32>& viewer,
+               const std::array<uint8_t, 32>& sharer, uint8_t out[64])
 {
-    uint8_t c = 0;
-    if (can_decode(Codec::H264)) c |= 1;
-    if (can_decode(Codec::H265)) c |= 2;
-    if (can_decode(Codec::AV1)) c |= 4;
-    return c;
-}
-
-// What is inside a hello, always of one size so that its length says nothing:
-// codecs, w, h, fps, flags, from, to, length of the user id, the user id filled up.
-// `from` and `to` are Overlan member numbers. Without them, a member who is not in the call could
-// send on a hello they were sent, and be taken for the one who made it.
-constexpr size_t kUserRoom = 20;
-constexpr size_t kHelloBody = 1 + 2 + 2 + 1 + 1 + 4 + 4 + 1 + kUserRoom;
-constexpr size_t kHelloSize = 4 + 24 + kHelloBody + 16;  // head, nonce, body, tag
-
-struct Hello {
-    uint8_t codecs = 0, max_fps = 0, flags = 0;
-    int max_w = 0, max_h = 0;
-    uint32_t from = 0, to = 0;
-    std::string user;
-};
-
-bool write_hello(const Hello& h, uint8_t b[kHelloBody])
-{
-    if (h.user.empty() || h.user.size() > kUserRoom) return false;
-    memset(b, 0, kHelloBody);
-    b[0] = h.codecs;
-    put16(b + 1, uint16_t(h.max_w));
-    put16(b + 3, uint16_t(h.max_h));
-    b[5] = h.max_fps;
-    b[6] = h.flags;
-    put32(b + 7, h.from);
-    put32(b + 11, h.to);
-    b[15] = uint8_t(h.user.size());
-    memcpy(b + 16, h.user.data(), h.user.size());
+    uint8_t shared[32];
+    if (crypto_scalarmult(shared, secret.data(), theirs.data()) != 0) return false;
+    crypto_generichash_state s;
+    crypto_generichash_init(&s, shared, sizeof shared, 64);
+    static const char label[] = "krew-direct/line/v1";
+    crypto_generichash_update(&s, reinterpret_cast<const uint8_t*>(label), sizeof label);
+    crypto_generichash_update(&s, viewer.data(), viewer.size());
+    crypto_generichash_update(&s, sharer.data(), sharer.size());
+    crypto_generichash_final(&s, out, 64);
+    sodium_memzero(shared, sizeof shared);
     return true;
 }
 
-bool read_hello(const uint8_t b[kHelloBody], Hello& h)
+uint8_t our_codecs()
 {
-    h.codecs = b[0];
-    h.max_w = be16(b + 1);
-    h.max_h = be16(b + 3);
-    h.max_fps = b[5];
-    h.flags = b[6];
-    h.from = be32(b + 7);
-    h.to = be32(b + 11);
-    if (!b[15] || b[15] > kUserRoom) return false;
-    h.user.assign(reinterpret_cast<const char*>(b + 16), b[15]);
-    return std::all_of(h.user.begin(), h.user.end(), [](char c) { return c >= '0' && c <= '9'; });
+    static const uint8_t c = uint8_t((can_decode(Codec::H264) ? 1 : 0) | (can_decode(Codec::H265) ? 2 : 0) | (can_decode(Codec::AV1) ? 4 : 0));
+    return c;
+}
+
+// Greetings are: "KD", type, version, nonce (24), the sealed body and its tag (16). Each kind has one
+// size, so that its length says nothing. `from` and `to` are Overlan member numbers: without them, a
+// member who is not in the call could send on a hello they were sent, and be taken for its maker.
+constexpr size_t kGreetingHead = 4 + 24, kGreetingTag = 16;
+// codecs, flags (1: shares), from, to, length of the user id, the user id filled up
+constexpr size_t kUserRoom = 20;
+constexpr size_t kHelloBody = 1 + 1 + 4 + 4 + 1 + kUserRoom;
+// from, to, the line's number, the public half
+constexpr size_t kHandshakeBody = 4 + 4 + 4 + 32;
+
+// Adds filler to a picture up to the encoder's rate, so that a test with small pictures fills a line.
+void fill(Bytes& b, int bps, bool key)
+{
+    static const bool on = testing() && getenv("KREW_AV_TEST_DIRECT_FILL");
+    size_t size = size_t(bps / 8 / 60 * (key ? 4 : 1));
+    if (!on || b.size() + 8 >= size) return;
+    static const uint8_t head[] = {0, 0, 0, 1, 12};
+    b.insert(b.end(), head, head + sizeof head);
+    b.resize(size - 1, 0xFF);
+    b.push_back(0x80);
 }
 
 // One UDP socket for the whole helper, bound to our own Overlan address, and the thread that sends
-// the hellos and listens for the answers. Only alive while some stream call is.
+// and listens. Only alive while some stream call is.
 class Engine {
   public:
     static Engine& get()
@@ -134,101 +144,92 @@ class Engine {
         cv_.notify_all();
         wake_.ring();
     }
-    void erase(Direct* d)
-    {
-        std::lock_guard lock(m_);
-        std::erase_if(all_, [&](auto& p) { return p.get() == d; });
-        cv_.notify_all();
-        wake_.ring();
-    }
-    void wake()
-    {
-        cv_.notify_all();
-        wake_.ring();
-    }
+    void wake() { wake_.ring(); }
     void stop()
     {
-        {
-            std::lock_guard lock(m_);
-            stop_ = true;
-        }
-        cv_.notify_all();
-        wake_.ring();
         std::thread t;
         {
             std::lock_guard lock(m_);
+            stop_ = true;
             t = std::move(thread_);
+            for (auto& d : all_) d->stop();
         }
+        cv_.notify_all();
+        wake_.ring();
         if (t.joinable()) t.join();
-        if (sock_ != kNoSocket) close_socket(sock_);
-        sock_ = kNoSocket;
-        bound_ip_.clear();
     }
 
   private:
+    void close()
+    {
+        if (sock_ != kNoSocket) close_socket(sock_);
+        sock_ = kNoSocket;
+        bound_.clear();
+    }
+    void bind(const overlan::Snapshot& snap)
+    {
+        if (!snap.usable()) return close();
+        if (sock_ != kNoSocket && bound_ == snap.self_address) return;
+        int64_t now = now_ms();
+        if (now < bind_at_) return;
+        close();
+        sock_ = open_udp_bound(snap.self_address, kPort, 1 << 20);
+        if (sock_ != kNoSocket) bound_ = snap.self_address;
+        bind_at_ = now + 2000;
+        say("direct: our Overlan address %s", sock_ != kNoSocket ? "is listened on" : "cannot be listened on");
+    }
     void loop()
     {
         name_thread("av-direct");
-        int64_t next_bind = 0;
+        auto send = [this](const std::string& ip, int port, const void* data, size_t size) {
+            return sock_ != kNoSocket && send_to(sock_, ip, port, data, size);
+        };
+        overlan::Snapshot snap;
+        uint64_t generation = 0;
         for (;;) {
             std::vector<std::shared_ptr<Direct>> all;
             {
                 std::lock_guard lock(m_);
-                if (stop_) break;
+                if (stop_ && all_.empty()) break;
                 all = all_;
             }
             if (all.empty()) {
-                if (sock_ != kNoSocket) {
-                    close_socket(sock_);
-                    sock_ = kNoSocket;
-                    bound_ip_.clear();
-                }
                 // Out of the call: Overlan is not asked either.
+                close();
                 overlan::watch().stop();
                 std::unique_lock lock(m_);
                 cv_.wait(lock, [&] { return stop_ || !all_.empty(); });
                 continue;
             }
             overlan::watch().start();
-            overlan::Snapshot snap = overlan::watch().latest();
-            int64_t now = now_ms();
-            if (!snap.usable()) {
-                if (sock_ != kNoSocket) {
-                    close_socket(sock_);
-                    sock_ = kNoSocket;
-                    bound_ip_.clear();
-                }
-            }
-            else if (sock_ == kNoSocket || bound_ip_ != snap.self_address) {
-                if (now >= next_bind) {
-                    if (sock_ != kNoSocket) close_socket(sock_);
-                    sock_ = open_udp_bound(snap.self_address, kPort);
-                    bound_ip_ = sock_ != kNoSocket ? snap.self_address : "";
-                    next_bind = now + 2000;
-                    if (sock_ != kNoSocket) say("direct: listening on our Overlan address");
-                    else say("direct: our Overlan address cannot be listened on");
-                }
-            }
-            auto send = [this](const std::string& ip, int port, const void* data, size_t size) {
-                return sock_ != kNoSocket && send_to(sock_, ip, port, data, size);
-            };
-            if (sock_ != kNoSocket) {
+            overlan::watch().renew(snap, generation);
+            bind(snap);
+            for (int i = 0; sock_ != kNoSocket && i < 256; ++i) {
                 uint8_t b[2048];
-                for (int i = 0; i < 256; ++i) {
-                    std::string ip;
-                    int port = 0;
-                    long n = recv_from(sock_, b, sizeof b, ip, port);
-                    if (n < 0) break;
-                    if (n < 4 || b[0] != 'K' || b[1] != 'D' || b[3] != kVersion) continue;
-                    if (b[2] == kHello && port == kPort)
-                        for (auto& d : all) d->on_hello(b, size_t(n), ip, snap, now_ms(), send);
+                std::string ip;
+                int port = 0;
+                long n = recv_from(sock_, b, sizeof b, ip, port);
+                if (n < 0) break;
+                if (n < 32 || port != kPort || b[0] != 'K' || b[1] != 'D' || b[3] != kVersion) continue;
+                for (auto& d : all) d->packet(b, size_t(n), ip, snap, now_us(), send);
+            }
+            int64_t wait = 50000;
+            for (auto& d : all) {
+                int64_t w = d->tick(now_us(), snap, send);
+                if (w >= 0) wait = std::min(wait, w);
+                else {
+                    std::lock_guard lock(m_);
+                    std::erase(all_, d);
                 }
             }
-            for (auto& d : all) d->tick(now_ms(), snap, send);
+            all.clear();
+            // Between packets that are due the poll's milliseconds are too coarse.
+            if (wait < 2000) sleep_us(std::clamp<int64_t>(wait, 200, 1000));
             Poll p[2] = {{sock_, kPollIn, 0}, {wake_.fd(), kPollIn, 0}};
-            int n = poll_sockets(p, 2, 10);
-            if (n > 0 && p[1].revents) wake_.clear();
+            if (poll_sockets(p, 2, wait < 2000 ? 0 : int(wait / 1000)) > 0 && p[1].revents) wake_.clear();
         }
+        close();
+        overlan::watch().stop();
     }
 
     std::mutex m_;
@@ -238,7 +239,8 @@ class Engine {
     Wake wake_;
     bool stop_ = false;
     SocketId sock_ = kNoSocket;
-    std::string bound_ip_;
+    std::string bound_;
+    int64_t bind_at_ = 0;
 };
 
 } // namespace
@@ -248,9 +250,18 @@ Direct::Direct(std::string call, bool own, std::string user, Sink sink)
 {
 }
 
+Direct::~Direct() = default;
+
 void Direct::start() { Engine::get().add(shared_from_this()); }
 
-void Direct::stop() { Engine::get().erase(this); }
+void Direct::stop()
+{
+    {
+        std::lock_guard lock(m_);
+        closing_ = true;
+    }
+    Engine::get().wake();
+}
 
 void Direct::set(View v)
 {
@@ -263,113 +274,617 @@ void Direct::set(View v)
         keys_.insert(keys_.begin(), {v.keys.front(), 0});
         next_hello_ = 0;
     }
+    if (v.feed != view_.feed) next_hello_ = 0;
     view_ = std::move(v);
 }
 
-Bytes Direct::make_hello_locked(uint32_t from, uint32_t to) const
+void Direct::overtaken(const std::string& user)
+{
+    std::lock_guard lock(m_);
+    if (auto it = watching_.find(user); it != watching_.end()) it->second.overtaken = true;
+}
+
+void Direct::voice_spike(double excess)
+{
+    std::lock_guard lock(m_);
+    for (auto& [member, v] : viewers_) v->out.voice_spike(excess, now_us());
+}
+
+// ---- greetings
+
+Bytes Direct::greet(uint8_t type, const uint8_t* body, size_t size) const
 {
     if (!view_.up || keys_.empty()) return {};
-    Hello h;
-    h.codecs = our_codecs();
-    h.max_w = 3840;
-    h.max_h = 2160;
-    h.max_fps = 60;
-    h.from = from;
-    h.to = to;
-    h.user = user_;
-    uint8_t body[kHelloBody], key[32];
-    if (!write_hello(h, body)) return {};
+    uint8_t key[32];
     hello_key(keys_.front().auth, view_.scope, key);
-    Bytes out(kHelloSize);
+    Bytes out(kGreetingHead + size + kGreetingTag);
     out[0] = 'K';
     out[1] = 'D';
-    out[2] = kHello;
+    out[2] = type;
     out[3] = kVersion;
-    randombytes_buf(out.data() + 4, 24);
-    crypto_aead_xchacha20poly1305_ietf_encrypt(out.data() + 28, nullptr, body, sizeof body, out.data(), 4, nullptr, out.data() + 4, key);
+    randombytes_buf(&out[4], 24);
+    crypto_aead_xchacha20poly1305_ietf_encrypt(&out[kGreetingHead], nullptr, body, size, out.data(), 4, nullptr, &out[4], key);
     sodium_memzero(key, sizeof key);
     return out;
 }
 
-void Direct::on_hello(const uint8_t* p, size_t n, const std::string& ip, const overlan::Snapshot& snap, int64_t now, const Send& send)
+bool Direct::ungreet(const uint8_t* p, size_t n, uint8_t* body, size_t size) const
 {
-    const overlan::Member* member = snap.at(ip);
-    if (n != kHelloSize || !member || member->node_id == snap.self_id || !member->online) return;
-    std::lock_guard lock(m_);
-    if (!view_.up) return;
-    Hello h;
-    bool opened = false;
+    if (!view_.up || n != kGreetingHead + size + kGreetingTag) return false;
+    int64_t now = now_ms();
     for (auto& k : keys_) {
         if (k.until && now > k.until) continue;
-        uint8_t key[32], body[kHelloBody];
+        uint8_t key[32];
         hello_key(k.auth, view_.scope, key);
-        opened = crypto_aead_xchacha20poly1305_ietf_decrypt(body, nullptr, nullptr, p + 28, n - 28, p, 4, p + 4, key) == 0
-            && read_hello(body, h);
+        bool good = crypto_aead_xchacha20poly1305_ietf_decrypt(body, nullptr, nullptr, p + kGreetingHead, n - kGreetingHead, p, 4, p + 4, key) == 0;
         sodium_memzero(key, sizeof key);
-        if (opened) break;
+        if (good) return true;
     }
-    if (!opened || h.from != member->node_id || h.to != snap.self_id) return;
-    // Discord's own list of who is in the call has the last word on who can be in it.
-    if (h.user == user_ || !view_.users.contains(h.user)) return;
-    auto& peer = peers_[member->node_id];
-    bool fresh = peer.user != h.user;
-    if (fresh) {
-        peer = Peer{};
-        peer.member = member->node_id;
-        peer.user = h.user;
-        say("direct: %s hears member %u", call_.c_str(), unsigned(member->node_id));
-    }
-    peer.name = member->name;
-    peer.address = member->address;
-    peer.codecs = h.codecs;
-    peer.max_w = h.max_w;
-    peer.max_h = h.max_h;
-    peer.max_fps = h.max_fps;
-    peer.heard_at = now;
-    if (!fresh) return;
-    // Heard for the first time: answer at once, so that they need not wait for our next hello.
-    Bytes b = make_hello_locked(snap.self_id, member->node_id);
-    if (!b.empty()) send(ip, kPort, b.data(), b.size());
+    return false;
 }
 
-void Direct::emit_status_locked(const overlan::Snapshot& snap)
+Bytes Direct::hello(uint32_t from, uint32_t to) const
 {
-    std::string peers = "[";
-    for (auto& [id, p] : peers_) {
-        const overlan::Member* m = snap.at(p.address);
-        if (peers.size() > 1) peers += ",";
-        peers += Obj().i("member", p.member).s("name", p.name).s("user", p.user).b("ok", p.ok)
-                     .s("path", m ? m->path : "").i("rtt", m && m->has_rtt ? m->rtt_ms : -1).i("loss", m && m->has_loss ? m->loss_pct : -1)
-                     .done();
-    }
-    peers += "]";
-    std::string line = Obj().s("on", "direct").s("id", call_).b("overlan", snap.usable()).b("secure", view_.up).b("sharing", view_.sharing)
-                           .raw("peers", peers).done();
-    if (line != last_status_) emit(last_status_ = line);
+    if (user_.empty() || user_.size() > kUserRoom) return {};
+    uint8_t b[kHelloBody] = {};
+    b[0] = our_codecs();
+    b[1] = own_ && view_.feed ? 1 : 0;
+    put32(b + 2, from);
+    put32(b + 6, to);
+    b[10] = uint8_t(user_.size());
+    memcpy(b + 11, user_.data(), user_.size());
+    return greet(kHello, b, sizeof b);
 }
 
-void Direct::tick(int64_t now, const overlan::Snapshot& snap, const Send& send)
+Bytes Direct::handshake(uint8_t type, uint32_t from, uint32_t to, uint32_t tag, const std::array<uint8_t, 32>& half) const
+{
+    uint8_t b[kHandshakeBody];
+    put32(b, from);
+    put32(b + 4, to);
+    put32(b + 8, tag);
+    memcpy(b + 12, half.data(), 32);
+    return greet(type, b, sizeof b);
+}
+
+void Direct::packet(const uint8_t* p, size_t n, const std::string& ip, const overlan::Snapshot& snap, int64_t now, const Send& send)
 {
     std::lock_guard lock(m_);
-    std::erase_if(peers_, [&](auto& p) {
-        auto* m = snap.by_id(p.first);
-        return now - p.second.heard_at > kPeerExpireMs || !m || !m->online || m->address != p.second.address;
+    if (closing_) return;
+    now_ = now;
+    if (p[2] == kSealedType) {
+        Bytes plain;
+        uint64_t number;
+        uint32_t tag = be32(p + 4);
+        for (auto& [member, v] : viewers_)
+            if (v->session->tag() == tag && v->address == ip && v->session->open(p, n, plain, number)) return from_viewer(*v, plain, send);
+        for (auto& [user, w] : watching_)
+            if (w.session && w.tag == tag && w.address == ip && w.session->open(p, n, plain, number)) return from_sharer(user, w, plain, number);
+        return;
+    }
+    const overlan::Member* from = snap.at(ip);
+    if (!from || from->node_id == snap.self_id || !from->online) return;
+    if (p[2] == kHello) on_hello(p, n, *from, snap, send);
+    else if (p[2] == kJoin) on_join(p, n, *from, snap, send);
+    else if (p[2] == kAccept) on_accept(p, n, *from, snap);
+}
+
+void Direct::on_hello(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap, const Send& send)
+{
+    uint8_t b[kHelloBody];
+    if (!ungreet(p, n, b, sizeof b) || be32(b + 2) != from.node_id || be32(b + 6) != snap.self_id || b[10] > kUserRoom) return;
+    std::string user(reinterpret_cast<const char*>(b + 11), b[10]);
+    // Discord's own list of who is in the call has the last word on who can be in it.
+    if (user == user_ || !view_.users.contains(user)) return;
+    auto& peer = peers_[from.node_id];
+    bool fresh = peer.user != user;
+    if (fresh) {
+        peer = Peer{};
+        peer.member = from.node_id;
+        peer.user = user;
+        say("direct: %s hears member %u", call_.c_str(), unsigned(from.node_id));
+    }
+    peer.name = from.name;
+    peer.address = from.address;
+    peer.codecs = b[0];
+    peer.sharing = b[1] & 1;
+    peer.heard_at = now_;
+    if (!fresh) return;
+    // Heard for the first time: answer at once, so that they need not wait for our next hello.
+    Bytes answer = hello(snap.self_id, from.node_id);
+    if (!answer.empty()) send(from.address, kPort, answer.data(), answer.size());
+}
+
+// Somebody wants to watch directly. They are in the call, or they could not have sealed this.
+void Direct::on_join(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap, const Send& send)
+{
+    uint8_t b[kHandshakeBody];
+    if (!own_ || !view_.feed || !ungreet(p, n, b, sizeof b) || be32(b) != from.node_id || be32(b + 4) != snap.self_id) return;
+    auto peer = peers_.find(from.node_id);
+    if (peer == peers_.end() || peer->second.refused || !(peer->second.codecs & 1)) return;
+    uint32_t tag = be32(b + 8);
+    std::array<uint8_t, 32> theirs;
+    memcpy(theirs.data(), b + 12, 32);
+    auto& v = viewers_[from.node_id];
+    if (!v || v->session->tag() != tag || v->theirs != theirs) {
+        std::array<uint8_t, 32> secret, ours;
+        randombytes_buf(secret.data(), secret.size());
+        crypto_scalarmult_base(ours.data(), secret.data());
+        uint8_t keys[64];
+        bool good = line_keys(secret, theirs, theirs, ours, keys);
+        sodium_memzero(secret.data(), secret.size());
+        if (!good) {
+            if (!v) viewers_.erase(from.node_id);
+            return;
+        }
+        v = std::make_unique<Viewer>(from.path == "relay" ? kRelayedMost : kSizes[0].most);
+        v->member = from.node_id;
+        v->address = from.address;
+        v->user = peer->second.user;
+        v->theirs = theirs;
+        v->ours = ours;
+        v->session = std::make_unique<Session>(tag, keys, keys + 32);
+        v->heard_at = now_;
+        sodium_memzero(keys, sizeof keys);
+        say("direct: member %u joins", unsigned(from.node_id));
+    }
+    // Also when the first answer was lost and they ask once more.
+    Bytes answer = handshake(kAccept, snap.self_id, from.node_id, tag, v->ours);
+    if (!answer.empty()) send(from.address, kPort, answer.data(), answer.size());
+}
+
+void Direct::on_accept(const uint8_t* p, size_t n, const overlan::Member& from, const overlan::Snapshot& snap)
+{
+    uint8_t b[kHandshakeBody];
+    if (!ungreet(p, n, b, sizeof b) || be32(b) != from.node_id || be32(b + 4) != snap.self_id) return;
+    uint32_t tag = be32(b + 8);
+    for (auto& [user, w] : watching_) {
+        if (w.step != Step::Joining || w.tag != tag || w.member != from.node_id) continue;
+        std::array<uint8_t, 32> theirs;
+        memcpy(theirs.data(), b + 12, 32);
+        uint8_t keys[64];
+        if (!line_keys(w.secret, theirs, w.ours, theirs, keys)) return;
+        w.session = std::make_unique<Session>(tag, keys + 32, keys);
+        sodium_memzero(keys, sizeof keys);
+        sodium_memzero(w.secret.data(), w.secret.size());
+        w.step = Step::Trying;
+        w.since = w.heard_at = w.calm_at = now_;
+        return;
+    }
+}
+
+// ---- the one who shares
+
+size_t Direct::say_to(Viewer& v, const Bytes& plain, const Send& send)
+{
+    uint16_t number;
+    Bytes b = v.session->seal(plain, number);
+    int64_t now = now_us();
+    send(v.address, kPort, b.data(), b.size());
+    v.out.sent(number, b.size(), now);
+    return b.size();
+}
+
+void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
+{
+    v.heard_at = now_;
+    const uint8_t* p = b.data() + 1;
+    size_t n = b.size() - 1;
+    switch (b[0]) {
+    case kArrivals: v.out.arrivals(p, n, now_); break;
+    case kAgain: v.out.again(p, n, now_); break;
+    case kKey: v.out.key_wanted(n && p[0], now_); break;
+    case kPing: {
+        // t, round trip, loss in ten thousandths, whether pictures are wanted
+        if (n < 9) break;
+        v.out.line(be16(p + 4), be16(p + 6) / 1e4, now_);
+        if (p[8] && !v.wants) v.wants_at = now_;
+        v.wants = p[8];
+        Bytes pong(b.begin(), b.begin() + 5);
+        pong[0] = kPong;
+        pong.resize(14);
+        int w = 0, h = 0;
+        if (view_.feed) view_.feed->size(w, h);
+        auto& s = kSizes[size_];
+        if (w > 0) fit(w, h, s.w, s.h, w, h);
+        put16(&pong[5], uint16_t(w));
+        put16(&pong[7], uint16_t(h));
+        pong[9] = uint8_t(s.fps);
+        put32(&pong[10], uint32_t(v.out.encoder_bps() / 1000));
+        say_to(v, pong, send);
+        break;
+    }
+    case kBye: v.heard_at = 0; break;
+    default: break;
+    }
+}
+
+// On the encoder's thread.
+void Direct::encoded(const uint8_t* data, size_t size, bool key, int64_t at)
+{
+    auto p = std::make_shared<Picture>();
+    p->data.assign(data, data + size);
+    p->at_us = at;
+    p->key = key;
+    fill(p->data, share_rate_.load(), key);
+    {
+        std::lock_guard lock(inbox_m_);
+        p->number = ++number_;
+        if (inbox_.size() < 120) inbox_.push_back(std::move(p));
+    }
+    Engine::get().wake();
+}
+
+// Smaller when the line has too little for this size for two seconds, larger again after eight good
+// ones: a change is a key picture, and going up and down is seen more than a size is.
+void Direct::size_up(int bps)
+{
+    int w = 0, h = 0;
+    view_.feed->size(w, h);
+    int first = h > 0 && h <= 1080 && w <= 1920 ? 1 : 0;
+    int want = std::max(size_, first);
+    if (now_ - share_at_ > 6 * kSecond) {
+        bool low = want + 1 < kSizeCount && bps < kSizes[want].least * 0.8;
+        bool high = want > first && bps > kSizes[want - 1].least * 1.2;
+        if (!low) low_at_ = 0;
+        else if (!low_at_) low_at_ = now_;
+        if (!high) high_at_ = 0;
+        else if (!high_at_) high_at_ = now_;
+        if (low_at_ && now_ - low_at_ > 2 * kSecond) ++want;
+        else if (high_at_ && now_ - high_at_ > 8 * kSecond) --want;
+    }
+    if (want == size_ && share_) return;
+    size_ = want;
+    low_at_ = high_at_ = 0;
+    Share::Plan plan;
+    plan.what = "screen";
+    plan.w = kSizes[size_].w;
+    plan.h = kSizes[size_].h;
+    plan.fps = kSizes[size_].fps;
+    plan.most = kSizes[size_].most;
+    plan.from = view_.feed;
+    if (share_) return share_->change(plan);
+    share_at_ = now_;
+    share_ = std::make_unique<Share>(plan, [this](const uint8_t* p, size_t n, bool key, int64_t at) { encoded(p, n, key, at); }, [] {},
+                                     [](std::string) {}, [](std::string) {});
+}
+
+int64_t Direct::serve(const overlan::Snapshot& snap, const Send& send)
+{
+    std::erase_if(viewers_, [&](auto& x) {
+        auto& v = *x.second;
+        auto* m = snap.by_id(v.member);
+        bool ended = !view_.feed;
+        bool thin = v.thin_at && now_ - v.thin_at > 5 * kSecond;
+        bool gone = now_ - v.heard_at > 3 * kSecond || !m || !m->online || m->address != v.address || !view_.users.contains(v.user);
+        if (!gone && !ended && !thin) {
+            v.out.set_ceiling(m->path == "relay" ? kRelayedMost : kSizes[0].most);
+            return false;
+        }
+        if (!gone)
+            for (int i = 0; i < 2; ++i) say_to(v, {kBye, uint8_t(thin ? 2 : 1)}, send);
+        say("direct: member %u is no longer served%s", unsigned(v.member), thin ? ", the line is too thin" : "");
+        return true;
+    });
+    int bps = 0;
+    for (auto& [member, v] : viewers_) {
+        if (!v->wants) continue;
+        int b = v->out.encoder_bps();
+        bps = bps ? std::min(bps, b) : b;
+        bool thin = b < kLeastBps && now_ - v->wants_at > 8 * kSecond;
+        if (!thin) v->thin_at = 0;
+        else if (!v->thin_at) v->thin_at = now_;
+    }
+    if (!bps) {
+        // Nobody watches: the encoder goes, a few seconds later in case somebody comes back.
+        if (!share_) return 50000;
+        if (!unwatched_at_) unwatched_at_ = now_;
+        if (view_.feed && now_ - unwatched_at_ < 3 * kSecond) return 50000;
+        share_.reset();
+        unwatched_at_ = 0;
+        std::lock_guard lock(inbox_m_);
+        inbox_.clear();
+        return 50000;
+    }
+    unwatched_at_ = 0;
+    size_up(bps);
+    share_rate_ = std::min(bps, kSizes[size_].most);
+    share_->set_rate(share_rate_);
+    std::deque<std::shared_ptr<const Picture>> fresh;
+    {
+        std::lock_guard lock(inbox_m_);
+        fresh.swap(inbox_);
+    }
+    int64_t wait = 5000;
+    for (auto& [member, v] : viewers_) {
+        if (!v->wants) continue;
+        for (auto& p : fresh) v->out.picture(p, now_);
+        if (v->out.take_wants_key()) share_->need_key();
+        Bytes plain;
+        for (int i = 0; i < 64 && v->out.take(plain, now_us()); ++i) say_to(*v, plain, send);
+        wait = std::min(wait, v->out.wait_us());
+    }
+    return wait;
+}
+
+// ---- the one who watches
+
+void Direct::say_to(Watching& w, const Bytes& plain, const Send& send)
+{
+    uint16_t number;
+    Bytes b = w.session->seal(plain, number);
+    send(w.address, kPort, b.data(), b.size());
+}
+
+void Direct::go(const std::string& user, Watching& w, Way way)
+{
+    if (w.way == way) return;
+    w.way = way;
+    told_at_ = 0;
+    if (sink_.way) sink_.way(user, way);
+}
+
+void Direct::fall(const std::string& user, Watching& w, const char* why, int64_t rest_ms, const Send& send)
+{
+    if (w.session)
+        for (int i = 0; i < 2; ++i) say_to(w, {kBye, 0}, send);
+    if (w.step == Step::On) {
+        w.fallen = true;
+        w.changes.push_back(now_);
+        while (now_ - w.changes.front() > kManyChanges) w.changes.pop_front();
+        if (w.changes.size() >= 3) {
+            rest_ms = kStayMs;
+            w.changes.clear();
+        }
+    }
+    say("direct: back to Discord's stream: %s", why);
+    w.why = why;
+    w.session.reset();
+    w.in.reset();
+    w.step = Step::Resting;
+    w.rest_until = now_ + rest_ms * 1000;
+    w.wants = w.ready = w.overtaken = false;
+    go(user, w, Way::Discord);
+}
+
+void Direct::from_sharer(const std::string&, Watching& w, const Bytes& b, uint64_t number)
+{
+    if (now_ - w.heard_at > kSecond) w.calm_at = now_;
+    w.heard_at = now_;
+    w.gauge.packet(number);
+    w.arrivals.packet(uint16_t(number), now_);
+    if (b[0] == kPicture && w.in) w.in->piece(b.data(), b.size(), now_);
+    else if (b[0] == kPong && b.size() >= 14) {
+        int rtt = int(uint32_t(now_ / 1000) - be32(&b[1]));
+        if (rtt >= 0 && rtt < 5000) w.rtt += (rtt - w.rtt) / 4;
+        w.w = be16(&b[5]);
+        w.h = be16(&b[7]);
+        w.fps = b[9];
+        w.kbit = int(std::min<uint32_t>(be32(&b[10]), 1000000));
+    }
+    else if (b[0] == kBye) {
+        w.overtaken = true;
+        w.why = b.size() > 1 && b[1] == 2 ? "thin" : "ended";
+    }
+}
+
+int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snapshot& snap, const Send& send)
+{
+    const Peer* peer = nullptr;
+    for (auto& [member, p] : peers_)
+        if (p.user == user && p.ok && p.sharing) peer = &p;
+    bool here = view_.looks.contains(user) && peer && snap.usable();
+    if (w.step == Step::Resting) {
+        if (!here || !view_.up || now_ < w.rest_until) return 50000;
+        w.member = peer->member;
+        w.address = peer->address;
+        randombytes_buf(w.secret.data(), w.secret.size());
+        crypto_scalarmult_base(w.ours.data(), w.secret.data());
+        w.tag = randombytes_random();
+        w.step = Step::Joining;
+        w.since = now_;
+        w.joined_at = 0;
+        w.why.clear();
+        w.rtt = 80;
+        w.gauge = {};
+        w.arrivals = {};
+    }
+    if (!here) {
+        // Looked away, or the network is gone; the first is no fault of the way.
+        bool away = !view_.looks.contains(user);
+        if (away && w.step == Step::On) w.step = Step::Trying;
+        fall(user, w, away ? "nobody looks" : "Overlan does not reach them", 0, send);
+        return 50000;
+    }
+    if (w.step == Step::Joining) {
+        if (now_ - w.since > 4 * kSecond) {
+            fall(user, w, "no answer", 15000, send);
+            return 50000;
+        }
+        if (now_ - w.joined_at > 400000) {
+            w.joined_at = now_;
+            Bytes b = handshake(kJoin, snap.self_id, w.member, w.tag, w.ours);
+            if (!b.empty()) send(w.address, kPort, b.data(), b.size());
+        }
+        return 20000;
+    }
+
+    int64_t silent = now_ - w.heard_at;
+    if (w.overtaken) {
+        bool thin = w.why == "thin";
+        fall(user, w, w.why == "ended" || thin ? std::string(w.why).c_str() : "silent", thin ? 60000 : 0, send);
+        return 50000;
+    }
+    if (silent > kSilent) {
+        fall(user, w, "silent", 0, send);
+        return 50000;
+    }
+    if (w.step == Step::On) go(user, w, silent > kQuiet ? Way::Both : Way::Direct);
+
+    // After a fall the way has to be good for a while before pictures are sent over it again.
+    if (!w.wants && (!w.fallen || now_ - w.calm_at > kGoodAgain)) {
+        w.wants = true;
+        w.wants_at = now_;
+        w.ping_at = 0;
+        w.freezes = 0;
+        w.frozen.clear();
+        w.in = std::make_unique<Inlet>();
+    }
+    if (now_ >= w.ping_at) {
+        w.ping_at = now_ + 200000;
+        w.loss = w.gauge.tick();
+        if (w.in) w.in->line(w.rtt, w.loss);
+        Bytes b(10);
+        b[0] = kPing;
+        put32(&b[1], uint32_t(now_ / 1000));
+        put16(&b[5], uint16_t(w.rtt));
+        put16(&b[7], uint16_t(w.loss * 10000));
+        b[9] = w.wants;
+        say_to(w, b, send);
+    }
+    if (!w.in) return 20000;
+    if (now_ >= w.arrivals_at && w.arrivals.any()) {
+        w.arrivals_at = now_ + 50000;
+        Bytes b = w.arrivals.report(1, 2);
+        b.insert(b.begin(), kArrivals);
+        if (b.size() + kSealed <= kMtu) say_to(w, b, send);
+    }
+    if (now_ >= w.ask_at) {
+        w.ask_at = now_ + 5000;
+        auto gone = w.in->missing(now_);
+        for (size_t at = 0; at < gone.size(); at += 180) {
+            Bytes b{kAgain};
+            for (size_t i = at; i < std::min(gone.size(), at + 180); ++i) {
+                b.resize(b.size() + 6);
+                put32(&b[b.size() - 6], gone[i].first);
+                put16(&b[b.size() - 2], gone[i].second);
+            }
+            say_to(w, b, send);
+        }
+        if (w.in->take_wants_key(now_)) say_to(w, {kKey, uint8_t(w.in->waiting())}, send);
+    }
+
+    auto& told = w.in->told();
+    Frame f;
+    Codec codec;
+    while (w.in->next(f, codec, now_)) {
+        if (w.step == Step::Trying && w.ready && f.key) {
+            w.step = Step::On;
+            w.since = now_;
+            w.freezes = told.freezes;
+            w.frozen = {{now_, told.frozen_ms}};
+            if (w.fallen) w.changes.push_back(now_);
+            say("direct: the pictures come directly now");
+            go(user, w, Way::Direct);
+        }
+        if (w.step == Step::On && sink_.frame) sink_.frame(user, codec, std::move(f));
+        f = {};
+    }
+    if (w.step == Step::Trying && !w.ready) {
+        // Discord's pictures stay until these are as good: whole, and with some rate behind them.
+        int64_t tried = now_ - w.wants_at;
+        if (told.freezes != w.freezes) {
+            w.freezes = told.freezes;
+            w.calm_at = now_;
+        }
+        bool whole = told.pictures > 5 && now_ - std::max(w.calm_at, w.wants_at) > kSecond;
+        if (whole && (w.kbit >= kWellKbit || tried > 6 * kSecond)) {
+            w.ready = true;
+            say_to(w, {kKey, 0}, send);
+            w.ask_at = now_ + kSecond;
+        }
+        else if (tried > 15 * kSecond) fall(user, w, "not good enough", 30000, send);
+    }
+    else if (w.step == Step::Trying && now_ >= w.ask_at) say_to(w, {kKey, 0}, send);
+    if (w.step == Step::On) {
+        if (now_ - w.frozen.back().first > kSecond) w.frozen.emplace_back(now_, told.frozen_ms);
+        while (now_ - w.frozen.front().first > 11 * kSecond) w.frozen.pop_front();
+        if (told.frozen_ms - w.frozen.front().second > kMostFrozenMs) fall(user, w, "it stands still too often", 0, send);
+    }
+    return 2500;
+}
+
+// ---- both
+
+void Direct::tell(const overlan::Snapshot& snap)
+{
+    std::string peers, watches, viewers;
+    auto more = [](std::string& all, const std::string& one) { all += (all.empty() ? "" : ",") + one; };
+    for (auto& [id, p] : peers_) {
+        const overlan::Member* m = snap.at(p.address);
+        more(peers, Obj().i("member", p.member).s("name", p.name).s("user", p.user).b("ok", p.ok).b("sharing", p.sharing)
+                        .s("path", m ? m->path : "").i("rtt", m && m->has_rtt ? m->rtt_ms : -1).i("loss", m && m->has_loss ? m->loss_pct : -1).done());
+    }
+    bool moving = false;
+    for (auto& [user, w] : watching_) {
+        if (!view_.looks.contains(user)) continue;
+        bool on = w.step == Step::On;
+        moving |= w.in != nullptr;
+        Obj o;
+        o.s("user", user).s("way", on ? "direct" : w.step == Step::Resting ? "discord" : "trying").s("why", w.why);
+        if (w.in) {
+            auto& t = w.in->told();
+            o.i("w", w.w).i("h", w.h).i("fps", w.fps).i("rtt", w.rtt).i("loss", int(w.loss * 100 + 0.5)).i("held", w.in->hold_ms()).i("kbit", w.kbit)
+                .i("pictures", int64_t(t.pictures)).i("freezes", t.freezes).i("frozen", t.frozen_ms);
+            // On one machine both clocks are the same one.
+            if (testing()) o.i("delay", t.delay_us / 1000).i("repaired", int64_t(t.repaired)).i("asked", int64_t(t.asked)).i("bytes", int64_t(t.bytes));
+        }
+        more(watches, o.done());
+    }
+    for (auto& [member, v] : viewers_) {
+        moving |= v->wants;
+        more(viewers, Obj().s("user", v->user).b("on", v->wants).i("rtt", v->out.rtt_ms()).i("loss", int(v->out.loss() * 100 + 0.5))
+                          .i("kbit", v->out.target_bps() / 1000).i("queue", v->out.queue_ms()).i("again", int64_t(v->out.sent_again())).done());
+    }
+    std::string line = Obj().s("on", "direct").s("id", call_).b("overlan", snap.usable()).b("secure", view_.up).b("sharing", view_.feed != nullptr)
+                           .raw("peers", "[" + peers + "]").raw("watches", "[" + watches + "]").raw("viewers", "[" + viewers + "]").done();
+    // Numbers that move are told once a second.
+    if (line == told_ || (moving && now_ - told_at_ < kSecond)) return;
+    told_at_ = now_;
+    emit(told_ = line);
+}
+
+int64_t Direct::tick(int64_t now, const overlan::Snapshot& snap, const Send& send)
+{
+    std::unique_lock lock(m_);
+    now_ = now;
+    if (closing_) {
+        sink_ = {};
+        for (auto& [user, w] : watching_)
+            if (w.session) fall(user, w, "the call is over", 0, send);
+        for (auto& [member, v] : viewers_)
+            for (int i = 0; i < 2; ++i) say_to(*v, {kBye, 1}, send);
+        viewers_.clear();
+        auto last = std::move(share_);
+        lock.unlock();
+        return -1;
+    }
+    std::erase_if(peers_, [&](auto& x) {
+        auto* m = snap.by_id(x.first);
+        auto& p = x.second;
+        return now - p.heard_at > kPeerGone || !m || !m->online || m->address != p.address || !view_.users.contains(p.user);
     });
     for (auto& [id, p] : peers_) {
         Who w = who_of(p.member, p.user);
         p.ok = w.known && w.ok;
+        p.refused = w.known && !w.ok;
         if (!w.known && take_ask(p.member, p.user))
             emit(Obj().s("on", "direct_ask").s("id", call_).i("member", p.member).s("overlan", p.name).s("user", p.user).done());
     }
     if (snap.usable() && view_.up && now >= next_hello_) {
-        next_hello_ = now + kHelloEveryMs;
+        next_hello_ = now + kHelloEvery;
         for (auto& m : snap.members) {
             if (!m.online || m.address == snap.self_address || m.node_id == snap.self_id) continue;
-            Bytes b = make_hello_locked(snap.self_id, m.node_id);
+            Bytes b = hello(snap.self_id, m.node_id);
             if (!b.empty()) send(m.address, kPort, b.data(), b.size());
         }
     }
-    emit_status_locked(snap);
+    int64_t wait = own_ ? serve(snap, send) : 50000;
+    if (!own_) {
+        for (auto& user : view_.looks) watching_[user];
+        for (auto& [user, w] : watching_) wait = std::min(wait, watch(user, w, snap, send));
+    }
+    tell(snap);
+    return wait;
 }
 
 void seed_known(const Json& list)
@@ -385,7 +900,7 @@ void seed_known(const Json& list)
     }
 }
 
-void confirm(const std::string&, uint32_t member, const std::string& user, bool ok)
+void confirm(uint32_t member, const std::string& user, bool ok)
 {
     {
         std::lock_guard lock(g_who_m);

@@ -58,7 +58,7 @@ static void command(const Json& c)
     else if (what == "output") sound::set_output(c.str("device"), std::clamp(c.num("gain", 100), 0.0, 100.0));
     else if (what == "talk") sound::set_talk(on);
     else if (what == "direct_who") {
-        direct::confirm(id, uint32_t(std::clamp<double>(c.num("member", 0), 0, 4294967295.0)), c.str("user"), c.flag("ok"));
+        direct::confirm(uint32_t(std::clamp<double>(c.num("member", 0), 0, 4294967295.0)), c.str("user"), c.flag("ok"));
     }
     else if (what == "devices") devices();
     else if (what == "camera") calls::share(c, false);

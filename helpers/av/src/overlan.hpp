@@ -50,7 +50,8 @@ class Watch {
     void stop();
     // The latest snapshot and how many times it changed; absent Overlan is an empty snapshot.
     void latest(Snapshot& out, uint64_t& generation) const;
-    Snapshot latest() const;
+    // Copies it only when it is another than that of `generation`.
+    void renew(Snapshot& out, uint64_t& generation) const;
 
   private:
     void loop();
