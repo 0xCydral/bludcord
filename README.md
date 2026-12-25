@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon/krew.svg" width="128" alt="Krew's icon: a red drop with a face, shaped as a speech bubble"></p>
+<p align="center"><img src="assets/icon/krew.svg" width="128" alt="Krew's icon: a glass speech bubble, half full of blood"></p>
 <h1 align="center">Krew</h1>
 
 A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and

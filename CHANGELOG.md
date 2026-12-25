@@ -2,6 +2,10 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.5.1
+
+- Krew has an icon of its own: a glass speech bubble, half full of blood.
+
 ## 0.5.0
 
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
