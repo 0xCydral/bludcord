@@ -35,6 +35,7 @@ What people who use Krew will notice, newest first.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.
+- A shared window no longer stands still for good while it goes on moving on your own screen.
 
 ## 0.4.0
 
