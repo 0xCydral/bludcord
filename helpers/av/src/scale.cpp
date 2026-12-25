@@ -30,7 +30,7 @@ bool Scaler::scale(const AVFrame* from, AVFrame* to)
         sws_freeContext(sws_);
         sws_ = sws_alloc_context();
         if (!sws_) return false;
-        // Lanczos keeps edges and small text; where nothing changes size it is only the colours that change.
+        // Bicubic keeps edges and small text nearly as Lanczos does, for two thirds of the time.
         int cores = std::max(1, int(std::thread::hardware_concurrency()));
         auto set = [&](const char* name, int64_t v) { av_opt_set_int(sws_, name, v, 0); };
         set("srcw", from->width);
@@ -39,8 +39,8 @@ bool Scaler::scale(const AVFrame* from, AVFrame* to)
         set("dstw", to->width);
         set("dsth", to->height);
         set("dst_format", to->format);
-        const char* test = getenv("KREW_AV_FILTER");
-        set("sws_flags", (test ? atoi(test) : SWS_LANCZOS) | SWS_ACCURATE_RND);
+        const char* test = getenv("KREW_AV_TEST") ? getenv("KREW_AV_FILTER") : nullptr;
+        set("sws_flags", (test ? atoi(test) : SWS_BICUBIC) | SWS_ACCURATE_RND);
         set("threads", from->width * from->height > 1000000 ? std::min(4, cores) : 1);
         bool full_in = rgb_in || from->color_range == AVCOL_RANGE_JPEG;
         sws_setColorspaceDetails(sws_, sws_getCoefficients(space_of(from)), full_in, sws_getCoefficients(space_of(to)), rgb_out, 0, 1 << 16, 1 << 16);

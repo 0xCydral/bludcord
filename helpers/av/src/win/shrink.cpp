@@ -1,5 +1,7 @@
 #include "shrink.hpp"
 
+#include <dxgi.h>
+
 #include "../card.hpp"
 #include "../encoder.hpp"
 #include "../util.hpp"
@@ -13,6 +15,7 @@ extern "C" {
 
 namespace {
 
+const IID kIidDxgiDevice = {0x54ec77fa, 0x1377, 0x44e6, {0x8c, 0x32, 0x88, 0xfd, 0x5f, 0x44, 0xc8, 0x4c}};
 const IID kIidMultithread = {0x9b7e4e00, 0x342c, 0x4106, {0xa1, 0x9f, 0x4f, 0x27, 0x04, 0xf6, 0x89, 0xf0}};
 
 // FFmpeg's own pool: it takes a texture back once nobody uses it.
@@ -217,6 +220,9 @@ bool CardPool::open(ID3D11Device* device, ID3D11DeviceContext* context)
         close();
         return false;
     }
+    // A game fills the card's queue. What we ask for takes a fraction of a millisecond, but it must not wait behind whole frames of it.
+    Com<IDXGIDevice> dxgi;
+    if (SUCCEEDED(device->QueryInterface(kIidDxgiDevice, dxgi.out_void()))) say("card: priority %s", SUCCEEDED(dxgi->SetGPUThreadPriority(7)) ? "raised" : "as it was");
     context->AddRef();
     *context_.out() = context;
     return true;

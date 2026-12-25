@@ -4,6 +4,18 @@ What people who use Krew will notice, newest first.
 
 ## 0.5.0
 
+- **Your shared screen looks far better.** It is scaled once and well instead of softly, and 720p at 30 frames may use up to 6 Mbit/s where it
+  had 1.9; how much really goes out still follows your line. Small text stays readable.
+- **The graphics card does the work of sharing.** On a PC with an NVIDIA card (AMD, Intel and others are built in, but nobody has tried them yet)
+  a 1440p window shared in 720p takes about 6 % of a processor core instead of 42, and at the same rate the picture is clearly better. When
+  the card cannot, or fails in the middle, the processor goes on without a gap.
+- When everybody in the call can take it, a screen goes out in AV1 or H.265, which look better still; it changes by itself when somebody
+  comes who cannot.
+- **Smooth or Clear**, a new choice when you share: when the line is too narrow, Smooth keeps the frames and makes the picture smaller, for games;
+  Clear keeps it sharp and shows fewer frames, for text and desktops.
+- What stands still in a shared screen gets sharp within half a second, on a slow line too.
+- After a hole in the line a stream you watch goes on sooner: it waits as long as your ping makes sense of, not always 0.6 seconds.
+- A camera is asked for a large and quick enough picture first; some gave 1080p at 5 frames.
 - **Watching a stream costs less.** A 1440p stream at 60 frames took about 20 ms of the window's time for each picture and now takes one or
   two, so the program stays quick and a game beside it keeps more of its frames.
 - **Streams stay sharp when they are shown large.** A 720p stream over a 1440p screen keeps its edges and its small text instead of going soft.

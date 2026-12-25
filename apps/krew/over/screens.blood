@@ -409,7 +409,7 @@ priv fn draw_show_foot(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, liv
     tap(mut v, "sound", 0, x - 6.0, y + 20.0, 62.0, 38.0, soft(s, 4.0), .Showing(.Sound)) { mut v => flick(mut v, s, 6.0, 7.0, 46.0, 24.0, t) }
     let ready = a.can_go()
     let label = if a.show.going != 0 { "One moment…" } else if live { if a.show.asks || a.show.live is .Some(l) && l.id == a.show.chosen { "Update" } else { "Show this" } } else { "Go live" }
-    let bw: f32 = 124.0
+    let bw: f32 = if tight { 104.0 } else { 124.0 }
     word_button(mut v, a, s, "go", 0, label, w - SHOW_PAD - bw, y + 16.0, bw, 42.0, if ready { s.iris } else { s.raise }, if ready { s.back } else { s.dim }, .Showing(.Go))
 }
 

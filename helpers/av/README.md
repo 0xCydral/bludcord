@@ -62,7 +62,7 @@ Nothing goes through memory that need not:
 
     screen.cpp ── whole picture on the card (AV_PIX_FMT_D3D11, BGRA)
        └─ Share ── CardScaler (card.hpp): Lanczos in linear light, NV12 ── open_card_encoder: NVENC, AMF, Media Foundation
-                └─ fetch() ── Scaler (scale.hpp): Lanczos ─────────────── open_soft_encoder: x264 or OpenH264
+                └─ fetch() ── Scaler (scale.hpp): bicubic ─────────────── open_soft_encoder: x264 or OpenH264
 
 - **Several at once.** A captured picture is whole and may be handed to as many `Share`s as one likes: each scales it to its own size
   on the card and has an encoder of its own. A picture is only read, and goes back to its pool when the last one lets go of it.
@@ -121,7 +121,8 @@ the voice checks need ffmpeg's `flite` filter, and pass with a word about it wit
 `stream_sound` check plays sines of its own on two real outputs, at most 0.01 loud. Name them, each by a
 part of its name, in `KREW_AV_TEST_OUTPUT` and `KREW_AV_TEST_OTHER_OUTPUT`; without them it is skipped.
 
-`test/quality.py` judges scalers and encoders with made-up scenes (`test/picture.cpp`, built by hand against the helper's objects).
+`test/quality.py` judges scalers and encoders with made-up scenes (`test/picture.cpp`), and `test/packets.cpp` packs real streams and takes
+them apart again. Both are built by hand against the helper's objects; their first lines say how to use them.
 
 With `KREW_AV_TEST=1` `KREW_AV_NO_CARD=1` keeps everything off the graphics card, `KREW_AV_CARD_BREAKS=N` breaks its encoder after N
 pictures, `KREW_AV_ENCODER` names the one to use (`h264_nvenc`, `openh264`, …) and `KREW_AV_NO_DECODE=AV1,H265` is somebody who cannot

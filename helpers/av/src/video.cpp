@@ -113,7 +113,8 @@ void Watcher::run()
     Codec now = Codec::None;
     auto pkt = av_packet_alloc();
     auto pic = av_frame_alloc();
-    int w = 0, h = 0, failures = 0;
+    int w = 0, h = 0, failures = 0, count = 0;
+    int64_t took = 0, took_most = 0;  // decoding and scaling, for the log
     std::unique_lock lock(m_);
     while (!stop_) {
         wake_.wait(lock, [&] { return stop_ || poked_ || !queue_.empty(); });
@@ -140,6 +141,7 @@ void Watcher::run()
             if (dec && av_new_packet(pkt, int(f.data.size())) == 0) {
                 memcpy(pkt->data, f.data.data(), f.data.size());
                 if (f.key) pkt->flags |= AV_PKT_FLAG_KEY;
+                int64_t began = now_us();
                 int r = avcodec_send_packet(dec, pkt);
                 av_packet_unref(pkt);
                 bool got = false;
@@ -150,6 +152,14 @@ void Watcher::run()
                     film_.offer(pic, 0);
                     av_frame_unref(pic);
                 }
+                took += now_us() - began;
+                took_most = std::max(took_most, now_us() - began);
+                if (++count >= 300) {
+                    say("watch: %d pictures of %dx%d in %s, %.1f ms each (at most %.1f)", count, w, h, codec_info(codec).name, took / 1e3 / count, took_most / 1e3);
+                    count = 0;
+                    took = took_most = 0;
+                }
+                if (!got) say("watch: nothing came of a picture of %zu bytes (%d, key %d)", f.data.size(), r, int(f.key));
                 if (r < 0 || (!got && ++failures > 10)) {
                     failures = 0;
                     bad_();
@@ -363,6 +373,7 @@ void Share::run()
             if (gen.load() != my) return;
             av_frame_unref(newest_);
             if (av_frame_ref(newest_, f) == 0) fresh_ = true;
+            ++cost_offered_;
             wake_.notify_all();
         };
         auto gone = [&, my](std::string reason) {
@@ -398,6 +409,13 @@ void Share::run()
     }
     auto yuv = av_frame_alloc();
     AVFrame *src = av_frame_alloc(), *here = av_frame_alloc(), *small = nullptr;
+    // How long the steps take, for the log.
+    struct { int n = 0, offered = 0; int64_t scale = 0, scale_most = 0, encode = 0, encode_most = 0; } cost;
+    auto tell_cost = [&] {
+        if (cost.n) say("%d pictures of %d, scaled in %.1f ms (at most %.1f), encoded in %.1f ms (at most %.1f)", cost.n, cost.offered, cost.scale / 1e3 / cost.n,
+                        cost.scale_most / 1e3, cost.encode / 1e3 / cost.n, cost.encode_most / 1e3);
+        cost = {};
+    };
     int64_t step = 1000000 / plan.fps, next = now_us(), began = next, last_key = 0, last_sent = 0, apart = 0;
     int still = 0, settled = 0;  // times the same picture was sent, and how often that brought hardly anything
     int w = 0, h = 0;
@@ -498,6 +516,7 @@ void Share::run()
         int64_t beat = plan.clear && yield_.level() ? step * (yield_.level() == 1 ? 3 : 6) / 2 : step;
         next = std::max(next + beat, now - beat);
         bool was_fresh = fresh_;
+        cost.offered += std::exchange(cost_offered_, 0);
         still = was_fresh ? 0 : still + 1;
         if (was_fresh) settled = 0;
         fresh_ = false;
@@ -517,6 +536,7 @@ void Share::run()
         int nw, nh;
         fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
         // Scaled where it lies; what the card cannot do is fetched and done here.
+        int64_t before = now_us();
         av_frame_free(&small);
         if (src->hw_frames_ctx && !no_card_scaler_) {
             if (!card_scaler_ || !card_scaler_->fits(src)) card_scaler_ = open_card_scaler(src);
@@ -565,12 +585,18 @@ void Share::run()
                 last_key = at;
             }
             last_sent = at;
+            cost.scale += at - before;
+            cost.scale_most = std::max(cost.scale_most, at - before);
             size_t size = 0;
             bool good = enc_->encode(give, key, (at - began) / 1000, [&](const uint8_t* p, size_t n, bool is_key) {
                 size += n;
                 send_(p, n, is_key, at);
                 if (std::exchange(tell_renewed, false) && renewed_) renewed_(std::string());
             });
+            ++cost.n;
+            cost.encode += now_us() - at;
+            cost.encode_most = std::max(cost.encode_most, now_us() - at);
+            if (cost.n >= 600) tell_cost();
             if (was_fresh && yield_.add(enc_->coarse(), at, plan.fps)) say("%s gives way: %d", plan.clear ? "the pace" : "the size", yield_.level());
             settled = !was_fresh && size < size_t(std::min<int>(rate_, enc_rate_) / 8 / plan.fps / 10) ? settled + 1 : 0;
             if (!good) {
@@ -582,6 +608,7 @@ void Share::run()
     }
     bool told = over && !stop_;
     lock.unlock();
+    tell_cost();
     source.reset();
     enc_.reset();
     av_frame_free(&yuv);

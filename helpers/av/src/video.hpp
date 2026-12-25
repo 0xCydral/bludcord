@@ -154,6 +154,7 @@ class Share {
     Plan next_plan_;
     AVFrame* newest_;
     bool fresh_ = false;
+    int cost_offered_ = 0;  // pictures that came since the last one was taken
     std::mutex mirror_m_;  // never taken while holding m_
     std::unique_ptr<Film> mirror_;
     std::atomic<bool> mirror_poked_{false};
