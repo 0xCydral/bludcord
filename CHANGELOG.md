@@ -4,6 +4,8 @@ What people who use Krew will notice, newest first.
 
 ## 0.5.1
 
+- **The small picture of a call stays where you put it.** It can stand anywhere in the window, and is pulled larger or smaller at its corners. Krew
+  remembers both. A double click on one of its corners puts it back.
 - Krew has an icon of its own: a glass speech bubble, half full of blood.
 
 ## 0.5.0

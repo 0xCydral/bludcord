@@ -27,7 +27,7 @@ pub fn prefs_json(p: Prefs) -> str {
     let handy = std.text.join(["{\"id\":\"${e.id}\",\"name\":${quoted(e.name)},\"animated\":${e.animated}}" for e in p.handy], ",")
     let stickers = std.text.join(["{\"id\":\"${k.id}\",\"name\":${quoted(k.name)},\"format_type\":${k.format}}" for k in p.handy_stickers], ",")
     let sound_favs = std.text.join(["\"$x\"" for x in p.sound_favs], ",")
-    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"chat_shut\":[${std.text.join(["\"$x\"" for x in p.chat_shut], ",")}],\"chat_w\":${p.chat_w},\"told_wide\":${p.told_wide},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"calm\":${p.calm},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},\"shut\":[$shut],\"unfolded\":[$unfolded],\"last\":{$last},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"sound_favs\":[$sound_favs],\"ears\":${ears_json(p.ears)}}\n"
+    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"chat_shut\":[${std.text.join(["\"$x\"" for x in p.chat_shut], ",")}],\"chat_w\":${p.chat_w},\"told_wide\":${p.told_wide},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"calm\":${p.calm},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},${if p.corner_spot is .Some(at) { "\"corner_x\":${at.0},\"corner_y\":${at.1}," } else { "" }}\"corner_w\":${p.corner_w},\"shut\":[$shut],\"unfolded\":[$unfolded],\"last\":{$last},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"sound_favs\":[$sound_favs],\"ears\":${ears_json(p.ears)}}\n"
 }
 
 priv fn ears_json(e: Ears) -> str {
@@ -89,6 +89,9 @@ pub fn prefs_of(text: str) -> Prefs {
     p.folded = jbool(n, "folded")
     p.place = jid(n, "place")
     p.corner = std.num.min(jnum(n, "corner"), 3).to_u8()
+    if jget(n, "corner_x") is .Some(_) && jget(n, "corner_y") is .Some(_) { p.corner_spot = .Some((std.num.min(jnum(n, "corner_x"), 10_000), std.num.min(jnum(n, "corner_y"), 10_000))) }
+    let wide = jnum(n, "corner_w")
+    if wide != 0 { p.corner_w = std.num.clamp(wide, 240, 1600) }
     if jget(n, "size") is .Some(_) { p.size = std.num.clamp(jnum(n, "size"), SIZE_LEAST, SIZE_MOST) }
     p.tight = jbool(n, "tight")
     p.stream = jbool(n, "stream")

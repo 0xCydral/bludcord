@@ -444,6 +444,10 @@ pub struct Prefs {
     pub ears: Ears = Ears {}
     /// The corner in which a call stands while one reads elsewhere (`App.corner_at`).
     pub corner: u8 = 0
+    /// Where it was put instead, in ten thousandths of the room there is for it, so that a window of another size keeps it in view.
+    pub corner_spot: Option<(u64, u64)> = .None
+    /// How wide it was pulled. 0 is as wide as fits the window.
+    pub corner_w: u64 = 0
     /// How large everything is, in percent, and whether messages stand close to each other.
     pub size: u64 = 100
     pub tight: bool = false
