@@ -92,7 +92,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(heading("What you hear"))
             f.entries.push(pick("output", "Speakers", device_picks(a.devices.outputs, e.output), e.output))
             f.entries.push(slide("out_gain", "How loud you hear others", "", e.out_gain, Sweep {}, "%"))
-            f.entries.push(slide("board", "Soundboard", "Sounds people play in calls", e.board, Sweep {}, "%"))
+            f.entries.push(slide("board", "How loud the soundboard is", "Sounds people play in calls", e.board, Sweep {}, "%"))
             f.entries.push(heading("What others see"))
             f.entries.push(pick("camera", "Camera", device_picks(a.devices.cameras, e.camera), e.camera))
         }
@@ -116,7 +116,8 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
         }
         .About => {
             if a.prefs.newer && newer_than(p.newer_is, VERSION) { f.entries.push(way("Version ${p.newer_is.replace("v", "")} is out", "What is new in it, and how to get it", "Look", .Web(RELEASES))) }
-            f.entries.push(Entry { label: "Krew ${VERSION}, a client for Discord written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
+            f.entries.push(Entry { kind: .Sign })
+            f.entries.push(Entry { label: "A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
             f.entries.push(way("Its source and what is new", "Opens in your browser", "Open", .Web(HOME_PAGE)))
             f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub once a day, and says nothing of you", p.newer))
         }
@@ -413,6 +414,11 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
             let small = cut(mut v, e.hint, 13.0, 0, w - 130.0)
             say(mut v, small, x, y + 29.0, w - 130.0, 18.0, Pen { size: 13.0, color: s.dim })
             if e.deed is .Some(d) { word_button(mut v, a, s, "way", i, e.text, x + w - 112.0, y + 11.0, 112.0, 36.0, s.raise, s.text, .Do(d.clone())) }
+        }
+        .Sign => {
+            draw_sign_large(a, mut v, a.sign.x - x - 44.0, a.sign.y - y - 58.0)
+            say(mut v, "KREW", x + 112.0, y + 26.0, w - 120.0, 44.0, Pen { size: 38.0, face: FACE_TALL, color: s.hi })
+            say(mut v, "Version $VERSION", x + 113.0, y + 69.0, w - 120.0, 20.0, Pen { size: 14.0, color: s.dim })
         }
         .Caps => {
             say(mut v, e.label, x, y, w - 200.0, 32.0, Pen { size: 14.5, color: s.text })

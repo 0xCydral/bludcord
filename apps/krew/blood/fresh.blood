@@ -57,7 +57,8 @@ priv fn App.fresh_line(a: App) -> Option<(f32, bool)> {
 
 /// Moves it on. Tells whether there is something new to draw.
 pub fn App.fresh_turn(mut a: App) -> bool {
-    let .Some((wide, bare)) = a.fresh_line() else { return false }
+    // Out of sight it does not go on; back in sight it is painted as it is then.
+    let .Some((wide, bare)) = a.fresh_line() else { a.newline.wide = 0.0; return false }
     let other = a.newline.open != a.open || a.newline.mark != a.mark
     if other {
         a.newline.open = a.open

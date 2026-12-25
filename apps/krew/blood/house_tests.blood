@@ -1,66 +1,122 @@
-/// The drop on the page for signing in and while everything is fetched, and that it is gone afterwards.
+/// Krew's sign on the page for signing in, while everything is fetched and at the top of the rail: that it moves like something wet, that it
+/// comes to rest, and that it costs nothing then. And the drop that sleeps where there is nothing else.
 namespace krew
 
-priv fn outside() -> App { App { now: NOW, tick: 1, w: 1240.0, h: 800.0, link: .Up } }
+priv fn outside() -> App { App { now: NOW, tick: 1, w: 1240.0, h: 800.0, scale: 1.0, link: .Up, focused: true } }
 
-priv fn pass(mut a: App, seconds: f32) { let n = (seconds * 60.0).to_u64(); for _ in 0..n { a.tick += 16_666_667; let _ = a.pet_turn(-1.0, -1.0) } }
+priv fn pass(mut a: App, seconds: f32) { let n = (seconds * 60.0).to_u64(); for _ in 0..n { a.tick += 16_666_667; let _ = a.sign_turn(-1.0, -1.0) } }
 
-test "it is there until everything is, and leaves nothing" {
+priv fn inside() -> App { let a = outside(); a.signed = true; a.store.ready = true; a }
+
+test "the sign comes to rest as the icon has it, and asks for nothing then" {
     let a = outside()
-    pass(mut a, 0.5)
-    assert a.pet.here && !a.pet.waits && a.pet.lively()
-    // While everything is fetched it hops, for as long as that takes.
-    a.signed = true
-    let top: f32 = 9_999.0
-    let air = false
-    for _ in 0..1_800 { pass(mut a, 0.0167); air = air || !a.pet.stuck; top = std.num.min(top, a.pet.d.y) }
-    assert a.pet.here && a.pet.waits && a.pet.lively() && air && top > 200.0
-    // In another window nobody watches it: four pictures a second.
-    a.seen = true
-    a.focused = true
-    assert a.beat() < 20_000_000
-    a.focused = false
-    assert a.beat() == 250_000_000
-    // Then it goes at once, and nothing falls anywhere.
-    a.store.ready = true
-    // Told once that it has to be drawn anew, and then never again.
-    assert a.pet_turn(-1.0, -1.0) && !a.pet_turn(-1.0, -1.0)
-    assert !a.pet.here && !a.pet.lively() && a.pet.coat.u.len() == 0
-    pass(mut a, 1.0)
-    assert !a.pet.here
-    // Signed out it comes back.
-    a.signed = false
     pass(mut a, 0.1)
-    assert a.pet.here
+    assert a.sign.open && a.sign.slosh.moves && a.sign_beat() == .Some(16_000_000) && a.sign.large.fresh
+    let n: u64 = 0
+    while a.sign.slosh.moves { pass(mut a, 0.1); n += 1; assert n < 140 }
+    // It took its time, and is as if it had never moved.
+    assert n > 30 && a.sign_beat() is .None && a.sign.slosh.a == [0.0f32, 0.0, 0.0, 0.0]
+    let calm = outside()
+    calm.prefs.calm = true
+    pass(mut calm, 0.1)
+    assert !calm.sign.slosh.moves && calm.sign.large.rgba == a.sign.large.rgba
+    a.sign.large.fresh = false
+    a.tick += 3_000_000_000
+    assert !a.sign_turn(-1.0, -1.0) && !a.sign.large.fresh
 }
 
-test "it sleeps where there is nothing else" {
+test "it is there until everything is, and moves for as long as that takes" {
+    let a = outside()
+    a.signed = true
+    for _ in 0u64..20 { pass(mut a, 1.0); assert a.sign.open && a.sign.slosh.moves }
+    // In another window nobody watches it: four pictures a second.
+    a.focused = false
+    assert a.sign_beat() == .Some(SLOW_HOP)
+    a.focused = true
+    assert a.sign_beat() == .Some(16_000_000)
+    a.store.ready = true
+    // Then only the small one is left, which goes on until it is still.
+    let _ = a.sign_turn(-1.0, -1.0)
+    assert !a.sign.open && a.sign.small.rgba.len() > 0 && a.sign_beat() == .Some(33_000_000)
+    pass(mut a, 14.0)
+    assert !a.sign.slosh.moves && a.sign_beat() is .None && !a.sign_turn(-1.0, -1.0)
+}
+
+test "a message and the mouse stir it, and Calm does not let them" {
+    let a = inside()
+    pass(mut a, 0.1)
+    assert !a.sign.slosh.moves
+    a.stir_sign(78.0)
+    let _ = a.sign_turn(-1.0, -1.0)
+    assert a.sign.slosh.moves
+    pass(mut a, 14.0)
+    assert !a.sign.slosh.moves
+    // Far from it the mouse does nothing.
+    let _ = a.sign_turn(600.0, 400.0)
+    let _ = a.sign_turn(640.0, 400.0)
+    assert !a.sign.slosh.moves
+    let _ = a.sign_turn(40.0, 40.0)
+    assert a.sign.slosh.moves
+    a.prefs.calm = true
+    assert a.sign_turn(44.0, 40.0) && !a.sign.slosh.moves && a.sign_beat() is .None
+    a.stir_sign(78.0)
+    assert !a.sign.slosh.moves
+}
+
+test "crest and trough change places, and what is behind goes the other way" {
+    let s = Slosh {}
+    s.push(70.0, 0.1)
+    let left: f32 = 0.0
+    let right: f32 = 0.0
+    let apart: f32 = 0.0
+    let shapes: u64 = 0
+    let was: f32 = 0.0
+    for i in 0u64..360 {
+        let _ = s.turn(1 + i * 16_666_667, 0.5)
+        let l = swung(s.a, 0.08)
+        let r = swung(s.a, 0.92)
+        left = std.num.max(left, l)
+        right = std.num.max(right, r)
+        apart += l * swung(s.b, 0.08)
+        assert l.abs() < 200.0 && r.abs() < 200.0
+        // Where the surface crosses its rest wanders: a curve that slid or only rose and fell would not do that.
+        let mid = swung(s.a, 0.5)
+        if mid * was < 0.0 { shapes += 1 }
+        if mid != 0.0 { was = mid }
+        // There is always as much of it.
+        let sum: f32 = 0.0
+        for k in 0u64..64 { sum += swung(s.a, (k.to_f32() + 0.5) / 64.0) }
+        assert (sum / 64.0).abs() < 3.0
+    }
+    assert left > 30.0 && right > 30.0 && apart < 0.0 && shapes >= 4
+}
+
+priv fn seen_at(c: Cut, p: Sheen, x: f32, y: f32) -> [u8; 4] { let i = (((y - c.y0) * c.k).to_u64() * c.w + ((x - c.x0) * c.k).to_u64()) * 4; [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2], p.rgba[i + 3]] }
+
+test "the sign has the shape and the colours of the icon" {
+    let c = cut_sign(0.25, 84.0, false)
+    let p = Sheen {}
+    c.paint(Slosh {}, mut p)
+    // Glass above, blood below, a light edge, and nothing outside.
+    let air = seen_at(c, p, 600.0, 300.0)
+    let wet = seen_at(c, p, 400.0, 660.0)
+    let edge = seen_at(c, p, 512.0, 176.0)
+    assert air[0] < 70 && wet[0] > 110 && wet[0] > wet[1] * 5 && edge[0] > 240 && edge[1] > 170 && air[3] == 255 && seen_at(c, p, 120.0, 120.0)[3] == 0
+    // The tail is part of it.
+    assert seen_at(c, p, 372.0, 800.0)[0] > 90 && seen_at(c, p, 372.0, 800.0)[3] == 255 && far_bubble(372.0, 800.0) < 0.0 && far_bubble(500.0, 800.0) > 0.0
+}
+
+test "the drop sleeps where there is nothing else" {
     let a = outside()
     a.paint_nap()
-    // It has a picture of its own, and the other one stays away.
-    assert a.nap.rgba.len() > 0 && a.nap.at.w >= 160.0 && !a.pet.here && a.drop.rgba.len() == 0
+    assert a.nap.rgba.len() > 0 && a.nap.at.w >= 160.0
 }
 
-test "calm means still" {
-    let a = outside()
-    a.prefs.calm = true
-    pass(mut a, 0.05)
-    let x = a.pet.d.x
-    let y = a.pet.d.y
-    pass(mut a, 2.0)
-    assert a.pet.here && a.pet.d.x == x && a.pet.d.y == y && !a.pet.lively()
-    // Poked it still gives way, and then stands as before.
-    a.pet.touch(.Down { x, y: y + 60.0 })
-    a.pet.touch(.Up)
-    pass(mut a, 0.1)
-    assert a.pet.lively() && a.pet.d.bend.abs() > 0.03
-    pass(mut a, 7.0)
-    assert !a.pet.lively() && (a.pet.d.x - x).abs() < 2.0
-    // Nor does it hop while everything is fetched, until it may.
-    a.signed = true
-    for _ in 0..180 { pass(mut a, 0.0167); assert a.pet.waits && a.pet.stuck && !a.pet.lively() }
-    a.prefs.calm = false
-    let air = false
-    for _ in 0..180 { pass(mut a, 0.0167); air = air || !a.pet.stuck }
-    assert air
+test "drops that were still coming when one left their channel keep nothing awake" {
+    let a = inside()
+    a.newline.wide = 600.0
+    a.newline.since = a.tick
+    assert a.newline.moves()
+    let _ = a.fresh_turn()
+    assert !a.newline.moves()
 }

@@ -322,3 +322,12 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - Spelling: `text/spelling.blood` says what is a word, `state/spell.blood` when to ask and what to do, `errands/speller.blood` asks on a task of its
   own. In a test `KREW_TEST_WORDS` names a file with lines `wrogn=wrong,grown`, and `KREW_TEST_FORMATS` is like `M/d/yyyy|h:mm tt`; without them a
   test has no checker and dates as `24.12.2026 19:55`.
+
+## 16. The program's own sign
+
+- `blood/sign.blood` paints the glass bubble of `tools/icon.py`, in the same units (1024 for the whole icon): small at the top of the rail, large on
+  the page for signing in, while everything is fetched and on the page About. `Cut` is what does not move, worked out once for each size;
+  `Cut.paint` lays the blood in between. Light looks have it on the icon's dark plate.
+- `Slosh` is the liquid: four standing waves, each with its own time and loss, for the surface in front and for the one behind, which goes the other way.
+  They add to the wave the icon has, so that at rest it is the icon. `Slosh.push(high, from)` stirs it: the mouse beside it, a message (`App.stir_sign`).
+- `App.sign_turn` runs in every turn of the loop, `App.sign_beat` says when the next picture is due: nothing at all while it lies still.

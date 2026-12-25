@@ -1,9 +1,6 @@
-/// Where the drop is on the page, and what of it is drawn.
+/// Where things stand on the page for signing in, and the drop that sleeps where there is nothing else.
 namespace krew
 
-const DOOR_R: f32 = 27.0
-const WAIT_R: f32 = 34.0
-const DOOR_FLOOR: f32 = 84.0
 /// How far below the top of the page the word stands, and the two ways in.
 pub const DOOR_WORD: f32 = 104.0
 pub const DOOR_WAYS: f32 = 204.0
@@ -13,31 +10,6 @@ pub fn App.door_y(a: App) -> f32 { std.num.max(std.f32.floor(a.h * 0.5 - 300.0),
 
 /// Dark on a light page too.
 pub fn eyes_of(s: Skin) -> ui.Color { if s.dark { s.back } else { s.text } }
-
-/// Puts the drop where it belongs now and moves it on. Tells whether it has to be drawn again.
-pub fn App.pet_turn(mut a: App, px: f32, py: f32) -> bool {
-    a.pet.calm = a.prefs.calm
-    if a.signed && a.store.ready { let was = a.pet.here; if was { a.pet.stop() }; return was }
-    let was = a.pet.here && a.pet.waits == a.signed
-    a.pet.waits = a.signed
-    let home = if a.signed { a.main_x() + a.main_w() * 0.5 } else { a.w * 0.5 }
-    let floor = if a.signed { 8.0 + (a.h - 8.0) * 0.5 + 16.0 } else { a.door_y() + DOOR_FLOOR }
-    if was { a.pet.shift(home, floor) }
-    else if a.signed { a.pet.stand(home, floor, WAIT_R, 0.0) }
-    else { a.pet.stand(home, floor, DOOR_R, if a.prefs.calm { 0.0 } else { floor + 60.0 }) }
-    a.pet.glad = !a.signed && a.token_text != ""
-    a.pet.watch(px, py)
-    a.pet.turn(a.tick) || !was
-}
-
-/// Draws it into its picture, as far as it is in the window.
-pub fn App.paint_pet(mut a: App) {
-    let s = skin_of(a.prefs.skin)
-    let r = a.pet.room()
-    let x = std.num.max(r.x, 0.0)
-    let y = std.num.max(r.y, 0.0)
-    a.drop.paint(a.pet.coat, a.pet.look(s.love, eyes_of(s)), ui.Rect.new(x, y, std.num.max(std.num.min(r.right(), a.w) - x, 1.0), std.num.max(std.num.min(r.bottom(), a.h) - y, 1.0)), std.num.clamp(a.scale, 1.0, 3.0))
-}
 
 /// The one that sleeps where there is nothing else, in a picture of 160 by 130.
 pub fn App.paint_nap(mut a: App) {
@@ -53,22 +25,4 @@ pub fn draw_nap(a: App, mut v: ui.View<Msg>, x: f32, y: f32) { wet(mut v, "nap",
 priv fn wet(mut v: ui.View<Msg>, key: str, w: Wet, x: f32, y: f32) {
     if w.image.is_none() { return }
     put(mut v, key, 0, x + w.at.x, y + w.at.y, w.at.w, w.at.h, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w: w.at.w, h: w.at.h }, w.image) }
-}
-
-/// Draws the drop in a room whose corner is at `ox`, `oy` in the window.
-pub fn draw_pet(a: App, mut v: ui.View<Msg>, ox: f32, oy: f32) {
-    if !a.pet.here { return }
-    wet(mut v, "pet", a.drop, 0.0 - ox, 0.0 - oy)
-    // What can be taken hold of is only itself.
-    let (hx, hy) = a.pet.head()
-    let k = a.pet.r * 1.15
-    put_in(mut v, "petted", 0, hx - k - ox, hy - k * 1.35 - oy, k * 2.0, k * 2.3, ui.Style { cursor: .Some(.Pointer) }, { move ev => pet_reply(a, move ev) }) { mut _ => }
-}
-
-priv fn pet_reply(a: App, move ev: ui.InputEvent) -> ui.Reply<Msg> {
-    match ev.kind {
-        .Down { button, .. } => if button is .Left { .Send(.Pet(.Down { x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred })) } else { .Pass }
-        .Up { .. } | .Cancel => .Send(.Pet(.Up))
-        _ => .Pass
-    }
 }

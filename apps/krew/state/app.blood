@@ -217,7 +217,6 @@ pub enum Over {
 
 pub enum Msg {
     /// The mouse takes hold of the drop, or lets it go.
-    Pet(PetDo)
     Info(ui.WindowInfo)
     Frame
     Tick
@@ -631,10 +630,9 @@ pub struct App {
     pub on_words: bool = false
     /// The reaction under the mouse, when to ask who chose it, and who is known to have chosen which.
     pub on_react: ReactAt = ReactAt {}
-    pub pet: Pet = Pet {}
-    /// Its picture, and that of the one that sleeps where there is nothing else.
-    pub drop: Wet = Wet {}
+    /// The picture of the drop that sleeps where there is nothing else.
     pub nap: Wet = Wet {}
+    pub sign: Sign = Sign {}
     /// The material of blood in this look, and the three places that have it: where one is, what is new, and who speaks.
     pub gem: Gem = Gem {}
     pub vein: Vein = Vein {}

@@ -40,6 +40,14 @@ What people who use Krew will notice, newest first.
 - **The small picture of a call stays where you put it.** It can stand anywhere in the window, and is pulled larger or smaller at its corners. Krew
   remembers both. A double click on one of its corners puts it back.
 - Krew has an icon of its own: a glass speech bubble, half full of blood.
+- And the blood in it moves. On the page for signing in, while everything is fetched, on the page About and at the top of the servers it
+  sways when the mouse comes near or a message for you arrives, as liquid does, and comes to rest again. With **Calm** it lies still.
+- Leaving a channel while the drops under **New** were still coming no longer keeps the window drawing 60 times a second.
+- The soundboard's shelf: its slider says **How loud**, the sounds stand under their server's name and under "From Discord", and those at
+  hand above them. A star on each sound keeps it at hand with a click. A sound lights up while somebody plays it, sounds with a picture of
+  the server's own show it, and the shelf is only as high as its sounds need.
+- Resting the mouse on the button of the soundboard shows who played the last three, with their faces. What was played comes and goes softly
+  on their place, with a sign when it was silent for you.
 
 ## 0.5.0
 

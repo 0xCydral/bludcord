@@ -229,7 +229,7 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
     let calls = a.store.direct_pings() + asks - shown
     pip(s, mut v, 0, 12.0, at_home, over, calls > 0)
     if at_home { ring_around(mut v, s, 0, 12.0) }
-    tap_in(mut v, "home", 0, 13.0, 12.0, ICO, ICO, s.make(.Home), .Home, { move ev => menu_reply(a, .Rail, .Home, move ev) }) { mut v => coat(mut v, s, .Home, ICO, ICO); draw_home(a, mut v) }
+    tap_in(mut v, "home", 0, 13.0, 12.0, ICO, ICO, s.make(.Home), .Home, { move ev => menu_reply(a, .Rail, .Home, move ev) }) { mut v => coat(mut v, s, .Home, ICO, ICO); draw_home(a, mut v, ICO) }
     if calls > 0 { rail_badge(a, s, mut v, 0, 12.0, calls) }
     for i in 0..a.rail_talks.len() {
         let id = a.rail_talks[i]
@@ -734,7 +734,7 @@ priv fn draw_wait(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     let line = match a.link { .Joining => "Finding the way in…", .Up => "Fetching everything…", .Down(_) => "Lost the line, trying again…", .Refused { .. } | .Barred(_) => "Discord said no" }
     say(mut v, line, 0.0, h * 0.5 + 44.0, w, 28.0, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
     say(mut v, a.trouble, 0.0, h * 0.5 + 72.0, w, 22.0, Pen { size: 14.5, color: s.dim, mid: true })
-    draw_pet(a, mut v, a.main_x(), a.lip())
+    draw_sign_large(a, mut v, a.main_x(), a.lip())
 }
 
 /// The sign of where one is, which also folds the list of channels away.

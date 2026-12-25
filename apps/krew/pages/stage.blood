@@ -315,20 +315,27 @@ pub fn sound_plate(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, x: f32,
 pub fn sound_plate_right(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, right: f32, y: f32) { sound_plate_at(mut v, a, s, h, right, y, true) }
 
 priv fn sound_plate_at(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, at: f32, y: f32, from_right: bool) {
-    let ink = hue(0xf7f4ee)
-    let dim = h.silent
+    let ink = if h.silent { fade(hue(0xf7f4ee), 0.66) } else { hue(0xf7f4ee) }
     let name = cut(mut v, h.name, 13.0, ui.FACE_SEMIBOLD, 200.0)
-    let ew: f32 = if h.emoji != "" { 21.0 } else { 0.0 }
-    let w = ew + width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD) + 20.0
+    let signed = h.emoji != "" || h.emoji_id != 0
+    let ew: f32 = if signed { 24.0 } else { 0.0 }
+    // One who does not hear it sees that it was silent.
+    let sw: f32 = if h.silent { 20.0 } else { 0.0 }
+    let w = ew + std.f32.ceil(width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD)) + sw + 20.0
     let x = if from_right { at - w } else { at }
-    put(mut v, "board", 0, x, y, w, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), if dim { 0.76 } else { 0.92 })), blocks_input: false }) { mut v =>
-        glass(mut v, s, w, 26.0, 8.0, 0.0, if dim { 0.04 } else { 0.10 })
-        if h.emoji != "" {
-            if h.emoji_id != 0 { let _ = picture(mut v, a, "e", 0, emoji_pic(Emoji { id: h.emoji_id, name: h.emoji.clone() }, 17.0, a.scene()), 8.0, 4.5, 17.0, 17.0, 0.0) }
-            else { tell_line(mut v, a, h.emoji.clone(), 7.0, 0.0, 22.0, 26.0, Pen { size: 15.0, color: if dim { fade(ink, 0.5) } else { ink } }) }
-        }
-        tell_line(mut v, a, name, 8.0 + ew, 0.0, w - 8.0, 26.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: if dim { fade(ink, 0.5) } else { ink } })
+    let part = a.plate_part(h.at)
+    put(mut v, "board", 0, x, y - (1.0 - part) * 6.0, w, 28.0, ui.Style { radius: 9.0, opacity: part, bg: .Some(fade(hue(0x0c090a), 0.92)), shadow_blur: 6.0, shadow_dy: 3.0, shadow_alpha: 0.5, blocks_input: false }) { mut v =>
+        glass(mut v, s, w, 28.0, 9.0, 0.16, 0.08)
+        if signed { sound_sign(mut v, a, h, 8.0, 5.0, 18.0, if h.silent { 0.6 } else { 1.0 }) }
+        tell_line(mut v, a, name, 9.0 + ew, 0.0, w - 9.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: ink })
+        if h.silent { icon(mut v, "off", 0, .DeafOff, w - 25.0, 6.5, 15.0, ink) }
     }
+}
+
+/// The sign of a sound that was played: a picture, or a letter of the system's.
+pub fn sound_sign(mut v: ui.View<Msg>, a: App, h: PlayedSound, x: f32, y: f32, size: f32, part: f32) {
+    if h.emoji_id != 0 { let _ = picture(mut v, a, "e", 0, emoji_pic(Emoji { id: h.emoji_id, name: h.emoji.clone() }, size, a.scene()), x, y, size, size, 0.0) }
+    else if h.emoji != "" { tell_line(mut v, a, h.emoji.clone(), x - 1.0, y - 2.0, size + 6.0, size + 4.0, Pen { size: size - 2.5, color: fade(hue(0xf7f4ee), part) }) }
 }
 
 /// A line for each: their picture, their name, and what they cannot do now.

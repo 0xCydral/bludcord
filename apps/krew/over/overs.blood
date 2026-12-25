@@ -158,13 +158,22 @@ priv fn draw_menu(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, items: V
                 tell_line(mut v, a, label, 38.0, 0.0, w - 55.0, 34.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: c })
                 if k.deed is .More(_) { icon(mut v, "more", 0, .Right, w - 34.0, 10.0, 14.0, s.faint) }
                 if k.tick is .Some(yes) {
-                    if yes { plate(mut v, w - 38.0, 8.0, 18.0, 18.0, 5.0, s.iris); icon(mut v, "tick", 0, .Check, w - 36.0, 10.0, 14.0, s.on_fill()) }
-                    else { outline_round(mut v, w - 38.0, 8.0, 18.0, 18.0, if s.office { 0.0 } else { 5.0 }, 1.0, s.faint) }
+                    tick_box(mut v, s, yes, w - 38.0, 8.0)
                 }
             }
             top += 34.0
         }
     }
+}
+
+/// Whether something holds: sunken while it does not, and full with a tick while it does.
+priv fn tick_box(mut v: ui.View<Msg>, s: Skin, yes: bool, x: f32, y: f32) {
+    if s.office { if yes { plate(mut v, x, y, 18.0, 18.0, 3.0, s.iris) } else { outline_round(mut v, x, y, 18.0, 18.0, 3.0, 1.0, s.faint) } }
+    else {
+        let m: Make = if yes { .Lead } else { .Well }
+        put(mut v, "box", 0, x, y, 18.0, 18.0, ui.Style { radius: 6.0, border_w: if yes { 0.0 } else { s.hair }, border: .Some(s.fade(s.text, 0.34)), blocks_input: false, ..s.make(m) }) { mut v => coat_as(mut v, s, m, 18.0, 18.0, 6.0) }
+    }
+    if yes { icon(mut v, "tick", 0, .Check, x + 2.0, y + 2.0, 14.0, s.on_fill()) }
 }
 
 priv fn draw_dial(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, k: Item, d: Dial, y: f32, w: f32) {
@@ -412,7 +421,7 @@ pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
     let p = a.door_plan()
     let glad = a.token_text != ""
     say(mut v, "KREW", 0.0, a.door_y() + DOOR_WORD, a.w, 52.0, Pen { size: 44.0, face: FACE_TALL, color: s.hi, mid: true })
-    draw_pet(a, mut v, 0.0, 0.0)
+    draw_sign_large(a, mut v, 0.0, 0.0)
     let ground = if s.office { s.card } else { ui.Color.clear() }
     if !s.office {
         // Both ways in lie on one sheet.
