@@ -248,7 +248,9 @@ pub fn App.forum_path(a: App, offset: u64) -> str {
     let q = ""
     let name = clip_chars(std.text.trim(f.query), 100)
     if name != "" { q = "&name=${encoded(name)}" }
-    for t in a.forum_tags(f.of) { q = "$q&tag=$t" }
+    // Several in one word with commas, as Discord's own page sends them.
+    let tags = a.forum_tags(f.of)
+    if tags.len() > 0 { q = "$q&tag=${std.text.join(["$t" for t in tags], ",")}" }
     let sort = if a.forum_newest(f.of) { "creation_time" } else { "last_message_time" }
     "/channels/${f.of}/threads/search?sort_by=$sort&sort_order=desc&limit=$FORUM_PAGE&tag_setting=match_some&offset=$offset$q"
 }

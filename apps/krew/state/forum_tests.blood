@@ -85,7 +85,7 @@ test "marks and order narrow a forum, are asked of Discord, and are kept" {
     // Several marks: any of them fits.
     a.wishes.clear()
     a.forum_do(.Tag(1))
-    assert a.forum_shown().len() == 3 && forum_asked(a)[0].path.contains("tag_setting=match_some") && forum_asked(a)[0].path.contains("&tag=2&tag=1")
+    assert a.forum_shown().len() == 3 && forum_asked(a)[0].path.contains("tag_setting=match_some") && forum_asked(a)[0].path.contains("&tag=2,1")
     a.wishes.clear()
     a.forum_do(.Order(true))
     assert a.forum_shown() == [502u64, 503, 501] && forum_asked(a)[0].path.contains("sort_by=creation_time")
@@ -100,6 +100,18 @@ test "marks and order narrow a forum, are asked of Discord, and are kept" {
     assert a.forum_shown().len() == 0 && a.forum_narrow()
     a.forum_do(.All)
     assert !a.forum_narrow() && a.forum_shown().len() == 3
+}
+
+test "a wrong answer to the marks shows no post without one, and does not empty the page" {
+    let a = forum_full()
+    a.forum_do(.Tag(2))
+    // As if it had not understood the marks: everything comes, also what has none of them.
+    a.forum_got(205, 0, a.forum.turn, [Channel { id: 505, guild: 100, kind: .Thread, name: "Without", parent: 205, last: 9900 }, Channel { id: 506, guild: 100, kind: .Thread, name: "With", parent: 205, last: 9800, tagged: [2] }], [], 40, true)
+    assert a.forum_shown() == [502u64, 506, 503]
+    // As if nothing had them: what is known here stays.
+    a.forum_do(.Tag(1))
+    a.forum_got(205, 0, a.forum.turn, [], [], 0, false)
+    assert a.forum_shown() == [502u64, 506, 501, 503]
 }
 
 test "a forum goes on at its end, and an empty answer ends it" {

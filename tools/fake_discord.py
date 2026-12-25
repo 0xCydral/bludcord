@@ -813,7 +813,8 @@ class Handler(BaseHTTPRequestHandler):
                 if want == "hollow":
                     # It can say that there is more and send nothing.
                     return self.answer(200, {"threads": [], "members": [], "first_messages": [], "has_more": True, "total_results": 3})
-                tags = qq.get("tag", [])
+                # Several marks come in one word with commas. Of a word that comes twice only the last one counts.
+                tags = [x for x in qq.get("tag", [""])[-1].split(",") if x]
                 setting = qq.get("tag_setting", ["match_some"])[0]
                 archived = qq.get("archived", [""])[0]
                 sort_by = qq.get("sort_by", ["last_message_time"])[0]
