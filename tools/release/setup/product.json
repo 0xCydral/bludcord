@@ -13,6 +13,7 @@
   },
   "desktop": { "offer": true, "default": false },
   "stop": [["krew.exe", "--quit"]],
+  "stop_window": { "class": "KrewTrayWindow", "command": 4 },
   "stop_wait": 8,
   "requires": { "avx2": true, "windows_build": 18362 },
   "steps": [
@@ -24,7 +25,9 @@
   "done_hint": "Closing the window leaves Krew beside the clock. To quit, right-click it there.",
   "settings": ["%APPDATA%\\krew"],
   "always_remove": ["%LOCALAPPDATA%\\krew", "%LOCALAPPDATA%\\bludcord"],
-  "credentials": ["krew", "bludcord"],
+  "always_remove_credentials": ["krew", "bludcord"],
+  "always_remove_files": ["%APPDATA%\\krew\\token"],
+  "before_remove": ["krew.exe", "--forget"],
   "replaces": [
     {
       "inno_appid": "krew",
@@ -32,6 +35,7 @@
       "program": "krew.exe",
       "text": "Krew is here already. Your sign-in and your settings stay.",
       "stop": [["krew.exe", "--quit"]],
+      "stop_window": { "class": "KrewTrayWindow", "command": 4 },
       "files": ["krew-av.exe", "krew-sticker.exe", "libdave.dll", "fonts/**", "licenses/**"],
       "shortcuts": ["Krew"],
       "move_settings": null
@@ -42,6 +46,7 @@
       "program": "bludcord.exe",
       "text": "bludcord is called Krew now. Your sign-in and your settings come along.",
       "stop": [],
+      "stop_window": { "class": "BludcordTrayWindow", "command": 4 },
       "files": ["bludcord-av.exe", "bludcord-sticker.exe", "libdave.dll", "fonts/**", "licenses/**"],
       "shortcuts": ["bludcord"],
       "run_value": { "from": "bludcord", "to": "krew" },
