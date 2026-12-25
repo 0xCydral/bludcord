@@ -36,6 +36,7 @@ What people who use Krew will notice, newest first.
 - `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts
   Krew again as it was. `krew --forget` takes the sign-in, drafts and last messages from this computer; removing Krew does that too.
 - Quitting saves settings and drafts before anything else, and the window is gone at once.
+- Alt+Left and Alt+Right go back and forward also while a field has the keyboard, so also out of a forum.
 
 ## 0.6.0
 
