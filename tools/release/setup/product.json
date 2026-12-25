@@ -23,10 +23,10 @@
   ],
   "cleanup": ["*.old-*"],
   "done_hint": "Closing the window leaves Krew beside the clock. To quit, right-click it there.",
-  "settings": ["%APPDATA%\\krew"],
+  "settings": ["%APPDATA%\\krew", "%APPDATA%\\bludcord"],
   "always_remove": ["%LOCALAPPDATA%\\krew", "%LOCALAPPDATA%\\bludcord"],
   "always_remove_credentials": ["krew", "bludcord"],
-  "always_remove_files": ["%APPDATA%\\krew\\token"],
+  "always_remove_files": ["%APPDATA%\\krew\\token", "%APPDATA%\\bludcord\\token"],
   "before_remove": ["krew.exe", "--forget"],
   "replaces": [
     {
@@ -38,6 +38,7 @@
       "stop_window": { "class": "KrewTrayWindow", "command": 4 },
       "files": ["krew-av.exe", "krew-sticker.exe", "libdave.dll", "fonts/**", "licenses/**"],
       "shortcuts": ["Krew"],
+      "run_value": { "from": "krew", "to": "krew" },
       "move_settings": null
     },
     {
