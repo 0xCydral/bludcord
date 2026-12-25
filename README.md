@@ -160,6 +160,7 @@ else speaks meanwhile. The bell says whether they are pinged. Escape closes the 
 | Ctrl+Shift+M, Ctrl+Shift+D | in a call: mute; hear nothing |
 | Ctrl+J | in a call: its messages, open or closed |
 | wheel, Ctrl++, Ctrl+-, Ctrl+0 | on a shared screen or a camera: nearer, farther, fitted; a click gives it the stage, two the window |
+| F, S, Left, Right | over the window: the whole screen, who is speaking, the picture before or after |
 | Space, Left, Right | in a film: pause, five seconds back or on |
 | Ctrl+B, Ctrl+I, Ctrl+U | bold, italic, underlined; Ctrl+U in an empty box picks files, as does a double click on the plus |
 

@@ -1,0 +1,300 @@
+/// The picture under the lens over the whole window, or the whole screen. What can be clicked goes away while the mouse rests; the faces
+/// of those who speak stay, if that is wanted.
+namespace krew
+
+pub struct WideRest {
+    /// Where the mouse was seen last, when it moved, and whether that was just now.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub moved: u64 = 0
+    pub awake: bool = true
+    /// Who is heard, in the order they began, and until when each is shown; 0 while they still speak.
+    pub heard: Vec<(u64, u64)> = []
+}
+
+/// How long after the mouse the buttons stay, and after a word the face of who said it.
+const WIDE_REST: u64 = 2_500_000_000
+const WIDE_LINGER: u64 = 1_200_000_000
+/// No more faces than these at once.
+const WIDE_FACES: u64 = 5
+/// The buttons below: how wide each is with the gap after it, and how high they are together.
+const WIDE_STEP: f32 = 50.0
+const WIDE_BAR: f32 = 56.0
+const WIDE_KEYS: u64 = 5
+
+// ---- the whole screen ----
+
+/// Takes the whole screen for the picture that has the window, or gives it back.
+pub fn App.whole_turn(mut a: App) {
+    if !a.lens.wide { return }
+    a.took = !a.whole
+    a.wide.moved = a.tick
+    a.wish(.WholeScreen)
+}
+
+/// Escape: from the whole screen to the window first. False when Krew did not take it for the picture.
+pub fn App.whole_back(mut a: App) -> bool {
+    if !a.lens.wide || !a.took || !a.whole { return false }
+    a.took = false
+    a.wish(.WholeScreen)
+    true
+}
+
+/// The picture is gone, however that came: the screen goes back if it was taken for it.
+pub fn App.mind_whole(mut a: App) {
+    if a.lens.wide || !a.took { return }
+    if a.whole { a.wish(.WholeScreen) }
+    a.took = false
+}
+
+/// All moving pictures of the open call, as they stand above its messages: whose, and whether it is a screen.
+pub fn App.wide_all(a: App) -> Vec<(u64, bool)> {
+    let all: Vec<(u64, bool)> = []
+    for t in a.tiles {
+        match t.what {
+            .Screen => if a.share_of(t.user) is .Some(_) { all.push((t.user, true)) }
+            .Camera => all.push((t.user, false))
+            .Face => {}
+        }
+    }
+    all
+}
+
+/// To the next of them, or the one before.
+pub fn App.wide_to(mut a: App, by: i32) {
+    let all = a.wide_all()
+    let n = all.len()
+    if n < 2 || !a.lens.wide { return }
+    for i in 0..n {
+        if all[i] != (a.lens.user, a.lens.screen) { continue }
+        let (user, screen) = all[if by > 0 { (i + 1) % n } else { (i + n - 1) % n }]
+        a.lens_on(user, screen)
+        a.lens.wide = true
+        a.wide.moved = a.tick
+        return
+    }
+}
+
+// ---- what comes and goes by itself ----
+
+/// Looks where the mouse is and who speaks. True when that is to be drawn anew.
+pub fn App.wide_turn(mut a: App, x: f32, y: f32) -> bool {
+    if !a.lens.wide { return false }
+    if x != a.wide.x || y != a.wide.y { a.wide.x = x; a.wide.y = y; a.wide.moved = a.tick }
+    let was = a.wide.awake
+    // On a button it may rest as long as it likes.
+    a.wide.awake = a.tick < a.wide.moved + WIDE_REST || a.wide_under(x, y)
+    let other = was != a.wide.awake
+    for u in a.call.talking { if !a.wide.heard.any({ h => h.0 == u }) { a.wide.heard.push((u, 0)); other = true } }
+    let n = a.wide.heard.len()
+    for i in 0..n {
+        if a.call.talking.contains(a.wide.heard[i].0) { a.wide.heard[i].1 = 0 }
+        else if a.wide.heard[i].1 == 0 { a.wide.heard[i].1 = a.tick + WIDE_LINGER }
+    }
+    let now = a.tick
+    a.wide.heard.retain { h => h.1 == 0 || h.1 > now }
+    other || a.wide.heard.len() != n
+}
+
+/// How long until something of that changes by itself.
+pub fn App.wide_beat(a: App) -> Option<i64> {
+    if !a.lens.wide { return .None }
+    let next: u64 = 0
+    if a.wide.awake && !a.wide_under(a.wide.x, a.wide.y) { next = a.wide.moved + WIDE_REST }
+    for h in a.wide.heard { if h.1 != 0 && (next == 0 || h.1 < next) { next = h.1 } }
+    if next == 0 { return .None }
+    .Some(next.saturating_sub(a.tick).to_i64() + 1_000_000)
+}
+
+/// Where the buttons below begin.
+priv fn App.wide_bar(a: App) -> (f32, f32, f32) {
+    let w = WIDE_KEYS.to_f32() * WIDE_STEP + 10.0
+    (std.f32.floor((a.w - w) * 0.5), a.h - WIDE_BAR - 18.0, w)
+}
+
+/// Whether something that can be clicked is there.
+priv fn App.wide_under(a: App, x: f32, y: f32) -> bool {
+    let (bx, by, bw) = a.wide_bar()
+    if y >= by && y < by + WIDE_BAR && x >= bx && x < bx + bw { return true }
+    if y >= 14.0 && y < 54.0 && x > a.w - if a.lens.screen { 230.0 } else { 54.0 } && x < a.w { return true }
+    a.wide_all().len() > 1 && (y - a.h * 0.5).abs() < 24.0 && (x > 14.0 && x < 58.0 || x > a.w - 58.0 && x < a.w - 14.0)
+}
+
+/// Where these buttons are, for scripts.
+pub fn App.wide_spot(a: App, name: str) -> Option<(f32, f32)> {
+    let (x, y, _) = a.wide_bar()
+    for i in 0..WIDE_KEYS { if ["Mute", "Hear nothing", "Who speaks", "Whole screen", "Leave"][i] == name { return .Some((x + 5.0 + (i.to_f32() + 0.5) * WIDE_STEP, y + WIDE_BAR * 0.5)) } }
+    if name == "Next picture" { return .Some((a.w - 36.0, a.h * 0.5)) }
+    .None
+}
+
+// ---- drawing ----
+
+pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let user = a.lens.user
+    let screen = a.lens.screen
+    // What a menu stands before does not go under it.
+    let there = ui.clamp01(v.spring("awake", if a.wide.awake || !(a.over is .Wide) { 1.0 } else { 0.0 }, ui.motion.SETTLE))
+    if a.prefs.calm { there = if a.wide.awake || !(a.over is .Wide) { 1.0 } else { 0.0 } }
+    let (bx, by, bw) = a.wide_bar()
+    lens_box(mut v, a, "wide", 0, user, screen, 0.0, 0.0, a.w, a.h, hue(0x050404)) { mut v =>
+        if !lens_film(mut v, a, user, screen, a.w, a.h) { say(mut v, "One moment", 0.0, 0.0, a.w, a.h, Pen { size: 14.5, color: hue(BONE), mid: true }) }
+        lens_note(mut v, a, user, screen, a.w, by)
+        // In a narrow window the buttons reach to where the faces are.
+        if a.prefs.speakers { draw_heard(a, s, mut v, a.h - 18.0 - if bx < 260.0 { (WIDE_BAR + 12.0) * there } else { 0.0 }) }
+        if a.prefs.told_wide { draw_pass(a, s, mut v, a.w, a.h - 24.0 - WIDE_BAR * there) }
+        if there < 0.02 { return }
+        let plain = ui.Style { opacity: there, ..film_button() }
+        tap(mut v, "back", 0, a.w - 54.0, 14.0, 40.0, 40.0, plain, .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Cross, 10.0, 10.0, 20.0, hue(BONE)) }
+        if screen && user != a.store.me.id {
+            loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0, there)
+            let w = std.f32.ceil(width_of(mut v, "Stop watching", 14.0, ui.FACE_SEMIBOLD)) + 28.0
+            tap(mut v, "unwatch", 0, a.w - 106.0 - w, 14.0, w, 40.0, plain, .InCall(.Unwatch(user))) { mut v => say(mut v, "Stop watching", 0.0, 0.0, w, 40.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(BONE), mid: true }) }
+        }
+        if a.wide_all().len() > 1 {
+            for i in 0u64..2 {
+                let x = if i == 0 { 14.0 } else { a.w - 58.0 }
+                tap(mut v, "turn", i, x, std.f32.floor(a.h * 0.5) - 22.0, 44.0, 44.0, plain, .Lens(.Turn(if i == 0 { -1 } else { 1 }))) { mut v => icon(mut v, "i", 0, if i == 0 { .Left } else { .Right }, 12.0, 12.0, 20.0, hue(BONE)) }
+            }
+        }
+        let named = draw_wide_bar(a, s, mut v, bx, by, bw, there)
+        // Above the bar and not in it, whose buttons would cover it.
+        if named.0 != "" { tip(mut v, s, named.0, named.1, by - 35.0) }
+        if on(mut v, "back", 0) { tip(mut v, s, if a.took && a.whole { "Back to the call" } else { "Back to the call  Esc" }, a.w - 90.0, 62.0) }
+    }
+}
+
+/// The buttons at the foot. Answers what the one under the mouse is called, and where.
+priv fn draw_wide_bar(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, w: f32, there: f32) -> (str, f32) {
+    let e = a.prefs.ears
+    let told = a.prefs.speakers
+    let all: [(Icon, bool, bool, str, Msg); 5] = [
+        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, false, if e.muted { "Speak  $CTRL Shift M" } else { "Mute  $CTRL Shift M" }, .InCall(.Mic))
+        (if e.deaf { .DeafOff } else { .Ear }, e.deaf, false, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, .InCall(.Ears))
+        (.People, false, told, if told { "Hide who is speaking  S" } else { "Show who is speaking  S" }, .Lens(.Speakers))
+        (.Expand, false, a.whole, if a.whole { "Back to the window  F" } else { "The whole screen  F" }, .Lens(.Whole))
+        (.HangUp, true, false, "Leave", .InCall(.Hang))
+    ]
+    let named: (str, f32) = ("", 0.0)
+    let bone = hue(BONE)
+    put(mut v, "bar", 0, x, y, w, WIDE_BAR, ui.Style { radius: 14.0, opacity: there, bg: .Some(fade(hue(0x080606), 0.93)), border_w: 1.0, border: .Some(fade(bone, 0.28)) }) { mut v =>
+        for i in 0..all.len() {
+            let (sign, off, lit, name, msg) = all[i].clone()
+            let at = 8.0 + i.to_f32() * WIDE_STEP
+            let leave = i == all.len() - 1
+            tap(mut v, "do", i, at, 8.0, WIDE_STEP - 6.0, WIDE_BAR - 16.0, ui.Style { radius: 9.0, bg: .Some(if leave { fade(s.love, 0.85) } else if lit { bone } else { fade(bone, 0.0) }), hover_bg: .Some(if leave { s.love } else if lit { hue(0xd3ccc6) } else { fade(bone, 0.16) }) }, move msg) { mut v =>
+                icon(mut v, "i", 0, sign, 12.0, 10.0, 20.0, if leave { hue(0xffffff) } else if lit { hue(0x0c0a0a) } else if off { s.rose } else { bone })
+            }
+            if on(mut v, "do", i) { named = (name, x + at + WIDE_STEP * 0.5 - 3.0) }
+        }
+    }
+    named
+}
+
+/// Who speaks: a face and a name each, from the corner up, so that little of the picture is covered.
+priv fn draw_heard(a: App, s: Skin, mut v: ui.View<Msg>, foot: f32) {
+    let bone = hue(BONE)
+    for i in 0..std.num.min(a.wide.heard.len(), WIDE_FACES) {
+        let id = a.wide.heard[i].0
+        let name = cut(mut v, if id == a.store.me.id { "You" } else { a.store.name_in(a.call.guild, id) }, 14.0, ui.FACE_SEMIBOLD, 180.0)
+        let nw = width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD)
+        put(mut v, "heard", id, 18.0, foot - 40.0 - i.to_f32() * 46.0, nw + 58.0, 40.0, ui.Style { radius: 20.0, bg: .Some(fade(hue(0x080606), 0.88)), border_w: 1.5, border: .Some(s.foam), blocks_input: false }) { mut v =>
+            face(mut v, a, s, "f", 0, a.store.user(id), 6.0, 6.0, 28.0, AVATAR)
+            tell_line(mut v, a, name, 42.0, 0.0, nw + 6.0, 40.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: bone })
+        }
+    }
+}
+
+// ---- tests ----
+
+/// In a call where 101 shows both their screen and themselves.
+priv fn watching() -> App {
+    let a = App { log_w: 1244.0, w: 1560.0, h: 900.0, scale: 1.0, open: 9, tick: 1_000_000_000, signed: true, call: Call { state: .Up, channel: 9 } }
+    a.store.channels.insert(9, Channel { id: 9, guild: 1, kind: .Voice })
+    a.store.voices.insert(101, Voice { user: 101, guild: 1, channel: 9, live: true, camera: true })
+    a.shares.push(Share { user: 101, up: true })
+    a.sent_as("s101", 101, true, 1920, 1080)
+    a.arrange_stage(740.0, 800.0)
+    a
+}
+priv fn asked_whole(a: App) -> u64 { let n: u64 = 0; for w in a.wishes { if w is .WholeScreen { n += 1 } }; n }
+
+test "what has the window is asked for as large and alone, and the next is one key away" {
+    provide { Meter.Fixed } {
+        let a = watching()
+        assert a.looks.len() == 2
+        a.lens_do(.Wide { user: 101, screen: true })
+        a.arrange_stage(740.0, 800.0)
+        assert a.looks.len() == 1 && a.looks[0].0 == "s101" && a.looks[0].2 > 1400
+        a.lens_do(.Turn(1))
+        a.arrange_stage(740.0, 800.0)
+        assert a.over is .Wide && a.lens.wide && !a.lens.screen && a.looks.len() == 1 && a.looks[0].0 == "voice"
+        a.lens_do(.Turn(-1))
+        assert a.lens.screen && a.lens.wide
+        a.close_top()
+        a.arrange_stage(740.0, 800.0)
+        assert a.over is .None && a.looks.len() == 2
+    }
+}
+
+test "the screen is taken for a picture and given back, but not when it was taken before" {
+    provide { Meter.Fixed } {
+        let a = watching()
+        // Without a picture over the window there is nothing to take it for.
+        a.lens_do(.Whole)
+        assert asked_whole(a) == 0
+        a.lens_do(.Wide { user: 101, screen: true })
+        a.lens_do(.Whole)
+        a.whole = true
+        assert asked_whole(a) == 1 && a.took
+        a.mind_whole()
+        assert asked_whole(a) == 1
+        // Escape goes back one step at a time.
+        a.close_top()
+        a.whole = false
+        assert asked_whole(a) == 2 && a.over is .Wide
+        a.close_top()
+        a.mind_whole()
+        assert a.over is .None && !a.lens.wide && asked_whole(a) == 2
+        // What is shown ends: the window is back as well.
+        a.lens_do(.Wide { user: 101, screen: true })
+        a.lens_do(.Whole)
+        a.whole = true
+        a.shares.clear()
+        a.store.voices.insert(101, Voice { user: 101, guild: 1, channel: 9 })
+        a.arrange_stage(740.0, 800.0)
+        a.mind_whole()
+        assert a.over is .None && asked_whole(a) == 4 && !a.took
+        let b = watching()
+        b.whole = true
+        b.lens_do(.Wide { user: 101, screen: true })
+        b.close_top()
+        b.mind_whole()
+        assert b.over is .None && asked_whole(b) == 0
+    }
+}
+
+test "who speaks is shown a moment longer than they do, and the buttons go when the mouse rests" {
+    provide { Meter.Fixed } {
+        let a = watching()
+        assert !a.wide_turn(10.0, 300.0) && a.wide_beat() is .None
+        a.lens_do(.Wide { user: 101, screen: true })
+        let _ = a.wide_turn(700.0, 300.0)
+        a.call.talking = [101]
+        assert a.wide_turn(700.0, 300.0) && a.wide.heard.len() == 1 && !a.wide_turn(700.0, 300.0)
+        a.tick += 10_000_000_000
+        assert a.wide_turn(700.0, 300.0) && !a.wide.awake && a.wide.heard.len() == 1 && a.wide_beat() is .None
+        a.call.talking = []
+        assert !a.wide_turn(700.0, 300.0) && a.wide_beat() is .Some(_)
+        a.tick += WIDE_LINGER
+        assert a.wide_turn(700.0, 300.0) && a.wide.heard.len() == 0
+        assert a.wide_turn(701.0, 300.0) && a.wide.awake
+        // On a button it stays.
+        let .Some(at) = a.wide_spot("Whole screen") else { assert false; return }
+        let _ = a.wide_turn(at.0, at.1)
+        a.tick += 60_000_000_000
+        assert !a.wide_turn(at.0, at.1) && a.wide.awake && a.wide_beat() is .None
+        a.lens_do(.Speakers)
+        assert !a.prefs.speakers && !prefs_of(prefs_json(a.prefs)).speakers && prefs_of("{}").speakers
+    }
+}

@@ -87,7 +87,7 @@ class Run:
     """One run of the program with servers of its own. `told` answers what it says to the gateway."""
 
     def __init__(self, name, play, told=None, media=None, ears=None, dave=1, extra_env=None):
-        self.name, self.checks = name, []
+        self.name, self.checks, self.play = name, [], play
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
@@ -218,7 +218,8 @@ class Run:
         if self.window:
             env["KREW_AV_TEST_WINDOW"] = ",".join(str(w.hwnd) for w in (self.window, self.other) if w)
         out = open(os.path.join(shots, self.name + ".txt"), "w")
-        p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=out, stderr=out)
+        # Without a script it has a window, on a desktop the run made for it.
+        p = subprocess.Popen([app] + (["--play", os.path.join(self.home, "play")] if self.play else []), env=env, stdout=out, stderr=out)
         self.p = p
         try:
             if during:
@@ -1132,9 +1133,97 @@ def push():
     return r.go(during)
 
 
+def whole():
+    """A shared screen over the window takes the whole screen of a made-up desktop, tells who speaks, and gives it back."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r, begin):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        begin()
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        time.sleep(1.5)
+        click(862, 118)
+        until(lambda: ME in r.voice.rooms["900"].conns)
+        time.sleep(3)
+        key = lambda k, wait=0.9: (hand("key", "--window", r.id, k), time.sleep(wait))
+        move = lambda x, y: (hand("mousemove", "--window", r.id, x, y), time.sleep(0.4))
+        # A click gives it the stage, two the window; then the mouse rests.
+        move(660, 170)
+        click(660, 170)
+        time.sleep(0.9)
+        click(660, 300, times=2)
+        time.sleep(0.9)
+        move(620, 300)
+        look("window")
+        time.sleep(3)
+        look("rests")
+        key("f")
+        move(620, 320)
+        look("screen")
+        key("s")
+        look("nobody")
+        key("Escape")
+        look("back")
+        key("f")
+        r.place(ANA)
+        r.event("STREAM_DELETE", stream_key=f"guild:{HALL}:{ROOM}:{ANA}", reason="stream_ended", unavailable=False)
+        time.sleep(1.2)
+        look("ended")
+        key("ctrl+q")
+        w, h = size["window"]
+        foot = (w // 2 - 120, h - 70, w // 2 + 120, h - 22)
+        r.check("the buttons are there, and gone when the mouse rests", changed(shot("window"), shot("rests"), foot) > 0.3, changed(shot("window"), shot("rests"), foot))
+        r.check("F takes the whole screen", size["screen"] == (1280, 1024) != size["window"], size)
+        r.check("who speaks is told, and not after S", changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)) > 0.3, changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)))
+        r.check("Escape gives the window back first, and the picture stays", size["back"] == size["window"] and share(shot("back"), RED, (120, 200, 500, 600)) > 0.8, size)
+        r.check("a screen that ends gives it back as well", size["ended"] == size["window"] and share(shot("ended"), RED, (120, 200, 500, 600)) < 0.05, size)
+
+    # The desktop of xvfb-run, never the one of whoever tests.
+    r = Run("whole", "", told, extra_env={k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")})
+    if "xvfb" not in os.environ.get("XAUTHORITY", ""):
+        r.discord.kill()
+        r.checks = ["skip  whole: needs xvfb-run (not measured)"]
+        return r
+    keeper = subprocess.Popen(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    hand = lambda *words: subprocess.run(["xdotool", *map(str, words)], capture_output=True, text=True).stdout.strip()
+    size, shot = {}, lambda n: os.path.join(shots, f"whole-{n}.png")
+
+    def look(n):
+        """Where the window is and how large, and what it shows."""
+        g = dict(l.split("=") for l in hand("getwindowgeometry", "--shell", r.id).split("\n") if "=" in l)
+        r.at = int(g["X"]), int(g["Y"])
+        size[n] = int(g["WIDTH"]), int(g["HEIGHT"])
+        subprocess.run(["import", "-window", r.id, "-depth", "8", "-define", "png:color-type=2", shot(n)], check=True)
+
+    def click(x, y, button=1, times=1): hand("mousemove", "--window", r.id, x, y, "click", "--repeat", times, "--delay", 60, button)
+
+    def drive(r):
+        until(lambda: hand("search", "--onlyvisible", "--name", "Krew"), 15)
+        r.id = hand("search", "--onlyvisible", "--name", "Krew").split("\n")[0]
+        during(r, lambda: (click(40, 105), time.sleep(1.2), click(160, 190, 3), time.sleep(0.4), click(240, 213), time.sleep(1.5)))
+
+    try:
+        r.go(drive)
+    finally:
+        keeper.terminate()
+        keeper.wait()
+    return r
+
+
 runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small}
 if not WINDOWS:
     runs["falls"] = falls
+    runs["whole"] = whole
 if WINDOWS:
     runs["push"] = push
 

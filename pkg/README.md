@@ -38,6 +38,7 @@ list below, and compare pictures of `krew --demo` before and after. Changes from
   animation it waits for the screen's word that it takes another picture, as the original does
 - `ui` can tell whether anybody can see a window (`Window.in_sight`): put away, on another desktop or wholly behind another one,
   on Windows and macOS; on Linux it always says yes
+- `ui` tells whether a window fills the screen, whoever asked for that (`WindowHost.is_fullscreen`)
 
 Taken back since, because Blood 0.0.23 does it itself: `http` sends a caller's own `User-Agent`, so it and `abi` come from Blood again
 (`workspace.blood` grants `http` what it brings along); the mouse has its shape on Wayland and under X11; nothing stays lit when the mouse

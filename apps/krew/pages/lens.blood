@@ -16,6 +16,12 @@ pub enum LensDo {
     Alone { user: u64, screen: bool }
     /// Over the whole window, or back.
     Wide { user: u64, screen: bool }
+    /// The whole screen while it has the window, or the window again.
+    Whole
+    /// Whether it is told there who is speaking.
+    Speakers
+    /// The next moving picture of the call, or the one before.
+    Turn(i32)
 }
 
 pub struct Lens {
@@ -51,7 +57,7 @@ pub struct Glass { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub part: ui.
 
 pub const NEAREST: f32 = 4.0
 /// So long the wheel has to rest before a finer picture is asked for, and so long the note stays.
-const LENS_REST: u64 = 200_000_000
+pub const LENS_REST: u64 = 200_000_000
 const LENS_NOTE: u64 = 1_600_000_000
 /// So long after asking, what comes is what was asked for.
 const LENS_SURE: u64 = 700_000_000
@@ -171,7 +177,7 @@ pub fn App.lens_ready(a: App) -> Option<(u64, bool)> {
 }
 
 /// Puts the lens over someone's picture. What was under it before is fitted again.
-priv fn App.lens_on(mut a: App, user: u64, screen: bool) {
+pub fn App.lens_on(mut a: App, user: u64, screen: bool) {
     if a.lens.user == user && a.lens.screen == screen { return }
     a.lens = Lens { user, screen, alone: a.lens.alone, was_big: a.lens.was_big, due: a.tick + LENS_REST }
 }
@@ -222,6 +228,9 @@ pub fn App.lens_do(mut a: App, what: LensDo) {
         }
         .Alone { user, screen } => a.lens_alone(user, screen)
         .Wide { user, screen } => a.lens_wide(user, screen)
+        .Whole => a.whole_turn()
+        .Speakers => { a.prefs.speakers = !a.prefs.speakers; a.wish(.Save) }
+        .Turn(by) => a.wide_to(by)
     }
 }
 
@@ -257,6 +266,7 @@ priv fn App.lens_wide(mut a: App, user: u64, screen: bool) {
     a.lens.wide = !a.lens.wide
     a.over = if a.lens.wide { Over.Wide } else { Over.None }
     a.lens.due = a.tick + LENS_REST
+    a.wide = WideRest { moved: a.tick }
 }
 
 /// Escape: from the stage for one back to all of them. True when it was that.
@@ -333,28 +343,10 @@ pub fn lens_note(mut v: ui.View<Msg>, a: App, user: u64, screen: bool, w: f32, h
 }
 
 /// Opens how loud a shared screen is.
-pub fn loud_button(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, x: f32, y: f32, k: f32) {
+pub fn loud_button(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, x: f32, y: f32, k: f32, there: f32 = 1.0) {
     let quiet = a.prefs.ears.shown.get_cloned(user) == .Some(0)
-    put_in(mut v, "loudness", 0, x, y, k, k, ui.Style { cursor: .Some(.Pointer), ..film_button() }, { move ev => match ev.kind { .Down { .. } => ui.Reply<Msg>.Send(.MenuAt { what: .Loud(user), x: ev.rect.x, y: ev.rect.y + k + 6.0 - a.barred }), _ => .Pass } }) { mut v => icon(mut v, "i", 0, if quiet { .DeafOff } else { .Speaker }, (k - 18.0) * 0.5, (k - 18.0) * 0.5, 18.0, hue(BONE)) }
+    put_in(mut v, "loudness", 0, x, y, k, k, ui.Style { cursor: .Some(.Pointer), opacity: there, ..film_button() }, { move ev => match ev.kind { .Down { .. } => ui.Reply<Msg>.Send(.MenuAt { what: .Loud(user), x: ev.rect.x, y: ev.rect.y + k + 6.0 - a.barred }), _ => .Pass } }) { mut v => icon(mut v, "i", 0, if quiet { .DeafOff } else { .Speaker }, (k - 18.0) * 0.5, (k - 18.0) * 0.5, 18.0, hue(BONE)) }
     if on(mut v, "loudness", 0) { tip(mut v, s, "How loud this screen is", x + k * 0.5 - 40.0, y + k + 6.0) }
-}
-
-/// Over the whole window.
-pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
-    let user = a.lens.user
-    let screen = a.lens.screen
-    lens_box(mut v, a, "wide", 0, user, screen, 0.0, 0.0, a.w, a.h, hue(0x050404)) { mut v =>
-        if !lens_film(mut v, a, user, screen, a.w, a.h) { say(mut v, "One moment", 0.0, 0.0, a.w, a.h, Pen { size: 14.5, color: hue(BONE), mid: true }) }
-        lens_note(mut v, a, user, screen, a.w, a.h)
-        tap(mut v, "back", 0, a.w - 54.0, 14.0, 40.0, 40.0, film_button(), .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Cross, 10.0, 10.0, 20.0, hue(BONE)) }
-        if screen && user != a.store.me.id {
-            loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0)
-            let w = std.f32.ceil(width_of(mut v, "Stop watching", 14.0, ui.FACE_SEMIBOLD)) + 28.0
-            tap(mut v, "unwatch", 0, a.w - 106.0 - w, 14.0, w, 40.0, film_button(), .InCall(.Unwatch(user))) { mut v => say(mut v, "Stop watching", 0.0, 0.0, w, 40.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(BONE), mid: true }) }
-        }
-        if a.prefs.told_wide { draw_pass(a, s, mut v, a.w, a.h - 24.0) }
-        if on(mut v, "back", 0) { tip(mut v, s, "Back to the call  Esc", a.w - 90.0, 62.0) }
-    }
 }
 
 /// The ground of a button that lies on a moving picture.

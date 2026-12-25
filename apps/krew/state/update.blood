@@ -603,8 +603,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Unfold { n } => { a.form.waiting = .None; a.unfold(n); if a.form.open is .Some(_) { a.wish(.FocusField) } }
         .KeyWait { n } => { a.form.waiting = .Some(n); a.form.open = .None; a.form.query = ""; a.form.wrong = "" }
         .Pick { n, value } => { a.form.waiting = .None; a.choose(n, value) }
-        .PickQuery(t) => { a.form.query = t.clone(); a.form.from = 0 }
-        .PickFrom(n) => a.form.from = n
+        .PickQuery(t) => { a.form.query = t.clone(); a.slides[Pane.Picks.ix()] = 0.0 }
         .Offer { n, k } => a.take_offer(n, k)
         .PickFile { n } => { a.form.waiting = .None; a.form.picking = n; a.wish(.PickFiles) }
         .Tall { n, ev } => a.tall_input(n, ev)
@@ -734,6 +733,7 @@ pub fn App.close_top(mut a: App) {
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if a.lens.wide && !(a.over is .Wide) { a.over = .Wide; return }
+    if a.whole_back() { return }
     a.lens.wide = false
     a.store.inbox.on = false
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }

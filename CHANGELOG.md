@@ -6,9 +6,12 @@ What people who use Krew will notice, newest first.
 
 - **A thread opens beside its channel**: click it under a message, in the list or in "Threads". Both stay readable and both have a box of their own, with a draft each. Pull the edge
   between them; Escape or the cross closes the thread, the arrows give it the whole page. In a narrow window it has the page as before.
+- **A stream or a camera takes the whole screen**: F while it has the window, or the new button at its foot, and Escape gives the window back. The buttons
+  go away while the mouse rests. Faces in the corner tell who is speaking, S hides them, and the arrow keys go to the next picture of the call.
 - **In a forum you just type to search.** The box at the foot is gone, which leaves more room for the posts; "New post" is above them, and files you drop there begin one.
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
+- An open list of choices scrolls like every other list, its bar can be pulled, and it opens where the chosen one is.
 - On Windows the wheel moves the list under the mouse at once, also when the mouse has not moved since the window came up.
 - The number on the taskbar button is no longer lost for good when Windows does not hand over the taskbar at once: Krew keeps trying.
 - `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts
