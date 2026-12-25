@@ -891,7 +891,7 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
     let all = ui.key("all")
     if field {
         // The search over a forum's posts stands over them always.
-        if a.over is .None && a.is_forum() && (a.forum.field || !(a.panel_now() is .Find)) {
+        if a.over is .None && a.forum_takes() {
             return .Some(all.child("main").index(0).child("in").child("forum").index(0).child("in").child("query").index(0).child("in").child("room").child("text"))
         }
         let home = match a.over {

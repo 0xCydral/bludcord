@@ -36,6 +36,11 @@ pub struct Forum {
     pub wide: bool = false
     /// The keyboard goes to the search over the posts, not to the one in what was written.
     pub field: bool = false
+    /// The post that stands beside it, and whether it was opened just now. And how many posts stood in a row before, where the list was
+    /// then, and where that led: so that closing the post brings it back.
+    pub aside: u64 = 0
+    pub show: bool = false
+    pub was: Option<(u64, f32, f32)> = .None
     /// The posts in the order shown, as `arrange_forum` left them, and where the bar's things stand.
     pub list: Vec<u64> = []
     pub lay: ForumLay = ForumLay {}
@@ -76,6 +81,9 @@ pub enum ForumDo {
     /// Shows all marks, or one row of them.
     Wide
     New
+    /// Closes the post beside the forum, or gives it the page.
+    Shut
+    Whole
 }
 
 pub const BAR_ROW: f32 = 38.0
@@ -173,14 +181,16 @@ priv fn apart(w: f32) -> f32 { if w > 0.0 { w + 8.0 } else { 0.0 } }
 
 /// Works out the bar and the posts in sight. Runs before every picture.
 pub fn App.arrange_forum(mut a: App) needs { Meter } {
-    if !a.is_forum() { return }
-    let w = a.log_w
+    if !a.forum_shows() { return }
+    let w = a.forum_w()
+    let home = a.forum_home()
+    let (cols, list) = (a.forum.lay.cols, a.forum.list.clone())
     let l = ForumLay {}
     let right = w - FORUM_EDGE
     let (w1, w2) = (a.widths.of("Last active", 13.5, ui.FACE_SEMIBOLD) + 24.0, a.widths.of("Newest", 13.5, ui.FACE_SEMIBOLD) + 24.0)
     l.orders = [w1, w2]
     let order = w1 + w2 + 8.0
-    let may = a.store.can_send(a.open)
+    let may = a.store.can_send(home)
     if may { l.new_w = std.f32.ceil(a.widths.of("New post", 14.0, ui.FACE_SEMIBOLD)) + 49.0 }
     // Where it gets narrow the button is a sign alone, and then the order stands with the marks.
     if may && right - FORUM_EDGE - apart(l.new_w) - order - 8.0 < 200.0 { l.new_w = BAR_ROW }
@@ -202,7 +212,7 @@ pub fn App.arrange_forum(mut a: App) needs { Meter } {
     // The marks, over as many rows as they take; one row, and how many more there are, unless all are asked for.
     let from = x
     let y = second + if below { 5.0 } else { 0.0 }
-    let tags = if a.store.channels.get_view(a.open) is .Some(c) { c.tags.clone() } else { [] }
+    let tags = if a.store.channels.get_view(home) is .Some(c) { c.tags.clone() } else { [] }
     let ends: Vec<(u64, f32, f32, f32)> = []
     for t in tags {
         let k = std.f32.ceil(a.widths.of(t.name, 13.5, ui.FACE_MEDIUM)) + 20.0 + if t.pictured() { 21.0 } else { 0.0 }
@@ -235,6 +245,7 @@ pub fn App.arrange_forum(mut a: App) needs { Meter } {
     a.forum.lay = l
     a.forum.list = a.forum_shown()
     if !a.forum.list.contains(a.forum.at) { a.forum.at = 0 }
+    a.keep_sight(cols, list)
     a.limit(.Forum, a.forum_tall(), a.forum_h())
     // The next posts are asked for before the end of the list is seen.
     let i = Pane.Forum.ix()
@@ -366,7 +377,7 @@ pub fn App.forum_refused(mut a: App, channel: u64, turn: u64, status: u16) {
 pub fn App.forum_tick(mut a: App) {
     if a.forum.due == 0 || a.now < a.forum.due { return }
     // Who left the forum is not kept waiting for it; opening it again asks anew.
-    if !a.is_forum() { a.forum.due = 0; a.forum.busy = false; return }
+    if !a.forum_shows() { a.forum.due = 0; a.forum.busy = false; return }
     if a.forum.again { a.forum_ask(a.forum.from) } else { a.forum_reload() }
 }
 
@@ -393,9 +404,11 @@ pub fn App.forum_hear(mut a: App, e: Event) {
 // ---- what the user does ----
 
 pub fn App.forum_do(mut a: App, what: ForumDo) {
-    if !a.is_forum() { return }
-    let channel = a.open
+    if !a.forum_shows() { return }
+    let channel = a.forum_home()
     match what {
+        .Shut => { let _ = a.close_post() }
+        .Whole => a.post_whole()
         .Query(text) => {
             if text == a.forum.query { return }
             // Titles here are found at once; Discord is asked once typing pauses.
@@ -495,12 +508,13 @@ pub fn App.forum_seen(a: App) -> str {
     let posts = std.text.join([quoted(a.store.title(id)) for id in a.forum.list], ",")
     let under: Vec<str> = []
     for l in a.list { match l { .Item { id, deep } => if deep { under.push(quoted(a.store.title(id))) }, .More { count, all, .. } => under.push(quoted(if all { "fewer" } else { "$count more" })), _ => {} } }
-    "{\"posts\":[$posts],\"under\":[${std.text.join(under, ",")}],\"word\":${quoted(a.forum_word())},\"why\":${quoted(a.forum.why)},\"at\":${quoted(if a.forum.at != 0 { a.store.title(a.forum.at) } else { "" })}}"
+    "{\"posts\":[$posts],\"under\":[${std.text.join(under, ",")}],\"word\":${quoted(a.forum_word())},\"why\":${quoted(a.forum.why)},\"at\":${quoted(if a.forum.at != 0 { a.store.title(a.forum.at) } else { "" })},\"beside\":${quoted(if a.post_beside() { a.store.title(a.open) } else { "" })},\"open\":${quoted(a.store.title(a.open))},\"w\":${a.chat_w().to_u64()},\"slide\":${a.slides[Pane.Forum.ix()].to_i64()},\"text\":${quoted(a.edit.text)}}"
 }
 
 /// Where something in the forum stands in the window, by its name, for scripts.
 pub fn App.forum_spot(a: App, name: str) -> Option<(f32, f32)> {
-    if !a.is_forum() { return .None }
+    if !a.forum_shows() { return .None }
+    if a.post_spot(name) is .Some(at) { return .Some(at) }
     if name == "Show all followed" {
         let y = a.side_top() + SIDE_TOP - a.slides[Pane.Side.ix()]
         for x in a.list { if x is .More { .. } { return .Some((RAIL + 100.0, y + 15.0)) }; y += a.line_h(x) }
@@ -513,9 +527,9 @@ pub fn App.forum_spot(a: App, name: str) -> Option<(f32, f32)> {
     if name == "New post" && l.new_w > 0.0 { return .Some((left + l.new_x + l.new_w * 0.5, top + 8.0 + BAR_ROW * 0.5)) }
     if name == "More marks" { if l.more is .Some(m) { return .Some((left + m.0 + m.2 * 0.5, top + m.1 + CHIP_H * 0.5)) } }
     if name == "Empty the search" { return .Some((left + FORUM_EDGE + l.field_w - 19.0, top + 8.0 + BAR_ROW * 0.5)) }
-    if name == "Show all posts" || name == "Try again" { if a.forum.list.len() == 0 { return .Some((left + a.log_w * 0.5, top + l.bar + a.forum_h() * 0.5 + 100.0)) } }
-    if name == "Try again" { return .Some((left + a.log_w * 0.5 + 100.0, top + l.bar + a.forum_tall() - FORUM_FOOT + 20.0 - a.slides[Pane.Forum.ix()])) }
-    if a.store.channels.get_view(a.open) is .Some(c) { for (id, x, y, w) in l.chips { for t in c.tags { if t.id == id && t.name == name { return .Some((left + x + w * 0.5, top + y + CHIP_H * 0.5)) } } } }
+    if name == "Show all posts" || name == "Try again" { if a.forum.list.len() == 0 { return .Some((left + a.forum_w() * 0.5, top + l.bar + a.forum_h() * 0.5 + 100.0)) } }
+    if name == "Try again" { return .Some((left + a.forum_w() * 0.5 + 100.0, top + l.bar + a.forum_tall() - FORUM_FOOT + 20.0 - a.slides[Pane.Forum.ix()])) }
+    if a.store.channels.get_view(a.forum_home()) is .Some(c) { for (id, x, y, w) in l.chips { for t in c.tags { if t.id == id && t.name == name { return .Some((left + x + w * 0.5, top + y + CHIP_H * 0.5)) } } } }
     for i in 0..a.forum.list.len() { if a.store.title(a.forum.list[i]).starts_with(name) {
         return .Some((left + FORUM_EDGE + (i % l.cols).to_f32() * (l.card + POST_GAP) + 120.0, top + l.bar + a.post_y(i) + 24.0 - a.slides[Pane.Forum.ix()]))
     } }

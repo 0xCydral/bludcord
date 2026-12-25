@@ -331,3 +331,14 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - `Slosh` is the liquid: four standing waves, each with its own time and loss, for the surface in front and for the one behind, which goes the other way.
   They add to the wave the icon has, so that at rest it is the icon. `Slosh.push(high, from)` stirs it: the mouse beside it, a message (`App.stir_sign`).
 - `App.sign_turn` runs in every turn of the loop, `App.sign_beat` says when the next picture is due: nothing at all while it lies still.
+
+## 17. A post beside its forum
+
+- `pages/post.blood`. `a.open` is the post; the forum stands where a call does in `pages/beside.blood`: `chat_at()` is `.Beside` for both, and with it the edge, the least widths
+  and the rule that search, pins and people take the place of the messages. `Prefs.post_w` is its width, 0 for `App.post_even`: two posts in a row stay in the forum where they fit.
+- `App.is_forum()` asks whether the open channel is a forum, `App.forum_shows()` whether one is on the screen; `App.forum_home()` is that one and `App.forum_w()` its width.
+- `App.place_post` runs in `enter` before the channel changes: a post of the forum on the screen will stand beside it (`a.forum.aside`), from elsewhere it has the page. While what
+  was found in the whole server is open it has the page too, as there is no third place.
+- One post after another is one step in the trail (`App.trail_instead`). Closing it does not ask Discord and puts nothing in another order; `App.keep_sight` keeps what is in sight when
+  other posts stand in a row, and brings the list back to where it was.
+- In a script: `pick` knows "Close the post", "Open whole", "Pins of the post"; `seen` has `beside`, `open`, `w`, `slide` and `text`.

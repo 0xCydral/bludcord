@@ -148,6 +148,21 @@ pub fn Trial.seats(t: Trial) -> Event {
     .Seats { guild: GARAGE, list: "everyone", online: 34, total: 9999, moves: [.Sync { from: 0, to: 199, seats }], members: [], people: [], seen: [] }
 }
 
+/// What is in a post of its forum: the words it begins with, and a talk about them.
+priv fn tide_post(channel: u64, now: i64) -> Vec<Message> {
+    let out: Vec<Message> = []
+    for (c, first) in demo_posts(8_300_110, TIDE, now) {
+        if c.id != channel { continue }
+        let all = demo_page(8_300_102, 0, now)
+        for i in 0..std.num.min(std.num.min(c.count - 1, 12), all.len()) {
+            let at = made_at(c.last) - i.to_i64() * 7 * 60_000
+            if at > first.at { out.push(Message { id: id_at(at), channel, guild: TIDE, at, reply: .None, ..all[i].clone() }) }
+        }
+        out.push(first.clone())
+    }
+    out
+}
+
 /// Answers in the demo's place where it would be too kind.
 pub fn Trial.answer(t: Trial, j: Job, now: i64, zone: i64) -> Option<Vec<News>> {
     if t is .Tide { match j.tag {
@@ -157,7 +172,7 @@ pub fn Trial.answer(t: Trial, j: Job, now: i64, zone: i64) -> Option<Vec<News>> 
         _ => {}
     } }
     let .Page { channel, page, asked } = j.tag else { return .None }
-    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if channel == ENGINE && page is .Latest { tide_talk(now, zone) } else { [] } })]) }
+    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if !(page is .Latest) { [] } else if channel == ENGINE { tide_talk(now, zone) } else { tide_post(channel, now) } })]) }
     if t is .Empty { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
     if t is .Busy && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: busy_page(now) })]) }
     if t is .Hard && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: hard_page(now) })]) }

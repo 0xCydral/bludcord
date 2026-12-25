@@ -10,6 +10,8 @@ What you notice first:
   large keeps its edges and its small text.
 - **The search is there everywhere**, in forums and private chats too: the whole server or only this channel, with filters you click on and off. Ctrl+K
   finds posts, threads, people and settings by any word of their name.
+- **A post opens beside its forum**, with its own box to write in, so that you never lose your place in the list. Pull the edge between them to where you
+  like it; Escape closes the post.
 - **See a shared screen before you watch it.** A small picture stands in its place in the call, on the person's card, and beside their name while
   the mouse rests there.
 - **Wrong words get a fine line** on Windows, in Spanish and English at once. A right click has what you may have meant.
@@ -18,10 +20,10 @@ What you notice first:
 - **The soundboard** says how loud it is, has a star on each sound you like, and shows with their faces who played what.
 - **Friends** are found by any of their names, and you can give them names of your own ("What you call them").
 - **Older messages show names and colours** as the server has them, and in servers of your own you drag channels into order.
-- **Krew's sign is alive**: the blood in it sways when a message for you comes, and lies still again.
 
 And besides:
 
+- The blood in Krew's sign sways when a message for you comes, and lies still again.
 - Everybody has one menu wherever you meet them. Removing a friend, blocking and signing out ask first.
 - The right mouse button on Krew's sign marks everything as read; Shift+Esc does it for the open server. A category can be marked or folded with
   all others, and a server can hide its muted channels. What is muted says until when.
