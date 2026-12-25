@@ -16,6 +16,7 @@ What people who use Krew will notice, newest first.
   on by itself. Before, one such start was enough to be without sound until the next start of Krew.
 - When that program ends in the middle of a call, nothing of it stays behind: a share, the ringing and an unfinished voice message end with it.
 - Moving stickers made of thousands of frames no longer hold Krew up, and the drop that waits for Discord hops slowly while you are in another window.
+- The number on the taskbar button is no longer lost for good when Windows does not hand over the taskbar at once: Krew keeps trying.
 
 ## 0.5.0
 

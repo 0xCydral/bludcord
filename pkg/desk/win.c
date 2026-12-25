@@ -1217,18 +1217,68 @@ static void release_taskbar(void) {
     }
 }
 
+/// The real taskbar. Programs that look after icons beside the clock have windows by the same name, and those come first.
+static HWND taskbar_window(void) {
+    HWND w = NULL;
+    while ((w = FindWindowExW(NULL, w, L"Shell_TrayWnd", NULL)) != NULL) if (GetPropW(w, L"TaskbandHWND")) return w;
+    return FindWindowW(L"Shell_TrayWnd", NULL);
+}
+
+// For the tests: with KREW_TEST_TASKBAR=N the first N tries fail, and after them a made-up taskbar takes everything.
+static ULONG   STDMETHODCALLTYPE made_count(void *it) { (void)it; return 1; }
+static HRESULT STDMETHODCALLTYPE made_takes(void *it) { (void)it; return S_OK; }
+static void *made_places[21];
+static void *made_taskbar = made_places;
+
+static int taskbar_door(void) {
+    static int left = -2;
+    if (left == -2) {
+        wchar_t     say[16];
+        const DWORD n = GetEnvironmentVariableW(L"KREW_TEST_TASKBAR", say, 16);
+        left = n > 0 && n < 16 ? _wtoi(say) : -1;
+        for (int i = 0; i < 21; i++) made_places[i] = i == 1 || i == 2 ? (void *)made_count : (void *)made_takes;
+    }
+    if (left > 0) return left--;
+    return left;
+}
+
+static void taskbar_refused(const char *step, HRESULT hr) {
+    char    line[400], who[260] = "";
+    HWND    first = FindWindowW(L"Shell_TrayWnd", NULL);
+    // Windows asks the first window by that name, whoever has it, and refuses when it is not the taskbar.
+    if (first && first != taskbar_window()) {
+        DWORD   id = 0, n = 260;
+        wchar_t path[260] = L"";
+        GetWindowThreadProcessId(first, &id);
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (p) {
+            if (QueryFullProcessImageNameW(p, 0, path, &n)) {
+                const wchar_t *name = wcsrchr(path, L'\\');
+                WideCharToMultiByte(CP_UTF8, 0, name ? name + 1 : path, -1, who, sizeof who - 1, NULL, NULL);
+            }
+            CloseHandle(p);
+        }
+    }
+    snprintf(line, sizeof line, "taskbar %s hr=%08lx%s%s", step, (unsigned long)hr, who[0] ? " in its place: " : "", who);
+    ui_log(line);
+}
+
 static void *get_taskbar(void) {
     if (taskbar_list) return taskbar_list;
-    if (!ui_ensure_attached()) return NULL;
+    if (!ui_ensure_attached()) { taskbar_refused("window", E_FAIL); return NULL; }
+    const int door = taskbar_door();
+    if (door > 0) { taskbar_refused("door", E_FAIL); return NULL; }
+    if (door == 0) return taskbar_list = &made_taskbar;
     void   *list = NULL;
     HRESULT hr = CoCreateInstance(&taskbar_clsid, NULL, CLSCTX_INPROC_SERVER, &taskbar_iid, &list);
     if (hr == CO_E_NOTINITIALIZED) {
         CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
         hr = CoCreateInstance(&taskbar_clsid, NULL, CLSCTX_INPROC_SERVER, &taskbar_iid, &list);
     }
-    if (FAILED(hr) || !list) return NULL;
+    if (FAILED(hr) || !list) { taskbar_refused("create", hr); return NULL; }
     hr = TB_CALL(list, 3, HRESULT)(list);
     if (FAILED(hr)) {
+        taskbar_refused("init", hr);
         IUnknown_Release((IUnknown *)list);
         return NULL;
     }
@@ -1359,6 +1409,37 @@ static HICON badge_icon(int cx, int cy, const wchar_t *label) {
     return icon;
 }
 
+static void apply_overlay(void);
+
+/// The badge is wanted and not there: it is tried again, soon at first. One try takes less than a millisecond.
+static UINT_PTR overlay_timer;
+static unsigned overlay_tries;
+
+static void CALLBACK overlay_due(HWND w, UINT msg, UINT_PTR id, DWORD at) {
+    (void)w; (void)msg; (void)at;
+    KillTimer(NULL, id);
+    overlay_timer = 0;
+    if (overlay_have) apply_overlay();
+}
+
+static void overlay_again(bool missing) {
+    static const UINT waits[] = { 500, 1000, 2000, 5000, 15000 };
+    if (!missing) {
+        if (overlay_timer) KillTimer(NULL, overlay_timer);
+        overlay_timer = 0;
+        overlay_tries = 0;
+        return;
+    }
+    // A badge that changes meanwhile was tried just now, and the next time stays as it is.
+    if (overlay_timer) return;
+    const UINT wait = waits[overlay_tries < 5 ? overlay_tries : 4];
+    overlay_timer = SetTimer(NULL, 0, wait, overlay_due);
+    if (overlay_tries < 5) overlay_tries++;
+    char line[64];
+    snprintf(line, sizeof line, "overlay again in %u", wait);
+    ui_log(line);
+}
+
 static void apply_overlay(void) {
     const bool want = overlay_have != 0;
     void *list = want ? get_taskbar() : taskbar_list;
@@ -1393,6 +1474,9 @@ static void apply_overlay(void) {
     if (!want) snprintf(line, sizeof line, "overlay none");
     else snprintf(line, sizeof line, "overlay %ls %dx%d red=%d white=%d hr=%08lx", desc ? desc : L"", cx, cy, overlay_red, overlay_white, (unsigned long)hr);
     ui_log(line);
+    // What does not take the icon is not asked again: the next try fetches it anew.
+    if (want && FAILED(hr)) release_taskbar();
+    overlay_again(want && FAILED(hr));
 }
 
 /// The icon on the taskbar button: 0 nothing, 1 the small red dot, 2 the number in `text` ("9+" above nine).
@@ -1435,6 +1519,7 @@ uint64_t desk_task_flash(uint64_t on) {
 /// Explorer or the taskbar button began anew: the old taskbar object and icon went with it.
 static void taskbar_again(void) {
     release_taskbar();
+    overlay_again(false);
     if (overlay_have) apply_overlay();
     if (flash_wanted && ui_window) flash_send(true);
 }
@@ -1609,7 +1694,7 @@ uint64_t desk_screen_busy(void) {
 
 uint64_t desk_clock_room(uint8_t *out, uint64_t cap) {
     if (cap < 20) return 0;
-    HWND        bar = FindWindowW(L"Shell_TrayWnd", NULL);
+    HWND        bar = taskbar_window();
     const POINT zero = { 0, 0 };
     HMONITOR    on = bar ? MonitorFromWindow(bar, MONITOR_DEFAULTTOPRIMARY) : MonitorFromPoint(zero, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi = { .cbSize = sizeof mi };
