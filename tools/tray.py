@@ -2,15 +2,15 @@
 """Runs a built krew.exe on Windows against tools/fake_discord.py and checks its window icon and
 the icon beside the clock.
 
-    tools/tray.py path/to/krew.exe [FOLDER FOR PICTURES [cards]]
+    tools/tray.py path/to/krew.exe [FOLDER FOR PICTURES [cards|badge]]
 
-With `cards` only the cards for what came are tried. They stand off the screen, where nobody sees them.
+With `badge` only a taskbar that comes late is tried, with `cards` only the cards for what came. They stand off the screen, where nobody sees them.
 
 Its settings, cache and saved files go to a temporary folder of their own, and the tray and the one
 copy of the program use a name of their own, so a Krew that is already running is left alone.
 The windows are shown without taking the focus where Windows lets them.
 """
-import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request, winreg
+import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request, uuid, winreg
 from ctypes import wintypes
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -322,6 +322,22 @@ def ui_lines(path):
         return []
 
 
+def windows_refuses():
+    """Why Windows hands the taskbar to nobody here, asked without Krew; empty when it does."""
+    ole = ctypes.WinDLL("ole32")
+    guid = lambda t: (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(t).bytes_le)
+    ole.CoInitializeEx(None, 2)
+    p = ctypes.c_void_p()
+    hr = ole.CoCreateInstance(guid("56fdf344-fd6d-11d0-958a-006097c9a090"), None, 1, guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), ctypes.byref(p))
+    if hr == 0:
+        table = ctypes.cast(ctypes.cast(p, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        call = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)
+        hr = call(table[3])(p)
+        call(table[2])(p)
+    ole.CoUninitialize()
+    return f"{hr & 0xffffffff:08x}" if hr else ""
+
+
 def signed_in(log):
     try:
         return any(json.loads(l).get("gateway") == 2 for l in open(log) if l.strip())
@@ -362,7 +378,7 @@ class Run:
         os.makedirs(os.path.join(self.config, "krew"), exist_ok=True)
         self.tag = f"tray-{os.getpid()}-{name}"
         drop = {"KREW_TOKEN", "KREW_AV", "KREW_AV_TEST", "KREW_AV_LOG", "KREW_AV_TEST_WINDOW", "KREW_TEST_SERVER",
-                "KREW_TEST_TRAY", "KREW_TEST_UI", "KREW_TEST_CHIME", "KREW_TEST_RUN", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE",
+                "KREW_TEST_TRAY", "KREW_TEST_TASKBAR", "KREW_TEST_UI", "KREW_TEST_CHIME", "KREW_TEST_RUN", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE",
                 "KREW_AV_TEST_PORTAL", "KREW_AV_TEST_SINK", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP",
                 "PROGRAMFILES", "PROGRAMFILES(X86)", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
         env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
@@ -423,18 +439,6 @@ def picture_of(hwnd):
     gdi32.DeleteDC(mem)
     user32.ReleaseDC(None, dc)
     return im
-
-
-def taskbar_answers():
-    """Whether Explorer lets a program that is not Krew reach the taskbar's buttons."""
-    import uuid
-    ole, made = ctypes.windll.ole32, ctypes.c_void_p()
-    guid = lambda s: ctypes.byref((ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(s).bytes_le))
-    ole.CoInitializeEx(None, 2)
-    if ole.CoCreateInstance(guid("56fdf344-fd6d-11d0-958a-006097c9a090"), None, 1, guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), ctypes.byref(made)) < 0:
-        return False
-    table = ctypes.cast(ctypes.cast(made, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(table[3])(made) >= 0
 
 
 def processor_ms(pid):
@@ -529,6 +533,26 @@ def try_cards(port, log, control, runs):
     check("cards: afterwards it costs what it did before", after < quiet + 6, (quiet, after))
 
 
+def try_badge(port, log, control, runs):
+    """The taskbar is not there at first: made up, so that it is the same on every computer."""
+    ui = os.path.join(work.name, "badge-ui.txt")
+    rn = Run("badge", port, extra_env={"KREW_TEST_UI": ui, "KREW_TEST_RUN": f"krew-badge-{os.getpid()}", "KREW_TEST_TASKBAR": "3"}, args=["--hidden"])
+    runs.append(rn)
+    seen = lambda: sum('"gateway": 2' in l for l in open(log)) if os.path.exists(log) else 0
+    before = seen()
+    rn.launch()
+    check("late taskbar: signs in", until(lambda: seen() > before, 15), rn.said_text())
+    time.sleep(0.5)
+    control({"say": "hey <@1000001>", "in": "2001", "with": {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0"}]}})
+    put = lambda: [l for l in ui_lines(ui) if l.startswith("overlay 1 mention ") and l.endswith("hr=00000000")]
+    check("late taskbar: the badge comes when the taskbar does", until(put, 9), ui_lines(ui)[-10:])
+    lines = [l for l in ui_lines(ui) if l.startswith("overlay") or l.startswith("taskbar")]
+    check("late taskbar: it was tried after half a second, one and two", [l for l in lines if "again" in l] == [f"overlay again in {n}" for n in (500, 1000, 2000)] and sum(l.startswith("taskbar door hr=80004005") for l in lines) == 3, lines)
+    check("late taskbar: the badge is red with white ink", bool(put()) and " red=0 " not in put()[0] and " white=0 " not in put()[0], put())
+    time.sleep(1.2)
+    check("late taskbar: and that was the last try", ui_lines(ui)[-1].startswith("overlay again") is False and len(put()) == 1, ui_lines(ui)[-4:])
+
+
 def main():
     port, log = free_port(), os.path.join(work.name, "fake.log")
     server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(port), log], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -545,10 +569,14 @@ def main():
 
     runs = []
     try:
-        try_cards(port, log, control, runs)
+        only = sys.argv[3:]
+        if only != ["badge"]:
+            try_cards(port, log, control, runs)
+        if only != ["cards"]:
+            try_badge(port, log, control, runs)
         for r in runs:
             r.stop()
-        if sys.argv[3:] == ["cards"]:
+        if only:
             return
         # ---- closing leaves it beside the clock, the icon is the exe's, a second start brings it back ----
         r = Run("keep", port)
@@ -686,7 +714,7 @@ def main():
                 code = r.p.wait(timeout=5.0)
                 check(f"quit: the menu's Quit ends the program within 5 s ({time.monotonic() - t0:.2f} s)", code == 0, (code, r.said_text()))
             except subprocess.TimeoutExpired:
-                check("quit: the menu's Quit ends the program within 5 s", False, "still running")
+                check("quit: the menu's Quit ends the program within 5 s", False, r.said_text())
             time.sleep(0.3)
             left = children_named(r.pid, "krew-av.exe")
             check("quit: no helper of its own is left behind", not left, left)
@@ -706,7 +734,7 @@ def main():
                 code = r0.p.wait(timeout=5.0)
                 check("off: closing ends the program", code == 0, (code, r0.said_text()))
             except subprocess.TimeoutExpired:
-                check("off: closing ends the program", False, "still running")
+                check("off: closing ends the program", False, r0.said_text())
 
         # ---- --hidden, the badge, the flash, the tray dot and a message's sound without the helper ----
         notice_name = f"krew-tray-{os.getpid()}"
@@ -737,10 +765,13 @@ def main():
         control({"say": "and again <@1000001>", "in": "2001", "with": mention})
         check("badge: the taskbar button says 2 mentions", until(lambda: any(l.startswith("overlay 2 mentions ") for l in ui_lines(ui)), 5), ui_lines(ui)[-10:])
         shown = [(l, int(l.split("red=")[1].split()[0]), int(l.split("white=")[1].split()[0]), l.split("hr=")[1].split()[0]) for l in ui_lines(ui) if l.startswith("overlay 2 mentions ") and "red=" in l]
-        if taskbar_answers():
-            check("badge: the taskbar took the icon, red with white ink", any(r > 0 and w > 0 and hr == "00000000" for _, r, w, hr in shown), shown[:2])
+        took = lambda: any(" hr=00000000" in l and " red=0 " not in l and " white=0 " not in l for l in ui_lines(ui) if l.startswith("overlay 2 mentions "))
+        if not until(took, 1) and (why := windows_refuses()):
+            # Not Krew's fault, but it may not give up.
+            skip("badge: the taskbar took the icon", f"Windows refuses it to every program here ({why}); " + next((l for l in ui_lines(ui) if l.startswith("taskbar ")), "Krew does not say why"))
+            check("badge: Krew says which step was refused, and goes on trying", until(lambda: "overlay again in 2000" in ui_lines(ui), 5) and any(l.startswith("taskbar init hr=") or l.startswith("taskbar create hr=") for l in ui_lines(ui)), ui_lines(ui)[-8:])
         else:
-            skip("badge: the taskbar took the icon, red with white ink", "Windows gives its taskbar to no program at the moment")
+            check("badge: the taskbar took the icon, red with white ink", took(), shown[:2])
         check("flash: a mention while the window is not in front flashes", until(lambda: "flash on" in ui_lines(ui), 2), ui_lines(ui)[-8:])
         check("dot: the icon beside the clock gets the dot", until(lambda: "traydot 1" in ui_lines(ui), 2), ui_lines(ui)[-8:])
         check("dot: the dotted icon is made", until(lambda: "traydot icon ok" in ui_lines(ui), 2), ui_lines(ui)[-8:])
@@ -850,7 +881,7 @@ def main():
                     code = rs.p.wait(timeout=5.0)
                     check(f"session: WM_ENDSESSION ends the program within 5 s ({time.monotonic() - t0:.2f} s)", code == 0, (code, rs.said_text()))
                 except subprocess.TimeoutExpired:
-                    check("session: WM_ENDSESSION ends the program within 5 s", False, "still running")
+                    check("session: WM_ENDSESSION ends the program within 5 s", False, rs.said_text())
             else:
                 check("session: the tray window is there for the desktop's messages", False, windows_of(rs.pid))
     finally:

@@ -1,0 +1,11 @@
+[
+  {
+    "inno_appid": "krew-setup-test",
+    "dir": "%LOCALAPPDATA%\\Programs\\Krew setup test",
+    "program": "krew.exe",
+    "text": "Krew is here already. Your sign-in and your settings stay.",
+    "files": ["krew-av.exe", "krew-sticker.exe", "libdave.dll", "fonts/**", "licenses/**"],
+    "shortcuts": ["Krew setup test"],
+    "move_settings": null
+  }
+]

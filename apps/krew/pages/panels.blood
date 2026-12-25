@@ -274,8 +274,7 @@ priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
 // ---- forums ----
 
 pub fn draw_forum(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
-    // In the same group as elsewhere: the keyboard finds the box by where it is.
-    if a.is_forum() && a.store.can_send(a.open) { let hold = v.open_stack_at("talk", 0, ui.Box { w: .Hug, h: .Hug }); draw_compose(a, s, mut v, h); v.end(move hold) }
+    let _ = h
     let l = a.forum.lay
     let room = a.forum_h()
     put(mut v, "forum", 0, 0.0, a.head(), w, l.bar, ui.Style {}) { mut v => draw_forum_bar(a, s, mut v) }

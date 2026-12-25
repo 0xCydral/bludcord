@@ -144,7 +144,7 @@ jobs:
         if: always()
         with: { name: shots-macos, path: shots, if-no-files-found: ignore, retention-days: 7 }
 
-  # There is no Blood for Windows yet, so Linux writes the code and Windows compiles it.
+  # Linux writes the code and Windows compiles it. Blood runs on Windows too by now (see windows.py --here), but Linux is quicker at it.
   windows-code:
     if: startsWith(github.ref, 'refs/tags/') || inputs.system == 'all' || inputs.system == 'windows'
     runs-on: ubuntu-24.04

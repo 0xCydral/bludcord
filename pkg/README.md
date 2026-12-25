@@ -1,17 +1,14 @@
-`desk` is this project's own. The others are Blood's packages, copied from https://github.com/anomalyco/blood at v0.0.19 (MIT, see LICENSE).
-
-They are copied because Blood refuses inline assembly in downloaded packages, and `ui` uses it on
-Linux, so a plain `source: .Blood` dependency does not build. Changes from the original:
+`desk` is this project's own. `ui` is Blood's package, copied from https://github.com/anomalyco/blood at v0.0.23 (MIT, see LICENSE), for
+what is changed in it. To move it to a newer Blood: merge the original's change from this version to the new one into this folder, go through the
+list below, and compare pictures of `krew --demo` before and after. Changes from the original:
 
 - test files are left out, and the manifests no longer list them
 - `ui` finds wgpu-native in `ui/linux/third_party/wgpu`, where `build.sh` puts it
-- `ui` gives the mouse its shape on Wayland (`cursor-shape-v1`, taken from Blood's PR #303, which came after v0.0.19)
-  and on X11 (`x11_set_cursor`); the original does neither
+- `ui` gives the mouse the shapes of the desktop's own theme under X11 (`x11_load_cursor`); the original always takes the old ones of the X server
 - `ui` can say what shape that should be: `Style.cursor`, `Scene.pointer_shape`, `Runner.pointer_shape` (a hand on
   what can be clicked, the text cursor on fields); and where the mouse is and whether that is inside of a
   node: `pointer_at`, `hovers_within`; and which control has the keyboard: `Runner.keyed`
-- `ui` lets go of what the mouse was on when it leaves a Wayland window; the original keeps it lit
-- `ui` passes on the right and the middle mouse button; the original drops them on Linux
+- `ui` passes on the right and the middle mouse button; the original drops them on every system
 - `ui` looks for characters its fonts lack in all installed fonts, through fontconfig (`fallback_linux.h`), and
   measures text with the same choice; the original tries one more font
 - `ui` holds up to 1024 pictures at once instead of 256, on every system
@@ -36,13 +33,12 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
   point is one and a half pixels
 - `Window.set_ui_scale` goes to 2.0 on every system and leaves the window, and the least size it may have, as large as they
   are; the original goes to 1.6 on Linux and Windows and makes the window larger with it
-- `ui` scrolls on Windows by as many lines a notch as are set there, 100 points at first; the original always takes 24. And it
-  waits there by an exact timer: Windows' own timeouts are up to 15 ms late, and what moves stutters
+- `ui` scrolls on Windows by as many lines a notch as are set there, 100 points at first; the original always takes 24. And
+  where it waits for a time, it does so by an exact timer: Windows' own timeouts are up to 15 ms late, and what moves stutters. For an
+  animation it waits for the screen's word that it takes another picture, as the original does
 - `ui` can tell whether anybody can see a window (`Window.in_sight`): put away, on another desktop or wholly behind another one,
   on Windows and macOS; on Linux it always says yes
 
-`http` is copied for one change: Blood's client always sent `User-Agent: blood` in front of the caller's own, so a
-request could not name itself. This copy sends the caller's instead when there is one (`client/client.blood`).
-
-Once a released Blood builds `ui` on Linux as a dependency, delete this folder and
-`workspace.blood` and use `source: .Blood` in the manifests again.
+Taken back since, because Blood 0.0.23 does it itself: `http` sends a caller's own `User-Agent`, so it and `abi` come from Blood again
+(`workspace.blood` grants `http` what it brings along); the mouse has its shape on Wayland and under X11; nothing stays lit when the mouse
+leaves a window.

@@ -280,7 +280,7 @@ pub fn tap(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h: f3
     let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
     let style = v.style(cornered(v.look, st))
     let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
-    v.on_click(move msg)
+    v.on_click(sited(v.place, move msg))
     body(mut v)
     v.end(move g)
     v.end(move hold)
@@ -293,10 +293,11 @@ pub fn tap_in(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h:
     let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
     let style = v.style(cornered(v.look, st))
     let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
-    v.on_click(move msg)
+    v.on_click(sited(v.place, move msg))
     body(mut v)
     v.end(move g)
-    v.on_input({ move ev => hear(move ev) })
+    let place = v.place
+    v.on_input({ move ev => sited_reply(place, hear(move ev)) })
     v.end(move hold)
 }
 
@@ -310,7 +311,8 @@ pub fn put_in(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h:
     let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
     body(mut v)
     v.end(move g)
-    v.on_input({ move ev => hear(move ev) })
+    let place = v.place
+    v.on_input({ move ev => sited_reply(place, hear(move ev)) })
     v.end(move hold)
 }
 

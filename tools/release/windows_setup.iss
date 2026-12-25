@@ -71,6 +71,8 @@ Name: "{autodesktop}\{#Name}"; Filename: "{app}\krew.exe"; WorkingDir: "{app}"; 
 
 [Run]
 Filename: "{app}\krew.exe"; Description: "Start Krew"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+; A silent update starts again what it ended, beside the clock when it was there.
+Filename: "{app}\krew.exe"; Parameters: "{code:AsItWas}"; WorkingDir: "{app}"; Flags: nowait; Check: StartsAgain
 
 [Code]
 function IsProcessorFeaturePresent(Feature: DWORD): BOOL;
@@ -82,6 +84,21 @@ begin
   Result := IsProcessorFeaturePresent(40);
   if not Result then
     SuppressibleMsgBox('Krew needs a processor with AVX2 (Intel from 2013, AMD from 2015).', mbError, MB_OK, IDOK);
+end;
+
+{ What `krew --quit` ended with: 10 it was beside the clock, 11 its window was open. A version from before does not know it and says 2
+  without ending; Windows closes that one as it always did. }
+var
+  Ran: Integer;
+
+function StartsAgain: Boolean;
+begin
+  Result := WizardSilent and (Ran >= 10);
+end;
+
+function AsItWas(Param: String): String;
+begin
+  if Ran = 11 then Result := '' else Result := '--hidden';
 end;
 
 { Krew was called bludcord before. The new one takes its place: the installed program with the old name is closed and taken away. What it
@@ -113,6 +130,8 @@ begin
     SuppressibleMsgBox('bludcord is called Krew now.' #13#10#13#10 'The old program is closed and removed. Your sign-in and your settings come along.', mbInformation, MB_OK, IDOK);
     CloseOld;
   end;
+  if FileExists(ExpandConstant('{app}\krew.exe')) then
+    if not Exec(ExpandConstant('{app}\krew.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Ran) then Ran := 0;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -141,7 +160,16 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
 begin
+#ifndef Try
+  if CurUninstallStep = usUninstall then begin
+    Exec(ExpandConstant('{app}\krew.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    { The sign-in and the last messages go; the settings stay for another time. }
+    Exec(ExpandConstant('{app}\krew.exe'), '--forget', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+#endif
   { The setting "Start with Windows" is Krew's own; nothing of it stays after it is gone. }
   if (CurUninstallStep = usUninstall) and ('{#Name}' = 'Krew') then
     RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'krew');

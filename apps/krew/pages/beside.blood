@@ -81,6 +81,7 @@ pub fn App.chat_fits(a: App) -> bool { a.main_w() - CHAT_LEAST >= STAGE_LEAST }
 
 pub fn App.chat_at(a: App) -> ChatPlace {
     // A post stands beside its forum as messages do beside a call.
+    if a.two() { return if a.turned { .Beside } else { .Below } }
     if a.post_beside() { return .Beside }
     if a.open == 0 || a.is_forum() || !a.in_call(a.open) { return .Below }
     if !a.chat_fits() {
@@ -102,13 +103,14 @@ priv fn App.chat_sinks(a: App) -> bool { a.chat.since != 0 && a.chat.last is .Be
 
 /// How wide the part beside the call or the forum is, with the ground at its right, and how wide it may be.
 pub fn App.chat_w(a: App) -> f32 {
-    let want = if !a.post_beside() { a.prefs.chat_w.to_f32() } else if a.prefs.post_w == 0 { a.post_even() } else { a.prefs.post_w.to_f32() }
+    let want = if !a.aside() { a.prefs.chat_w.to_f32() } else if a.prefs.post_w == 0 { a.post_even() } else { a.prefs.post_w.to_f32() }
     std.num.clamp(want, CHAT_LEAST, a.chat_most())
 }
-priv fn App.chat_most(a: App) -> f32 { std.num.max(std.num.min(if a.post_beside() { 2_000.0 } else { CHAT_MOST }, a.main_w() - STAGE_LEAST), CHAT_LEAST) }
+priv fn App.chat_most(a: App) -> f32 { std.num.max(std.num.min(if a.aside() { 2_000.0 } else { CHAT_MOST }, a.main_w() - STAGE_LEAST), CHAT_LEAST) }
 
 /// How far from the left end of the page the messages begin, and where that is in the window.
 pub fn App.chat_x(a: App) -> f32 {
+    if a.two() { return if a.turned { std.f32.floor(a.main_w() - a.chat_w()) } else { 0.0 } }
     let at = a.chat_at()
     if at is .Beside || at is .Shut && a.chat.open > 0.0 { std.f32.floor(a.main_w() - a.chat_w() * a.chat.open) } else { 0.0 }
 }
@@ -119,6 +121,7 @@ pub fn App.chat_foot(a: App) -> f32 { if a.stage_large() && !a.office() { 8.0 } 
 
 /// How wide the call is.
 pub fn App.stage_w(a: App) -> f32 {
+    if a.two() { return std.f32.floor(a.main_w() - a.chat_w()) }
     let at = a.chat_at()
     if at is .Below | .Over && a.chat.open <= 0.0 { return a.log_w }
     let aside = a.chat_w() * a.chat.open
@@ -128,6 +131,7 @@ pub fn App.stage_w(a: App) -> f32 {
 
 /// How wide the messages are set. While they are closed they keep the width they will have, so that nothing is set anew on their way.
 pub fn App.chat_log_w(a: App) -> f32 {
+    if a.two() && !a.turned { return a.stage_w() }
     match a.chat_at() {
         .Beside => a.chat_w() - if a.office() { 0.0 } else { 8.0 }
         .Shut => if a.chat_sinks() { if a.is_narrow() { a.main_w() } else { a.main_w() - a.panel_w() } } else if a.chat_fits() { a.chat_w() - if a.office() { 0.0 } else { 8.0 } } else { a.main_w() }
@@ -262,11 +266,11 @@ pub fn App.chat_do(mut a: App, what: ChatDo) {
         .Take => a.chat.held = true
         .Pull(x) => if a.chat.held {
             let w = std.num.clamp(a.main_x() + a.main_w() - x, CHAT_LEAST, a.chat_most()).to_u64()
-            if a.post_beside() { a.prefs.post_w = w } else { a.prefs.chat_w = w }
+            if a.aside() { a.prefs.post_w = w } else { a.prefs.chat_w = w }
         }
         .Drop => if a.chat.held { a.chat.held = false; a.wish(.Save) }
         .Everyone => { let _ = a.lens_back() }
-        .Even => { a.chat.held = false; if a.post_beside() { a.prefs.post_w = 0 } else { a.prefs.chat_w = CHAT_W }; a.wish(.Save) }
+        .Even => { a.chat.held = false; if a.aside() { a.prefs.post_w = 0 } else { a.prefs.chat_w = CHAT_W }; a.wish(.Save) }
     }
 }
 
