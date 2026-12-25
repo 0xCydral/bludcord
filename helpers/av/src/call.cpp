@@ -64,6 +64,7 @@ class Hiccup {
 struct Server {
     std::string endpoint, server, channel, user, session, token;
     uint64_t group = 0;
+    int rate = 64000;  // of a voice, as the channel has it
 };
 
 // What the call plays, kept for the streams that are heard beside it. Only the thread of the speakers uses it.
@@ -118,7 +119,7 @@ class Voices : public Source {
             auto it = people_.find(user);
             if (it == people_.end()) it = people_.emplace(user, Level{}).first;
             one_.assign(all_.size(), 0);
-            v->mix(one_.data(), frames, 1, &it->second.sum);
+            v->mix(one_.data(), frames, 1, &it->second.sum, sound::evens());
             float gain = deaf ? 0 : sound::volume(user, stream_);
             for (size_t i = 0; i < all_.size(); ++i) out[i] += one_[i] * gain, all_[i] += one_[i];
         }
@@ -239,7 +240,8 @@ struct Out {
     std::shared_ptr<Dave> dave;
     struct Stream {
         uint32_t ssrc = 0, rtx = 0, packets = 0, bytes = 0, last_time = 0;
-        int64_t last_at = 0;
+        int64_t last_at = 0;   // when what last_time names was seen or heard
+        int64_t sent_at = 0;
         uint16_t seq = 0, rtx_seq = 0;
     } audio, video;
     uint16_t transport = 0;
@@ -250,6 +252,7 @@ struct Out {
         int64_t again = 0;
         Bytes payload;
         Codec codec = Codec::H264;
+        int64_t at = 0;  // when the picture was made
     };
     std::vector<Kept> kept;
     std::string rid = "100";
@@ -494,6 +497,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     int64_t refused_since_ = 0;
     int mirror_w_ = 0, mirror_h_ = 0;
     uint64_t share_number_ = 0;
+    std::atomic<int> sound_loss_{3};
     std::atomic<bool> sound_stop_{true};
     std::thread sound_thread_;
     int want_quality_ = 100;
@@ -528,6 +532,7 @@ void Call::run()
             forget_server();
             tries_ = 0;
         }
+        if (!stream_) sound::set_rate(server_.rate);
         ws_ = std::make_unique<web::Socket>();
         std::string endpoint = server_.endpoint;
         if (endpoint.find("://") == std::string::npos) endpoint = "wss://" + endpoint;
@@ -1265,7 +1270,8 @@ void Call::rtcp(const uint8_t* p, size_t n)
     hiccup_.maybe();
     int64_t now_u = now_us();
     for (auto& b : f.blocks) {
-        if (b.ssrc == audio) sound::set_loss(int(b.lost * 100));
+        if (b.ssrc == audio && own_) sound_loss_ = std::clamp(int(b.lost * 100), 3, 30);
+        else if (b.ssrc == audio) sound::set_loss(int(b.lost * 100));
         if (b.ssrc == video) cc_.on_loss(b.lost, now_u);
     }
     if (!f.arrivals.empty()) cc_.on_twcc(f.arrivals, now_u);
@@ -1343,7 +1349,8 @@ void Call::send_audio(const uint8_t* opus, size_t size, uint32_t time, int level
         ++s.packets;
         s.bytes += uint32_t(b.size());
         s.last_time = time;
-        s.last_at = now_us();
+        // The sound of a shared screen is older than this moment by what waited; so picture and sound fit together.
+        s.last_at = now_us() - (own_ && !plain ? pulse::desktop_waits_us() : 0);
         wire = 16 + 4 + b.size() + 20 + 28;
     }
     // Voice leaves at once without waiting for the pacer; video yields its budget to audio.
@@ -1400,17 +1407,20 @@ size_t Call::send_video_packet(const Out::Kept& k, bool again)
 void Call::send_video(const uint8_t* p, size_t n, bool key, int64_t at)
 {
     Codec codec = sent_codec_;
-    std::vector<Piece> pieces;
-    uint32_t time = uint32_t(at * 9 / 100);
+    uint32_t time = uint32_t(at * 9 / 100), ssrc;
+    std::shared_ptr<Dave> dave;
     {
         std::lock_guard lock(out_.m);
         if (!out_.ready) return;
-        Bytes b;
-        if (codec != dave_codec_) out_.dave->codec(out_.video.ssrc, dave_codec_ = codec);
-        if (!out_.dave->encrypt(true, out_.video.ssrc, p, n, b)) return;
-        pieces = codec == Codec::AV1 ? packetize_av1(b.data(), b.size(), kPayload, key)
-            : codec == Codec::H265 ? packetize_h265(b.data(), b.size(), kPayload) : packetize_h264(b.data(), b.size(), kPayload);
+        dave = out_.dave;
+        ssrc = out_.video.ssrc;
+        if (codec != dave_codec_) dave->codec(ssrc, dave_codec_ = codec);
     }
+    // Without the lock: a large picture takes a while, and the voice would wait for it.
+    Bytes b;
+    if (!dave->encrypt(true, ssrc, p, n, b)) return;
+    std::vector<Piece> pieces = codec == Codec::AV1 ? packetize_av1(b.data(), b.size(), kPayload, key)
+        : codec == Codec::H265 ? packetize_h265(b.data(), b.size(), kPayload) : packetize_h264(b.data(), b.size(), kPayload);
     if (pieces.empty()) return;
     ++pictures_;
     picture_bytes_ += int(n);
@@ -1420,7 +1430,7 @@ void Call::send_video(const uint8_t* p, size_t n, bool key, int64_t at)
         uint64_t fid = next_frame_id_++;
         for (auto& piece : pieces) {
             pacer_waiting_ += wire_size(piece.data);
-            pacer_vid_.push_back({false, {0, time, piece.last, 0, std::move(piece.data), codec}, fid, now});
+            pacer_vid_.push_back({false, {0, time, piece.last, 0, std::move(piece.data), codec, at}, fid, now});
         }
         // The encoder pauses long before this; it comes to it only when the line falls away at once.
         if (Pacer::backlog_ms(pacer_waiting_, target_bps_) > kHopelessMs) {
@@ -1526,7 +1536,8 @@ void Call::pacer_loop()
                     kept = std::move(item.pkt);
                     wire = send_video_packet(kept, false);
                     s.last_time = kept.time;
-                    s.last_at = now_us();
+                    s.last_at = kept.at;
+                    s.sent_at = now_us();
                 }
             }
         }
@@ -1671,9 +1682,13 @@ void Call::start_desktop_sound(const std::string& source)
     sound_stop_ = false;
     sound_thread_ = std::thread([this] {
         name_thread("av-desktop");
+        quick_thread();
         int err;
         auto enc = opus_encoder_create(kRate, 2, OPUS_APPLICATION_AUDIO, &err);
         opus_encoder_ctl(enc, OPUS_SET_BITRATE(128000));
+        opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(10));
+        opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(2));  // 2: not where it would harm music
+        int loss = 0;
         uint32_t time = 0;
         int empty = 1000;
         int64_t next = now_us();
@@ -1684,6 +1699,7 @@ void Call::start_desktop_sound(const std::string& source)
             for (float v : pcm) peak = std::max(peak, std::abs(v));
             empty = peak > 0.00003f ? 0 : empty + 1;
             if (empty < 25) {
+                if (int l = sound_loss_; l != loss) opus_encoder_ctl(enc, OPUS_SET_PACKET_LOSS_PERC(loss = l));
                 uint8_t b[1275];
                 int n = opus_encode_float(enc, pcm, kFrame, b, sizeof b);
                 if (n > 0) voice(b, size_t(n), time, 20);
@@ -1831,7 +1847,7 @@ void Call::timers()
             {
                 std::lock_guard lock(out_.m);
                 int64_t ago = now_us() - s->last_at;
-                if (!s->packets || ago > 6000000) continue;
+                if (!s->packets || now_us() - std::max(s->last_at, s->sent_at) > 6000000) continue;
                 int rate = s == &out_.audio ? kRate : 90000;
                 b = rtcp_sender(s->ssrc, ntp_now(), s->last_time + uint32_t(ago * rate / 1000000), s->packets, s->bytes);
             }
@@ -1858,7 +1874,7 @@ void join(const Json& c)
 {
     std::string id = c.str("id");
     Server s{c.str("endpoint"), c.str("server"), c.str("channel"), c.str("user"), c.str("session"), c.str("token"),
-             strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10)};
+             strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10), c.integer("rate", 64000, 8000, 384000)};
     if (id.empty() || s.endpoint.empty() || s.user.empty()) return;
     if (auto old = find(id)) return old->move(std::move(s));
     auto call = std::make_shared<Call>(id, c.str("kind") == "stream", c.flag("own"), std::move(s));

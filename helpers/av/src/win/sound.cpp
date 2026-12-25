@@ -60,7 +60,7 @@ struct AUDIOCLIENT_ACTIVATION_PARAMS {
 };
 constexpr wchar_t kProcessLoopback[] = L"VAD\\Process_Loopback";
 
-std::atomic<uint32_t> in_epoch{0}, out_epoch{0};
+std::atomic<uint32_t> in_epoch{0}, out_epoch{0}, came_epoch{0};
 
 // Counts default-device changes for the two roles we use. The callback touches only atomics, so it
 // can never throw, allocate or wait on a lock that a closing stream holds.
@@ -79,13 +79,17 @@ class Notify final : public IMMNotificationClient {
     }
     ULONG STDMETHODCALLTYPE AddRef() noexcept override { return ULONG(InterlockedIncrement(&refs_)); }
     ULONG STDMETHODCALLTYPE Release() noexcept override { return ULONG(InterlockedDecrement(&refs_)); }
-    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) noexcept override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD state) noexcept override
+    {
+        if (state == DEVICE_STATE_ACTIVE) came_epoch.fetch_add(1, std::memory_order_relaxed);
+        return S_OK;
+    }
     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) noexcept override { return S_OK; }
     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) noexcept override { return S_OK; }
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) noexcept override
     {
         if (flow == eCapture && role == eCommunications) in_epoch.fetch_add(1, std::memory_order_relaxed);
-        if (flow == eRender && role == eConsole) out_epoch.fetch_add(1, std::memory_order_relaxed);
+        if (flow == eRender && role == eCommunications) out_epoch.fetch_add(1, std::memory_order_relaxed);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) noexcept override { return S_OK; }
@@ -133,6 +137,8 @@ struct Stream {
     std::atomic<bool> failed{false};
     bool uses_default = false;
     uint32_t epoch = 0;
+    bool missed = false;  // the device chosen by name was not there; it is taken when one comes
+    uint32_t came = 0;
     std::thread thread;
 };
 
@@ -321,11 +327,13 @@ bool run_in(const std::shared_ptr<Stream>& s, const std::string& wanted)
     Registration registration(enumerator.get(), registered);
     Com<IMMDevice> device;
     HRESULT why = S_OK;
+    s->came = came_epoch.load(std::memory_order_relaxed);
     if (!choose(enumerator.get(), eCapture, eCommunications, wanted, device, s->uses_default, s->epoch, why)) {
         if (why == S_OK) say("microphone: no capture device");
         else log_mic_hr("microphone: no capture device", why);
         return false;
     }
+    s->missed = s->uses_default && !wanted.empty();
     Handle audio(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (!audio) {
         say("microphone: could not create an event");
@@ -480,10 +488,12 @@ bool run_out(const std::shared_ptr<Stream>& s, const std::string& wanted)
     Registration registration(enumerator.get(), registered);
     Com<IMMDevice> device;
     HRESULT why = S_OK;
-    if (!choose(enumerator.get(), eRender, eConsole, wanted, device, s->uses_default, s->epoch, why)) {
+    s->came = came_epoch.load(std::memory_order_relaxed);
+    if (!choose(enumerator.get(), eRender, eCommunications, wanted, device, s->uses_default, s->epoch, why)) {
         say("speakers: no playback device");
         return false;
     }
+    s->missed = s->uses_default && !wanted.empty();
     Handle audio(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (!audio) {
         say("speakers: could not create an event");
@@ -618,7 +628,9 @@ bool collect(IMMDeviceEnumerator* enumerator, EDataFlow flow, std::vector<Device
 
 constexpr size_t kDesktopMaxFloats = 2 * 5760;   // 120 ms of stereo
 constexpr size_t kDesktopKeepFloats = 2 * 2880;  // 60 ms kept when catching up
-constexpr size_t kDesktopPrimeFloats = 2 * 3840; // 80 ms a new program gathers before it is mixed in
+constexpr size_t kDesktopLeadFloats = 2 * 1920;  // 40 ms a new program gathers before it is mixed in
+constexpr size_t kDesktopMoreFloats = 2 * 960;   // 20 ms more, up to twice, each time that was not enough
+std::atomic<int64_t> desktop_waited{0};
 constexpr size_t kDesktopMost = 16;              // one loopback client for each program at most
 
 // ---- which programs a share's sound takes (kept free of Windows calls, so it can be tried on a table)
@@ -887,6 +899,7 @@ struct Client {
     std::atomic<bool> leaving{false};
     std::mutex q_mutex;
     std::vector<float> pcm;
+    size_t lead = kDesktopLeadFloats;  // the mixer's alone
     bool primed = false;  // the mixer's alone: it has its lead and is heard
     float gain = 0;       // the mixer's alone: its fade in or out
 };
@@ -1066,7 +1079,7 @@ std::vector<Endpoint> heard_endpoints(IMMDeviceEnumerator* en, const std::string
         if (find_endpoint(en, only, d)) add(std::move(d));
         return out;
     }
-    for (ERole role : {eConsole, eMultimedia}) {
+    for (ERole role : {eConsole, eMultimedia, eCommunications}) {
         Com<IMMDevice> d;
         if (SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, role, d.out()))) add(std::move(d));
     }
@@ -1380,7 +1393,7 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
             if (only && *only) named(only);
             return out;
         }
-        for (ERole role : {eConsole, eMultimedia}) {
+        for (ERole role : {eConsole, eMultimedia, eCommunications}) {
             Com<IMMDevice> d;
             if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, role, d.out()))) add(std::move(d));
         }
@@ -1770,6 +1783,7 @@ bool in_good()
     std::lock_guard guard(pulse_mutex);
     if (!in_stream || in_stream->failed.load()) return false;
     if (in_stream->uses_default && in_epoch.load(std::memory_order_relaxed) != in_stream->epoch) return false;
+    if (in_stream->missed && came_epoch.load(std::memory_order_relaxed) != in_stream->came) return false;
     return true;
 }
 
@@ -1778,6 +1792,7 @@ bool out_good()
     std::lock_guard guard(pulse_mutex);
     if (!out_stream || out_stream->failed.load()) return false;
     if (out_stream->uses_default && out_epoch.load(std::memory_order_relaxed) != out_stream->epoch) return false;
+    if (out_stream->missed && came_epoch.load(std::memory_order_relaxed) != out_stream->came) return false;
     return true;
 }
 
@@ -1872,6 +1887,7 @@ void read_desktop(float* pcm, int frames)
     // comes fades in and one that goes fades out over 5 ms, so neither makes a click.
     const float step = 1.0f / float(kRate / 200);
     std::vector<std::shared_ptr<Client>> over;
+    size_t waited = 0;
     for (auto& c : clients) {
         std::lock_guard lock(c->q_mutex);
         bool leaving = c->leaving.load(std::memory_order_relaxed);
@@ -1880,10 +1896,11 @@ void read_desktop(float* pcm, int frames)
                 over.push_back(c);
                 continue;
             }
-            if (c->pcm.size() < kDesktopPrimeFloats) continue;
+            if (c->pcm.size() < c->lead) continue;
             c->primed = true;
             c->gain = 0;
         }
+        waited = std::max(waited, c->pcm.size() / 2);
         size_t have = std::min(c->pcm.size(), size_t(frames) * 2);
         size_t n = have / 2;
         const float* src = c->pcm.data();
@@ -1923,15 +1940,19 @@ void read_desktop(float* pcm, int frames)
             over.push_back(c);
         else if (!leaving && c->pcm.empty()) {
             c->primed = false;  // starved: gather a fresh lead rather than play half frames
+            c->lead = std::min(c->lead + kDesktopMoreFloats, kDesktopLeadFloats + 2 * kDesktopMoreFloats);
             c->gain = 0;
         }
     }
     for (int i = 0; i < 2 * frames; ++i) pcm[i] = std::clamp(pcm[i], -1.0f, 1.0f);
+    desktop_waited = int64_t(waited) * 1000000 / kRate;
     if (!over.empty()) {
         std::lock_guard lock(d->list_mutex);
         for (auto& c : over) std::erase(d->clients, c);
     }
 }
+
+int64_t desktop_waits_us() { return desktop_waited; }
 
 void close_desktop()
 {

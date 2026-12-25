@@ -2,6 +2,24 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.8.0
+
+- **You choose how your voice is treated**, under Voice and video or in the menu beside the microphone: "Voice isolation" sends only your voice and is what
+  you have unless you say otherwise, "Studio" sends all as the microphone hears it, and with "Custom" you set the noise, the echo and from how loud on you are heard.
+- **Hear yourself as others do**: "Try it" listens, "Hear it" plays back what they would have heard. In a call too, which hears nothing of it.
+- **A stream or a camera takes the whole screen**: F while it has the window, or the new button at its foot, and Escape gives the window back. The buttons
+  go away while the mouse rests. Faces in the corner tell who is speaking, S hides them, and the arrow keys go to the next picture of the call.
+- **A quiet microphone is heard.** Without a fixed level Krew listens for speech, however quiet; one that is turned far down no longer loses words.
+- Taking the noise out is a little gentler on your voice in a quiet room.
+- **Your voice sounds as good as the channel allows.** It is sent at the bitrate the channel is set to, up to 384 kbit/s, instead of always 64.
+- **Voices break up less on an uneven or lossy line.** How long a voice waits before it is played now follows the line, by stretching it a little where
+  nobody hears it, and there is always enough of it to bring a lost piece back. Before, pieces were dropped or made up.
+- The sound of a shared screen comes sooner and fits its picture better, and starts anew more quickly after a loss.
+- On Windows the devices "As the system has it" are now those Windows keeps for calls, and a headset that was unplugged is used again at once when it is back.
+- **Even out how loud people are**, a switch in Voice and video: who speaks softly is turned up and who shouts is turned down, before
+  your own dial for them. It is off until you turn it on.
+- An open list of choices scrolls like every other list, its bar can be pulled, and it opens where the chosen one is.
+
 ## 0.7.0
 
 - **Sharing the screen leaves your ping alone, and keeps its sharpness while a game takes the whole computer.** A share follows how long
@@ -28,15 +46,9 @@ What people who use Krew will notice, newest first.
 - A shared window no longer stands still for good while it goes on moving on your own screen.
 - **A thread opens beside its channel**: click it under a message, in the list or in "Threads". Both stay readable and both have a box of their own, with a draft each. Pull the edge
   between them; Escape or the cross closes the thread, the arrows give it the whole page. In a narrow window it has the page as before.
-- **A stream or a camera takes the whole screen**: F while it has the window, or the new button at its foot, and Escape gives the window back. The buttons
-  go away while the mouse rests. Faces in the corner tell who is speaking, S hides them, and the arrow keys go to the next picture of the call.
-- **You choose how your voice is treated**, under Voice and video or in the menu beside the microphone: "Voice isolation" sends only your voice and is what
-  you have unless you say otherwise, "Studio" sends all as the microphone hears it, and with "Custom" you set the noise, the echo and from how loud on you are heard.
-- **Hear yourself as others do**: "Try it" listens, "Hear it" plays back what they would have heard. In a call too, which hears nothing of it.
 - **In a forum you just type to search.** The box at the foot is gone, which leaves more room for the posts; "New post" is above them, and files you drop there begin one.
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
-- An open list of choices scrolls like every other list, its bar can be pulled, and it opens where the chosen one is.
 - On Windows the wheel moves the list under the mouse at once, also when the mouse has not moved since the window came up.
 - The number on the taskbar button is no longer lost for good when Windows does not hand over the taskbar at once: Krew keeps trying.
 - `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts

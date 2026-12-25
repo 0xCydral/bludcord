@@ -93,6 +93,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(heading("What you hear"))
             f.entries.push(pick("output", "Speakers", device_picks(a.devices.outputs, e.output), e.output))
             f.entries.push(slide("out_gain", "How loud you hear others", "", e.out_gain, Sweep {}, "%"))
+            f.entries.push(flag("even", "Even out how loud people are", "Who speaks softly is turned up, who shouts is turned down", e.even))
             f.entries.push(slide("board", "How loud the soundboard is", "Sounds people play in calls", e.board, Sweep {}, "%"))
             f.entries.push(heading("What others see"))
             f.entries.push(pick("camera", "Camera", device_picks(a.devices.cameras, e.camera), e.camera))
@@ -228,6 +229,7 @@ pub fn App.settle(mut a: App, n: u64) {
         "treated" => { a.prefs.ears.treated = Treated.of(first); gear = true }
         "noise" => { a.prefs.ears.noise = first; gear = true }
         "echo" => { a.prefs.ears.echo = e.on; gear = true }
+        "even" => { a.prefs.ears.even = e.on; gear = true }
         "push_tail" => a.prefs.ears.push_tail = tail_of(e.num)
         "mute_key" => a.prefs.ears.mute_key = num_in(e.text)
         "deaf_key" => a.prefs.ears.deaf_key = num_in(e.text)
