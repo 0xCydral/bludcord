@@ -57,7 +57,9 @@ test "a message has its writer, words and reactions" {
     assert s.words[0].text == "Annie"
     assert [p for p in s.plates if p.fill == .Bar(0xFF0000)].len() == 1 || s.words[0].ink == .Hue(0xFF0000)
     assert s.words[2].text == "hello"
-    assert s.spots[1].act is .React(_)
+    // The mouse on the time gets all of it.
+    assert s.spots[1].act == .None && s.spots[1].hint == whole_time(1767323045678, 0) && s.spots[1].x == s.words[1].x
+    assert s.spots[2].act is .React(_)
     assert s.h > 70.0
 }
 

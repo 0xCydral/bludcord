@@ -356,6 +356,7 @@ priv fn header(s: Store, g: Scene, mut c: Widths, m: Message, mut out: Sheet, y:
         x += bw + 7.0
     }
     out.words.push(Word { x, y: y + 1.0, w: ww, h: high, text: when, size: small, face: FACE_NOTE, ink: .Faint })
+    if !(m.delivery is .Sending) { out.spots.push(Spot { x, y, w: ww, h: high, act: .None, hint: whole_time(m.at, g.zone) }) }
     if m.pinned { out.pics.push(Shown { x: x + ww + 10.0, y: y + 5.0, w: 13.0, h: 13.0, what: .Icon(.Pin), ink: .Faint }) }
 }
 

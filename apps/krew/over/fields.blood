@@ -177,7 +177,7 @@ pub fn draw_form(a: App, s: Skin, mut v: ui.View<Msg>) {
         let title = cut(mut v, f.title.clone(), s.title(27.0), ui.FACE_BOLD, a.field_w() - 30.0)
         tell_line(mut v, a, title, FORM_PAD, 15.0, a.field_w(), 30.0, Pen { size: s.title(27.0), face: ui.FACE_BOLD, color: s.text })
         if f.note != "" { let t = cut(mut v, f.note, 14.0, 0, a.field_w()); tell_line(mut v, a, t, FORM_PAD, 45.0, a.field_w(), 20.0, Pen { size: 14.0, color: s.dim }) }
-        knob(mut v, s, "shut", .Cross, FORM_W - 46.0, 13.0, 34.0, false, "", .Close)
+        knob(mut v, s, "shut", .Cross, FORM_W - 46.0, 13.0, 34.0, false, "Close  Esc", .Close)
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: head } })
         draw_entries(a, s, mut v, FORM_W, room)
         v.end(move hold)
@@ -378,7 +378,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
             track_number(a, s, mut v, "back", 0, Dial.Board, worth("%", a.gauge(.Board).now), SHELF_W - 22.0, 47.0)
             track(a, s, mut v, "track", 0, Dial.Board, 16.0, 70.0, SHELF_W - 32.0)
         }
-        knob(mut v, s, "shut", .Cross, SHELF_W - 46.0, 12.0, 34.0, false, "", .Close)
+        knob(mut v, s, "shut", .Cross, SHELF_W - 46.0, 12.0, 34.0, false, "Close  Esc", .Close)
         line_field(mut v, s, "query", .Search, k.hint, k.query, 16.0, top - 50.0, SHELF_W - 32.0, 40.0, { move t => Msg.Shelf(move t) })
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
         let clip = v.style(ui.Style { clip_children: true })

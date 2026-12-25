@@ -47,6 +47,9 @@ pub fn said_at(ms: i64, now: i64, zone: i64) -> str {
     if ago == 0 { "Today at ${clock_of(ms, zone)}" } else if ago == 1 { "Yesterday at ${clock_of(ms, zone)}" } else { stamp_of(ms, now, zone) }
 }
 
+/// All of it, for whoever rests the mouse on a time: `Wednesday, 24 December 2026 at 19:55`.
+pub fn whole_time(ms: i64, zone: i64) -> str { "${WEEK[day_of(ms, zone).week.to_u64()]}, ${date_of(ms, zone)} at ${clock_of(ms, zone)}" }
+
 /// `5 minutes ago`, `in 2 days`.
 pub fn relative(ms: i64, now: i64) -> str {
     let gap = (now - ms) / 1000
@@ -91,6 +94,7 @@ test "moments in words" {
     assert day_name(now - DAY, now, 0) == "Yesterday"
     assert day_name(now - 3 * DAY, now, 0) == "Tuesday"
     assert day_name(now - 30 * DAY, now, 0) == "3 December 2025"
+    assert whole_time(now, 3600) == "Friday, 2 January 2026 at 04:04"
     assert relative(now - 60_000, now) == "1 minute ago"
     assert relative(now + 2 * DAY, now) == "in 2 days"
     assert size_of(3_400_000) == "3.4 MB"

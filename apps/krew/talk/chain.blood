@@ -513,7 +513,7 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
             say(mut v, word, 0.0, 0.0, ww, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
         }
     }
-    knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "", .Panel(.Chain))
+    knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "Close", .Panel(.Chain))
     plate(mut v, 0.0, CHAIN_TOP - 1.0, w, 1.0, 0.0, if s.office { s.line } else { s.fade(s.text, 0.12) })
 }
 
@@ -542,7 +542,7 @@ priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
                 draw_sheet(a, s, mut v, a.hit_sheets[i], id, a.hits[i].delivery is .Sending)
                 if first && a.hits[i].is_talk() { face(mut v, a, s, "f", 0, a.hits[i].author, seat(.Beside), avatar_top_of(a.hits[i], chain_top(a.hits, i).1), seat_w(.Beside), AVATAR) }
             }
-            if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, "", .Act { id, act: .Jump { channel: a.open, message: id } }) }
+            if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, "To it", .Act { id, act: .Jump { channel: a.open, message: id } }) }
         }
         y += tall
     }

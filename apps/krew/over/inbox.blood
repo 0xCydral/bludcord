@@ -90,7 +90,7 @@ pub fn draw_inbox(a: App, s: Skin, mut v: ui.View<Msg>) {
     let all = a.letters()
     floating(mut v, s, "inbox", x, y, w, h, 8.0, { move ev => wheel(.Inbox, move ev) }) { mut v =>
         say(mut v, "Inbox", 18.0, 10.0, 200.0, 36.0, Pen { size: s.title(25.0), face: ui.FACE_BOLD, color: s.text })
-        knob(mut v, s, "shut", .Cross, w - 44.0, 10.0, 34.0, false, "", .Close)
+        knob(mut v, s, "shut", .Cross, w - 44.0, 10.0, 34.0, false, "Close  Esc", .Close)
         let tx: f32 = 6.0
         for i in 0u8..2 {
             let name = if i == 0 { "Mentions" } else { "Unread" }

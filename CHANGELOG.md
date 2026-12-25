@@ -17,6 +17,12 @@ What people who use Krew will notice, newest first.
 - **Drafts keep everything.** What you were writing stays in its channel, with its files, their names, marks and descriptions, and the
   message it answered; it comes back after a restart too. A file that went away meanwhile is left out and one line says so. Signing
   out lets go of them.
+- **Every sign says what it does** when the mouse rests on it: those on a message, beside a friend, in the box for writing and the
+  crosses that close something. The label stands beside its sign and no longer covers it.
+- The mouse on the time of a message shows its day and date.
+- A name that is cut in the list of channels, among your conversations or beside the messages is shown whole under the mouse, as is
+  that of the server.
+- A right click on the server's name opens its menu, as a click does.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.
