@@ -158,6 +158,16 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
     }
 }
 
+/// Writes the settings when they are others than those on the disk, and says once when that does not work.
+priv fn save_now(home: Home, mut a: App, mut saved: OnDisk) needs { std.sys.Fs } {
+    let now = prefs_json(a.prefs)
+    // Set back to what is there: nothing is left to do.
+    if now == saved.is { saved.told = false; return }
+    if !saved.due(now, a.tick) { return }
+    saved.begins(now)
+    if saved.ended(save_prefs(home, a.prefs), a.tick) { a.fail("Settings could not be saved. Krew keeps trying") }
+}
+
 /// How long until the window has something new to show by itself.
 pub fn App.beat(a: App) -> i64 {
     if a.hidden || !a.seen { return a.beat_of() }
@@ -258,10 +268,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let napped: (u64, f32) = (99, 0.0)
     let dropped: f32 = 0.0
     let stirs = false
-    let saved = prefs_json(a.prefs)
-    let saved_told = false
-    // When the last try to write the settings failed, and it may be tried again; 0 when nothing waits.
-    let saved_at: u64 = 0
+    let saved = OnDisk { is: prefs_json(a.prefs) }
     let told: Option<(f32, f32)> = .None
     // Starting, and an account's first message, take much memory for a moment.
     let trim_at = a.tick + TRIM_AFTER
@@ -270,11 +277,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let paper: Vec<u8> = []
     let amiss = false
     // Which channel and which newest message what is on disk ends with.
-    let past_of: (u64, u64) = (0, 0)
-    let past_told = false
+    let past = OnDisk {}
     let past_at = a.tick + PAST_EVERY
     // The drafts as they were last written, and when to look whether they changed.
-    let drafts_of = ""
+    let drafts = OnDisk {}
     let drafts_at = a.tick + DRAFTS_EVERY
     let drawn: u64 = 0
     let carded: u64 = 0
@@ -427,33 +433,18 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         let paths = ui.dropped_files()
         if paths.len() > 0 { a.note_sizes(paths.clone()); a.hear(.Dropped { paths }); fresh = true }
         a.speech_check()
-        if a.tick >= past_at && a.keeps_past() {
+        if a.tick >= past_at {
             past_at = a.tick + PAST_EVERY
-            let now = a.past_ends()
-            if now != past_of {
-                let ok = save_past(home, a.recap_json())
-                if ok { past_of = now }
-                let (until, told_it, say) = keep_result(ok, past_told, a.tick, KEEP_EVERY)
-                past_told = told_it
-                if until != 0 { past_at = until }
-                if say { a.fail("What was last on screen could not be kept on this disk") }
-            }
+            let ends = a.past_ends()
+            let now = "${ends.0} ${ends.1}"
+            if a.keeps_past() && past.due(now, a.tick) { past.begins(now); let _ = k.secrets.try_send(.Past(a.recap_json())) }
         }
-        // Settings that could not be written are tried again on their own every 30 seconds.
-        if saved_at != 0 && a.tick >= saved_at {
-            let now = prefs_json(a.prefs)
-            if now == saved { saved_at = 0; saved_told = false } else {
-                let ok = save_prefs(home, a.prefs)
-                let (until, told_it, say) = keep_result(ok, saved_told, a.tick, KEEP_EVERY)
-                saved_at = until
-                saved_told = told_it
-                if ok { saved = now } else if say { a.fail("Settings could not be kept on this disk") }
-            }
-        }
+        // What could not be written is tried again by itself.
+        if saved.told { save_now(home, mut a, mut saved) }
         if a.tick >= drafts_at {
             drafts_at = a.tick + DRAFTS_EVERY
             let now = a.drafts_json()
-            if now != drafts_of && a.keeps_past() { drafts_of = now.clone(); let _ = k.secrets.try_send(.Drafts(now)) }
+            if a.keeps_past() && drafts.due(now, a.tick) { drafts.begins(now); let _ = k.secrets.try_send(.Drafts(now)) }
         }
         if trim_at != 0 && a.tick >= trim_at { let _ = desk.Native.trim(); trim_at = 0 }
         // Pictures are taken a few at a time, so that a wall of them does not hold the window up.
@@ -574,6 +565,12 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Films(on) => a.hear(.Films(on))
                 .Newest(tag) => a.hear(.Newest(tag))
                 .Noticed { channel, message } => a.hear(.Noticed { channel, message })
+                .Written { drafts: d, ok } => {
+                    // They stand on the same disk, so one sentence is enough for both.
+                    let known = past.told || drafts.told
+                    let first = if d { drafts.ended(ok, a.tick) } else { past.ended(ok, a.tick) }
+                    if first && !known { a.fail("Drafts and the last messages could not be saved. Krew keeps trying") }
+                }
                 .Spoken(id) => a.hear(.Spoken(id))
             }
         }
@@ -631,26 +628,17 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     k.enter(home, token, a.store.status)
                     if keep { let _ = k.secrets.try_send(.Keep(token.clone())) }
                 }
-                .NoPast => if !demo { past_of = (0, 0); past_told = false; let _ = k.secrets.try_send(.NoPast) }
+                .NoPast => if !demo { past.gone(); drafts.gone(); let _ = k.secrets.try_send(.NoPast) }
                 .Renew(token) => if !demo { let _ = k.secrets.try_send(.Keep(token.clone())) }
                 .Leave { forget } => if !demo {
-                    past_of = (0, 0)
-                    past_told = false
+                    past.gone()
+                    drafts.gone()
                     k.key.with_mutex { mut p => p = Pass { turn: p.turn + 1 } }
                     let _ = k.orders.try_send(.Stop)
                     if forget { let _ = k.secrets.try_send(.Forget) }
                 }
                 .Knock(on) => if demo { if on is .Phone { a.hear(.Door(.Code("https://discord.com/ra/made-up-and-of-no-use-to-anyone-at-all-000"))) } } else { let _ = k.knocks.try_send(on) }
-                .Save => if !demo {
-                    let now = prefs_json(a.prefs)
-                    if keep_due(saved, now.clone(), a.tick, if saved_at == 0 { 0 } else { saved_at }) {
-                        let ok = save_prefs(home, a.prefs)
-                        let (until, told_it, say) = keep_result(ok, saved_told, a.tick, KEEP_EVERY)
-                        saved_at = until
-                        saved_told = told_it
-                        if ok { saved = now } else if say { a.fail("Settings could not be kept on this disk") }
-                    }
-                }
+                .Save => if !demo { save_now(home, mut a, mut saved) }
                 .FocusBox => a.wants_box = true
                 .Front => {
                     a.hidden = false

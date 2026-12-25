@@ -1083,6 +1083,32 @@ def main():
             wait 1200
         """, token="test-token")
 
+    def unkept():
+        # Neither the settings nor the drafts can be written: a file stands where their folders go. It is said once. When the way is
+        # free they are written by themselves, before the program ends.
+        spots = {}
+        def bar(home):
+            for top in ("config", "cache"):
+                os.makedirs(os.path.join(home, top), exist_ok=True)
+                spots[top] = os.path.join(home, top, "krew")
+                open(spots[top], "w").close()
+        def free():
+            for at in spots.values(): os.remove(at)
+        def look():
+            seen["there"] = [os.path.exists(os.path.join(spots[t], n)) for t, n in (("config", "prefs.json"), ("cache", "drafts.json"), ("cache", "past.json"))]
+        seen = {"there": []}
+        out["unkept"] = Run("unkept", """
+            wait 1500
+            click 40 105
+            wait 1200
+            type half a thought
+            wait 3500
+            shot 1.png
+            wait 40500
+            shot 2.png
+        """, token="test-token", before=bar, controls=[(7.0, free), (46.0, look)], slow=1)
+        out["unkept"].there = seen["there"]
+
     def unsent():
         # A message still on its way at Quit stands failed at the next start, and goes again with the same nonce.
         out["unsent"] = Run("unsent", """
@@ -1184,7 +1210,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, tts, favs, board)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1516,6 +1542,9 @@ def main():
         drafts = kept.get("all", [])
         check("drafts: what was left is on disk at the end", any(str(d.get("channel")) == "2001" and d.get("text") == "left for later" for d in drafts), kept)
         check("drafts: only for the owner to read", WINDOWS or (os.stat(path).st_mode & 0o777 == 0o600), os.path.exists(path) and oct(os.stat(path).st_mode & 0o777))
+
+    if "unkept" in out:
+        check("unkept: settings, drafts and the last messages are written by themselves once the disk takes them", out["unkept"].there == [True, True, True], out["unkept"].there)
 
     if "unsent" in out:
         c = out["unsent"]

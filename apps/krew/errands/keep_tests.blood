@@ -41,13 +41,22 @@ test "prefs or what was last on screen that cannot be written say so and hold ba
     }
 }
 
-test "a failure says one sentence once, is tried again after 30 seconds, and again after it worked" {
-    let (until, told, say) = keep_result(false, false, 1_000, KEEP_EVERY)
-    assert until == 1_000 + KEEP_EVERY && KEEP_EVERY == 30_000_000_000 && told && say
-    let (until2, told2, say2) = keep_result(false, true, 5_000, KEEP_EVERY)
-    assert until2 == 5_000 + KEEP_EVERY && told2 && !say2
-    let (until3, told3, say3) = keep_result(true, true, 6_000, KEEP_EVERY)
-    assert until3 == 0 && !told3 && !say3
-    assert !keep_due("a", "b", 28, 29)
-    assert keep_due("a", "b", 30, 30) && !keep_due("a", "a", 99, 0)
+test "what could not be written is told once, tried again after 30 seconds, and told anew after it worked" {
+    let k = OnDisk { is: "a" }
+    assert !k.due("a", 0) && k.due("b", 0)
+    k.begins("b")
+    // While it is being written nothing else is begun, and it does not count as there yet.
+    assert !k.due("c", 0) && k.is == "a"
+    assert k.ended(false, 1_000) && k.is == "a" && k.told
+    assert !k.due("b", 1_000 + KEEP_EVERY - 1) && k.due("b", 1_000 + KEEP_EVERY) && KEEP_EVERY == 30_000_000_000
+    k.begins("b")
+    assert !k.ended(false, 2_000)
+    k.begins("c")
+    assert !k.ended(true, 3_000) && k.is == "c" && !k.told && !k.due("c", 3_000) && k.due("d", 3_000)
+    k.begins("d")
+    assert k.ended(false, 4_000)
+    // Taken away while it was being written: whatever comes back, it is written again.
+    k.begins("d")
+    k.gone()
+    assert !k.ended(true, 5_000) && k.due("d", 5_000)
 }

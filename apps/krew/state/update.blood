@@ -98,6 +98,7 @@ pub fn App.hear(mut a: App, move n: News) {
         .Newest(tag) => a.newer_came(tag)
         .Noticed { channel, message } => a.go_told(channel, message)
         .Spoken(id) => a.speech_done(id)
+        .Written { .. } => {}
     }
 }
 

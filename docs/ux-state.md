@@ -225,12 +225,8 @@ left off, uploads and favourites.
   `KREW_TEST_SERVER`, `KREW_TEST_SPEECH`) nothing is heard: the words go into the file `KREW_TEST_SPEECH` names, for as long as
   `KREW_TEST_SPEECH_HOLD` says in milliseconds.
 
-- Saving: `save_prefs`, `save_past` and `save_drafts` tell whether they wrote it. `run.blood` changes
-  `saved` / `past_of` only when a write worked; `keep_due` and `keep_result` in `errands/keep.blood`
-  (`KEEP_EVERY` = 30 s) decide when a failed write is tried again and say one sentence once until it
-  works again ("Settings could not be kept on this disk", "What was last on screen could not be kept
-  on this disk"). The last page is now written straight from the show loop, not through a `.Past`
-  secret; signing out and `NoPast` still remove `past.json` and `drafts.json` in the secret worker.
+- Saving: `OnDisk` in `errands/keep.blood` remembers for the settings, the drafts and the last messages what is on the disk, and waits
+  `KEEP_EVERY` (30 s) after a write that failed. Each says so once until it works again; drafts and last messages share the sentence.
 
 ## Trying it by script
 

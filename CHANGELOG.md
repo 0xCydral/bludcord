@@ -10,8 +10,8 @@ What people who use Krew will notice, newest first.
   same output. A small speaker stands beside the message while it is read, and a click on it ends that. **Read /tts messages aloud** under
   Notifications says where: in the channel you look at, in every channel, or never. Nothing is read from what you muted, from people you muted,
   ignore or blocked, on Do not disturb, while you are deaf, or in streamer mode while it hides notifications.
-- **Settings that could not be written are said.** If the settings, or what was last on screen, cannot be saved to this disk, one line says so
-  once, and it is tried again every 30 seconds until it works; nothing pretends it was kept.
+- When your settings, your drafts or the last messages cannot be saved, because the disk is full or the folder is locked, one line says so, and
+  Krew tries again every 30 seconds until it works. Before, they were lost without a word.
 
 ## 0.5.0
 

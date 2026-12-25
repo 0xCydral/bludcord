@@ -65,6 +65,8 @@ pub enum News {
     Newest(str)
     /// One of the system's own notices was clicked.
     Noticed { channel: u64, message: u64 }
+    /// The drafts, or what was last on screen, were written to the disk or could not be.
+    Written { drafts: bool, ok: bool }
     /// A message read aloud ended, or was stopped.
     Spoken(u64)
     /// A word for the user from a task.

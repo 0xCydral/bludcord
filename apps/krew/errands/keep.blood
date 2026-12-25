@@ -200,14 +200,25 @@ pub fn forget_past(home: Home) needs { std.sys.Fs } { std.sys.Fs.remove("${home.
 /// How long after a failed write it is tried again, in nanoseconds.
 pub const KEEP_EVERY: u64 = 30_000_000_000
 
-/// Whether a change is to be tried now: it differs from what is on disk, and no wait after a failure is on.
-pub fn keep_due(saved: str, wanted: str, tick: u64, until: u64) -> bool { wanted != saved && tick >= until }
+/// One thing that is kept on disk: what is there, what is being written, and what a failure leaves behind.
+pub struct OnDisk { pub is: str = "", wants: str = "", busy: bool = false, at: u64 = 0, pub told: bool = false }
 
-/// What one try leaves: when to try again (0 when there is nothing left to try), whether a failure was
-/// told, and whether its sentence is to be said now: once, until a write works again.
-pub fn keep_result(ok: bool, told: bool, tick: u64, every: u64) -> (u64, bool, bool) {
-    if ok { (0, false, false) } else { (tick + every, true, !told) }
+/// Whether it is to be written now: it is another than what is there, nothing is being written, and no wait after a failure is on.
+pub fn OnDisk.due(k: OnDisk, now: str, tick: u64) -> bool { now != k.is && !k.busy && tick >= k.at }
+pub fn OnDisk.begins(mut k: OnDisk, now: str) { k.wants = now.clone(); k.busy = true }
+
+/// Written or not. True when the failure is to be told: once, until it works again.
+pub fn OnDisk.ended(mut k: OnDisk, ok: bool, tick: u64) -> bool {
+    k.busy = false
+    if ok { k.is = std.mem.replace(mut k.wants, ""); k.at = 0; k.told = false; return false }
+    k.at = tick + KEEP_EVERY
+    let first = !k.told
+    k.told = true
+    first
 }
+
+/// It was taken from the disk, and nothing of it is there.
+pub fn OnDisk.gone(mut k: OnDisk) { k.is = ""; k.wants = ""; k.at = 0; k.told = false }
 
 // ---- drafts, beside what was last on screen ----
 

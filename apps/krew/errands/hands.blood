@@ -50,7 +50,7 @@ pub fn note_worker(notes: std.sync.Channel<Notice>, news: std.sync.Channel<News>
 
 /// What to do with the token between runs. Done one after the other, so that signing out and in
 /// again does not end with the wrong one kept.
-pub enum Secret { Keep(str), Forget, NoPast, Drafts(str) }
+pub enum Secret { Keep(str), Forget, Past(str), NoPast, Drafts(str) }
 
 pub fn secret_worker(home: Home, secrets: std.sync.Channel<Secret>, done: std.sync.Channel<bool>, news: std.sync.Channel<News>) needs { std.sys.Fs, desk.Desk, desk.Native } {
     loop {
@@ -63,7 +63,8 @@ pub fn secret_worker(home: Home, secrets: std.sync.Channel<Secret>, done: std.sy
             }
             .Forget => { forget_token(home); forget_past(home); forget_drafts(home) }
             .NoPast => { forget_past(home); forget_drafts(home) }
-            .Drafts(text) => { let _ = save_drafts(home, text) }
+            .Past(text) => tell(news, .Written { drafts: false, ok: save_past(home, text) })
+            .Drafts(text) => tell(news, .Written { drafts: true, ok: save_drafts(home, text) })
         }
     }
 }
