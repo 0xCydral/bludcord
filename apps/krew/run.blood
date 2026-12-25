@@ -306,6 +306,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let drafts = OnDisk {}
     let drafts_at = a.tick + DRAFTS_EVERY
     let drawn: u64 = 0
+    // With KREW_TIMES: how often it woke, placed everything and drew in the last while.
+    let woke: u64 = 0
+    let counted: (u64, u64, u64, u64) = (a.tick, 0, 0, 0)
     let carded: u64 = 0
     // Where the cards' window is, in pixels, how much of it is there, and when the system was last asked about its screen.
     let slip: (i64, i64, i64, i64) = (0, 0, 0, 0)
@@ -356,6 +359,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         let handle = r.window_handle(FAR)
         if handle != known { desk.stamp("the window is there"); let _ = desk.Native.set_window(handle); let _ = desk.attach_window(); let _ = ui.FileDrops.listen(handle) }
         a.tell_time()
+        woke += 1
+        if a.tick >= counted.0 + 4_000_000_000 {
+            desk.stamp("counted in ${(a.tick - counted.0) / 1_000_000} ms: woke ${woke - counted.1}, laid out ${a.turns - counted.2}, drew ${drawn - counted.3}")
+            counted = (a.tick, woke, a.turns, drawn)
+        }
         let fresh = handle != known
         // Only blood or a moving picture changed: drawn anew without laying out the window.
         let wet = false
@@ -365,7 +373,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             looked = a.tick
             // A minimised window may still have the focus.
             let seen = a.hidden || handle == 0
-            if !seen { let _ = r.with_window(FAR) { mut win => seen = win.in_sight() } }
+            if a.made_up_cover { seen = false } else if !seen { let _ = r.with_window(FAR) { mut win => seen = win.in_sight() } }
             if seen != a.seen {
                 a.seen = seen
                 desk.stamp(if seen { "in sight" } else { "out of sight" })
@@ -827,7 +835,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         // While it moves the next beat draws it; only its last step is drawn by itself.
         } else if (framed || wet && !(a.vein.moves() || a.newline.moves() || a.swells_move())) && !a.hidden && a.seen { r.invalidate(FAR) }
         if hid {
-            match play.next(a, drawn) {
+            match play.next(a, Work { woke, laid: a.turns, drawn }) {
                 .None => {}
                 .Shot(path) => { let _ = r.with_window(if play.near { NEAR } else { FAR }) { mut win => let _ = win.screenshot(path) } }
                 .Post(list) => for (kind, mods, x, y) in list { let _ = r.with_window(if play.near { NEAR } else { FAR }) { mut win => let _ = win.post_event(kind, mods, x, y) } }
@@ -948,10 +956,14 @@ enum Move { None, Shot(str), Slow(u64), Shape(str), Post(Vec<(u32, u32, i32, i32
 /// A script of what a user would do, one line each: `wait 300`, `move 10 20`, `click 10 20`,
 /// `right 10 20`, `down 10 20` and `up 10 20` (to hold on to something), `shift 10 20` (a click with Shift held), `drag 10 20 90 20`, `thumb back 10 20` (or `forward`: the buttons at the thumb), `shape hand` (or `text`, `move`, `arrow`: what the mouse should look like now), `wheel 10 20 -120`, `type hello`, `key ctrl+k`, `size 900 600`,
 /// `shot /tmp/a.png`; and `pick Reply`, which clicks what is called that in an open menu, list or
-/// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it; `slow 10` lets time pass ten times slower from there on, to take pictures of what moves; `rest 5000` leaves the program alone as a window would, and says how often it was drawn. Used with a window that is never shown.
+/// form, or else in the messages; `more hello` opens the menu of the message that says so; `say 1` writes that to the output, for who waits for it; `slow 10` lets time pass ten times slower from there on, to take pictures of what moves; `rest 5000` leaves the program alone as a window would, and says how often it was drawn, woke and placed everything; `do cover` puts another window over it, `do tray` leaves only the icon beside the clock. Used with a window that is never shown.
 const RIGHT_BUTTON: u32 = 1 << 16
 
-struct Play { lines: Vec<str>, at: u64 = 0, until: u64 = 0, begun: bool = false, rests: bool = false, drawn: u64 = 0, near: bool = false }
+struct Play { lines: Vec<str>, at: u64 = 0, until: u64 = 0, begun: bool = false, rests: bool = false, was: Work = Work {}, near: bool = false }
+
+/// How often it woke, placed everything and drew since it began.
+@derive(Copy)
+struct Work { woke: u64 = 0, laid: u64 = 0, drawn: u64 = 0 }
 
 /// It looks at every frame what to do next, except while it rests.
 priv fn Play.beat(p: Play, a: App) -> i64 { if p.rests && p.until > a.tick { std.num.min(a.beat(), (p.until - a.tick).to_i64() + 1_000_000) } else { FRAME } }
@@ -966,9 +978,9 @@ priv fn Play.window(p: Play) -> (f32, f32) {
 
 priv fn spot(kind: u32, mods: u32, x: str, y: str) -> (u32, u32, i32, i32) { (kind, mods, ((std.num.parse_i64(x) ?? 0) * 16).to_i32(), ((std.num.parse_i64(y) ?? 0) * 16).to_i32()) }
 
-priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
+priv fn Play.next(mut p: Play, a: App, now: Work) -> Move {
     if a.tick < p.until { return .None }
-    if p.rests { p.rests = false; return .Say("rest: drawn ${drawn - p.drawn} times") }
+    if p.rests { p.rests = false; return .Say("rest: drawn ${now.drawn - p.was.drawn} times, woke ${now.woke - p.was.woke}, laid out ${now.laid - p.was.laid}") }
     if !p.begun { p.begun = true; return .Post([(13, 0, 0, 0)]) }
     if p.at >= p.lines.len() { return .End }
     let line = p.lines[p.at].clone()
@@ -982,7 +994,7 @@ priv fn Play.next(mut p: Play, a: App, drawn: u64) -> Move {
     match w[0] {
         "wait" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; .None }
         "window" => .None
-        "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.drawn = drawn; .None }
+        "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.was = now; .None }
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
         "seen" => { p.until = a.tick; .Say("seen ${a.forum_seen()}") }
         "found" => { p.until = a.tick; .Say("seen ${a.find_seen()}") }

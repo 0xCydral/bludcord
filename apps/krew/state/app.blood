@@ -701,6 +701,8 @@ pub struct App {
     pub dragging: bool = false
     /// The same made up, for pictures of it.
     pub made_up_drag: bool = false
+    /// A script says that something stands over the whole window.
+    pub made_up_cover: bool = false
     /// Where short-lived files go that the helper program writes.
     pub scratch: str = "/tmp"
     pub call: Call = Call {}

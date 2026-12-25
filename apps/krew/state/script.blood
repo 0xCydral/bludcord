@@ -22,6 +22,9 @@ priv fn App.try_out(mut a: App, what: str) {
         "filming" => a.filmed_by(!a.filmed)
         "newer" => a.newer_came("v0.2.0")
         "over" => a.made_up_drag = !a.made_up_drag
+        // Another window over all of this one, and beside the clock.
+        "cover" => a.made_up_cover = !a.made_up_cover
+        "tray" => a.hidden = !a.hidden
         "cards" => { a.cards.here = true; a.focused = false }
         "clear" => a.card_do(.Clear)
         "looking" => { a.focused = true; a.cards_turn() }

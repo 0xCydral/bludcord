@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""What Krew does while nobody touches it: quiet.py KREW FOLDER [CASE...] [--check], on Linux.
+
+For each case it says how often the window's thread woke, placed everything and drew in ten seconds, and what the program's threads and
+its helper took of a processor, with the threads that woke most. With --check it fails where that is more than LIMITS allows.
+Discord, the voice servers, sound and screens are those of tools/calls.py: made up.
+"""
+import os, re, sys, threading, time
+
+words = [w for w in sys.argv[1:] if w != "--check"]
+check, here = "--check" in sys.argv, os.path.dirname(os.path.abspath(__file__))
+sys.argv = [sys.argv[0], *words[:2]]
+sys.path.insert(0, here)
+import calls  # reads its two words
+
+HZ = os.sysconf("SC_CLK_TCK")
+REST = 10
+# The most drawings in ten seconds, and the most the window's thread may wake.
+LIMITS = {"still": (2, 6), "writing": (2, 6), "blur": (2, 6), "cover": (0, 30), "tray": (0, 6), "call": (3, 60), "callcover": (0, 60), "talkcover": (0, 60), }
+IN = """
+    wait 1200
+    click 40 105
+    wait 2500
+"""
+JOIN = """
+    right 160 190
+    wait 200
+    pick Join the call
+    wait 3000
+    move 700 420
+"""
+END = f"""
+    wait 12000
+    say begin
+    rest {REST * 1000}
+    say over
+"""
+PLAYS = {
+    "still": IN + "blur\nfocus\nmove 700 420",
+    "writing": IN + "click 700 760\nwait 300\nmove 700 420",
+    "blur": IN + "move 700 420\nblur",
+    "cover": IN + "blur\ndo cover",
+    "tray": IN + "blur\ndo tray",
+    "call": IN + JOIN,
+    "callcover": IN + JOIN + "blur\ndo cover",
+    "talk": IN + JOIN,
+    "talkcover": IN + JOIN + "blur\ndo cover",
+    "watch": IN + JOIN + "pick Watch\nwait 2500\nmove 700 620",
+    "large": IN + JOIN + "pick Watch\nwait 2500\nclick 660 170\nwait 900\nclick 660 300\nclick 660 300\nwait 1500\nmove 660 420\nblur",
+    "watchcover": IN + JOIN + "pick Watch\nwait 2500\nblur\ndo cover",
+}
+
+
+def used(pid):
+    """{thread: (name, seconds of processor, times it slept and woke)}"""
+    out = {}
+    try:
+        for t in os.listdir(f"/proc/{pid}/task"):
+            stat = open(f"/proc/{pid}/task/{t}/stat").read()
+            name, rest = stat[stat.index("(") + 1:stat.rindex(")")], stat[stat.rindex(")") + 2:].split()
+            woke = int(re.search(r"^voluntary_ctxt_switches:\s*(\d+)", open(f"/proc/{pid}/task/{t}/status").read(), re.M)[1])
+            out[t] = (name, (int(rest[11]) + int(rest[12])) / HZ, woke)
+    except OSError:
+        pass
+    return out
+
+
+def between(a, b, seconds):
+    rows = [(100 * (u - a.get(t, (0, 0, 0))[1]) / seconds, (n - a.get(t, (0, 0, 0))[2]) / seconds, name) for t, (name, u, n) in b.items()]
+    rows.sort(key=lambda r: (-r[1], -r[0]))
+    return sum(r[0] for r in rows), sum(r[1] for r in rows), rows
+
+
+def run(case):
+    from server import Server  # noqa: F401  (calls has set the path)
+    talk, watch = case.startswith("talk"), case.startswith("watch") or case == "large"
+    got = {}
+
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=calls.ROOM, region="here", viewer_ids=[calls.ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + calls.ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        if "Join" in PLAYS[case]:
+            calls.until(lambda: r.said(2))
+            time.sleep(0.7)
+            r.place(calls.ANA, self_stream=watch)
+            a = r.ana()
+            a.do("input", device="tone:1000" if talk else "quiet:", gain=100, gate=1, clean=False, echo=False, hold=False)
+            if watch:
+                r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+                a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        said = os.path.join(calls.shots, case + ".txt")
+        calls.until(lambda: "begin" in open(said).read(), 40)
+        time.sleep(0.5)
+        kids = [int(x) for x in os.popen(f"pgrep -P {r.p.pid}").read().split()]
+        before, t0 = {p: used(p) for p in (r.p.pid, *kids)}, time.monotonic()
+        time.sleep(REST - 1.5)
+        seconds = time.monotonic() - t0
+        got.update({p: between(before[p], used(p), seconds) for p in before})
+        got["krew"] = r.p.pid
+
+    calls.Run(case, PLAYS[case] + END, told, ears={"input": "quiet:"}).go(during)
+    text = open(os.path.join(calls.shots, case + ".txt")).read()
+    m = re.search(r"rest: drawn (\d+) times, woke (\d+), laid out (\d+)", text)
+    if not m or "krew" not in got:
+        return f"{case:10} WRONG: {text[-300:]!r}", True
+    drew, woke, laid = map(int, m.groups())
+    most = LIMITS.get(case)
+    bad = bool(most) and (drew > most[0] or woke > most[1])
+    out = [f"{'WRONG' if bad else 'ok   '} {case:10} in {REST} s: woke {woke}, laid out {laid}, drew {drew}"]
+    for p, (share, wakes, rows) in ((k, v) for k, v in got.items() if k != "krew"):
+        out.append(f"        {'krew' if p == got['krew'] else 'helper':7} {share:5.1f} % of a processor, {wakes:5.0f} wake-ups/s: " + ", ".join(f"{n} {w:.0f}/s {s:.1f} %" for s, w, n in rows[:5] if w > 0.5))
+    return "\n".join(out), bad
+
+
+if __name__ == "__main__":
+    from concurrent.futures import ThreadPoolExecutor
+    cases = words[2:] or list(PLAYS)
+    with ThreadPoolExecutor(int(os.environ.get("JOBS", 4))) as pool:
+        done = list(pool.map(run, cases))
+    print("\n".join(d[0] for d in done))
+    sys.stdout.flush()
+    os._exit(int(check and any(d[1] for d in done)))
