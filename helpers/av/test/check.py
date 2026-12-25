@@ -551,6 +551,34 @@ def echo_removal():
     ok(got[False] > 0.003, "no echo to remove", got)     # how loud depends on where in the words we listened
     ok(got[True] < got[False] / 10, "echo stays", got)
 
+@test
+def doubled_voices():
+    """A stream that carries the call's voices as well is told of, once; one with only its own sound is not."""
+    mics = speech()
+    if not mics: return print("no speech on this computer to try with")
+    said = array.array("f"); said.frombytes(open(mics[0][5:], "rb").read())
+    game = [0.12 * math.sin(i * .0144) * math.sin(i * .00003) + 0.08 * math.sin(i * .0431) for i in range(len(said))]
+    array.array("f", game).tofile(open(FOLDER + "/game.f32", "wb"))
+    array.array("f", [0.5 * x + y for x, y in zip(said, game)]).tofile(open(FOLDER + "/both.f32", "wb"))
+    def watch(own, stream):
+        s = server(dave=0)
+        a, b, c = person("1"), person("2"), person("3")
+        join(a, s, room="501", id="v"); join(c, s, room="501"); join(b, s); join(a, s, kind="stream", id="s2")
+        time.sleep(1.2)                   # the microphones are open now, so what they hear changes at once
+        for who, wave in ((a if own else c, mics[0]), (b, "wave:" + FOLDER + stream)):
+            who.do("input", device=wave, gain=100, gate=1, clean=False, echo=False, hold=False)
+            time.sleep(0.4)
+        return a, b, c
+    # The helpers are named after the people, so one after the other.
+    for own in (False, True):
+        who = watch(own, "/both.f32")
+        who[0].wait(on="echo", id="s2", user="2", timeout=20)
+        if not own: who[0].none(3, on="echo")
+        [x.close() for x in who]
+    who = watch(False, "/game.f32")
+    who[0].none(10, on="echo")
+    [x.close() for x in who]
+
 # ---- pictures in calls
 
 def sees(h, key, red=(.1, .9), blue=(.9, .9)):
@@ -1061,10 +1089,12 @@ def sound_choices():
         time.sleep(0.3)
         a.do("output", device="speakers", gain=100)
         hears(b, 700, seconds=1.0, pure=0.95, tries=8)
-        p1900 = tone_to("s1900", "speakers", 1900, ("--property=application.process.binary=Discord",))
-        time.sleep(0.8)
-        got = sounding(b, 0.8)
-        ok(tone(got, 1900)[0] < 0.03 and tone(got, 700)[0] > 0.9, "Discord was taken", tone(got, 1900), tone(got, 700))
+        for program in ("Discord", "vesktop.bin", "krew-av"):    # and so are other programs with the call's voices
+            p1900 = tone_to("s1900", "speakers", 1900, ("--property=application.process.binary=" + program,))
+            time.sleep(0.8)
+            got = sounding(b, 0.8)
+            ok(tone(got, 1900)[0] < 0.03 and tone(got, 700)[0] > 0.9, program, "was taken", tone(got, 1900), tone(got, 700))
+            p1900.terminate(); p1900.wait()
         a.do("screen", id="c", on=False); a.wait(on="sharing", **{"is": False})
         a.close(); b.close()
     finally:

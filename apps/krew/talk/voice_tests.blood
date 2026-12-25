@@ -26,3 +26,15 @@ test "a voice message path keeps its file name with mixed slashes and other lett
     assert name == "voice-message-42.ogg"
     assert quoted(path) == "\"C:\\\\Users\\\\Jöhn\\\\AppData\\\\Local\\\\Temp\\\\voice-message-42.ogg\""
 }
+
+test "a stream that has the call in it too is told of once, and its sound can be silenced from there" {
+    let .Some(.Echo { id, user }) = av_news("{\"on\":\"echo\",\"id\":\"s42\",\"user\":\"42\"}") else { assert false; return }
+    assert id == "s42" && user == 42
+    let a = App { w: 1240.0, h: 800.0, scale: 1.0, now: 1_000_000, open: 300, signed: true, demo: true, helper: .Up, call: Call { state: .Up, channel: 300 } }
+    assert a.heard_av(.Echo { id: "s42", user: 42 }) && a.heard_av(.Echo { id: "s42", user: 42 })
+    assert a.toasts.len() == 1 && a.toasts[0].twice == 42
+    assert !a.heard_av(.Echo { id: "voice", user: 42 })
+    provide { Meter.Fixed } { let _ = a.update(.Untwice { user: 42 }) }
+    assert a.toasts.len() == 1 && a.toasts[0].twice == 0
+    assert a.prefs.ears.shown.get_cloned(42) == .Some(0)
+}

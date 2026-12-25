@@ -14,6 +14,7 @@
 
 #include "congestion.hpp"
 #include "dave.hpp"
+#include "doubled.hpp"
 #include "json.hpp"
 #include "os.hpp"
 #include "rtp.hpp"
@@ -65,24 +66,65 @@ struct Server {
     uint64_t group = 0;
 };
 
+// What the call plays, kept for the streams that are heard beside it. Only the thread of the speakers uses it.
+struct CallSound {
+    static constexpr size_t kSize = 2 * kRate;  // a second of stereo
+    std::vector<float> ring = std::vector<float>(kSize);
+    int64_t upto = 0;  // samples put in or emptied so far
+    void add(int64_t at, const float* p, int frames)
+    {
+        int64_t from = at * 2, to = from + int64_t(frames) * 2;
+        for (upto = std::max(upto, to - int64_t(kSize)); upto < to; ++upto) ring[size_t(upto) % kSize] = 0;
+        for (int64_t i = from; i < to; ++i) ring[size_t(i) % kSize] += *p++;
+    }
+    void get(int64_t at, float* p, int frames) const
+    {
+        for (int64_t i = at * 2, to = i + int64_t(frames) * 2; i < to; ++i) *p++ = i < upto ? ring[size_t(i) % kSize] : 0;
+    }
+} g_call_sound;
+
 // The voices of one call, as one thing to be heard.
 class Voices : public Source {
   public:
     // What somebody shows has a loudness of its own beside that of their voice.
-    Voices(std::string id, bool stream) : id_(std::move(id)), stream_(stream) {}
+    Voices(std::string id, bool stream) : id_(std::move(id)), stream_(stream)
+    {
+        if (stream_) doubled_ = std::make_unique<Doubled>();
+    }
     bool mix(float* out, int frames, bool deaf) override
     {
         std::lock_guard lock(m_);
         if (stopped_) return true;
+        all_.assign(size_t(frames) * 2, 0);
         if (stream_) {
-            for (auto& [user, v] : voices_) v->mix(out, frames, deaf ? 0 : sound::volume(user, stream_));
+            for (auto& [user, v] : voices_) {
+                one_.assign(all_.size(), 0);
+                v->mix(one_.data(), frames, 1);
+                float gain = deaf ? 0 : sound::volume(user, stream_);
+                for (size_t i = 0; i < all_.size(); ++i) out[i] += one_[i] * gain, all_[i] += gain > 0 ? one_[i] : 0;
+            }
+            // The call may be mixed after us, so the block before this one is compared; then it is there.
+            if (doubled_ && !before_.empty()) {
+                int n = int(before_.size() / 2);
+                one_.resize(before_.size());
+                g_call_sound.get(before_at_, one_.data(), n);
+                doubled_->hear(one_.data(), before_.data(), n);
+            }
+            before_.swap(all_);
+            before_at_ = sound::played();
             return true;
         }
         for (auto& [user, v] : voices_) {
             auto it = people_.find(user);
             if (it == people_.end()) it = people_.emplace(user, Level{}).first;
-            v->mix(out, frames, deaf ? 0 : sound::volume(user, stream_), &it->second.sum);
+            one_.assign(all_.size(), 0);
+            v->mix(one_.data(), frames, 1, &it->second.sum);
+            float gain = deaf ? 0 : sound::volume(user, stream_);
+            for (size_t i = 0; i < all_.size(); ++i) out[i] += one_[i] * gain, all_[i] += one_[i];
         }
+        sound::said(one_, frames);  // the others hear us too
+        for (size_t i = 0; i < all_.size(); ++i) all_[i] += one_[i];
+        g_call_sound.add(sound::played(), all_.data(), frames);
         window_ += frames;
         if (window_ >= kRate / 10) report();
         return true;
@@ -94,6 +136,22 @@ class Voices : public Source {
         auto& v = voices_[user];
         if (!v) v = std::make_unique<Voice>();
         v->packet(seq, time, p, n, now);
+    }
+    // Now and then: whose stream carries the call's voices a second time; empty when none does. It is said
+    // once, and then nothing is looked for any more.
+    std::string look_for_doubles()
+    {
+        Doubled::Sounds sounds;
+        {
+            std::lock_guard lock(m_);
+            if (!doubled_ || !doubled_->due()) return "";
+            sounds = doubled_->take();
+        }
+        if (!doubled_->look(sounds)) return "";
+        std::lock_guard lock(m_);
+        say("call %s: the call's voices are in the stream, %.0f ms late", id_.c_str(), doubled_->delay_ms());
+        doubled_.reset();
+        return voices_.empty() ? "" : voices_.begin()->first;
     }
     void know(const std::string& user)
     {
@@ -165,6 +223,9 @@ class Voices : public Source {
     int window_ = 0;
     std::map<std::string, std::unique_ptr<Voice>> voices_;
     std::map<std::string, Level> people_;
+    std::unique_ptr<Doubled> doubled_;  // of a stream; changed only by the call's own thread
+    std::vector<float> all_, one_, before_;
+    int64_t before_at_ = 0;
 };
 
 size_t wire_size(const Bytes& payload) { return payload.size() + 80; }  // with all headers, about
@@ -1644,6 +1705,9 @@ void Call::timers()
     }
     for (auto& [user, u] : users_)
         if (u.talking && now - u.heard > 350) talking(user, false);
+    if (stream_ && !own_)
+        if (std::string who = voices_->look_for_doubles(); !who.empty())
+            emit(Obj().s("on", "echo").s("id", id_).s("user", who).done());
     uint32_t self = out_.audio.ssrc;
     for (auto& [user, k] : looks_) {
         if (!k.ssrc) continue;

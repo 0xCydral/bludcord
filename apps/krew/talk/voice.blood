@@ -158,6 +158,8 @@ pub enum AvNews {
     /// How loud each of the others is, from 0 to 1.
     Voices(Vec<(u64, f32)>)
     Sharing { id: str, what: str, is: bool, why: str }
+    /// The sound of someone's stream carries the call's voices a second time.
+    Echo { id: str, user: u64 }
     Film { key: str, path: str }
     Frame { key: str, w: u32, h: u32 }
     Dark(str)
@@ -208,6 +210,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
             .Some(.Voices(all))
         }
         "sharing" => .Some(.Sharing { id, what: jstr(n, "what"), is: jbool(n, "is"), why: jstr(n, "why") })
+        "echo" => .Some(.Echo { id, user: jid(n, "user") })
         "film" => .Some(.Film { key: jstr(n, "key"), path: jstr(n, "path") })
         "frame" => .Some(.Frame { key: jstr(n, "key"), w: jnum(n, "w").to_u32(), h: jnum(n, "h").to_u32() })
         "dark" => .Some(.Dark(jstr(n, "key")))
@@ -806,6 +809,12 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             if what == "camera" {
                 if a.call.camera != is && !(a.call.state is .Off) { a.call.camera = is; a.tell_place(a.call.guild, a.call.channel) }
             } else if !is && id.starts_with("s") { a.drop_share(a.store.me.id, true) }
+            true
+        }
+        .Echo { id, user } => {
+            if user == 0 || id != "s$user" { return false }
+            a.toasts.retain { t => t.twice != user }
+            a.toasts.push(Toast { text: "You hear the call twice: ${a.store.name_in(a.call.guild, user)}’s stream has it too", bad: true, until: a.now + 20_000, twice: user })
             true
         }
         .Time { id, at, of, held } => {

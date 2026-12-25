@@ -7,6 +7,10 @@ What people who use Krew will notice, newest first.
 - **Sharing the screen leaves your ping alone, and keeps its sharpness while a game takes the whole computer.** A share follows how long
   packets wait on your line and gives way before a game or the call notices. A busy computer is no longer taken for a full line, which
   used to make the picture poor for no reason.
+- **Nobody hears you twice in your stream.** The sound of a shared screen leaves out every program that plays the call: Discord in all its
+  versions, Vesktop, Legcord, ArmCord, WebCord, and another copy of Krew.
+- When somebody else's stream has the call in it too, Krew notices it after a few seconds, says whose stream it is, and offers to
+  silence that stream.
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
   the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
   of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.

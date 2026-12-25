@@ -652,6 +652,11 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Accept { user } => a.wish(.Ask(Job { tag: .Do("The request could not be accepted"), verb: .Put, path: "/users/@me/relationships/$user" }))
         .Browse(url) => a.browse(url)
         .Toastless { n } => { let _ = (try a.toasts.remove(n)).ok() }
+        .Untwice { user } => {
+            a.toasts.retain { t => t.twice != user }
+            a.set_loud(user, true, 0)
+            a.say("Silent now. How loud it is stands in the menu of ${a.store.name_in(a.call.guild, user)}", false)
+        }
         .Stop => {
             if desk.closes_to_tray(a.prefs.keep, std.os.target(), a.tray) { a.hide_to_tray() } else { quit = true }
         }
