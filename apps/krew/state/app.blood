@@ -48,6 +48,9 @@ pub enum Wish {
     Trash(str)
     /// Files brought back with a draft are looked at, as one may have gone meanwhile.
     CheckFiles
+    /// Words to look up, and one that is right from now on.
+    Spell(Vec<str>)
+    SpellAdd(str)
     /// A message with files that was called off before it left.
     CancelUpload(u64)
     Quit
@@ -95,6 +98,11 @@ pub enum Deed {
     ReadAll { channel: u64 }
     ReadGuild { guild: u64 }
     /// Every server and every private chat.
+    /// In the box for writing: a word put right, one for the user's dictionary, one to say nothing of; and cutting, pasting and so on.
+    Respell { from: u64, to: u64, was: str, new: str }
+    LearnWord(str)
+    SkipWord(str)
+    Text(TextDo)
     ReadWorld
     ToInbox
     About { channel: u64 }
@@ -443,6 +451,8 @@ pub struct Prefs {
     pub chat_w: u64 = CHAT_W
     pub told_wide: bool = false
     pub calm: bool = false
+    /// Words that are spelled wrong get a line.
+    pub spell: bool = true
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
     /// On Windows, closing the window leaves the program running beside the clock.
@@ -541,6 +551,10 @@ pub struct App {
     pub now: i64 = 0
     /// How far the local time is ahead of UTC, in seconds.
     pub zone: i64 = 0
+    pub dates: Dates = Dates {}
+    /// They were looked up since the window was last in front.
+    pub dates_seen: bool = false
+    pub spell: Spell = Spell {}
     /// Nanoseconds that only grow, for movement.
     pub tick: u64 = 0
 
@@ -852,7 +866,7 @@ pub fn App.say(mut a: App, text: str, bad: bool) {
     a.toasts.push(Toast { text: text.clone(), bad, until: a.now + if bad { 7_000 } else { 3_000 } })
 }
 
-pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, scale: a.scale, cdn: a.site.cdn.clone() } }
+pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, dates: a.dates, scale: a.scale, cdn: a.site.cdn.clone() } }
 
 /// The server the open channel belongs to, 0 for private ones.
 pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(c) { c.guild } else { 0 } }
@@ -1000,6 +1014,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_about()
     a.arrange_corner()
     a.arrange_peeps()
+    a.arrange_spell()
     a.want_around()
     a.run_clips()
 }
@@ -1026,7 +1041,7 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
     let n = l.msgs.len()
     if n == 0 { return Strip {} }
     let out = Strip { newest: l.newest(), hs: [if l.top { 150.0 } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
-    let tops = tops_of(l, mark, g.now, g.zone)
+    let tops = tops_of(l, mark, g.now, g.local())
     // Close together each says who speaks.
     if g.tight { for i in 0..n { if l.msgs[i].is_talk() { tops[i].first = true; tops[i].later = false } } }
     let day = day_of(g.now, g.zone).number

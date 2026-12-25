@@ -24,6 +24,7 @@
 #include <math.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <spellcheck.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1568,6 +1569,105 @@ uint64_t desk_start_set(uint64_t on) {
     }
     RegCloseKey(key);
     return desk_start_get();
+}
+
+// ---- how dates are written ----
+
+/// The user's own short date and short time, each on a line.
+uint64_t desk_formats(uint8_t *out, uint64_t cap) {
+    wchar_t all[170], day[80], hour[80];
+    if (!out || !GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTDATE, day, 80) || !GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME, hour, 80)) return 0;
+    swprintf(all, 170, L"%ls\n%ls", day, hour);
+    const int got = WideCharToMultiByte(CP_UTF8, 0, all, -1, (char *)out, (int)cap, NULL, NULL);
+    return got <= 1 ? 0 : (uint64_t)(got - 1);
+}
+
+// ---- spelling ----
+
+// Windows' own checker, in the languages the user has: those of Windows and of their keyboards, and Spanish and English. All of it
+// belongs to the one task that asks.
+#define SPELL_MOST 6
+static const GUID     SPELL_CLASS = { 0x7AB36653, 0x1796, 0x484B, { 0xBD, 0xFA, 0xE7, 0x4F, 0x1D, 0xB7, 0xC1, 0xDC } };
+static const GUID     SPELL_FACTORY = { 0x8E018A9D, 0x2415, 0x4677, { 0xBF, 0x08, 0x79, 0x4E, 0xA6, 0x1F, 0x94, 0xBB } };
+static ISpellChecker *spell_in[SPELL_MOST];
+static wchar_t        spell_tongue[SPELL_MOST][4];
+static int            spell_count = -1;
+
+/// One for each language, whatever the country.
+static void spell_try(ISpellCheckerFactory *f, const wchar_t *name) {
+    BOOL there = FALSE;
+    if (!name[0] || !name[1] || spell_count >= SPELL_MOST) return;
+    for (int i = 0; i < spell_count; i++) if (_wcsnicmp(spell_tongue[i], name, 2) == 0) return;
+    if (FAILED(f->lpVtbl->IsSupported(f, name, &there)) || !there) return;
+    if (FAILED(f->lpVtbl->CreateSpellChecker(f, name, &spell_in[spell_count]))) return;
+    wcsncpy(spell_tongue[spell_count], name, 3);
+    spell_tongue[spell_count++][3] = 0;
+}
+
+static void spell_open(void) {
+    ISpellCheckerFactory *f = NULL;
+    wchar_t               name[LOCALE_NAME_MAX_LENGTH], many[512];
+    HKL                   keys[16];
+    ULONG                 n = 0, room = 512;
+    spell_count = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(CoCreateInstance(&SPELL_CLASS, NULL, CLSCTX_INPROC_SERVER, &SPELL_FACTORY, (void **)&f)) || !f) return;
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &n, many, &room)) for (const wchar_t *p = many; *p; p += wcslen(p) + 1) spell_try(f, p);
+    if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH)) spell_try(f, name);
+    const int layouts = GetKeyboardLayoutList(16, keys);
+    for (int i = 0; i < layouts; i++) if (LCIDToLocaleName(MAKELCID(LOWORD((DWORD_PTR)keys[i]), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0)) spell_try(f, name);
+    static const wchar_t *const both[] = { L"es-ES", L"es-MX", L"es-CO", L"en-US", L"en-GB" };
+    for (int i = 0; i < 5; i++) spell_try(f, both[i]);
+    f->lpVtbl->Release(f);
+}
+
+static int spell_word(const uint8_t *word, uint64_t len, wchar_t *w) {
+    if (!word || len == 0 || len > 200) return 0;
+    const int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)word, (int)len, w, 127);
+    w[n > 0 ? n : 0] = 0;
+    return n;
+}
+
+uint64_t desk_spell(const uint8_t *word, uint64_t len, uint8_t *out, uint64_t cap) {
+    wchar_t w[128], all[512] = L"";
+    if (spell_count < 0) spell_open();
+    if (spell_count == 0 || !out) return 0;
+    if (!spell_word(word, len, w)) return 1;
+    for (int i = 0; i < spell_count; i++) {
+        IEnumSpellingError *errors = NULL;
+        ISpellingError     *one = NULL;
+        if (FAILED(spell_in[i]->lpVtbl->Check(spell_in[i], w, &errors)) || !errors) return 1;
+        const HRESULT wrong = errors->lpVtbl->Next(errors, &one);
+        if (one) one->lpVtbl->Release(one);
+        errors->lpVtbl->Release(errors);
+        if (wrong != S_OK) return 1;
+    }
+    // The first of each language, then the second of each, five in all.
+    IEnumString *from[SPELL_MOST] = { NULL };
+    int          got = 0;
+    for (int i = 0; i < spell_count; i++) if (FAILED(spell_in[i]->lpVtbl->Suggest(spell_in[i], w, &from[i]))) from[i] = NULL;
+    for (int turn = 0; turn < 5 && got < 5; turn++) for (int i = 0; i < spell_count && got < 5; i++) {
+        LPOLESTR s = NULL;
+        if (!from[i] || from[i]->lpVtbl->Next(from[i], 1, &s, NULL) != S_OK || !s) continue;
+        wchar_t line[130];
+        swprintf(line, 130, L"%.126ls\n", s);
+        CoTaskMemFree(s);
+        // Two languages may know the same word.
+        const wchar_t *at = wcsstr(all, line);
+        if ((at && (at == all || at[-1] == L'\n')) || wcslen(all) + wcslen(line) >= 512) continue;
+        wcscat(all, line);
+        got++;
+    }
+    for (int i = 0; i < spell_count; i++) if (from[i]) from[i]->lpVtbl->Release(from[i]);
+    const int n = got ? WideCharToMultiByte(CP_UTF8, 0, all, (int)wcslen(all), (char *)out, (int)cap, NULL, NULL) : 0;
+    return 2 + (uint64_t)(n > 0 ? n : 0);
+}
+
+uint64_t desk_spell_add(const uint8_t *word, uint64_t len) {
+    wchar_t w[128];
+    if (spell_count < 0) spell_open();
+    if (spell_count == 0 || !spell_word(word, len, w)) return 0;
+    return SUCCEEDED(spell_in[0]->lpVtbl->Add(spell_in[0], w)) ? 1 : 0;
 }
 
 // ---- idle ----

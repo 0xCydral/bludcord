@@ -49,6 +49,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
         }
         .Habits => {
             f.entries.push(flag("people", "List of people", "Beside a server's messages", p.people))
+            if a.spell.there { f.entries.push(flag("spell", "Check spelling", "In the languages of Windows, Spanish and English at once", p.spell)) }
             f.entries.push(flag("past", "Start where you left", "Keeps the last page on this disk", p.past))
             if windows {
                 f.entries.push(flag("keep", "Keep running when closed", "Quit it from the icon beside the clock", p.keep))
@@ -123,7 +124,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
 pub const HOME_PAGE: str = "https://github.com/0xCydral/krew"
 
 /// Every key, in groups; a line without words begins one.
-const KEYS: [(str, str, str); 43] = [
+const KEYS: [(str, str, str); 44] = [
     ("Going somewhere", "", "")
     ("", "Go to a server, channel or person", "Ctrl K")
     ("", "Back, forward", "Alt Left, Alt Right")
@@ -143,7 +144,8 @@ const KEYS: [(str, str, str); 43] = [
     ("Writing", "", "")
     ("", "Send", "Enter")
     ("", "New line", "Shift Enter")
-    ("", "Edit your last message", "Up")
+    ("", "Edit your last message, in an empty box", "Up")
+    ("", "Reply to the last message, or one above", "Shift Up")
     ("", "GIFs, stickers, emoji", "Ctrl G, Ctrl S, Ctrl E")
     ("", "Take one and keep it open for more", "Shift Click")
     ("", "Pick files, in an empty box", "Ctrl U")
@@ -187,6 +189,7 @@ pub fn App.settle(mut a: App, n: u64) {
         "hide_told" => a.prefs.hide_told = e.on
         "newer" => a.prefs.newer = e.on
         "people" => a.prefs.people = e.on
+        "spell" => a.prefs.spell = e.on
         "past" => { a.prefs.past = e.on; if !e.on { a.wish(.NoPast) } }
         "keep" => a.prefs.keep = e.on
         "starts" => a.wish(.StartWith(e.on))

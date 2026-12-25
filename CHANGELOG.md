@@ -47,6 +47,12 @@ What people who use Krew will notice, newest first.
 - **A small picture of a shared screen before you watch it**: in its place in the call, on the card of whoever shows it, and beside
   them in the list of channels while the mouse rests there. Discord renews it about once a minute; it is fetched only while you see its
   place, and starts no stream.
+- **Words that are spelled wrong get a fine line** on Windows, by its own checker, in the languages it is set up for and always in Spanish and
+  English at once: a word is wrong only when none of them knows it. Names, links, code, commands and laughter are left alone. A right click has
+  what may have been meant, "Add to dictionary" and "Ignore". A switch is under Habits; nothing you write leaves the computer for it.
+- A right click in the box for writing cuts, copies and pastes.
+- **Dates and hours are written as Windows is set to**: which comes first, the signs between, and 12 or 24 hours.
+- Shift+Up in an empty box replies to the last message, and once more to the one above it.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.

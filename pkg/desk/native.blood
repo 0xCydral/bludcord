@@ -99,6 +99,15 @@ pub shareable extern service Native {
     /// Gives it the keyboard, or gives that back to whoever had it.
     @target(os = "windows")
     priv fn slip_keys(title: [u8], on: u64) -> u64 = "desk_slip_keys"
+    /// How Windows is set to write a day and an hour, as two patterns on lines of their own.
+    @target(os = "windows")
+    priv fn formats(mut out: [u8]) -> u64 = "desk_formats"
+    /// Whether a word is spelled right in any of the languages: 0 when there is no checker, 1 when it is, else 2 and how long the
+    /// suggestions in `out` are, one a line. And the user's own word.
+    @target(os = "windows")
+    priv fn spell(word: [u8], mut out: [u8]) -> u64 = "desk_spell"
+    @target(os = "windows")
+    priv fn spell_add(word: [u8]) -> u64 = "desk_spell_add"
     /// Lets the system part find the program's window.
     @target(os = "windows")
     priv fn window_attach() -> u64 = "desk_window_attach"

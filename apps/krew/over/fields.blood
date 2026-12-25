@@ -436,7 +436,7 @@ priv fn draw_slip(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f32, 
         else if r.icon is .Dot { plate(mut v, 19.0, 17.0, 12.0, 12.0, 6.0, if r.color != 0 { hue(r.color) } else { s.faint }) }
         else { icon(mut v, "f", 0, r.icon, 15.0, 13.0, 20.0, if r.color != 0 { s.named(r.color) } else { s.dim }) }
         let right = w - (if more { 44.0 } else { 14.0 }) - if a.shelf.most > 0 { 30.0 } else { 0.0 }
-        let when = if r.at != 0 { stamp_of(r.at, a.now, a.zone) } else { "" }
+        let when = if r.at != 0 { stamp_of(r.at, a.now, a.local()) } else { "" }
         let tw = if when != "" { width_of(mut v, when, 12.0, FACE_NOTE) + 12.0 } else { 0.0 }
         let two = r.note != ""
         let label = cut(mut v, if a.shelf.stock is .Invites { .. } && a.hides_codes() { "An invitation" } else { r.label }, 14.5, ui.FACE_MEDIUM, right - 54.0 - tw)

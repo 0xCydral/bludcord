@@ -222,9 +222,9 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
             }
         }
         let here = if a.store.member(g, user) is .Some(m) { m.joined } else { 0 }
-        let since = "On Discord since ${date_of(made_at(user), a.zone)}"
+        let since = "On Discord since ${date_of(made_at(user), a.local())}"
         say(mut v, since, 18.0, cy + 45.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint })
-        if here != 0 { say(mut v, "In this server since ${date_of(here, a.zone)}", 18.0, cy + 62.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint }); cy += 17.0 }
+        if here != 0 { say(mut v, "In this server since ${date_of(here, a.local())}", 18.0, cy + 62.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint }); cy += 17.0 }
         cy += 72.0
         if live {
             let at = a.store.voices.get_cloned(user) ?? Voice { user }

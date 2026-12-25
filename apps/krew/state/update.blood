@@ -96,6 +96,8 @@ pub fn App.hear(mut a: App, move n: News) {
         .Upload { id, file, bytes } => a.upload_progress(id, file, bytes)
         .Films(on) => a.filmed_by(on)
         .Newest(tag) => a.newer_came(tag)
+        .Speller => a.spell.there = true
+        .Spelled(all) => a.spelled(all)
         .Noticed { channel, message } => a.go_told(channel, message)
     }
 }
@@ -1160,6 +1162,12 @@ pub fn App.box_input(mut a: App, ev: ui.InputEvent) -> bool needs { Meter } {
             if button is .Forward { let _ = a.history(1); return false }
             if button is .Middle { a.wish(.Paste); return false }
             let at = a.box_offset(ev.x, ev.y)
+            if button is .Right {
+                let (from, to) = a.edit.span()
+                if at < from || at > to { a.edit.at = at; a.edit.mark = at }
+                a.menu_text(at, ev.rect.x + ev.x, ev.rect.y + ev.y - a.barred)
+                return false
+            }
             if !(button is .Left) { return false }
             a.edit.at = at
             if !ev.mods.shift { a.edit.mark = at }
@@ -1230,6 +1238,8 @@ priv fn App.box_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool needs { Meter }
         .Delete => { a.edit.erase(true, m.cmd); a.suggest() }
         .Left => { a.edit.left(m.cmd, m.shift); a.suggest() }
         .Right => { a.edit.right(m.cmd, m.shift); a.suggest() }
+        .Up if m.shift && !a.side && a.edit.text == "" && a.editing == 0 => a.answer_above(-1)
+        .Down if m.shift && !a.side && a.edit.text == "" && a.reply_to != 0 => a.answer_above(1)
         .Up => if a.edit.text == "" && !m.shift { if !a.side { a.edit_last() } } else if !a.edit.climb(mut a.widths, a.lines, -1, COMPOSE, m.shift) { a.edit.at = 0; if !m.shift { a.edit.mark = 0 } }
         .Down => if !a.edit.climb(mut a.widths, a.lines, 1, COMPOSE, m.shift) { a.edit.at = a.edit.text.len(); if !m.shift { a.edit.mark = a.edit.at } }
         .Home => a.edit.edge(a.lines, false, m.shift)
@@ -1414,6 +1424,25 @@ priv fn App.edit_last(mut a: App) {
     if id != 0 { a.start_edit(id) }
 }
 
+/// Answers the newest message, and with the same keys once more the one above it, or below; past the newest it answers none.
+priv fn App.answer_above(mut a: App, by: i64) {
+    if !a.store.can_send(a.open) { return }
+    let .Some(l) = a.store.logs.get_view(a.open) else { return }
+    let all: Vec<u64> = [m.id for m in l.msgs if m.is_talk() && m.delivery is .Sent]
+    let at = all.len().to_i64()
+    for i in 0..all.len() { if all[i] == a.reply_to { at = i.to_i64() } }
+    at += by
+    if at < 0 { return }
+    if at >= all.len().to_i64() { a.reply_to = 0; return }
+    let id = all[at.to_u64()]
+    a.reply_to = id
+    a.reply_ping = a.find_message(id).author.id != a.store.me.id
+    // What is answered has to be in sight.
+    let seen = false
+    for r in a.rows { if a.row_message(r) is .Some(m) { if m.id == id && r.y >= 0.0 { seen = true } } }
+    if !seen { a.seek = id }
+}
+
 pub fn App.start_edit(mut a: App, id: u64) {
     // What was being written is put away only once, not the changes to another message.
     if a.editing != 0 { a.stop_edit() }
@@ -1556,7 +1585,7 @@ priv fn App.quiet_items(a: App, g: u64, channel: u64) -> Vec<Item> {
     let out: Vec<Item> = []
     let id = if channel != 0 { channel } else { g }
     let q = a.store.quiet.get_cloned(id) ?? Quiet {}
-    out.push(if q.muted { Item { label: if q.until > a.now { "Unmute · ${until_of(q.until, a.now, a.zone)}" } else { "Unmute" }, icon: .Bell, deed: .Unmute { guild: g, channel } } } else { Item { label: "Mute", icon: .BellOff, deed: .More([Item { label: m.0.clone(), icon: .Clock, deed: .Hush { guild: g, channel, minutes: m.1 } } for m in MUTES]) } })
+    out.push(if q.muted { Item { label: if q.until > a.now { "Unmute · ${until_of(q.until, a.now, a.local())}" } else { "Unmute" }, icon: .Bell, deed: .Unmute { guild: g, channel } } } else { Item { label: "Mute", icon: .BellOff, deed: .More([Item { label: m.0.clone(), icon: .Clock, deed: .Hush { guild: g, channel, minutes: m.1 } } for m in MUTES]) } })
     if g != 0 {
         let names: [str; 4] = ["Every message", "Only what is meant for me", "Nothing", if channel != 0 { "As in the server" } else { "As the server suggests" }]
         let more: Vec<Item> = [Item { label: names[n].clone(), icon: if q.level == n { .Check } else { .Bell }, deed: .Level { guild: g, channel, level: n } } for n in 0..4]
@@ -1772,6 +1801,7 @@ pub fn App.deed(mut a: App, d: Deed) {
             let _ = a.store.touch(here, id) { mut m => m.pinned = on }
         }
         .ReactTo { id } => a.open_emoji(.React { channel: here, message: id }, "")
+        .Respell { .. } | .LearnWord(_) | .SkipWord(_) | .Text(_) => a.text_deed(d)
         .CopyText { id } => { a.wish(.Clip(a.find_message(id).text.clone())); a.say("Copied", false) }
         .CopyLink { id } => { a.wish(.Clip("https://discord.com/channels/${if guild == 0 { "@me" } else { "$guild" }}/$here/$id")); a.say("Copied", false) }
         .Unread { id } => {

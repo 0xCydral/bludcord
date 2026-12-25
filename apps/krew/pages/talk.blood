@@ -39,7 +39,7 @@ pub fn draw_log(a: App, s: Skin, mut v: ui.View<Msg>) {
             }
         }
         if timed.0 != 0 && a.over is .None {
-            let t = whole_time(timed.0, a.zone)
+            let t = whole_time(timed.0, a.local())
             tip(mut v, s, t, width_of(mut v, t, 13.0, ui.FACE_MEDIUM) * 0.5 + 16.0, if timed.1 < 32.0 { timed.1 + 28.0 } else { timed.1 - 29.0 })
         }
         if a.hover != 0 && a.grab is .None { draw_bar(a, s, mut v) }
@@ -115,7 +115,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     else if m.id == a.reply_to || m.id == a.editing { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.iris, 0.11)) }
     else if lit && !s.office { plate(mut v, 0.0, high, a.log_w, h - high, 0.0, s.fade(s.text, 0.075)) }
     if m.is_talk() && s.office {
-        if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.zone), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
+        if lit && !k.top.first && !(m.author.id == a.store.me.id) { say(mut v, clock_of(m.at, a.local()), 0.0, from + 11.0, gutter(.Bubbles) - 9.0, 21.0, Pen { size: 10.5, color: s.faint, end: true }) }
     } else if m.is_talk() && a.tight() { time_beside(a, s, mut v, m.at, from + tight_line(m))
     } else if m.is_talk() && (lit || k.top.later) && !k.top.first && r.over < 6.0 { time_beside(a, s, mut v, m.at, from + 1.0) }
     if a.grab is .Some(g) { if g.id == m.id { draw_grab(s, mut v, k.sheet, g) } }
@@ -134,7 +134,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
 /// The time of a message left of its words; the mouse on it gets the day too.
 priv fn time_beside(a: App, s: Skin, mut v: ui.View<Msg>, at: i64, y: f32) {
     let w = gutter(.Page) - 20.0
-    tap(mut v, "time", 0, 0.0, y, w, PAGE_LINE, ui.Style { cursor: .Some(.Default) }, .Frame) { mut v => say(mut v, clock_of(at, a.zone), 0.0, 0.0, w, PAGE_LINE, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true }) }
+    tap(mut v, "time", 0, 0.0, y, w, PAGE_LINE, ui.Style { cursor: .Some(.Default) }, .Frame) { mut v => say(mut v, clock_of(at, a.local()), 0.0, 0.0, w, PAGE_LINE, Pen { size: if a.dates.half { 11.0 } else { 13.0 }, face: FACE_NOTE, color: s.faint, end: true }) }
 
 }
 
@@ -366,6 +366,7 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
         // While something is composed there is no selection, only the caret after it.
         let caret = if edit.draft != "" { x0 + edit.draft.len() } else { edit.at }
         let line_of = row_at(lines, caret)
+        let wrong: Vec<(u64, u64)> = if edit.draft == "" { a.misspelled(text, stands, if lit { .Some(edit.at) } else { .None }) } else { [] }
         for i in first..last {
             let r = lines[i]
             let ly = a.box_edge() * 0.5 + (i - first).to_f32() * LINE
@@ -384,6 +385,13 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
                 plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.0, s.iris)
             }
             draw_line(a, s, mut v, stands, part(text, from, to), ly, w)
+            // A fine line under what is spelled wrong.
+            for p in wrong {
+                if p.1 <= from || p.0 >= to { continue }
+                let sx = width_of(mut v, part(text, from, std.num.max(p.0, from)), COMPOSE, 0)
+                let ex = width_of(mut v, part(text, from, std.num.min(p.1, to)), COMPOSE, 0)
+                plate(mut v, sx, ly + LINE - 3.0, ex - sx, 1.5, 0.75, if s.blood { s.rose } else { s.love })
+            }
             if i == line_of && lit && a.focused && a.caret_shows() {
                 let cx = width_of(mut v, part(text, from, std.num.max(from, std.num.min(caret, to))), COMPOSE, 0)
                 plate(mut v, cx, ly + 1.5, 2.0, LINE - 3.0, 1.0, s.rose)

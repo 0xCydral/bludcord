@@ -248,6 +248,8 @@ class Run:
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
                     env.update(XDG_RUNTIME_DIR=run_dir, KREW_AV_TEST="1")
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
+            if name == "spells":
+                env.update(KREW_TEST_WORDS=os.path.join(self.home, "words"), KREW_TEST_FORMATS="M/d/yyyy|h:mm tt")
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
@@ -1241,7 +1243,45 @@ def main():
             shot 4.png
         """, token="test-token", controls=[(2.0, seat("1000002")), (2.4, seat("1000003"))])
 
-    all_ = [threading.Thread(target=f) for f in (daily, peeps, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    def spells():
+        # A checker made up for the test marks two words; one is put right, one learnt. Dates as in the United States.
+        def before(home):
+            with open(os.path.join(home, "words"), "w") as f:
+                f.write("wrogn=wrong,grown\nteh=the\nAna=Anna\n")
+        out["spells"] = Run("spells", """
+            wait 1500
+            click 40 105
+            wait 1200
+            shot 0.png
+            type hola wrogn teh Ana jajaja
+            key space
+            wait 60
+            shot 1.png
+            wait 700
+            shot 2.png
+            right 474 745
+            wait 400
+            shot 3.png
+            pick wrong
+            wait 300
+            right 510 745
+            wait 400
+            pick Add to
+            wait 700
+            shot 4.png
+            key enter
+            wait 700
+            key shift+up
+            wait 200
+            key shift+up
+            wait 300
+            shot 5.png
+            type so it is
+            key enter
+            wait 700
+        """, token="test-token", before=before)
+
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1590,6 +1630,18 @@ def main():
         check("peeps: no stream is opened for it", not any(l.get("gateway") == 20 for l in c.lines))
         kept = [f for d, _, fs in os.walk(os.path.join(c.home, "cache")) for f in fs]
         check("peeps: and it is not kept on the disk", not [f for f in kept if f == hashlib.sha256(f"http://127.0.0.1:{c.port}/cdn/peeps/ana.png".encode()).hexdigest()[:32]], kept)
+
+    if "spells" in out:
+        c = out["spells"]
+        under = "300x5+410+749"
+        check("spells: a line comes under wrong words once typing rests", differ("spells", "1", "2", under) > 0.05, differ("spells", "1", "2", under))
+        check("spells: put right and learnt, the lines are gone", differ("spells", "2", "4", under) > 0.05, differ("spells", "2", "4", under))
+        sent = c.rest("POST", "/channels/2001/messages")
+        check("spells: the word is changed in what is sent", [l["body"]["content"] for l in sent] == ["hola wrong teh Ana jajaja", "so it is"], [l["body"] for l in sent])
+        added = os.path.join(c.home, "words.added")
+        check("spells: the other is the user's own word now", os.path.exists(added) and open(added).read() == "teh", os.path.exists(added))
+        told = [l for l in c.lines if l.get("said")]
+        check("spells: Shift+Up twice replies to the message above the last", len(sent) == 2 and sent[1]["body"].get("message_reference", {}).get("message_id") not in (None, told[0].get("id") if told else ""), sent[1:] and sent[1]["body"])
 
     if "drafts" in out:
         c = out["drafts"]
