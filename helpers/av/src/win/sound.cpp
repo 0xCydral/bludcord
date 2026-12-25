@@ -618,7 +618,9 @@ bool collect(IMMDeviceEnumerator* enumerator, EDataFlow flow, std::vector<Device
 
 constexpr size_t kDesktopMaxFloats = 2 * 5760;   // 120 ms of stereo
 constexpr size_t kDesktopKeepFloats = 2 * 2880;  // 60 ms kept when catching up
-constexpr size_t kDesktopPrimeFloats = 2 * 3840; // 80 ms a new program gathers before it is mixed in
+constexpr size_t kDesktopLeadFloats = 2 * 1920;  // 40 ms a new program gathers before it is mixed in
+constexpr size_t kDesktopMoreFloats = 2 * 960;   // 20 ms more, up to twice, each time that was not enough
+std::atomic<int64_t> desktop_waited{0};
 constexpr size_t kDesktopMost = 16;              // one loopback client for each program at most
 
 // ---- which programs a share's sound takes (kept free of Windows calls, so it can be tried on a table)
@@ -887,6 +889,7 @@ struct Client {
     std::atomic<bool> leaving{false};
     std::mutex q_mutex;
     std::vector<float> pcm;
+    size_t lead = kDesktopLeadFloats;  // the mixer's alone
     bool primed = false;  // the mixer's alone: it has its lead and is heard
     float gain = 0;       // the mixer's alone: its fade in or out
 };
@@ -1872,6 +1875,7 @@ void read_desktop(float* pcm, int frames)
     // comes fades in and one that goes fades out over 5 ms, so neither makes a click.
     const float step = 1.0f / float(kRate / 200);
     std::vector<std::shared_ptr<Client>> over;
+    size_t waited = 0;
     for (auto& c : clients) {
         std::lock_guard lock(c->q_mutex);
         bool leaving = c->leaving.load(std::memory_order_relaxed);
@@ -1880,10 +1884,11 @@ void read_desktop(float* pcm, int frames)
                 over.push_back(c);
                 continue;
             }
-            if (c->pcm.size() < kDesktopPrimeFloats) continue;
+            if (c->pcm.size() < c->lead) continue;
             c->primed = true;
             c->gain = 0;
         }
+        waited = std::max(waited, c->pcm.size() / 2);
         size_t have = std::min(c->pcm.size(), size_t(frames) * 2);
         size_t n = have / 2;
         const float* src = c->pcm.data();
@@ -1923,15 +1928,19 @@ void read_desktop(float* pcm, int frames)
             over.push_back(c);
         else if (!leaving && c->pcm.empty()) {
             c->primed = false;  // starved: gather a fresh lead rather than play half frames
+            c->lead = std::min(c->lead + kDesktopMoreFloats, kDesktopLeadFloats + 2 * kDesktopMoreFloats);
             c->gain = 0;
         }
     }
     for (int i = 0; i < 2 * frames; ++i) pcm[i] = std::clamp(pcm[i], -1.0f, 1.0f);
+    desktop_waited = int64_t(waited) * 1000000 / kRate;
     if (!over.empty()) {
         std::lock_guard lock(d->list_mutex);
         for (auto& c : over) std::erase(d->clients, c);
     }
 }
+
+int64_t desktop_waits_us() { return desktop_waited; }
 
 void close_desktop()
 {

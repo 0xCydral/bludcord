@@ -125,6 +125,8 @@ struct DesktopWish {
 // what is missing is silence.
 bool open_desktop(const DesktopWish& wish);
 void read_desktop(float* stereo, int frames);
+// How long what read_desktop() gave last had waited.
+int64_t desktop_waits_us();
 void close_desktop();
 // Only in a test run: checks the choosing of what a screen share takes; true when all is well.
 bool choose_test(std::string& why);

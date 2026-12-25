@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "rtp.hpp"
 #include "sound.hpp"
@@ -11,6 +12,16 @@ Voice::Voice()
     int err;
     opus_ = opus_decoder_create(kRate, 2, &err);
 }
+
+namespace {
+// How long before its turn a packet should come, at worst: less runs dry, more is only late.
+constexpr double kLittle = 12, kMuch = 30;
+// On a line that loses packets the one after the lost one has to be there when it is missed, for it carries what
+// was in it once more.
+constexpr double kRepair = 20;
+constexpr int64_t kLossyUs = 30000000;
+constexpr double kNone = 1e9;
+} // namespace
 
 Voice::~Voice() { opus_decoder_destroy(opus_); }
 
@@ -36,6 +47,15 @@ void Voice::packet(uint16_t seq16, uint32_t time, const uint8_t* opus, size_t si
     late_ = std::max(late_ * 0.998, std::min(200.0, way - base_));
     base_ += 0.01;
 
+    lossy_ = now < lossy_until_;
+    if (playing_ && seq > last_) {
+        least_[0] = std::min(least_[0], double((seq - next_) * length_ + int64_t(pcm_.size() - at_) / 2) / 48);
+        if (++counted_ >= 50) {
+            counted_ = 0;
+            std::copy_backward(least_, least_ + kSeconds - 1, least_ + kSeconds);
+            least_[0] = kNone;
+        }
+    }
     if (waiting_.empty() && !playing_) first_at_ = now;
     last_ = std::max(last_, seq);
     waiting_.try_emplace(seq, Packet{time, Bytes(opus, opus + size)});
@@ -69,6 +89,8 @@ void Voice::decode_next()
         auto& d = it->second.data;
         n = opus_decode_float(opus_, it->first == next_ + 1 ? d.data() : nullptr,
                               it->first == next_ + 1 ? int(d.size()) : 0, out, length_, it->first == next_ + 1);
+        lossy_until_ = now_us() + kLossyUs;
+        ++(it->first == next_ + 1 ? counts_.repaired : counts_.made_up);
         ++missed_;
         ++next_;
     }
@@ -77,6 +99,7 @@ void Voice::decode_next()
         // packet may merely be late.
         out = room(length_);
         n = opus_decode_float(opus_, nullptr, 0, out, length_, 0);
+        ++counts_.made_up;
         if (++missed_ == 1) late_ = std::min(200.0, late_ + 20);
     }
     else playing_ = false;
@@ -86,13 +109,75 @@ void Voice::decode_next()
     if (n <= 0 && playing_) pcm_.assign(size_t(length_) * 2, 0.0f);
 }
 
+// Plays a swing of the voice twice, or leaves one out, where the next one is like it: nobody hears that, and what
+// waits gets more or less. So a clock that runs differently, or a line that got worse or better, makes no gap.
+bool Voice::stretch(bool shorter)
+{
+    constexpr int kFade = 240, kShort = 120, kLong = 480;  // 5 ms; and swings of 2.5 to 10 ms
+    int n = int(pcm_.size() / 2);
+    if (n < kLong + kFade) return false;
+    const float* p = pcm_.data();
+    auto sum = [&](int at, int by) {
+        double s = 0;
+        for (int i = 0; i < 2 * kFade; ++i) s += double(p[2 * at + i]) * p[2 * by + i];
+        return s;
+    };
+    double here = sum(0, 0), best = 0;
+    int swing = 0;
+    for (int by = kShort; by <= kLong; ++by) {
+        double like = sum(0, by) / std::sqrt(here * sum(by, by) + 1e-12);
+        if (like > best) best = like, swing = by;
+    }
+    bool silent = here / (2 * kFade) < 1e-6;
+    if (silent) swing = kLong;
+    else if (best < 0.85) return false;
+    std::vector<float> out;
+    out.reserve(pcm_.size() + size_t(2 * swing));
+    if (!shorter) out.insert(out.end(), p, p + 2 * swing);
+    // From one swing over into the other.
+    const float *a = shorter ? p : p + 2 * swing, *b = shorter ? p + 2 * swing : p;
+    for (int i = 0; i < kFade; ++i) {
+        float w = 0.5f - 0.5f * float(std::cos(M_PI * (i + 0.5) / kFade));
+        for (int c = 0; c < 2; ++c) out.push_back(a[2 * i + c] * (1 - w) + b[2 * i + c] * w);
+    }
+    out.insert(out.end(), b + 2 * kFade, p + pcm_.size());
+    pcm_.swap(out);
+    double by = (shorter ? -swing : swing) / 48.0;
+    for (double& l : least_) l += by;
+    ++counts_.stretched;
+    return true;
+}
+
+void Voice::keep_up()
+{
+    if (missed_ > 0 || ending_) return;
+    // More at once, less only when nothing has come later for a while: a line that was uneven will be again, and a
+    // gap is worse than a wait.
+    double lately = std::min(least_[0], least_[1]), least = *std::min_element(least_, least_ + kSeconds);
+    double more = lossy_ ? kRepair : 0;
+    if (lately < kLittle + more) stretch(false);
+    else if (least_[2] < kNone / 2 && least > kMuch + more) stretch(true);
+}
+
+Voice::Counts Voice::counts()
+{
+    std::lock_guard lock(m_);
+    return counts_;
+}
+
+double Voice::held_ms()
+{
+    std::lock_guard lock(m_);
+    return playing_ ? double((last_ + 1 - next_) * length_ + int64_t(pcm_.size() - at_) / 2) / 48 : 0;
+}
+
 void Voice::mix(float* out, int frames, float gain, double* energy)
 {
     std::lock_guard lock(m_);
     size_t need = size_t(frames) * 2;
     while (need > 0) {
         if (at_ == pcm_.size()) {
-            double target = std::clamp(late_ + 20, 40.0, 220.0);
+            double target = std::clamp(late_ + 30 + (lossy_ ? kRepair : 0), 30.0, 220.0);
             double has = double(waiting_.size()) * length_ / 48;
             if (!playing_) {
                 pcm_.clear();
@@ -103,16 +188,18 @@ void Voice::mix(float* out, int frames, float gain, double* energy)
                 ending_ = false;
                 missed_ = 0;
                 next_ = waiting_.begin()->first;
+                std::fill(least_, least_ + kSeconds, kNone);
+                counted_ = 0;
             }
-            if (has > target + 80) {
-                if (++fat_ > 40) {
-                    fat_ = 0;
-                    if (waiting_.begin()->first == next_) ++next_;
-                    waiting_.erase(waiting_.begin());
-                }
+            // So much cannot be made up for by swings in good time.
+            if (has > target + 250 && waiting_.begin()->first == next_) {
+                ++next_;
+                waiting_.erase(waiting_.begin());
+                std::fill(least_, least_ + kSeconds, kNone);
+                ++counts_.dropped;
             }
-            else fat_ = 0;
             decode_next();
+            keep_up();
             if (pcm_.empty()) continue;
         }
         size_t n = std::min(need, pcm_.size() - at_);

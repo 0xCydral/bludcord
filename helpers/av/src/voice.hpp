@@ -17,8 +17,18 @@ class Voice {
     // `energy`, if given, gets the sum of squares of what was taken before `gain`.
     void mix(float* out, int frames, float gain, double* energy = nullptr);
 
+    double held_ms();  // how much waits now, for tests
+    // Packets of which nothing came and that were made up, or got back from the one after; swings put in or left
+    // out; packets thrown away.
+    struct Counts {
+        int made_up = 0, repaired = 0, stretched = 0, dropped = 0;
+    };
+    Counts counts();
+
   private:
     void decode_next();
+    void keep_up();
+    bool stretch(bool shorter);
     struct Packet {
         uint32_t time;
         Bytes data;
@@ -33,7 +43,13 @@ class Voice {
     int64_t first_at_ = 0;   // when the packet that starts a new spell came in
     int missed_ = 0;         // packets made up in a row
     int length_ = 960;       // samples in the last packet
-    int fat_ = 0;            // how long more has been waiting than is needed
+    // How long before its turn a packet came at worst, in ms: of this second and of the ones before.
+    static constexpr int kSeconds = 8;
+    double least_[kSeconds] = {};
+    int counted_ = 0;
+    int64_t lossy_until_ = 0;
+    bool lossy_ = false;
+    Counts counts_;
     double base_ = 0, late_ = 0;  // the quickest way here, and how much later packets come at worst
     bool timed_ = false;
 };

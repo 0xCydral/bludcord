@@ -714,6 +714,17 @@ def voice_bitrate():
         a.close()
     ok(20 < got[32000] < 40 and 48 < got[None] < 80 and 180 < got[256000] < 290, "bitrates", got)
 
+@test
+def voice_buffer():
+    """Clocks that differ, late and lost packets, in made-up time (voice_sim.cpp)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.join(FOLDER, "voice_sim")
+    flags = subprocess.run(["pkg-config", "--cflags", "--libs", "opus", "libsodium", "libcrypto"], capture_output=True, text=True, check=True).stdout.split()
+    subprocess.run(["c++", "-std=c++20", "-O2", "-I", os.path.join(here, "../src"), *(os.path.join(here, f) for f in ("voice_sim.cpp", "../src/voice.cpp", "../src/rtp.cpp")),
+                    *flags, "-o", out], check=True)
+    r = subprocess.run([out], capture_output=True, text=True)
+    ok(r.returncode == 0, r.stdout)
+
 # ---- pictures in calls
 
 def sees(h, key, red=(.1, .9), blue=(.9, .9)):
@@ -1831,7 +1842,7 @@ def main():
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
         if not all(OUTPUTS): skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
-    if not shutil.which("c++"): skip["line_control"] = "no c++ here; it says the same on every computer"
+    if not shutil.which("c++"): skip["line_control"] = skip["voice_buffer"] = "no c++ here; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)

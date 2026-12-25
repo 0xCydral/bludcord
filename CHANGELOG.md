@@ -7,6 +7,9 @@ What people who use Krew will notice, newest first.
 - **A quiet microphone is heard.** Without a fixed level Krew listens for speech, however quiet; one that is turned far down no longer loses words.
 - Taking the noise out is a little gentler on your voice in a quiet room.
 - **Your voice sounds as good as the channel allows.** It is sent at the bitrate the channel is set to, up to 384 kbit/s, instead of always 64.
+- **Voices break up less on an uneven or lossy line.** How long a voice waits before it is played now follows the line, by stretching it a little where
+  nobody hears it, and there is always enough of it to bring a lost piece back. Before, pieces were dropped or made up.
+- The sound of a shared screen comes sooner and fits its picture better, and starts anew more quickly after a loss.
 
 ## 0.7.0
 
