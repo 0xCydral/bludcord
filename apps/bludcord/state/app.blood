@@ -649,8 +649,15 @@ priv fn App.is_narrow(a: App) -> bool { a.main_w() < 660.0 }
 /// Whether there is room for the channel list beside the messages.
 pub fn App.main_w(a: App) -> f32 { std.num.max(a.w - a.main_x() - if a.office() { 0.0 } else { 8.0 }, 260.0) }
 
+/// How wide the card of a person is, and with what it keeps from the window's edge.
+pub const CARD_W: f32 = 306.0
+pub const CARD_ROOM: f32 = 312.0
+
 /// Where the part for messages starts.
 pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.side_w() } }
+
+/// Where the card of someone goes who stands between `left` and `right`: beside them, where there is room.
+pub fn App.card_x(a: App, left: f32, right: f32) -> f32 { if right + 8.0 + CARD_ROOM <= a.w || left < CARD_ROOM + 8.0 { right + 8.0 } else { left - 8.0 - CARD_W } }
 
 /// How wide the list of channels is.
 pub fn App.side_w(a: App) -> f32 { if a.office() { std.num.min(std.num.max(std.f32.floor(a.w * 0.26), SIDE), 320.0) } else { SIDE } }
@@ -792,7 +799,7 @@ priv fn counts_time(m: Message) -> bool {
 priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.rows.clear()
     a.moving = false
-    a.store.relabel()
+    if a.store.relabel() { a.hit_sheets.clear() }
     let g = Scene { guild: a.guild(), cast: if a.office() { BUBBLES } else { std.num.max(a.cast, 0.0) }, ..a.scene() }
     let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
     let n = l.ids.len()

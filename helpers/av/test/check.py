@@ -1232,6 +1232,22 @@ def asks():
     h.close()
 
 @test
+def screen_not_chosen():
+    from desk import Desk
+    for how in ("early", "busy"):
+        d = Desk(portal=[tool("portal"), how])
+        try:
+            d.env.update(BLUDCORD_AV_TEST_PORTAL="1")
+            s, a = server(), person("1", desk=d)
+            join(a, s, room="91", kind="stream", own=True); a.do("screen", id="c", on=True, w=1280, h=720, fps=30, sound=False)
+            if how == "busy":                                      # thought better of it while the desktop still asks
+                time.sleep(1.5); ok(not a.all(on="sharing"), "answered for the person"); a.mark()
+                at = time.monotonic(); a.do("screen", id="c", on=False); a.wait(on="sharing"); ok(time.monotonic() - at < 3, "held up", time.monotonic() - at)
+            else: e = a.wait(on="sharing"); ok(not e["is"] and e["why"] == "", e)
+            a.close()
+        finally: d.close()
+
+@test
 def real_cameras():
     s = server()
     # The sanitizer insists on being the first thing loaded

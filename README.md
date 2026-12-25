@@ -189,11 +189,12 @@ bludcord still runs and does everything but calls, films and voice messages: fil
 ### Releases
 
 `.github/workflows/build.yml` tests and builds for Linux on every push, and for macOS and Windows when asked to (Actions, Build,
-Run workflow), since in a private repository their minutes count twice and ten times. To release, set `VERSION` in `apps/bludcord/errands/wire.blood`,
-give “Not released yet” in `CHANGELOG.md` that number as its title, commit, and push a tag with it. The page of the
-release begins with that part of the changelog, and everybody's bludcord leads there within a day:
+Run workflow), since in a private repository their minutes count twice and ten times. To release, set `VERSION` in `apps/bludcord/errands/wire.blood`
+and `version` in `apps/bludcord/package.blood`, give “Not released yet” in `CHANGELOG.md` that number as its title, merge
+that into `main`, and push a tag with it from there. The page of the release begins with that part of the changelog, and
+everybody's bludcord leads there within a day:
 
-    git tag v0.1.0 && git push origin v0.1.0
+    git tag v0.2.0 && git push origin v0.2.0
 
 The Linux build is made on Ubuntu 24.04 with everything linked in that a desktop may lack (`tools/release/linux-libs.sh`).
 

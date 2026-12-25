@@ -4,22 +4,6 @@ What people who use bludcord will notice, newest first.
 
 ## Not released yet
 
-- Servers and folders can be dragged in the bar at the left: between others, onto a server to make a folder, into a folder and
-  out of it. Escape, or letting go beside the bar, leaves all as it was.
-- Channels and categories can be dragged too, in servers where you may change them. A channel that comes into a category with
-  other rights keeps its own, unless you say that it should take over those.
-- Whoever may change a server's channels sees its empty categories.
-- The emoji in the name of the open channel or conversation is black like the name.
-- Unread private and group conversations show up with their faces above the servers.
-- Hidden words (spoilers) are drawn as bars that open with a click; before, there was only a gap. The preview of a hidden link is hidden too.
-- **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to
-  the message itself is now **Copy message link**.
-- Notifications from a group say which group it is.
-- Channels that take a role no longer go missing after bludcord has connected again.
-- People are called what they are called in the server, in older messages too, and have their colour there; before, that was
-  only so for those who had written or were in the list at the right.
-- bludcord says when a newer version is out, and opens the page that tells what is new. For that it asks GitHub once a day;
-  **New versions** in the settings switches it off. It does not install anything by itself.
 - Signing in on Windows: the browser window is an ordinary window with its address bar, in the default browser when it
   can be steered (Chrome, Chromium, Brave, Vivaldi, Edge or Opera), otherwise in another that is there, with a sentence
   saying why. The private browser profile refuses account sign-in and sync from its first start; a profile left by a
@@ -39,6 +23,36 @@ What people who use bludcord will notice, newest first.
   bludcord running beside the clock: click the icon to bring the window back, right-click it to open the window, mute or
   unmute, leave a call or quit. **Keep running when closed** in the settings turns that off, and starting `bludcord.exe`
   again brings the running window to the front instead of opening a second one.
+
+## 0.2.2
+
+- On Linux the desktop no longer refuses to share the screen with "The desktop has no way to share the screen". Closing the
+  desktop's question without choosing anything does not say so either, and stopping while it is open holds nothing up.
+
+## 0.2.1
+
+- Older messages show what people are called in the server, and their colour there. 0.2.0 was meant to do that, but did so only
+  for what was written while it ran.
+- The card of a person opens beside the face or name that was clicked, no longer always at the same height.
+
+## 0.2.0
+
+- Servers and folders can be dragged in the bar at the left: between others, onto a server to make a folder, into a folder and
+  out of it. Escape, or letting go beside the bar, leaves all as it was.
+- Channels and categories can be dragged too, in servers where you may change them. A channel that comes into a category with
+  other rights keeps its own, unless you say that it should take over those.
+- Whoever may change a server's channels sees its empty categories.
+- The emoji in the name of the open channel or conversation is black like the name.
+- Unread private and group conversations show up with their faces above the servers.
+- Hidden words (spoilers) are drawn as bars that open with a click; before, there was only a gap. The preview of a hidden link is hidden too.
+- **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to
+  the message itself is now **Copy message link**.
+- Notifications from a group say which group it is.
+- Channels that take a role no longer go missing after bludcord has connected again.
+- People are called what they are called in the server, in older messages too, and have their colour there; before, that was
+  only so for those who had written or were in the list at the right.
+- bludcord says when a newer version is out, and opens the page that tells what is new. For that it asks GitHub once a day;
+  **New versions** in the settings switches it off. It does not install anything by itself.
 
 ## 0.1.0
 

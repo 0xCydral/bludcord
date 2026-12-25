@@ -136,7 +136,10 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     let note = if mine { a.own_status.clone() } else { a.notes.get_cloned(user) ?? "" }
     let extra = (if common > 0 && !mine { 26.0 } else { 0.0 }) + if note != "" { 26.0 } else { 0.0 } + if mine { 44.0 } else { 0.0 }
     let h = 188.0 + extra + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 19.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
-    floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), 306.0, h, 17.0, { move ev => still(move ev) }) { mut v =>
+    // Over the channels it leaves the user's own line at the bottom free.
+    let low = if x < a.main_x() && !s.office { 70.0 } else { 8.0 }
+    let y = std.num.max(std.num.min(y, a.h - h - low), 6.0)
+    floating(mut v, s, "card", x, y, CARD_W, h, 17.0, { move ev => still(move ev) }) { mut v =>
         plate(mut v, 0.0, 0.0, 306.0, 66.0, 0.0, mix(s.card, tint, 0.55))
         plate(mut v, 14.0, 26.0, 80.0, 80.0, 40.0, s.card)
         face(mut v, a, s, "f", 0, u, 18.0, 30.0, 72.0, 72.0)

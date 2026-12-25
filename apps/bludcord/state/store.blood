@@ -103,12 +103,13 @@ pub fn Store.meet(mut s: Store, u: User) {
 
 priv fn Store.rename(mut s: Store, user: u64) { s.renamed.insert(user, true) }
 
-/// Has the messages that show someone who changed laid out again, and no others.
-pub fn Store.relabel(mut s: Store) {
-    if s.renamed.len() == 0 { return }
+/// Has the messages that show someone who changed laid out again, and no others. Tells whether anyone did.
+pub fn Store.relabel(mut s: Store) -> bool {
+    if s.renamed.len() == 0 { return false }
     let who = std.mem.replace(mut s.renamed, Map.new<u64, bool>())
     let rev = s.next_rev()
     s.logs.for_each_mut { _, mut l => for m in mut l.msgs { if shows(m, who) { m.rev = rev } } }
+    true
 }
 
 /// Whether a message may show one of `who`. Text may name people that Discord does not list.
@@ -156,7 +157,8 @@ pub fn Store.join(mut s: Store, guild: u64, m: Member) {
         all.insert(m.user, m.clone())
     }
     if !fresh { return }
-    if m.user != s.me.id { s.rename(m.user); return }
+    s.rename(m.user)
+    if m.user != s.me.id { return }
     s.epoch += 1
     let _ = s.guilds.modify(guild) { mut g => g.mine = m.roles.clone() }
 }
@@ -456,10 +458,15 @@ pub enum Page {
     Around(u64)
 }
 
+/// The server a channel is in, or 0.
+pub fn Store.home(s: Store, channel: u64) -> u64 { if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 } }
+
 /// Takes in a page of history, in any order. `asked` is how many were asked for.
 pub fn Store.fill(mut s: Store, channel: u64, page: Page, move got: Vec<Message>, asked: u64) {
     got.sort_by_key { m => m.id }
-    for m in mut got { m.rev = s.next_rev() }
+    // Discord's answers leave out which server a message is in, and with it what its people are called there.
+    let home = s.home(channel)
+    for m in mut got { m.rev = s.next_rev(); if home != 0 { m.guild = home } }
     for m in got { s.learn(m) }
     let last = if s.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
     let at = s.log_at(channel)
@@ -655,7 +662,8 @@ pub fn Store.recall(mut s: Store, p: Past) {
     for q in p.quiet { s.quiet.insert(q.id, q.quiet) }
     if p.messages.len() > 0 {
         let msgs = [m.clone() for m in p.messages]
-        for m in mut msgs { m.rev = s.next_rev() }
+        let home = s.home(p.open)
+        for m in mut msgs { m.rev = s.next_rev(); if home != 0 { m.guild = home } }
         s.logs.insert(p.open, Log { msgs, top: p.top })
     }
     s.ready = true
