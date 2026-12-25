@@ -91,7 +91,7 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -100,6 +100,8 @@ class Run:
         prefs = {"ears": {"input": "tone:440", "output": "raw:" + self.heard, "gate": 1, "clean": False, "echo": False, **(ears or {})}}
         if WINDOWS and name != "beside":
             prefs["notify"] = False
+        if name == "whole":
+            prefs["keep"] = False
         json.dump(prefs, open(os.path.join(self.home, "config", "krew", "prefs.json"), "w"))
         open(os.path.join(self.home, "play"), "w").write("\n".join(l.strip().replace("shot ", f"shot {os.path.join(shots, name)}-") for l in play.strip().split("\n")))
         self.told, self.over, self.others = told, threading.Event(), []
@@ -1267,8 +1269,6 @@ def whole():
         click(862, 118)
         until(lambda: ME in r.voice.rooms["900"].conns)
         time.sleep(3)
-        key = lambda k, wait=0.9: (hand("key", "--window", r.id, k), time.sleep(wait))
-        move = lambda x, y: (hand("mousemove", "--window", r.id, x, y), time.sleep(0.4))
         # A click gives it the stage, two the window; then the mouse rests.
         move(660, 170)
         click(660, 170)
@@ -1291,51 +1291,108 @@ def whole():
         r.event("STREAM_DELETE", stream_key=f"guild:{HALL}:{ROOM}:{ANA}", reason="stream_ended", unavailable=False)
         time.sleep(1.2)
         look("ended")
-        key("ctrl+q")
+        end()
         w, h = size["window"]
         foot = (w // 2 - 120, h - 70, w // 2 + 120, h - 22)
+        if WINDOWS:
+            r.check("F takes the whole screen", size["screen"] == size["all"] != size["window"], size)
+            r.check("Escape gives the window back", size["back"] == size["window"], size)
+            r.check("a screen that ends gives it back as well", size["ended"] == size["window"], size)
+            return
         r.check("the buttons are there, and gone when the mouse rests", changed(shot("window"), shot("rests"), foot) > 0.3, changed(shot("window"), shot("rests"), foot))
-        r.check("F takes the whole screen", size["screen"] == (1280, 1024) != size["window"], size)
+        r.check("F takes the whole screen", size["screen"] == size["all"] != size["window"], size)
         r.check("who speaks is told, and not after S", changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)) > 0.3, changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)))
         r.check("Escape gives the window back first, and the picture stays", size["back"] == size["window"] and share(shot("back"), RED, (120, 200, 500, 600)) > 0.8, size)
         r.check("a screen that ends gives it back as well", size["ended"] == size["window"] and share(shot("ended"), RED, (120, 200, 500, 600)) < 0.05, size)
 
-    # The desktop of xvfb-run, never the one of whoever tests.
-    r = Run("whole", "", told, extra_env={k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")})
-    if "xvfb" not in os.environ.get("XAUTHORITY", ""):
-        r.discord.kill()
-        r.checks = ["skip  whole: needs xvfb-run (not measured)"]
+    # The desktop of xvfb-run or of a Windows made for tests, never the one of whoever tests.
+    env = {"KREW_TEST_RUN": f"krew-whole-{os.getpid()}"} if WINDOWS else {k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")}
+    if not os.environ.get("KREW_TEST_SCREEN") if WINDOWS else "xvfb" not in os.environ.get("XAUTHORITY", ""):
+        r = Run.__new__(Run)
+        r.checks = [f"skip  whole: needs {'a screen that may be taken, KREW_TEST_SCREEN=1' if WINDOWS else 'xvfb-run'} (not measured)"]
         return r
-    keeper = subprocess.Popen(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    hand = lambda *words: subprocess.run(["xdotool", *map(str, words)], capture_output=True, text=True).stdout.strip()
+    r = Run("whole", "", told, extra_env=env)
     size, shot = {}, lambda n: os.path.join(shots, f"whole-{n}.png")
+    if WINDOWS:
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32")
+        u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        size["all"] = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
 
-    def look(n):
-        """Where the window is and how large, and what it shows."""
-        g = dict(l.split("=") for l in hand("getwindowgeometry", "--shell", r.id).split("\n") if "=" in l)
-        r.at = int(g["X"]), int(g["Y"])
-        size[n] = int(g["WIDTH"]), int(g["HEIGHT"])
-        subprocess.run(["import", "-window", r.id, "-depth", "8", "-define", "png:color-type=2", shot(n)], check=True)
+        def find():
+            """The program's own window."""
+            r.id = 0
 
-    def click(x, y, button=1, times=1): hand("mousemove", "--window", r.id, x, y, "click", "--repeat", times, "--delay", 60, button)
+            def one(h, _):
+                pid, kind = wintypes.DWORD(), ctypes.create_unicode_buffer(99)
+                u.GetWindowThreadProcessId(wintypes.HWND(h), ctypes.byref(pid))
+                u.GetClassNameW(wintypes.HWND(h), kind, 99)
+                if pid.value == r.p.pid and kind.value == "BloodUiWindowClass" and u.IsWindowVisible(wintypes.HWND(h)): r.id = h
+                return True
+            u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(one), 0)
+            return r.id
+
+        def look(n):
+            c = wintypes.RECT()
+            u.GetClientRect(wintypes.HWND(r.id), ctypes.byref(c))
+            size[n] = c.right, c.bottom
+
+        def key(k, wait=0.9):
+            code = {"Escape": 0x1B}.get(k) or ord(k.upper())
+            u.PostMessageW(r.id, 0x100, code, 1)
+            u.PostMessageW(r.id, 0x101, code, 0xC0000001)
+            time.sleep(wait)
+
+        def move(x, y):
+            u.PostMessageW(r.id, 0x200, 0, y << 16 | x)
+            time.sleep(0.4)
+
+        def click(x, y, button=1, times=1):
+            move(x, y)
+            down, held = (0x201, 1) if button == 1 else (0x204, 2)
+            for _ in range(times):
+                u.PostMessageW(r.id, down, held, y << 16 | x)
+                u.PostMessageW(r.id, down + 1, 0, y << 16 | x)
+                time.sleep(0.06)
+
+        def end(): u.PostMessageW(r.id, 0x10, 0, 0)
+    else:
+        size["all"] = 1280, 1024
+        hand = lambda *words: subprocess.run(["xdotool", *map(str, words)], capture_output=True, text=True).stdout.strip()
+
+        def find():
+            r.id = hand("search", "--onlyvisible", "--name", "Krew").split("\n")[0]
+            return r.id
+
+        def look(n):
+            """How large the window is, and what it shows."""
+            g = dict(l.split("=") for l in hand("getwindowgeometry", "--shell", r.id).split("\n") if "=" in l)
+            size[n] = int(g["WIDTH"]), int(g["HEIGHT"])
+            subprocess.run(["import", "-window", r.id, "-depth", "8", "-define", "png:color-type=2", shot(n)], check=True)
+
+        def key(k, wait=0.9): hand("key", "--window", r.id, k); time.sleep(wait)
+        def move(x, y): hand("mousemove", "--window", r.id, x, y); time.sleep(0.4)
+        def click(x, y, button=1, times=1): hand("mousemove", "--window", r.id, x, y, "click", "--repeat", times, "--delay", 60, button)
+        def end(): key("ctrl+q")
 
     def drive(r):
-        until(lambda: hand("search", "--onlyvisible", "--name", "Krew"), 15)
-        r.id = hand("search", "--onlyvisible", "--name", "Krew").split("\n")[0]
+        until(find, 15)
+        time.sleep(0.5)
         during(r, lambda: (click(40, 105), time.sleep(1.2), click(160, 190, 3), time.sleep(0.4), click(240, 213), time.sleep(1.5)))
 
+    keeper = None if WINDOWS else subprocess.Popen(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         r.go(drive)
     finally:
-        keeper.terminate()
-        keeper.wait()
+        if keeper:
+            keeper.terminate()
+            keeper.wait()
     return r
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole}
 if not WINDOWS:
     runs["falls"] = falls
-    runs["whole"] = whole
 if WINDOWS:
     runs["push"] = push
 
