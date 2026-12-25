@@ -1,0 +1,413 @@
+/// Krew's own sign: a speech bubble of glass, half full of blood, that moves when something happens and then lies still. Its shape and
+/// its colours are those of `tools/icon.py`, and lengths here count as there: the whole icon is 1024 wide.
+///
+/// The blood is no curve that slides by. It sloshes as it would in a glass: a few waves that stand, each with its own time, so that crest
+/// and trough come and go and change places. Behind it a second surface goes the other way. Both rest as the icon has them.
+namespace krew
+
+const MODES: u64 = 4
+/// How fast each wave of the glass goes up and down (radians a second), and how soon it is still.
+const PACE: [f32; 4] = [2.55, 3.95, 4.95, 5.75]
+const LOSS: [f32; 4] = [0.95, 1.35, 1.80, 2.30]
+/// The surface behind is slower.
+const PACE_BACK: f32 = 0.83
+const SLOSH_STEP: f32 = 0.0083333
+/// No wave stands higher than this over where it rests.
+const SLOSH_MOST: f32 = 92.0
+
+/// How far each of those waves is out, and how fast, for the surface in front and the one behind.
+pub struct Slosh {
+    pub a: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    va: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    b: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    vb: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    /// Whether anything of it moves.
+    pub moves: bool = false
+    last: u64 = 0
+    owed: f32 = 0.0
+}
+
+/// Pushes the blood at a place from 0 (left) to 1, so hard that the longest wave gets `high`.
+pub fn Slosh.push(mut s: Slosh, high: f32, from: f32) {
+    for n in 0u64..MODES {
+        let k = (n + 1).to_f32()
+        let share = high / std.f32.pow(k, 1.25)
+        let most = SLOSH_MOST * PACE[n] / k
+        s.va[n] = std.num.clamp(s.va[n] + share * PACE[n] * std.f32.cos(k * 3.14159 * from), 0.0 - most, most)
+        // What goes right in front goes left behind.
+        s.vb[n] = std.num.clamp(s.vb[n] + share * 0.72 * PACE[n] * std.f32.cos(k * 3.14159 * (1.0 - from)), 0.0 - most, most)
+    }
+    s.moves = true
+}
+
+pub fn Slosh.still(mut s: Slosh) { s.a = [0.0, 0.0, 0.0, 0.0]; s.va = s.a; s.b = s.a; s.vb = s.a; s.moves = false; s.owed = 0.0; s.last = 0 }
+
+/// Moves it on to `tick`. What is lower than `least` counts as still. Tells whether it is to be drawn anew.
+pub fn Slosh.turn(mut s: Slosh, tick: u64, least: f32) -> bool {
+    if !s.moves { s.last = tick; return false }
+    if s.last == 0 { s.last = tick }
+    s.owed = std.num.min(s.owed + (tick - std.num.min(s.last, tick)).to_f32() / 1.0e9, 0.1)
+    s.last = tick
+    while s.owed >= SLOSH_STEP {
+        s.owed -= SLOSH_STEP
+        for n in 0u64..MODES {
+            let w = PACE[n]
+            s.va[n] += (0.0 - w * w * s.a[n] - LOSS[n] * s.va[n]) * SLOSH_STEP
+            s.a[n] += s.va[n] * SLOSH_STEP
+            let q = w * PACE_BACK
+            s.vb[n] += (0.0 - q * q * s.b[n] - LOSS[n] * 0.9 * s.vb[n]) * SLOSH_STEP
+            s.b[n] += s.vb[n] * SLOSH_STEP
+        }
+    }
+    let far: f32 = 0.0
+    for n in 0u64..MODES { far = std.num.max(far, std.num.max(s.a[n].abs() + s.va[n].abs() / PACE[n], s.b[n].abs() + s.vb[n].abs() / PACE[n])) }
+    if far < least { let t = s.last; s.still(); s.last = t }
+    true
+}
+
+/// How far a surface is above where it rests at a place from 0 to 1. Crests are narrow and troughs are wide.
+fn swung(m: [f32; 4], u: f32) -> f32 {
+    let h: f32 = 0.0
+    let all: f32 = 0.0
+    for n in 0u64..MODES { h += m[n] * std.f32.cos((n + 1).to_f32() * 3.14159 * u); all += m[n] * m[n] }
+    h + (h * h - all * 0.5) * 0.0042
+}
+
+// ---- its shape ----
+
+const LEFT: f32 = 182.0
+const RIGHT: f32 = 842.0
+const LINES: u64 = 132
+const LINE_FROM: f32 = 120.0
+const LINE_STEP: f32 = 6.0
+
+/// A line from left to right of two bends that go into each other, as heights at every sixth place. `p` is where it begins, its two
+/// handles, its middle, the second handle there after and its end.
+priv fn bent(p: [(f32, f32); 6]) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(LINES, 0.0f32)
+    let near = (p[3].0 * 2.0 - p[2].0, p[3].1 * 2.0 - p[2].1)
+    let parts: [[(f32, f32); 4]; 2] = [[p[0], p[1], p[2], p[3]], [p[3], near, p[4], p[5]]]
+    let at: u64 = 0
+    let was = p[0]
+    for q in parts { for i in 1u64..97 {
+        let t = i.to_f32() / 96.0
+        let s = 1.0 - t
+        let (c0, c1, c2, c3) = (s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t)
+        let now = (q[0].0 * c0 + q[1].0 * c1 + q[2].0 * c2 + q[3].0 * c3, q[0].1 * c0 + q[1].1 * c1 + q[2].1 * c2 + q[3].1 * c3)
+        while at < LINES {
+            let x = LINE_FROM + at.to_f32() * LINE_STEP
+            if x > now.0 { break }
+            out[at] = was.1 + (now.1 - was.1) * ui.clamp01((x - was.0) / std.num.max(now.0 - was.0, 0.001))
+            at += 1
+        }
+        was = now
+    } }
+    while at < LINES { out[at] = was.1; at += 1 }
+    out
+}
+
+priv fn line_at(v: Vec<f32>, x: f32) -> f32 {
+    let t = std.num.clamp((x - LINE_FROM) / LINE_STEP, 0.0, (LINES - 2).to_f32())
+    let i = t.to_u64()
+    v[i] + (v[i + 1] - v[i]) * (t - i.to_f32())
+}
+
+/// How far a place is from the edge of the bubble: inside it is less than nothing.
+pub fn far_bubble(x: f32, y: f32) -> f32 {
+    let body = far_box(x, y, LEFT, 176.0, RIGHT, 720.0, 132.0)
+    // The tail: three sides, and round by 20.
+    let a = 369.0 - x
+    let b = 690.0 - y
+    let c = ((x - 540.4) * 130.0 + (y - 690.0) * 171.4) / 215.1
+    let inner = std.num.max(std.num.max(a, b), c)
+    let tail = if inner <= 0.0 { inner - 20.0 } else {
+        let (d0, d1, d2) = (far_side(x, y, 369.0, 690.0, 369.0, 820.0), far_side(x, y, 369.0, 820.0, 540.4, 690.0), far_side(x, y, 540.4, 690.0, 369.0, 690.0))
+        std.num.min(d0, std.num.min(d1, d2)) - 20.0
+    }
+    std.num.min(body, tail)
+}
+
+/// How far a place is from a straight line between two others.
+priv fn far_side(x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let (dx, dy) = (bx - ax, by - ay)
+    let t = ui.clamp01(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+    let (ex, ey) = (x - ax - dx * t, y - ay - dy * t)
+    std.f32.sqrt(ex * ex + ey * ey)
+}
+
+/// How far a place is from the gleam at the upper left.
+priv fn far_gleam(x: f32, y: f32) -> f32 {
+    let round = if x < 326.0 && y < 320.0 { let (dx, dy) = (x - 326.0, y - 320.0); (std.f32.sqrt(dx * dx + dy * dy) - 72.0).abs() } else { 9.0e3 }
+    std.num.min(round, std.num.min(far_side(x, y, 254.0, 402.0, 254.0, 320.0), far_side(x, y, 326.0, 248.0, 500.0, 248.0)))
+}
+
+// ---- its colours ----
+
+priv fn paint_of(c: u32) -> [f32; 3] { [((c >> 16) & 255).to_f32(), ((c >> 8) & 255).to_f32(), (c & 255).to_f32()] }
+priv fn tinted(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t] }
+/// Of three colours, the one at `t`; the second stands at `mid`.
+priv fn along(a: u32, b: u32, c: u32, mid: f32, t: f32) -> [f32; 3] { if t < mid { tinted(paint_of(a), paint_of(b), ui.clamp01(t / mid)) } else { tinted(paint_of(b), paint_of(c), ui.clamp01((t - mid) / (1.0 - mid))) } }
+
+/// How the edge of the glass is lit, from its upper left to its lower right: its colour and how much of it is there.
+priv fn rim_at(x: f32, y: f32) -> ([f32; 3], f32) {
+    let t = ui.clamp01(((x - 180.0) + (y - 180.0)) / 1340.0)
+    let stops: [(f32, u32, f32); 4] = [(0.0, 0xffffff, 1.0), (0.42, 0xffc9cf, 0.78), (0.6, 0xffb4bd, 0.70), (1.0, 0xffffff, 0.92)]
+    for i in 0u64..3 {
+        let (from, c0, a0) = stops[i]
+        let (to, c1, a1) = stops[i + 1]
+        if t <= to { let k = (t - from) / (to - from); return (tinted(paint_of(c0), paint_of(c1), k), a0 + (a1 - a0) * k) }
+    }
+    (paint_of(0xffffff), 0.92)
+}
+
+/// How much a soft line is there at `d` from its middle: `wide` before it was made soft, by 20.
+priv fn soft_line(d: f32, wide: f32) -> f32 {
+    let s2 = 400.0 + wide * wide / 12.0
+    std.num.min(wide / std.f32.sqrt(s2 * 6.2832), 1.0) * std.f32.exp(0.0 - d * d / (2.0 * s2))
+}
+
+// ---- how it is painted ----
+
+/// All of the sign that does not move, for one size: what lies under the blood, how much of a place is inside, and the light over it.
+pub struct Cut {
+    /// Pixels for each length, and which part of the icon it is.
+    pub k: f32 = 0.0
+    pub x0: f32 = 0.0
+    pub y0: f32 = 0.0
+    pub w: u64 = 0
+    pub h: u64 = 0
+    plated: bool = false
+    under: Vec<f32> = []
+    inside: Vec<f32> = []
+    over: Vec<f32> = []
+    front: Vec<f32> = []
+    back: Vec<f32> = []
+    folds: [Vec<f32>; 3] = [[], [], []]
+}
+
+/// `pad`: how much is there around the bubble for its glow. `plated`: on the dark plate of the icon, for a light page.
+pub fn cut_sign(k: f32, pad: f32, plated: bool) -> Cut {
+    let c = Cut { k, plated }
+    let (x1, y1) = if plated { (1024.0f32, 1024.0f32) } else { (RIGHT + 15.0 + pad, 871.0 + pad) }
+    if !plated { c.x0 = LEFT - 15.0 - pad; c.y0 = 161.0 - pad }
+    c.w = std.f32.ceil((x1 - c.x0) * k).to_u64()
+    c.h = std.f32.ceil((y1 - c.y0) * k).to_u64()
+    c.under = Vec.with_capacity(c.w * c.h * 4)
+    c.over = Vec.with_capacity(c.w * c.h * 4)
+    c.inside = Vec.with_capacity(c.w * c.h)
+    // Small, its edge and its gleam are at least so many pixels wide.
+    let rim = std.num.max(15.0, 0.72 / k)
+    let shine = std.num.max(13.0, 0.5 / k)
+    let black = paint_of(0x050001)
+    let red = paint_of(0xc50f28)
+    for py in 0..c.h { for px in 0..c.w {
+        let x = c.x0 + (px.to_f32() + 0.5) / k
+        let y = c.y0 + (py.to_f32() + 0.5) / k
+        let d = far_bubble(x, y)
+        c.inside.push(ui.clamp01(0.5 - d * k))
+        // Under it: its red light on the ground and its shadow.
+        let ex = (x - 512.0) / 330.0
+        let ey = (y - 640.0) / 210.0
+        let glow = 0.34 * (1.0 - ramp_up(0.62, 1.38, std.f32.sqrt(ex * ex + ey * ey)))
+        let dim = 0.6 * (1.0 - ramp_up(-34.0, 44.0, far_bubble(x, y - 26.0)))
+        if plated {
+            let r = std.f32.sqrt((x - 512.0) * (x - 512.0) + (y - 409.6) * (y - 409.6)) / 798.7
+            let ground = tinted(tinted(along(0x560916, 0x25040a, 0x0e0103, 0.55, r), red, glow), black, dim)
+            let (qx, qy) = (((x - 512.0) / 512.0).abs(), ((y - 512.0) / 512.0).abs())
+            let out = (std.f32.pow(std.f32.pow(qx, 5.0) + std.f32.pow(qy, 5.0), 0.2) - 1.0) * 512.0
+            let there = ui.clamp01(0.5 - out * k)
+            let lit = if out > -5.0 { tinted(ground, paint_of(0xffd0d6), 0.42) } else { ground }
+            for v in lit { c.under.push(v * there) }
+            c.under.push(there)
+        } else {
+            // Light laid over black counts for less than its share.
+            let g = if pad < 40.0 { 0.0 } else { glow * glow * 1.4 }
+            let s = if pad < 40.0 { 0.0 } else { dim }
+            for i in 0u64..3 { c.under.push(red[i] * g * (1.0 - s) + black[i] * s) }
+            c.under.push(g * (1.0 - s) + s)
+        }
+        // Over it: the gleam, and the edge of the glass.
+        let far = far_gleam(x, y)
+        let gleam = ui.clamp01(0.5 + (shine - far) * k) * (0.9 - 0.78 * ui.clamp01((x - 250.0) / 270.0))
+        let (edge, much) = rim_at(x, y)
+        let line = ui.clamp01(0.5 + (rim - d.abs()) * k) * much
+        for i in 0u64..3 { c.over.push(255.0 * gleam * (1.0 - line) + edge[i] * line) }
+        c.over.push(gleam * (1.0 - line) + line)
+    } }
+    c.front = bent([(120.0, 462.0), (262.0, 366.0), (380.0, 380.0), (512.0, 456.0), (770.0, 558.0), (904.0, 440.0)])
+    c.back = bent([(120.0, 436.0), (300.0, 506.0), (424.0, 372.0), (574.0, 388.0), (780.0, 470.0), (904.0, 404.0)])
+    c.folds[0] = bent([(130.0, 560.0), (300.0, 450.0), (420.0, 520.0), (540.0, 600.0), (760.0, 720.0), (900.0, 610.0)])
+    c.folds[1] = bent([(130.0, 640.0), (300.0, 540.0), (420.0, 610.0), (520.0, 690.0), (740.0, 800.0), (900.0, 700.0)])
+    c.folds[2] = bent([(150.0, 742.0), (300.0, 640.0), (400.0, 690.0), (500.0, 770.0), (700.0, 900.0), (900.0, 900.0)])
+    c
+}
+
+/// Paints it as the blood stands now.
+pub fn Cut.paint(c: Cut, s: Slosh, mut out: Sheen) {
+    let n = c.w * c.h
+    if out.w != c.w || out.h != c.h || out.rgba.len() != n * 4 { out.w = c.w; out.h = c.h; out.rgba = Vec.filled(n * 4, 0u8) }
+    out.fresh = true
+    out.k = c.k
+    let bone = paint_of(0xffa9b2)
+    let half = std.num.max(5.0, 0.42 / c.k)
+    let inks: [[f32; 3]; 3] = [paint_of(0xff4a5e), paint_of(0x5c0010), paint_of(0xe8223c)]
+    let much: [(f32, f32); 3] = [(34.0, 0.75), (62.0, 0.70), (30.0, 0.60)]
+    // For each column: where the surfaces are, how steep, and where the folds in the blood.
+    let tops: Vec<[f32; 7]> = Vec.with_capacity(c.w)
+    for px in 0..c.w {
+        let x = c.x0 + (px.to_f32() + 0.5) / c.k
+        let u = (x - LEFT) / (RIGHT - LEFT)
+        let up = swung(s.a, u)
+        let y = line_at(c.front, x) - up
+        let by = (line_at(c.front, x + 6.0) - swung(s.a, u + 6.0 / 660.0) - y) / 6.0
+        // Deeper down it moves less.
+        tops.push([y, 1.0 / std.f32.sqrt(1.0 + by * by), line_at(c.back, x) - swung(s.b, u), line_at(c.folds[0], x) - up * 0.8, line_at(c.folds[1], x) - up * 0.6, line_at(c.folds[2], x) - up * 0.45, 1.0 - ramp_up(480.0, 545.0, x)])
+    }
+    for py in 0..c.h {
+        let y = c.y0 + (py.to_f32() + 0.5) / c.k
+        let air = 0.16 - 0.13 * ui.clamp01((y - 180.0) / 300.0)
+        let empty = tinted(paint_of(0x1d0509), paint_of(0xffffff), air)
+        let behind = tinted(paint_of(0x9a0a20), paint_of(0x5a0212), ui.clamp01((y - 380.0) / 240.0))
+        let blood = along(0xf3142f, 0xc40a22, 0x790314, 0.5, ui.clamp01((y - 430.0) / 430.0))
+        for px in 0..c.w {
+            let at = py * c.w + px
+            let o = at * 4
+            let cover = c.inside[at]
+            let r = c.under[o] * (1.0 - cover)
+            let g = c.under[o + 1] * (1.0 - cover)
+            let b = c.under[o + 2] * (1.0 - cover)
+            let a = c.under[o + 3] * (1.0 - cover)
+            if cover > 0.0 {
+                let t = tops[px]
+                let ink = tinted(empty, behind, ui.clamp01(0.5 + (y - t[2]) * c.k))
+                let wet = ui.clamp01(0.5 + (y - t[0]) * t[1] * c.k)
+                if wet > 0.0 {
+                    let full = blood
+                    for i in 0u64..3 {
+                        let (wide, part) = much[i]
+                        let d = (y - t[3 + i]) * t[1]
+                        if d.abs() < 90.0 { full = tinted(full, inks[i], soft_line(d, wide) * part * if i == 2 { t[6] } else { 1.0 }) }
+                    }
+                    ink = tinted(ink, full, wet)
+                }
+                // The line of light rides on the surface.
+                let line = ui.clamp01(0.5 + (half - ((y - t[0]) * t[1]).abs()) * c.k)
+                if line > 0.0 { ink = tinted(ink, bone, line * 0.95) }
+                r += ink[0] * cover; g += ink[1] * cover; b += ink[2] * cover; a += cover
+            }
+            let over = c.over[o + 3]
+            r = r * (1.0 - over) + c.over[o]
+            g = g * (1.0 - over) + c.over[o + 1]
+            b = b * (1.0 - over) + c.over[o + 2]
+            a = a * (1.0 - over) + over
+            if a <= 0.003 { out.rgba[o] = 0; out.rgba[o + 1] = 0; out.rgba[o + 2] = 0; out.rgba[o + 3] = 0; continue }
+            out.rgba[o] = std.num.clamp(r / a + 0.5, 0.0, 255.0).to_u8()
+            out.rgba[o + 1] = std.num.clamp(g / a + 0.5, 0.0, 255.0).to_u8()
+            out.rgba[o + 2] = std.num.clamp(b / a + 0.5, 0.0, 255.0).to_u8()
+            out.rgba[o + 3] = std.num.clamp(a * 255.0 + 0.5, 0.0, 255.0).to_u8()
+        }
+    }
+}
+
+// ---- where it is ----
+
+/// How large the bubble is at the top of the rail, and on a page of its own: points for each length.
+const SMALL_K: f32 = 0.0449
+const LARGE_K: f32 = 0.124
+const PLATE_K: f32 = 0.104
+const LARGE_PAD: f32 = 84.0
+
+pub struct Sign {
+    pub slosh: Slosh = Slosh {}
+    pub small: Sheen = Sheen {}
+    pub large: Sheen = Sheen {}
+    small_cut: Cut = Cut {}
+    large_cut: Cut = Cut {}
+    /// Whether the large one is to be seen, and where the middle of its bubble is in the window.
+    pub open: bool = false
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// Where the mouse was last, and whether that was near.
+    px: f32 = -1.0
+    py: f32 = -1.0
+    near: bool = false
+    /// While everything is fetched it does not come to rest.
+    nudged: u64 = 0
+}
+
+/// Where the large one stands now: over the ways in, in the middle while everything is fetched, and on the page About.
+pub fn App.sign_at(a: App) -> Option<(f32, f32)> {
+    if !a.signed { return .Some((a.w * 0.5, a.door_y() + 48.0)) }
+    if !a.store.ready { return .Some((a.main_x() + a.main_w() * 0.5, std.f32.floor(a.h * 0.5) - 26.0)) }
+    if a.over is .Settings && a.page is .About {
+        for (i, y, h) in a.form.view { if a.form.entries[i].kind is .Sign { return .Some((a.form_left() + FORM_PAD + 44.0, a.form_top() + y - a.slides[Pane.Form.ix()] + h * 0.5)) } }
+    }
+    .None
+}
+
+/// Something came: the blood sways once.
+pub fn App.stir_sign(mut a: App, high: f32) { if !a.prefs.calm { a.sign.slosh.push(high, if a.now % 2 == 0 { 0.12 } else { 0.88 }) } }
+
+/// Moves the blood on, stirs it where the mouse comes near, and paints what is to be seen. Tells whether it has to be drawn again.
+pub fn App.sign_turn(mut a: App, x: f32, y: f32) -> bool {
+    let at = a.sign_at()
+    let was = a.sign.open
+    a.sign.open = at is .Some(_)
+    if at is .Some((cx, cy)) { a.sign.x = cx; a.sign.y = cy }
+    let scale = std.num.clamp(a.scale, 1.0, 3.0)
+    if a.prefs.calm { if a.sign.slosh.moves { a.sign.slosh.still(); a.sign.small.k = 0.0; a.sign.large.k = 0.0 } }
+    else {
+        if a.sign.open && !was { a.sign.slosh.push(86.0, 0.1) }
+        // It takes up what the mouse does beside it.
+        let moved = x - a.sign.px
+        let near = (x - a.sign.x).abs() < 90.0 && (y - a.sign.y).abs() < 80.0 && a.sign.open || a.signed && (x - 36.0).abs() < 34.0 && (y - 35.0).abs() < 34.0
+        if near && a.sign.px >= 0.0 && x >= 0.0 {
+            if !a.sign.near { a.sign.slosh.push(30.0, if moved >= 0.0 { 0.1 } else { 0.9 }) }
+            else if moved != 0.0 { a.sign.slosh.push(std.num.clamp(moved.abs() * 0.7, 0.0, 14.0), if moved > 0.0 { 0.1 } else { 0.9 }) }
+        }
+        a.sign.near = near
+        if a.signed && !a.store.ready && a.tick >= a.sign.nudged { a.sign.nudged = a.tick + 1_900_000_000; a.sign.slosh.push(42.0, 0.12) }
+    }
+    a.sign.px = x
+    a.sign.py = y
+    // What is less than an eighth of a pixel is not seen.
+    let stirred = a.sign.slosh.turn(a.tick, 0.125 / ((if a.sign.open { LARGE_K } else { SMALL_K }) * scale))
+    let plated = !skin_of(a.prefs.skin).dark
+    if a.signed && !a.office() && (stirred || a.sign.small.k != SMALL_K * scale || a.sign.small_cut.plated != plated) {
+        if a.sign.small_cut.k != SMALL_K * scale || a.sign.small_cut.plated != plated { a.sign.small_cut = cut_sign(SMALL_K * scale, 6.0, plated) }
+        a.sign.small_cut.paint(a.sign.slosh, mut a.sign.small)
+        stirred = true
+    }
+    if !a.sign.open { if was { a.sign.large_cut = Cut {} }; return stirred }
+    let k = (if plated { PLATE_K } else { LARGE_K }) * scale
+    if stirred || a.sign.large.k != k || a.sign.large_cut.plated != plated {
+        if a.sign.large_cut.k != k || a.sign.large_cut.plated != plated { a.sign.large_cut = cut_sign(k, LARGE_PAD, plated) }
+        a.sign.large_cut.paint(a.sign.slosh, mut a.sign.large)
+        stirred = true
+    }
+    stirred
+}
+
+/// How long until it moves on, while it moves.
+pub fn App.sign_beat(a: App) -> Option<i64> {
+    if a.sign.open && a.signed && !a.store.ready && !a.prefs.calm { return .Some(16_000_000) }
+    if !a.sign.slosh.moves || !(a.focused || a.signed) { return .None }
+    .Some(if a.sign.open { 16_000_000 } else { 33_000_000 })
+}
+
+/// Draws the large one in a room whose corner is at (`ox`, `oy`) in the window.
+pub fn draw_sign_large(a: App, mut v: ui.View<Msg>, ox: f32, oy: f32) { if a.sign.open { sign_pic(mut v, "sign", a.sign.large, if a.sign.large_cut.plated { PLATE_K } else { LARGE_K }, a.sign.large_cut.x0, a.sign.large_cut.y0, a.sign.x - ox, a.sign.y - oy) } }
+
+/// The way home at the top of the rail, `size` large.
+pub fn draw_home(a: App, mut v: ui.View<Msg>, size: f32) { sign_pic(mut v, "wet", a.sign.small, SMALL_K, a.sign.small_cut.x0, a.sign.small_cut.y0, size * 0.5, size * 0.5 + 1.0) }
+
+priv fn sign_pic(mut v: ui.View<Msg>, key: str, p: Sheen, k: f32, x0: f32, y0: f32, cx: f32, cy: f32) {
+    if p.image.is_none() || p.k <= 0.0 { return }
+    let scale = p.k / k
+    let w = p.w.to_f32() / scale
+    let h = p.h.to_f32() / scale
+    // On whole pixels, so that it is as sharp as it was painted.
+    let x = std.f32.floor((cx + (x0 - 512.0) * k) * scale + 0.5) / scale
+    let y = std.f32.floor((cy + (y0 - 515.0) * k) * scale + 0.5) / scale
+    put(mut v, key, 0, std.num.max(x, 0.0), std.num.max(y, 0.0), w, h, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w, h }, p.image) }
+}

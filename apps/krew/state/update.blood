@@ -281,6 +281,8 @@ priv fn App.effect(mut a: App, move x: Effect) {
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
             let here = message.channel == a.open && a.focused && a.chat_shown()
+            // The blood in the program's own sign sways once, harder for what is meant for the user.
+            if loud { a.stir_sign(if ping { 78.0 } else { 46.0 }) }
             if ping {
                 let _ = a.called.insert(message.channel)
                 // Sent quietly, or in what is muted, nothing is made of it.
@@ -513,7 +515,6 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.cards_turn()
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
         }
-        .Pet(what) => a.pet.touch(what)
         .Home => a.go(0)
         .Guild { id } => a.go(id)
         .Open { id } => a.click_channel(id)

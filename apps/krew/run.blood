@@ -157,7 +157,7 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
 /// How long until the window has something new to show by itself.
 pub fn App.beat(a: App) -> i64 {
     if a.hidden || !a.seen { return a.beat_of() }
-    std.num.min(a.beat_of(), std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
+    std.num.min(std.num.min(a.beat_of(), a.sign_beat() ?? 10_000_000_000), std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
 }
 
 priv fn App.beat_of(a: App) -> i64 {
@@ -167,7 +167,6 @@ priv fn App.beat_of(a: App) -> i64 {
     if a.auto_idle { return 250_000_000 }
     // Beside the clock nothing is drawn and the liquid stands still.
     if a.hidden || !a.seen { return 10_000_000_000 }
-    if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if a.vein.moves() || a.glides() { return QUICK_FRAME }
     if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return a.swell_step().to_i64() }
@@ -249,10 +248,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let last_flash = false
     let last_dot = false
     let was_settings = false
-    // Whose colours the sleeping drop has and how fine it is; how fine the other is, and whether it moved.
+    // Whose colours the sleeping drop has and how fine it is.
     let napped: (u64, f32) = (99, 0.0)
-    let dropped: f32 = 0.0
-    let stirs = false
     let saved = prefs_json(a.prefs)
     let told: Option<(f32, f32)> = .None
     // Starting, and an account's first message, take much memory for a moment.
@@ -305,7 +302,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 return
             }
             if !(m is .Tick) { a.stirred = true }
-            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.newline.moves() || a.swells_move()) && !a.glides() && a.now >= a.flash_until
+            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.newline.moves() || a.swells_move() || a.sign.slosh.moves) && !a.glides() && a.now >= a.flash_until
             provide { Meter.Host(handle, a.look_no()) } { if a.update(move m) { cmds.quit() } }
             // Nothing can be measured before there is a window; and it is measured in the letters of the look it has now.
             // Where nothing but blood moves, everything else stays where it is.
@@ -375,13 +372,15 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         }
         if known != 0 && !a.hidden {
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
-            let was = a.pet.here
-            if a.pet_turn(px, py) { fresh = true; stirs = a.pet.here }
-            // What it took to show it is given back.
-            if was && !a.pet.here {
-                let _ = r.with_window(FAR) { mut win => win.release_image(a.drop.image) }
-                a.drop = Wet {}
-                trim_at = a.tick + 1_000_000_000
+            let was = a.sign.open
+            if a.sign_turn(px, py) || was != a.sign.open {
+                if a.signed && a.store.ready && was == a.sign.open { wet = true } else { fresh = true }
+                let _ = r.with_window(FAR) { mut win =>
+                    if a.sign.small.fresh { a.sign.small.fresh = false; a.sign.small.image = win.replace_image(a.sign.small.image, a.sign.small.rgba, a.sign.small.w, a.sign.small.h) }
+                    if a.sign.large.fresh { a.sign.large.fresh = false; a.sign.large.image = win.replace_image(a.sign.large.image, a.sign.large.rgba, a.sign.large.w, a.sign.large.h) }
+                    // What it took to show it is given back.
+                    if !a.sign.open && !a.sign.large.image.is_none() { win.release_image(a.sign.large.image); a.sign.large = Sheen {} }
+                }
             }
             if a.door_turn() { fresh = true }
             if trial is .Tide && a.call.began > a.now - 6_000_000 { a.call.began -= 6_120_000 }
@@ -395,8 +394,6 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     if a.wets.more.fresh { a.wets.more.fresh = false; a.wets.more.image = win.replace_image(a.wets.more.image, a.wets.more.rgba, a.wets.more.w, a.wets.more.h); a.wets.more.rgba = [] }
                     if a.wets.halo.fresh { a.wets.halo.fresh = false; a.wets.halo.image = win.replace_image(a.wets.halo.image, a.wets.halo.rgba, a.wets.halo.w, a.wets.halo.h); a.wets.halo.rgba = [] }
                     if a.wets.breath.fresh { a.wets.breath.fresh = false; a.wets.breath.image = win.replace_image(a.wets.breath.image, a.wets.breath.rgba, a.wets.breath.w, a.wets.breath.h); a.wets.breath.rgba = [] }
-                    a.wets.home.image = win.replace_image(a.wets.home.image, a.wets.home.rgba, a.wets.home.w, a.wets.home.h)
-                    a.wets.home.rgba = []
                 }
             }
             if a.signed && !a.office() && a.seen {
@@ -725,12 +722,6 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         let _ = r.with_window(FAR) { mut win => win.set_pixels(fine) }
         if fresh && !a.hidden {
             provide { Meter.Host(handle, a.look_no()) } { a.arrange() }
-            if stirs || a.pet.here && a.scale != dropped {
-                stirs = false
-                dropped = a.scale
-                a.paint_pet()
-                let _ = r.with_window(FAR) { mut win => a.drop.image = win.replace_image(a.drop.image, a.drop.rgba, a.drop.w, a.drop.h) }
-            }
             if a.signed && known != 0 && (a.prefs.skin.to_u64(), a.scale) != napped {
                 napped = (a.prefs.skin.to_u64(), a.scale)
                 a.paint_nap()

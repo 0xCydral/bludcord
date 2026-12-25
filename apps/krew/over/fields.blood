@@ -37,6 +37,7 @@ pub fn App.arrange_form(mut a: App) needs { Meter } {
             .Looks => 112.0
             .Do => 58.0
             .Caps => 32.0
+            .Sign => 116.0
         }
         view.push((i, y, h))
         y += h
@@ -193,7 +194,7 @@ pub fn draw_form(a: App, s: Skin, mut v: ui.View<Msg>) {
 pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
     let e = a.form.entries[i].clone()
     let x = FORM_PAD
-    if e.kind is .Slide | .Meter | .Looks | .Do | .Caps || (e.kind is .Flag && a.over is .Settings) { draw_page_entry(a, s, mut v, i, e, x, y, a.field_w()); return }
+    if e.kind is .Slide | .Meter | .Looks | .Do | .Caps | .Sign || (e.kind is .Flag && a.over is .Settings) { draw_page_entry(a, s, mut v, i, e, x, y, a.field_w()); return }
     if !(e.kind is .Flag | .Tri | .Note | .Head) {
         let label = cut(mut v, "${e.label}${if e.needed { "" } else if a.form.duty is .Run { .. } | .Modal { .. } { "  ·  if you like" } else { "" }}", 13.5, ui.FACE_SEMIBOLD, a.field_w() - 60.0)
         tell_line(mut v, a, label, x, y - 1.0, a.field_w(), 20.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim })

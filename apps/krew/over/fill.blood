@@ -41,7 +41,7 @@ pub enum Duty {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Looks, Do, Caps }
+pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Looks, Do, Caps, Sign }
 
 /// Where the choices of an entry come from.
 @derive(Copy, Eq, Show)
