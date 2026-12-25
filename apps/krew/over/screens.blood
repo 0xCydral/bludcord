@@ -17,7 +17,11 @@ pub enum ShowDo {
     Stop
     Fine(u64)
     Smooth(u64)
+    /// What stays when the line is short: the sharpness, or the pace.
+    Clear(bool)
     Sound
+    /// The word about Overlan goes, for good.
+    PutAway
     /// Asks the helper once more what there is.
     Again
 }
@@ -119,7 +123,9 @@ pub fn App.show_do(mut a: App, what: ShowDo) {
             if !a.reach().runs(n) { a.show.wrong = ""; a.show.locked = a.reach().smooth_why(n) }
             else if a.given().1 != n { a.prefs.ears.smooth = n; a.prefs.ears.swift = true; a.wish(.Save) }
         }
+        .Clear(is) => if a.prefs.ears.clear != is { a.prefs.ears.clear = is; a.wish(.Save) }
         .Sound => { a.prefs.ears.along = !a.prefs.ears.along; a.wish(.Save) }
+        .PutAway => { a.prefs.ears.straight_put = true; a.wish(.Save) }
         .Again => { a.show.wrong = ""; a.show.since = a.now; a.ask_sights() }
     }
 }
@@ -148,7 +154,7 @@ pub fn App.send_sight(mut a: App) {
     let (w, h) = fine_size(fine)
     a.show.fine = fine
     a.show.smooth = smooth
-    a.av("screen", "\"id\":\"s${a.store.me.id}\",\"on\":true,\"source\":${quoted(k.id)},\"w\":$w,\"h\":$h,\"fps\":$smooth,\"sound\":${a.prefs.ears.along}")
+    a.av("screen", "\"id\":\"s${a.store.me.id}\",\"on\":true,\"source\":${quoted(k.id)},\"w\":$w,\"h\":$h,\"fps\":$smooth,\"sound\":${a.prefs.ears.along},\"clear\":${a.prefs.ears.clear}")
     if a.show.going == 0 { return }
     a.show.going = a.now
     // Its own window stands before the panel now, and takes as long as the person does.
@@ -228,10 +234,12 @@ pub fn App.show_waits(a: App) -> bool { a.over is .Screens && (a.show.going != 0
 
 // ---- where they stand ----
 
-pub fn App.screens_w(a: App) -> f32 { std.num.min(if a.show.asks { 720.0 } else { 1120.0 }, a.w - 40.0) }
+pub fn App.screens_w(a: App) -> f32 { std.num.min(if a.show.asks { 880.0 } else { 1120.0 }, a.w - 40.0) }
 priv fn App.screens_line(a: App) -> f32 { if a.show.wrong != "" || a.show.locked != "" { 38.0 } else { 0.0 } }
+/// The head, and under it who gets the screen straight, where there is something to say of that.
+priv fn App.show_head(a: App) -> f32 { if a.straight_word() == "" { SHOW_HEAD } else { SHOW_HEAD + 26.0 } }
 /// A line of words takes its room from the list, so that what was clicked stays under the mouse.
-pub fn App.screens_room(a: App) -> f32 { std.num.max(std.num.min(if a.show.asks { 96.0 } else { std.num.max(a.show.tall, 380.0) }, a.h - 40.0 - SHOW_HEAD - SHOW_FOOT) - a.screens_line(), 80.0) }
+pub fn App.screens_room(a: App) -> f32 { std.num.max(std.num.min(if a.show.asks { 96.0 } else { std.num.max(a.show.tall, 380.0) }, a.h - 40.0 - a.show_head() - SHOW_FOOT) - a.screens_line(), 80.0) }
 
 /// `n` screens and `m` windows in a room so wide: where each stands, and how high that is.
 pub fn sights_laid(n: u64, m: u64, wide: f32) -> (Vec<ui.Rect>, f32) {
@@ -347,7 +355,8 @@ pub fn draw_screens(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = std.f32.floor(a.screens_w())
     let room = std.f32.floor(a.screens_room())
     let line = a.screens_line()
-    let h = SHOW_HEAD + room + line + SHOW_FOOT
+    let head = a.show_head()
+    let h = head + room + line + SHOW_FOOT
     let live = a.show.live is .Some(_)
     floating(mut v, s, "screens", std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.5), w, h, 0.0, { move ev => wheel(.Settings, move ev) }) { mut v =>
         let right = w - SHOW_PAD - 26.0
@@ -359,12 +368,19 @@ pub fn draw_screens(a: App, s: Skin, mut v: ui.View<Msg>) {
             "${sight_line(mut v, "Everybody here sees ", k, 14.0, 0, space - width_of(mut v, after, 14.0, 0))}$after"
         } else { cut(mut v, if a.show.asks { "Nobody sees anything before you go live." } else { "Only you see these pictures. Nobody sees anything before you go live." }, 14.0, 0, space) }
         tell_line(mut v, a, short, SHOW_PAD, 50.0, w - SHOW_PAD, 22.0, Pen { size: 14.0, color: s.dim })
+        if head > SHOW_HEAD {
+            let hint = a.straight_to().len() == 0
+            let word = cut(mut v, a.straight_word(), 14.0, 0, w - SHOW_PAD * 2.0 - 24.0 - if hint { 30.0 } else { 0.0 })
+            icon(mut v, "straight", 0, .Forward, SHOW_PAD, 76.0, 16.0, if hint { s.dim } else { s.text })
+            tell_line(mut v, a, word, SHOW_PAD + 24.0, 73.0, w - SHOW_PAD * 2.0, 22.0, Pen { size: 14.0, color: if hint { s.dim } else { s.text } })
+            if hint { tap(mut v, "put_away", 0, SHOW_PAD + 30.0 + width_of(mut v, word, 14.0, 0), 73.0, 22.0, 22.0, s.ghost(), .Showing(.PutAway)) { mut v => icon(mut v, "i", 0, .Cross, 5.0, 5.0, 12.0, s.dim) } }
+        }
         if live { word_button(mut v, a, s, "stop", 0, "Stop sharing", right - 142.0, 18.0, 130.0, 38.0, s.love, s.back, .Showing(.Stop)) }
-        let hold = v.open_stack_at("sights", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: SHOW_HEAD } })
+        let hold = v.open_stack_at("sights", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: head } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v => draw_sights(a, s, mut v, w, room) }
         v.end(move hold)
-        let y = SHOW_HEAD + room
+        let y = head + room
         if line > 0.0 {
             let bad = a.show.wrong != ""
             let ink = if !bad { s.text } else if s.blood { s.rose } else { s.love }
@@ -385,21 +401,28 @@ priv fn draw_show_foot(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, liv
     let (fine, smooth) = a.given()
     let x = SHOW_PAD
     let small = Pen { size: 12.5, color: s.dim }
+    // In a small window everything moves closer together.
+    let tight = w < 866.0
+    let (one, two, gap): (f32, f32, f32) = if tight { (57.0, 38.0, 10.0) } else { (65.0, 45.0, 18.0) }
     say(mut v, "Sharpness", x, y, 200.0, 18.0, small)
     for i in 0..FINENESS.len() {
         let (n, name) = FINENESS[i]
-        segment(mut v, s, "fine", i, name, x + i.to_f32() * 65.0, y + 24.0, 64.0, fine == n, reach.most(n) > 0, .Showing(.Fine(n)))
+        segment(mut v, s, "fine", i, name, x + i.to_f32() * one, y + 24.0, one - 1.0, fine == n, reach.most(n) > 0, .Showing(.Fine(n)))
     }
-    x += 4.0 * 65.0 + 18.0
-    say(mut v, "Frames a second", x, y, 200.0, 18.0, small)
-    for i in 0..SMOOTHNESS.len() { segment(mut v, s, "smooth", i, "${SMOOTHNESS[i]}", x + i.to_f32() * 45.0, y + 24.0, 44.0, smooth == SMOOTHNESS[i], reach.runs(SMOOTHNESS[i]), .Showing(.Smooth(SMOOTHNESS[i]))) }
-    x += 3.0 * 45.0 + 18.0
+    x += 4.0 * one + gap
+    say(mut v, if tight { "Frames" } else { "Frames a second" }, x, y, 200.0, 18.0, small)
+    for i in 0..SMOOTHNESS.len() { segment(mut v, s, "smooth", i, "${SMOOTHNESS[i]}", x + i.to_f32() * two, y + 24.0, two - 1.0, smooth == SMOOTHNESS[i], reach.runs(SMOOTHNESS[i]), .Showing(.Smooth(SMOOTHNESS[i]))) }
+    x += 3.0 * two + gap
+    say(mut v, "Keep it", x, y, 200.0, 18.0, small)
+    segment(mut v, s, "keep", 0, "Smooth", x, y + 24.0, 70.0, !e.clear, true, .Showing(.Clear(false)))
+    segment(mut v, s, "keep", 1, "Clear", x + 71.0, y + 24.0, 58.0, e.clear, true, .Showing(.Clear(true)))
+    x += 129.0 + gap
     say(mut v, "Sound", x, y, 100.0, 18.0, small)
     let t = ui.clamp01(v.spring("along", if e.along { 1.0 } else { 0.0 }, ui.motion.SETTLE))
     tap(mut v, "sound", 0, x - 6.0, y + 20.0, 62.0, 38.0, soft(s, 4.0), .Showing(.Sound)) { mut v => flick(mut v, s, 6.0, 7.0, 46.0, 24.0, t) }
     let ready = a.can_go()
     let label = if a.show.going != 0 { "One moment…" } else if live { if a.show.asks || a.show.live is .Some(l) && l.id == a.show.chosen { "Update" } else { "Show this" } } else { "Go live" }
-    let bw: f32 = 124.0
+    let bw: f32 = if tight { 104.0 } else { 124.0 }
     word_button(mut v, a, s, "go", 0, label, w - SHOW_PAD - bw, y + 16.0, bw, 42.0, if ready { s.iris } else { s.raise }, if ready { s.back } else { s.dim }, .Showing(.Go))
 }
 

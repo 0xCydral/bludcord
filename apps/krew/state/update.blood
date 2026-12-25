@@ -1713,6 +1713,7 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
                 all.push(Item { label: "Message", icon: .Chat, deed: .Talk { user: id } })
                 if a.open != 0 { all.push(Item { label: "Mention", icon: .People, deed: .Mention { user: id } }) }
                 for i in a.own_ear_items(id) { all.push(i.clone()) }
+                if a.friend_near(id) is .Some(n) { all.push(Item { label: n.line(), icon: .Screen, deed: .Known { user: id }, tick: .Some(a.friend_ok(n.member, id) ?? false) }) }
                 for i in bonds { if !i.hot { all.push(i.clone()) } }
                 if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Group && c.owner == a.store.me.id && c.people.contains(id) { all.push(Item { label: "Take out of the group", icon: .Leave, hot: true, deed: .Call(Errand { verb: .Delete, path: "/channels/${a.open}/recipients/$id", what: "They could not be removed" }) }) } }
                 let apps: Vec<Item> = [Item { label: c.name(), icon: .Bot, deed: .Bid { id: c.id, target: id } } for c in a.commands_on(2)]
@@ -1918,6 +1919,11 @@ pub fn App.deed(mut a: App, d: Deed) {
         .Hushed { user } => {
             a.hush_voice(user, !a.prefs.ears.hushed.contains(user))
             if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.hushed.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
+        }
+        .Known { user } => {
+            let now = if a.friend_near(user) is .Some(n) { a.friend_ok(n.member, user) ?? false } else { false }
+            a.answer_claim(user, !now)
+            if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(!now) } else { i.tick }, ..i.clone() } for i in items] } }
         }
         .Boardless { user } => {
             a.hush_board(user, !a.prefs.ears.boardless.contains(user))

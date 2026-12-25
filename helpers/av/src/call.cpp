@@ -13,6 +13,7 @@
 
 #include "congestion.hpp"
 #include "dave.hpp"
+#include "direct.hpp"
 #include "json.hpp"
 #include "os.hpp"
 #include "rtp.hpp"
@@ -35,6 +36,7 @@ std::mutex g_voice_rtt_m;
 double g_voice_base_rtt = 0;
 int64_t g_voice_base_at = 0;
 int g_voice_high_streak = 0;
+std::deque<std::pair<int64_t, int>> g_voice_samples;
 std::atomic<uint64_t> g_voice_spike_seq{0};
 std::atomic<int> g_voice_spike_excess{0};
 
@@ -43,6 +45,9 @@ void note_voice_rtt(int rtt_ms)
     int64_t now = now_ms();
     bool sharing = g_active_shares.load() > 0;
     std::lock_guard lock(g_voice_rtt_m);
+    g_voice_samples.push_back({now, rtt_ms});
+    while (!g_voice_samples.empty() && now - g_voice_samples.front().first > 1200) g_voice_samples.pop_front();
+
     if (g_voice_base_rtt <= 0 || rtt_ms < g_voice_base_rtt) {
         g_voice_base_rtt = rtt_ms;
         g_voice_base_at = now;
@@ -57,16 +62,45 @@ void note_voice_rtt(int rtt_ms)
         g_voice_high_streak = 0;
         return;
     }
+    // Judge voice RTT by the minimum over the last ~1 s AND require several consecutive late pings,
+    // so a single local scheduling hiccup on a busy PC never triggers a false share backoff.
+    double thresh = std::max(35.0, g_voice_base_rtt * 0.5);
     double excess = double(rtt_ms) - g_voice_base_rtt;
-    if (excess >= std::max(30.0, g_voice_base_rtt * 0.5)) {
+    if (excess >= thresh) {
         ++g_voice_high_streak;
-        if (excess >= 60.0 || g_voice_high_streak >= 2) {
-            g_voice_spike_excess.store(int(excess));
+        int recent_min = rtt_ms, recent_n = 0;
+        for (auto& [at, v] : g_voice_samples) {
+            if (now - at <= 1050) {
+                if (v < recent_min) recent_min = v;
+                ++recent_n;
+            }
+        }
+        double min_excess = double(recent_min) - g_voice_base_rtt;
+        if (g_voice_high_streak >= 3 && recent_n >= 3 && min_excess >= thresh) {
+            g_voice_spike_excess.store(int(min_excess));
             g_voice_spike_seq.fetch_add(1);
         }
     }
     else {
         g_voice_high_streak = 0;
+    }
+}
+
+// Test-only pause injector (active only under KREW_AV_TEST + KREW_AV_TEST_PAUSE) to prove
+// congestion control ignores 20-150 ms local thread stalls in sending and feedback.
+void maybe_test_pause(int64_t& next_at, std::mt19937& rng)
+{
+    static const bool enabled = testing() && getenv("KREW_AV_TEST_PAUSE") && *getenv("KREW_AV_TEST_PAUSE") == '1';
+    if (!enabled) return;
+    int64_t now = now_us();
+    if (!next_at) {
+        next_at = now + std::uniform_int_distribution<int64_t>(400000, 900000)(rng);
+        return;
+    }
+    if (now >= next_at) {
+        int64_t pause = std::uniform_int_distribution<int64_t>(20000, 150000)(rng);
+        sleep_us(pause);
+        next_at = now_us() + std::uniform_int_distribution<int64_t>(450000, 1100000)(rng);
     }
 }
 
@@ -196,6 +230,7 @@ struct Out {
         bool marker = false;
         int64_t again = 0;
         Bytes payload;
+        Codec codec = Codec::H264;
     };
     std::vector<Kept> kept;
     std::string rid = "100";
@@ -308,6 +343,8 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
         Codec codec = Codec::None;
         std::unique_ptr<Watcher> watcher;
         int64_t asked = 0, since = 0;
+        direct::Way way = direct::Way::Discord;
+        bool loud = false;  // their sound comes directly too
         std::shared_ptr<std::atomic<bool>> bad = std::make_shared<std::atomic<bool>>(false);
     };
 
@@ -338,7 +375,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
                   const uint8_t* head, size_t head_size, const uint8_t* p, size_t n);
     void send_audio(const uint8_t* opus, size_t size, uint32_t time, int level, bool plain);
     void send_video(const uint8_t* p, size_t n, bool key, int64_t at);
-    size_t send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport);
+    size_t send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport, int64_t* out_sent_us = nullptr);
     void send_rtcp(Bytes b);
     void start_desktop_sound(const std::string& source);
     void stop_desktop_sound();
@@ -348,6 +385,10 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     void pacer_loop();
     void set_share_active(bool on);
     void apply_rate();
+    void direct_tick();
+    void start_direct();
+    void end_direct(const std::string& user, Look& k);
+    void direct_way(const std::string& user, direct::Way way);
 
     const std::string id_;
     const bool stream_, own_;
@@ -396,6 +437,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     uint64_t pacer_active_fid_ = 0;
     bool pacer_stop_ = true;
     std::atomic<bool> pacer_need_key_{false};
+    int64_t last_pacer_key_ = 0;
     std::thread pacer_thread_;
 
     std::shared_ptr<Dave> dave_;
@@ -419,7 +461,18 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     bool wants_dirty_ = false;
 
     std::unique_ptr<Share> share_;
+    std::string codec_list();
+    void agreed(const Json& d);
+    bool codecs_told_ = false;                     // the card's codecs, once they are known
+    Codec agreed_ = Codec::H264;                   // by the server's word
+    std::atomic<Codec> sent_codec_{Codec::H264};   // what the share really sends
+    Codec dave_codec_ = Codec::H264;               // with out_.m held
+    int refused_ = 0;
+    int64_t refused_since_ = 0;
     int mirror_w_ = 0, mirror_h_ = 0;
+    std::shared_ptr<direct::Direct> direct_;
+    int64_t direct_at_ = 0;
+    std::shared_ptr<Feed> feed_;  // our screen's pictures, for those who watch directly
     uint64_t share_number_ = 0;
     std::atomic<bool> sound_stop_{true};
     std::thread sound_thread_;
@@ -447,6 +500,7 @@ void Call::run()
     state("joining");
     if (!stream_) sound::add_talker(shared_from_this());
     if (!own_) sound::add(voices_);
+    start_direct();
     std::string why;
     int code = 0;
     while (!quit_) {
@@ -510,8 +564,96 @@ void Call::run()
     forget_server();
     looks_.clear();
     ws_.reset();
+    if (direct_) direct_->stop();
+    direct_.reset();
     state("ended", quit_ ? "" : why, quit_ ? 0 : code);
     ended_ = true;
+}
+
+void Call::start_direct()
+{
+    std::weak_ptr<Call> self = weak_from_this();
+    direct::Sink sink;
+    sink.way = [self](const std::string& user, direct::Way way) {
+        if (auto c = self.lock()) c->post([c = c.get(), user, way] { c->direct_way(user, way); });
+    };
+    sink.frame = [self](const std::string& user, Codec codec, Frame frame) {
+        auto c = self.lock();
+        if (!c) return;
+        c->post([c = c.get(), user, codec, f = std::make_shared<Frame>(std::move(frame))] {
+            auto k = c->looks_.find(user);
+            if (k == c->looks_.end() || !k->second.watcher) return;
+            if (k->second.way == direct::Way::Discord) {
+                // We look anew, or Discord's took over: the direct side does not know it yet.
+                if (c->direct_) c->direct_->let_go(user, false);
+                return;
+            }
+            k->second.watcher->frame(codec, std::move(*f));
+        });
+    };
+    sink.loud = [self](const std::string& user, bool on) {
+        if (auto c = self.lock()) c->post([c = c.get(), user, on] {
+            auto k = c->looks_.find(user);
+            if (k == c->looks_.end() || k->second.loud == on) return;
+            k->second.loud = on;
+            c->voices_->remove(user);  // another stream of sound, with a clock of its own
+            c->wants_dirty_ = true;
+        });
+    };
+    sink.sound = [self](const std::string& user, uint16_t number, uint32_t time, Bytes opus) {
+        auto c = self.lock();
+        if (!c) return;
+        c->post([c = c.get(), user, number, time, b = std::move(opus)] {
+            auto k = c->looks_.find(user);
+            if (k != c->looks_.end() && k->second.loud) c->voices_->packet(user, number, time, b.data(), b.size(), now_us());
+        });
+    };
+    direct_ = std::make_shared<direct::Direct>(id_, own_, server_.user, std::move(sink));
+    direct_->start();
+}
+
+// The pictures of this user come another way now. The last one stands until that way brings one.
+void Call::direct_way(const std::string& user, direct::Way way)
+{
+    auto it = looks_.find(user);
+    if (it == looks_.end() || it->second.way == way) return;
+    auto& k = it->second;
+    k.way = way;
+    k.in.reset();
+    k.since = now_ms();
+    k.asked = 0;
+    wants_dirty_ = true;
+}
+
+// They show nothing any more: what is still under way from there belongs to nobody.
+void Call::end_direct(const std::string& user, Look& k)
+{
+    if (k.way == direct::Way::Discord) return;
+    k.way = direct::Way::Discord;
+    k.loud = false;
+    if (direct_) direct_->let_go(user, false);
+}
+
+// What the direct side needs to know, once a turn.
+void Call::direct_tick()
+{
+    int64_t now = now_ms();
+    if (!direct_ || now < direct_at_) return;
+    direct_at_ = now + 50;
+    direct::View v;
+    v.up = step_ == Step::Up && dave_ && dave_->secure();
+    if (v.up) {
+        std::array<uint8_t, 32> k{};
+        if (dave_->epoch_authenticator(k.data())) v.keys.push_back(k);
+    }
+    if (share_) v.feed = feed_;
+    v.sound = feed_ && !sound_stop_;
+    // In the call itself people only find each other, so that who shares knows whom it reaches.
+    for (auto& [user, k] : looks_)
+        if (stream_ && k.watcher && k.w > 0 && k.h > 0) v.looks.insert(user);
+    for (auto& [user, u] : users_) v.users.insert(user);
+    v.scope = server_.channel + "/" + server_.server;
+    direct_->set(std::move(v));
 }
 
 void Call::turn(int most)
@@ -563,6 +705,7 @@ void Call::turn(int most)
         }
     }
     timers();
+    direct_tick();
 }
 
 void Call::text(int op, const std::string& d)
@@ -589,6 +732,7 @@ void Call::forget_user(const std::string& user)
     std::erase_if(audio_of_, [&](auto& a) { return a.second == user; });
     voices_->remove(user);
     if (auto k = looks_.find(user); k != looks_.end()) {
+        end_direct(user, k->second);
         k->second.ssrc = k->second.rtx = 0;
         k->second.in.reset();
         k->second.watcher.reset();
@@ -688,6 +832,7 @@ void Call::handle(const Json& j)
         break;
     }
     case 4: session_description(d); break;
+    case 14: agreed(d); break;
     case 3: beat_at_ = 0; break;
     case 6: beat_seen_ = now_ms(); break;
     case 9:
@@ -795,7 +940,7 @@ void Call::session_description(const Json& d)
         std::lock_guard lock(out_.m);
         good = out_.cipher.set(d.str("mode", mode_), k);
         dave_->codec(out_.audio.ssrc, Codec::Opus);
-        dave_->codec(out_.video.ssrc, Codec::H264);
+        dave_->codec(out_.video.ssrc, dave_codec_ = Codec::H264);
         out_.dave = dave_;
         out_.udp = udp_;
         out_.ready = good;
@@ -806,6 +951,7 @@ void Call::session_description(const Json& d)
     }
     for (auto& [user, u] : users_) dave_->joined(user);
     dave_->begin(d.integer("dave_protocol_version", 0, 0, 65535));
+    agreed(d);
     step_ = Step::Up;
     resumable_ = was_up_ = true;
     up_since_ = now_ms();
@@ -920,6 +1066,7 @@ void Call::choose(const std::string& user)
             if (!best || (small ? l.quality < best->quality : l.quality > best->quality)) best = &l;
         }
     if (!best) {
+        end_direct(user, k);
         k.ssrc = k.rtx = 0;
         k.in.reset();
         k.watcher.reset();
@@ -948,9 +1095,14 @@ void Call::send_wants()
         auto look = looks_.find(user);
         for (auto& l : u.layers)
             if (look == looks_.end() || look->second.ssrc != l.ssrc) o.i(std::to_string(l.ssrc), 0);
+        if (look != looks_.end() && look->second.loud && u.audio) o.i(std::to_string(u.audio), 0);
     }
     for (auto& [user, k] : looks_) {
         if (!k.ssrc) continue;
+        if (k.way == direct::Way::Direct) {
+            o.i(std::to_string(k.ssrc), 0);
+            continue;
+        }
         o.i(std::to_string(k.ssrc), 100);
         if (k.w > 0 && k.h > 0) pixels.i(std::to_string(k.ssrc), int64_t(k.w) * k.h);
     }
@@ -968,23 +1120,54 @@ bool Call::open_udp(const std::string& ip, int port)
     return udp_ != kNoSocket;
 }
 
+// What we take, and what we could send: the server picks for each of us the first that everybody else takes, and says so
+// (session_description, and again whenever somebody comes or goes). Only for one's own screen the card's better ones count.
+std::string Call::codec_list()
+{
+    auto better = own_ ? card_codecs() : std::vector<Codec>();
+    codecs_told_ = !better.empty();
+    std::vector<Codec> order = better;
+    for (auto& c : kVideoCodecs)
+        if (std::find(order.begin(), order.end(), c.codec) == order.end()) order.push_back(c.codec);
+    std::string out = "[" + Obj().s("name", "opus").s("type", "audio").i("priority", 1000).i("payload_type", kOpusType).done();
+    int place = 0;
+    for (Codec codec : order) {
+        auto& c = codec_info(codec);
+        if (!can_decode(codec)) continue;
+        ++place;
+        bool send = c.encode || std::find(better.begin(), better.end(), codec) != better.end();
+        out += "," + Obj().s("name", c.name).s("type", "video").i("priority", 1000 * place).i("payload_type", c.type)
+                         .i("rtx_payload_type", c.rtx).b("encode", send).b("decode", true).done();
+    }
+    return out + "]";
+}
+
+void Call::agreed(const Json& d)
+{
+    std::string name = d.str("video_codec");
+    if (name.empty()) return;
+    Codec codec = Codec::H264;
+    if (own_)
+        for (Codec c : card_codecs())
+            if (name == codec_info(c).name) codec = c;
+    if (codec == agreed_) return;
+    say("call %s: pictures go in %s now", id_.c_str(), codec_info(codec).name);
+    agreed_ = codec;
+    refused_ = 0;
+    if (share_) share_->set_codec(codec);
+}
+
 void Call::datagram(uint8_t* p, size_t n)
 {
     if (n == 74 && be16(p) == 2 && be16(p + 2) == 70) {
         if (step_ != Step::Discover) return;
         std::string address(reinterpret_cast<char*>(p + 8), strnlen(reinterpret_cast<char*>(p + 8), 64));
         int port = be16(p + 72);
-        std::string codecs = Obj().s("name", "opus").s("type", "audio").i("priority", 1000).i("payload_type", kOpusType).done();
-        int place = 0;
-        for (auto& c : kVideoCodecs)
-            if (can_decode(c.codec))
-                codecs += "," + Obj().s("name", c.name).s("type", "video").i("priority", 1000 * ++place).i("payload_type", c.type)
-                                    .i("rtx_payload_type", c.rtx).b("encode", c.encode).b("decode", true).done();
         step_ = Step::Description;
         step_at_ = now_ms();
         text(1, Obj().s("protocol", "udp")
                     .raw("data", Obj().s("address", address).i("port", port).s("mode", mode_).done())
-                    .raw("codecs", "[" + codecs + "]").s("rtc_connection_id", uuid()).raw("experiments", "[]").done());
+                    .raw("codecs", codec_list()).s("rtc_connection_id", uuid()).raw("experiments", "[]").done());
         return;
     }
     if (n == 8 && be32(p) == 0x1337F00D) {
@@ -1040,6 +1223,7 @@ void Call::rtp(uint8_t* p, size_t n, const Rtp& h)
     if (reports_.size() < 200) reports_[h.ssrc].packet(h, kRate, now);
     if (h.size == 0 || own_) return;
     const std::string& user = who->second;
+    if (auto k = looks_.find(user); k != looks_.end() && k->second.loud) return;  // it comes directly
     const uint8_t* opus = p + h.at;
     size_t size = h.size;
     Bytes plain;
@@ -1076,6 +1260,7 @@ void Call::video_packet(const Rtp& h, const uint8_t* payload)
 {
     for (auto& [user, k] : looks_) {
         if (!k.ssrc || (h.ssrc != k.ssrc && h.ssrc != k.rtx)) continue;
+        if (k.way == direct::Way::Direct) return;  // what was still under way
         Rtp r = h;
         if (h.ssrc == k.rtx) {
             if (h.size < 2 || !k.in) return;
@@ -1102,7 +1287,7 @@ void Call::video_packet(const Rtp& h, const uint8_t* payload)
 void Call::frames(const std::string& user, Look& k)
 {
     Frame f;
-    while (k.in && k.in->next(f, now_ms())) {
+    while (k.in && k.in->next(f, now_ms(), rtt_)) {
         Bytes plain;
         bool ok = dave_ && dave_->decrypt(user, true, f.data.data(), f.data.size(), plain);
         if (!ok && dave_ && !f.other.empty()) ok = dave_->decrypt(user, true, f.other.data(), f.other.size(), plain);
@@ -1112,6 +1297,11 @@ void Call::frames(const std::string& user, Look& k)
         }
         f.data = std::move(plain);
         f.other.clear();
+        if (k.way == direct::Way::Both) {
+            // Discord's are here while the direct ones are silent: enough waiting.
+            k.way = direct::Way::Discord;
+            if (direct_) direct_->let_go(user, true);
+        }
         if (k.watcher) k.watcher->frame(k.codec, std::move(f));
         f = {};
     }
@@ -1140,9 +1330,21 @@ void Call::rtcp(const uint8_t* p, size_t n)
     if (!f.arrivals.empty()) cc_.on_twcc(f.arrivals, now_u);
     if (f.limit > 0) cc_.on_remb(f.limit, now_u);
     if (share_) apply_rate();
-    for (uint32_t k : f.keys)
-        if (k == video && share_) share_->need_key();
     int64_t now = now_ms();
+    for (uint32_t k : f.keys) {
+        if (k != video || !share_) continue;
+        share_->need_key();
+        // Who joins asks once or twice. Asking on and on is what somebody does who can make nothing of it, whatever was agreed.
+        if (now - refused_since_ > 20000) {
+            refused_since_ = now;
+            refused_ = 0;
+        }
+        if (sent_codec_ != Codec::H264 && ++refused_ > 15) {
+            say("call %s: somebody cannot read %s, back to H264", id_.c_str(), codec_info(sent_codec_).name);
+            share_->codec_refused();
+            refused_ = 0;
+        }
+    }
     size_t again = 0;
     for (auto& [media, seq] : f.nacks) {
         if (media != video || ++again > 250) continue;
@@ -1173,7 +1375,7 @@ void Call::send_rtp(Out::Stream& s, int type, bool marker, uint16_t seq, uint32_
     b[1] = uint8_t(type | (marker ? 128 : 0));
     put16(&b[2], seq);
     put32(&b[4], time);
-    put32(&b[8], &s == &out_.video && type != kVideoCodecs[0].type ? s.rtx : s.ssrc);
+    put32(&b[8], &s == &out_.video && is_rtx_type(type) ? s.rtx : s.ssrc);
     put16(&b[12], 0xBEDE);
     put16(&b[14], uint16_t(ext_size / 4));
     memcpy(&b[16], ext, ext_size);
@@ -1227,7 +1429,7 @@ void Call::quiet(uint32_t time)
 }
 
 // With out_.m held. Returns approximate wire bytes (UDP payload + IP/UDP header).
-size_t Call::send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport)
+size_t Call::send_video_packet(const Out::Kept& k, bool again, uint16_t* out_transport, int64_t* out_sent_us)
 {
     auto& s = out_.video;
     // abs-send-time, transport number, playout delay 0, and which layer it is.
@@ -1244,24 +1446,29 @@ size_t Call::send_video_packet(const Out::Kept& k, bool again, uint16_t* out_tra
     while (ext.size() % 4) ext.push_back(0);
     uint8_t number[2];
     put16(number, k.seq);
-    auto& c = kVideoCodecs[0];
+    auto& c = codec_info(k.codec);
     if (again) send_rtp(s, c.rtx, k.marker, s.rtx_seq++, k.time, ext.data(), ext.size(), number, 2, k.payload.data(), k.payload.size());
     else send_rtp(s, c.type, k.marker, k.seq, k.time, ext.data(), ext.size(), nullptr, 0, k.payload.data(), k.payload.size());
+    // Stamp right at the socket call so waiting for out_.m or preemption before send never looks like line delay.
+    if (out_sent_us) *out_sent_us = now_us();
     ++s.packets;
     s.bytes += uint32_t(k.payload.size());
     return 16 + ext.size() + (again ? 2 : 0) + k.payload.size() + 20 + 28;
 }
 
-void Call::send_video(const uint8_t* p, size_t n, bool, int64_t at)
+void Call::send_video(const uint8_t* p, size_t n, bool key, int64_t at)
 {
+    Codec codec = sent_codec_;
     std::vector<Piece> pieces;
     uint32_t time = uint32_t(at * 9 / 100);
     {
         std::lock_guard lock(out_.m);
         if (!out_.ready) return;
         Bytes b;
+        if (codec != dave_codec_) out_.dave->codec(out_.video.ssrc, dave_codec_ = codec);
         if (!out_.dave->encrypt(true, out_.video.ssrc, p, n, b)) return;
-        pieces = packetize_h264(b.data(), b.size(), kPayload);
+        pieces = codec == Codec::AV1 ? packetize_av1(b.data(), b.size(), kPayload, key)
+            : codec == Codec::H265 ? packetize_h265(b.data(), b.size(), kPayload) : packetize_h264(b.data(), b.size(), kPayload);
     }
     if (pieces.empty()) return;
     int64_t now = now_us();
@@ -1271,7 +1478,7 @@ void Call::send_video(const uint8_t* p, size_t n, bool, int64_t at)
         for (auto& piece : pieces) {
             size_t wire = piece.data.size() + 80;
             pacer_vid_bytes_ += wire;
-            pacer_vid_.push_back({false, {0, time, piece.last, 0, std::move(piece.data)}, fid, now});
+            pacer_vid_.push_back({false, {0, time, piece.last, 0, std::move(piece.data), codec}, fid, now});
         }
         // Keep the send queue within ~100 ms: drop whole unstarted stale frames and ask for a key picture.
         double bps = std::max(pacer_bps_, 250000.0);
@@ -1329,6 +1536,8 @@ void Call::pacer_loop()
 {
     name_thread("av-pace");
     int64_t last = now_us();
+    int64_t next_pause = 0;
+    std::mt19937 pause_rng{std::random_device{}()};
     std::unique_lock plock(pacer_m_);
     while (!pacer_stop_) {
         if (pacer_rtx_.empty() && pacer_vid_.empty()) {
@@ -1336,11 +1545,17 @@ void Call::pacer_loop()
             last = now_us();
             if (pacer_stop_) break;
         }
+        plock.unlock();
+        maybe_test_pause(next_pause, pause_rng);
+        plock.lock();
+        if (pacer_stop_) break;
         int64_t now = now_us();
-        double dt = std::clamp(double(now - last), 0.0, 20000.0);
+        double dt = std::clamp(double(now - last), 0.0, 25000.0);
         last = now;
         double bps = std::max(pacer_bps_, 250000.0);
-        double max_burst = std::clamp(bps * 0.002 / 8.0, 1300.0, 3600.0);
+        // Allow up to ~5 ms of burst budget so a 5-15 ms late wakeup on a busy PC does not cap
+        // throughput to one packet per wakeup, while keeping 2 Mbit/s queues well under 40 ms.
+        double max_burst = std::clamp(bps * 0.005 / 8.0, 1300.0, 9000.0);
         pacer_budget_ = std::min(max_burst, pacer_budget_ + bps * dt / 8e6);
 
         // Drop stale RTX and unstarted frames older than ~100 ms before sending them onto the wire.
@@ -1380,25 +1595,25 @@ void Call::pacer_loop()
 
         uint16_t tseq = 0;
         size_t wire = 0;
-        int64_t sent_at = now_us();
+        int64_t sent_at = 0;
         {
             std::lock_guard lock(out_.m);
             if (out_.ready) {
                 auto& s = out_.video;
                 if (item.again) {
-                    wire = send_video_packet(item.pkt, true, &tseq);
+                    wire = send_video_packet(item.pkt, true, &tseq, &sent_at);
                 }
                 else {
                     item.pkt.seq = s.seq++;
                     auto& kept = out_.kept[item.pkt.seq % kKept];
                     kept = item.pkt;
-                    wire = send_video_packet(kept, false, &tseq);
+                    wire = send_video_packet(kept, false, &tseq, &sent_at);
                 }
                 s.last_time = item.pkt.time;
                 s.last_at = sent_at;
             }
         }
-        if (wire) cc_.on_sent(tseq, sent_at, wire);
+        if (wire && sent_at) cc_.on_sent(tseq, sent_at, wire);
 
         plock.lock();
         if (wire) pacer_budget_ -= double(wire);
@@ -1416,7 +1631,7 @@ void Call::apply_rate()
 {
     int target = cc_.target_bps();
     int pace = cc_.pacing_bps();
-    // Leave ~6% headroom for RTP, DAVE and IP/UDP headers so wire rate matches target.
+    // Leave ~6% headroom for RTP, DAVE and IP/UDP headers so wire rate sits cleanly near target.
     if (share_) share_->set_rate(std::max(Congestion::kMinRate, int(int64_t(target) * 94 / 100)));
     std::lock_guard plock(pacer_m_);
     pacer_bps_ = double(pace);
@@ -1464,7 +1679,17 @@ void Call::share(Share::Plan plan, bool on)
     last_voice_spike_ = g_voice_spike_seq.load();
     clear_pacer();
     start_pacer();
+    sent_codec_ = Codec::H264;
     set_share_active(true);
+    feed_.reset();
+    if (stream_ && what == "screen") {
+        plan.to = feed_ = std::make_shared<Feed>();
+        // Who watches directly may get more pictures a second than Discord allows this account.
+        overlan::Snapshot snap;
+        uint64_t generation;
+        overlan::watch().latest(snap, generation);
+        if (snap.usable()) plan.source_fps = 60;
+    }
     share_ = std::make_unique<Share>(plan,
         [this](const uint8_t* p, size_t n, bool key, int64_t at) { send_video(p, n, key, at); },
         [this, what, number] {
@@ -1495,7 +1720,17 @@ void Call::share(Share::Plan plan, bool on)
                 }
                 else sharing(what, true, why);
             });
-        });
+        },
+        [this] {
+            // Half of what the queue may hold: past the whole it throws pictures away, and those who watch see nothing until the next key one.
+            std::lock_guard plock(pacer_m_);
+            return double(pacer_vid_bytes_) * 8e6 / std::max(pacer_bps_, 250000.0) < double(kPaceMaxQueueUs) / 2;
+        },
+        [this](Codec c) { sent_codec_ = c; });
+    if (own_) {
+        card_codecs_look();
+        share_->set_codec(agreed_);
+    }
     apply_rate();
     if (mirror_w_ > 0) share_->mirror(true, "call:" + id_ + ":" + server_.user, mirror_w_, mirror_h_);
     if (step_ == Step::Up) announce_video();
@@ -1513,6 +1748,25 @@ void Call::start_desktop_sound(const std::string& source)
         int err;
         auto enc = opus_encoder_create(kRate, 2, OPUS_APPLICATION_AUDIO, &err);
         opus_encoder_ctl(enc, OPUS_SET_BITRATE(128000));
+        // For those who watch directly: as good as it gets, for there is room beside the pictures.
+        OpusEncoder* fine = nullptr;
+        int fine_bps = 0;
+        auto finely = [&](const float* pcm, int64_t at) {
+            int bps = direct_ ? direct_->sound_bps() : 0;
+            if (!bps) return;
+            if (!fine) {
+                fine = opus_encoder_create(kRate, 2, OPUS_APPLICATION_AUDIO, &err);
+                if (!fine) return;
+                opus_encoder_ctl(fine, OPUS_SET_COMPLEXITY(10));
+                opus_encoder_ctl(fine, OPUS_SET_VBR_CONSTRAINT(1));
+                fine_bps = 0;
+            }
+            if (fine_bps != bps) opus_encoder_ctl(fine, OPUS_SET_BITRATE(fine_bps = bps));
+            uint8_t b[direct::kMostSound];
+            int n = pcm ? opus_encode_float(fine, pcm, kFrame, b, sizeof b) : 3;
+            if (!pcm) memcpy(b, kSilence, 3);
+            if (n > 0) direct_->sound(b, size_t(n), at);
+        };
         uint32_t time = 0;
         int empty = 1000;
         int64_t next = now_us();
@@ -1526,8 +1780,12 @@ void Call::start_desktop_sound(const std::string& source)
                 uint8_t b[1275];
                 int n = opus_encode_float(enc, pcm, kFrame, b, sizeof b);
                 if (n > 0) voice(b, size_t(n), time, 20);
+                finely(pcm, next - 20000);
             }
-            else if (empty == 25) quiet(time);
+            else if (empty == 25) {
+                quiet(time);
+                finely(nullptr, next - 20000);
+            }
             time += kFrame;
             next += 20000;
             int64_t wait = next - now_us();
@@ -1535,6 +1793,7 @@ void Call::start_desktop_sound(const std::string& source)
             else if (wait < -200000) next = now_us();
         }
         opus_encoder_destroy(enc);
+        if (fine) opus_encoder_destroy(fine);
         pulse::close_desktop();
     });
 }
@@ -1583,15 +1842,21 @@ void Call::timers()
                 speaking_said_ = want;
             }
             if (std::exchange(wants_dirty_, false)) send_wants();
+            if (own_ && !codecs_told_ && !card_codecs().empty()) text(14, Obj().raw("codecs", codec_list()).done());
         }
     }
     if (udp_ == kNoSocket || !out_.ready) return;
     if (share_) {
-        if (pacer_need_key_.exchange(false)) share_->need_key();
+        // Asked for again until it is granted: whoever watches sees no gap when a picture was dropped before it had a number.
+        if (now - last_pacer_key_ >= 1500 && pacer_need_key_.exchange(false)) {
+            last_pacer_key_ = now;
+            share_->need_key();
+        }
         uint64_t spike = g_voice_spike_seq.load();
         if (spike != last_voice_spike_) {
             last_voice_spike_ = spike;
             cc_.on_voice_spike(double(g_voice_spike_excess.load()), now_us());
+            if (direct_) direct_->voice_spike(double(g_voice_spike_excess.load()));
             apply_rate();
         }
     }
@@ -1622,14 +1887,16 @@ void Call::timers()
         if (u.talking && now - u.heard > 350) talking(user, false);
     uint32_t self = out_.audio.ssrc;
     for (auto& [user, k] : looks_) {
-        if (!k.ssrc) continue;
+        if (k.way == direct::Way::Direct && direct_ && k.bad->exchange(false)) direct_->need_key(user);
+        if (!k.ssrc || k.way == direct::Way::Direct) continue;
         if (k.in) {
             if (k.bad->exchange(false)) k.in->need_key();
             frames(user, k);
             if (auto m = k.in->missing(now, rtt_); !m.empty()) send_rtcp(rtcp_nack(self, k.ssrc, m));
         }
         bool wants = !k.in || k.in->take_wants_key() || k.in->waiting();
-        int64_t pause = now - k.since < 10000 ? 500 : 2000;
+        // Longer than a key picture takes to come, and rarer once it has not come for a while.
+        int64_t pause = now - k.since < 10000 ? std::clamp(rtt_ * 3, 250, 1000) : 1000;
         if (wants && now - k.asked > pause) {
             k.asked = now;
             send_rtcp(rtcp_pli(self, k.ssrc));
@@ -1686,6 +1953,7 @@ void join(const Json& c)
     Server s{c.str("endpoint"), c.str("server"), c.str("channel"), c.str("user"), c.str("session"), c.str("token"),
              strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10)};
     if (id.empty() || s.endpoint.empty() || s.user.empty()) return;
+    if (c.has("direct_known")) direct::seed_known(c["direct_known"]);
     if (auto old = find(id)) return old->move(std::move(s));
     auto call = std::make_shared<Call>(id, c.str("kind") == "stream", c.flag("own"), std::move(s));
     all[id] = call;
@@ -1727,7 +1995,7 @@ void share(const Json& c, bool screen)
             w = h = 0;
         }
     }
-    Share::Plan p{screen ? "screen" : "camera", c.str("device"), source, w, h, c.integer("fps", 30, 1, 60), screen && c.flag("sound")};
+    Share::Plan p{screen ? "screen" : "camera", c.str("device"), source, w, h, c.integer("fps", 30, 1, 60), screen && c.flag("sound"), screen && c.flag("clear")};
     call->post([call = call.get(), p, on = c.flag("on")] { call->share(p, on); });
 }
 

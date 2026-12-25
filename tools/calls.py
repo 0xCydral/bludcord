@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.join(here, "..", "helpers", "av", "test"))
 import check as av
 from files import Web, make
 from helper import Helper, tone
+from overlan import OverlanFake, make_state
+from overline import Net
 from server import Server
 
 WINDOWS = os.name == "nt"
@@ -91,7 +93,7 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "small") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "small", "straight", "straight-1") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -429,6 +431,94 @@ def screens():
     """.replace("STOP", STOP).replace("UNWATCH", UNWATCH), told).go(during)
 
 
+MORE = 'right 160 221\n        wait 400\n        shot 6.png\n        key esc\n        wait 200\n        click 212 704\n        wait 900\n        shot 7.png\n        key esc\n        wait 300'
+
+
+def straight(look=0):
+    """Someone's screen comes straight from them over a made-up Overlan: who they are is asked once, and when the way is cut it goes on by Discord."""
+    name = "straight" if not look else f"straight-{look}"
+    mine, hers = "127.%d.%d.1" % (20 + os.getpid() % 200, 40 + look), "127.%d.%d.2" % (20 + os.getpid() % 200, 40 + look)
+    net = Net([hers, mine], mine.rsplit(".", 1)[0] + ".")
+    net.rate[0], net.rtt = 20e6, 0.08
+    member = lambda n, called, at: [{"id": n, "name": called, "address": at, "online": True, "path": "direct", "rtt": 81, "loss": 0}]
+    here = OverlanFake(state=make_state((1, "Me", mine), member(2, "AkiraRub", net.address(1, 0))))
+    there = OverlanFake(state=make_state((2, "AkiraRub", hers), member(1, "Me", net.address(0, 1))))
+    env = lambda fake: {"KREW_AV_TEST_OVERLAN": fake.path, "KREW_AV_TEST_OVERLAN_EVERY_MS": "100"}
+
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        folder = os.path.join(r.home, "ana")
+        os.makedirs(folder)
+        a = Helper(helper, folder, name="ana", mic="quiet:", env={**env(there), **({"KREW_AV_TEST_WINDOW": str(r.window.hwnd)} if r.window else {})})
+        r.others.append(a)
+        r.ana(who=a)
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=640, h=360, fps=30, sound=False)
+        by_discord = lambda: r.voice.conn("900", ANA).stats.get(r.voice.conn("900", ANA).ssrc + 1, {"got": 0})["got"]
+        served = lambda: any(v["on"] for e in a.all(since=0, on="direct")[-1:] for v in e["viewers"])
+        r.check("goes to the stream", until(lambda: ME in r.voice.rooms["900"].conns, 15))
+        r.check("shows Discord's while the question stands", until(lambda: by_discord() > 20, 8) and not served(), by_discord())
+        r.check("comes straight after the answer", until(served, 15))
+        def rests():
+            n = by_discord()
+            time.sleep(1)
+            return by_discord() - n <= 2
+        r.check("and no longer by Discord", until(rests, 12))
+        shot = lambda n: os.path.exists(os.path.join(shots, f"{name}-{n}.png"))
+        until(lambda: shot(4), 15)
+        n = by_discord()
+        net.cut(True)
+        r.check("goes on by Discord when the way is cut", until(lambda: by_discord() > n + 20, 5), by_discord() - n)
+        until(lambda: r.p.poll() is not None, 30)
+        kept = json.load(open(os.path.join(r.home, "config", "krew", "prefs.json")))["ears"].get("friends")
+        r.check("and remembers who it is", kept == [{"member": 2, "user": ANA, "ok": True}], kept)
+
+    for n in range(1, 6):
+        if os.path.exists(os.path.join(shots, f"{name}-{n}.png")):
+            os.remove(os.path.join(shots, f"{name}-{n}.png"))
+    r = Run(name, """
+        wait 1200
+        click GUILD
+        wait 1200
+        right CALL
+        wait 200
+        pick Join the call
+        wait 2500
+        pick Watch
+        wait 3500
+        shot 1.png
+        click YES
+        wait 7000
+        shot 2.png
+        MORE
+        move OVER
+        wait 300
+        shot 3.png
+        move 330 90
+        wait 400
+        shot 4.png
+        wait 3500
+        shot 5.png
+    """.replace("MORE", "key esc" if look else MORE).replace("GUILD", "36 140" if look else "40 105").replace("CALL", "160 228" if look else "160 190").replace("YES", "610 266" if look else "542 250").replace("OVER", "620 150" if look else "650 150"), told, extra_env=env(here))
+    if look:
+        path = os.path.join(r.home, "config", "krew", "prefs.json")
+        prefs = json.load(open(path))
+        json.dump({**prefs, "look": look}, open(path, "w"))
+    try: return r.go(during)
+    finally:
+        net.close(); here.close(); there.close()
+
+
 def share_screen():
     """One's own screen: nothing is told before one goes live, then the others see what was chosen, then something else, then nothing."""
     # The pictures tell how far it is, so none may be left from before.
@@ -505,7 +595,7 @@ def share_screen():
 
 
 # Where the panel for the user's own screen has its button to stop: it is smaller where the desktop asks by itself.
-STOP = "1049 158" if WINDOWS else "849 300"
+STOP = "1049 158" if WINDOWS else "929 300"
 # A watched screen has its buttons at its upper right; the window that is shown here on Windows is less wide than the picture elsewhere.
 UNWATCH, LOUDER = ("779 79", "703 79") if WINDOWS else ("828 79", "752 79")
 
@@ -1132,7 +1222,8 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small,
+        "straight": straight, "straight-1": lambda: straight(1)}
 if not WINDOWS:
     runs["falls"] = falls
 if WINDOWS:

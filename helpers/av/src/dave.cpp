@@ -1,5 +1,7 @@
 #include "dave.hpp"
 
+#include <cstring>
+
 #include "json.hpp"
 
 int Dave::newest() { return daveMaxSupportedProtocolVersion(); }
@@ -207,6 +209,22 @@ void Dave::welcome(int transition, const uint8_t* p, size_t n)
         return;
     }
     failed(transition, false);
+}
+
+bool Dave::epoch_authenticator(uint8_t out[32]) const
+{
+    if (version_ <= 0) return false;
+    uint8_t* p = nullptr;
+    size_t n = 0;
+    daveSessionGetLastEpochAuthenticator(session_, &p, &n);
+    bool good = p && n == 32;
+    if (good) {
+        good = false;
+        for (int i = 0; i < 32; ++i) good |= p[i] != 0;
+    }
+    if (good) memcpy(out, p, 32);
+    if (p) daveFree(p);
+    return good;
 }
 
 void Dave::codec(uint32_t ssrc, Codec c)

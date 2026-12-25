@@ -1,0 +1,58 @@
+namespace krew
+
+const TOLD_DIRECT: str = "{\"on\":\"direct\",\"id\":\"s7\",\"overlan\":true,\"peers\":[{\"member\":4,\"name\":\"AkiraRub\",\"user\":\"7\",\"ok\":true,\"path\":\"relay\"}],\"watches\":[{\"user\":\"7\",\"way\":\"direct\",\"why\":\"\",\"w\":2560,\"h\":1440,\"fps\":60,\"rtt\":81}]}"
+
+test "a screen that comes straight says so, until it does not" {
+    let a = App {}
+    let .Some(.Straight { id, all, .. }) = av_news(TOLD_DIRECT) else { assert false; return }
+    assert a.straight_told(id, all) && !a.straight_told(id, all)
+    let .Some(d) = a.straight_from(7) else { assert false; return }
+    assert d.label() == "1440p 60 · direct" && d.way() == "Straight from them, over Overlan's server, 81 ms"
+    assert a.straight_told("s7", []) && a.straight_from(7) is .None
+}
+
+test "who is who is asked once, answered, and kept" {
+    let a = App {}
+    a.helper = .Up
+    let .Some(.Claimed(c)) = av_news("{\"on\":\"direct_ask\",\"id\":\"s7\",\"member\":4,\"overlan\":\"Akira\\\"Rub\",\"user\":\"7\"}") else { assert false; return }
+    a.claimed(c)
+    a.claimed(c)
+    assert a.claims.len() == 1 && a.claim_of(8) is .None
+    a.call_do(.Same { user: 7, ok: true })
+    assert a.claim_of(7) is .None && a.prefs.ears.friends == [Friend { member: 4, user: 7, ok: true }]
+    let told: u64 = 0
+    for w in a.wishes { if w is .Av(x) { if x == "{\"do\":\"direct_who\",\"id\":\"s7\",\"member\":4,\"user\":\"7\",\"ok\":true}" { told += 1 } } }
+    assert told == 1
+    let back = prefs_of(prefs_json(a.prefs))
+    assert back.ears.friends == a.prefs.ears.friends
+    assert friends_json(back.ears.friends) == "[{\"member\":4,\"user\":\"7\",\"ok\":true}]"
+}
+
+test "who can be reached is said in the panel and in their menu" {
+    let a = App {}
+    a.helper = .Up
+    a.call = Call { state: .Up, channel: 301 }
+    let .Some(told) = av_news("{\"on\":\"direct\",\"id\":\"voice\",\"overlan\":true,\"peers\":[{\"member\":4,\"name\":\"AkiraRub\",\"user\":\"7\",\"path\":\"direct\",\"rtt\":81,\"loss\":0}],\"watches\":[]}") else { assert false; return }
+    assert a.heard_av(told)
+    let .Some(n) = a.friend_near(7) else { assert false; return }
+    assert n.line() == "Direct: 81 ms, no loss" && a.straight_to() == [7]
+    assert Near { ms: 90, loss: 3 }.line() == "Direct: 90 ms, 3 % lost" && Near {}.line() == "Direct: reached"
+    assert a.straight_word().starts_with("Straight to ")
+    // Without a question there is an answer to give as well, and to take back.
+    a.answer_claim(7, false)
+    assert a.friend_ok(4, 7) == .Some(false) && a.straight_to().len() == 0
+    a.answer_claim(7, true)
+    assert a.friend_ok(4, 7) == .Some(true) && a.prefs.ears.friends.len() == 1
+}
+
+test "what is chosen for screens that go straight is kept, and told to the helper" {
+    let p = Prefs {}
+    p.ears.straight_most = 25
+    p.ears.straight_relay = true
+    p.ears.straight_sound = 448
+    p.ears.straight_put = true
+    let q = prefs_of(prefs_json(p)).ears
+    assert q.straight_most == 25 && q.straight_relay && q.straight_sound == 448 && q.straight_put
+    let old = prefs_of("{\"ears\":{}}").ears
+    assert old.straight_most == 0 && !old.straight_relay && old.straight_sound == 320
+}
