@@ -1287,23 +1287,28 @@ def whole():
         key("Escape")
         look("back")
         key("f")
+        look("again")
         r.place(ANA)
         r.event("STREAM_DELETE", stream_key=f"guild:{HALL}:{ROOM}:{ANA}", reason="stream_ended", unavailable=False)
-        time.sleep(1.2)
+        # A picture without a graphics card may be a while on its way.
+        since = time.monotonic()
+        until(lambda: look("ended") or size["ended"] == size["window"], 12)
+        time.sleep(0.5)
         look("ended")
+        r.checks.append(f"      whole: the window was back after {time.monotonic() - since - 0.5:.1f} s")
         end()
         w, h = size["window"]
         foot = (w // 2 - 120, h - 70, w // 2 + 120, h - 22)
         if WINDOWS:
             r.check("F takes the whole screen", size["screen"] == size["all"] != size["window"], size)
             r.check("Escape gives the window back", size["back"] == size["window"], size)
-            r.check("a screen that ends gives it back as well", size["ended"] == size["window"], size)
+            r.check("a screen that ends gives it back as well", size["again"] == size["all"] and size["ended"] == size["window"], size)
             return
         r.check("the buttons are there, and gone when the mouse rests", changed(shot("window"), shot("rests"), foot) > 0.3, changed(shot("window"), shot("rests"), foot))
         r.check("F takes the whole screen", size["screen"] == size["all"] != size["window"], size)
         r.check("who speaks is told, and not after S", changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)) > 0.3, changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)))
         r.check("Escape gives the window back first, and the picture stays", size["back"] == size["window"] and share(shot("back"), RED, (120, 200, 500, 600)) > 0.8, size)
-        r.check("a screen that ends gives it back as well", size["ended"] == size["window"] and share(shot("ended"), RED, (120, 200, 500, 600)) < 0.05, size)
+        r.check("a screen that ends gives it back as well", size["again"] == size["all"] and size["ended"] == size["window"] and share(shot("ended"), RED, (120, 200, 500, 600)) < 0.05, size)
 
     # The desktop of xvfb-run or of a Windows made for tests, never the one of whoever tests.
     env = {"KREW_TEST_RUN": f"krew-whole-{os.getpid()}"} if WINDOWS else {k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")}

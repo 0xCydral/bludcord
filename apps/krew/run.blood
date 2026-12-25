@@ -725,7 +725,13 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .CheckFiles => a.check_draft_files()
                 .CancelUpload(id) => { let _ = k.key.with_mutex { mut p => p.cancelled.insert(id) } }
                 .Quit => r.request_quit()
-                .WholeScreen => if known != 0 { let _ = ui.WindowHost.toggle_fullscreen(known) }
+                .WholeScreen => if known != 0 {
+                    let _ = ui.WindowHost.toggle_fullscreen(known)
+                    // Known at once where it is done at once, so that a picture that ends right after still gives it back.
+                    a.whole = ui.WindowHost.is_fullscreen(known) != 0
+                    fresh = true
+                    let _ = desk.Native.wake()
+                }
             }
         }
         // The badge on the taskbar button, its flashing, and what the taskbar's own setting is now.
