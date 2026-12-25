@@ -173,6 +173,7 @@ priv fn draw_rail(a: App, s: Skin, mut v: ui.View<Msg>) {
     v.stack("rail", ui.Box { w: .Fixed { pt: RAIL }, h: .Fixed { pt: h }, style: clip }) { mut v => roll(a, mut v, .Rail, RAIL, h) { mut v => tip = if s.office { office_rail(a, s, mut v, h) } else { rail_rows(a, s, mut v, h) } } }
     v.on_input({ move ev => wheel(.Rail, move ev) })
     let (named, shut, beside) = tip
+    if a.carry is .Some(c) { if c.on { return } }
     // Outside of the rail, whose edge would cut it off.
     if shut != "" { let name = cut(mut v, shut, 14.0, ui.FACE_SEMIBOLD, 420.0); side_tip(a, s, mut v, name, 72.0, beside + 9.0) }
     if named != 0 {
@@ -193,15 +194,22 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
     // Home, the program's own sign.
     let at_home = a.place == 0
     let over = on(mut v, "home", 0)
-    let asks: u64 = 0
-    a.store.bonds.for_each { _, b => if b is .Asking { asks += 1 } }
-    let calls = a.store.direct_pings() + asks
+    let calls = a.home_calls()
     pip(s, mut v, 0, 12.0, at_home, over, calls > 0)
     if at_home { ring_around(mut v, s, 0, 12.0) }
     press(mut v, "home", 0, 13.0, 12.0, ICO, ICO, s, .Home, .Home) { mut v => draw_home(a, mut v) }
     if calls > 0 { rail_badge(a, s, mut v, 0, 12.0, calls) }
-    plate(mut v, 20.0, 66.0, 32.0, 1.0, 0.0, s.fade(s.text, 0.12))
-    let y = a.rail_first()
+    let y = a.face_first()
+    for id in a.faces {
+        let over = on(mut v, "talker", id)
+        pip(s, mut v, id, y, a.open == id, over, true)
+        tap_in(mut v, "talker", id, 13.0, y, ICO, ICO, ui.Style { radius: ICO * 0.5, shadow_blur: 6.0, shadow_dy: 4.0, shadow_alpha: 0.7, bg: .Some(s.raise), fade_enter: true }, .Open { id }, { move ev => menu_reply(a, .Rail, .Channel(id), move ev) }) { mut v => talk_face(a, s, mut v, id, 0.0, 0.0, ICO); glint(mut v, s, ICO, ICO, ICO * 0.5) }
+        rail_badge(a, s, mut v, id, y, a.store.pings(id))
+        if over { shut = a.store.title(id); beside = y - up }
+        y += a.rung()
+    }
+    y = a.rail_first()
+    plate(mut v, 20.0, y - 10.0, 32.0, 1.0, 0.0, s.fade(s.text, 0.12))
     let n: u64 = 1
     for k in a.rail {
         if y > up - 60.0 && y < up + h {
@@ -307,7 +315,7 @@ pub fn server_pic(a: App, id: u64, art: str) -> Pic {
 /// The right mouse button opens a menu, on whatever this is attached to. The wheel would end here
 /// too, so it is handed to the list that holds it.
 pub fn menu_reply(a: App, pane: Pane, what: Target, move ev: ui.InputEvent) -> ui.Reply<Msg> {
-    let load: Option<Cargo> = match what { .Guild(id) if pane is .Rail => .Some(.Guild(id)), .Folder(id) if pane is .Rail => .Some(.Folder(id)), .User(id) if pane is .Side && a.may_carry(id) => .Some(.Person(id)), _ => .None }
+    let load: Option<Cargo> = match what { .Guild(id) if pane is .Rail => .Some(.Guild(id)), .Folder(id) if pane is .Rail => .Some(.Folder(id)), .User(id) if pane is .Side && a.may_carry(id) => .Some(.Person(id)), .Channel(id) if pane is .Side && a.store.may_shift(id) => .Some(.Room(id)), _ => .None }
     if load is .Some(l) { if a.carry_hear(l, ev) is .Some(r) { return r } }
     match ev.kind {
         .Key { key, .. } if key is .F { n } && n == 10 && ev.mods.shift => .Send(.MenuAt { what, x: ev.rect.x + ev.rect.w * 0.5, y: ev.rect.y + ev.rect.h * 0.5 - a.barred })
@@ -326,7 +334,7 @@ priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
     let clip = v.style(if s.office { ui.Style { clip_children: true, bg: .Some(s.back) } } else { ui.Style { clip_children: true } })
     let hold = v.open_stack_at("sidehold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: RAIL, top } })
     v.stack("side", ui.Box { w: .Fixed { pt: a.side_w() }, h: .Fixed { pt: h }, style: clip }) { mut v =>
-        roll(a, mut v, .Side, a.side_w(), h) { mut v => if a.place == 0 { draw_talks(a, s, mut v, h) } else { draw_channels(a, s, mut v, h) } }
+        roll(a, mut v, .Side, a.side_w(), h) { mut v => if a.place == 0 { draw_talks(a, s, mut v, h) } else { draw_channels(a, s, mut v, h); draw_notch(a, s, mut v) } }
         slider(a, s, mut v, .Side, a.side_w(), 4.0, h - 8.0)
     }
     v.on_input({ move ev => wheel(.Side, move ev) })
@@ -378,7 +386,7 @@ priv fn group_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, shut: bool, y:
     let over = on(mut v, "group", id)
     let w = a.side_w() - 16.0
     let may = !shut && a.store.may(a.place, MANAGE_CHANNELS)
-    tap_in(mut v, "group", id, 8.0, y + 9.0, w - 28.0, 28.0, ui.Style {}, .Shut { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
+    tap_in(mut v, "group", id, 8.0, y + 9.0, w - 28.0, 28.0, ui.Style { opacity: a.room_pale(id) }, .Shut { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
         let c = if over { s.text } else { mix(s.faint, s.dim, 0.35) }
         let name = cut(mut v, a.store.title(id), 13.0, FACE_CAP, w - 50.0)
         icon(mut v, "i", 0, if shut { .Right } else { .Down }, 0.0, 8.0, 12.0, c)
@@ -405,6 +413,7 @@ priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, 
     let color = if here || news { s.hi } else if over { s.text } else if a.store.is_muted(id) { s.faint } else { s.dim }
     if news && !here { dash(mut v, s, id, y + 13.0) }
     let st = if here { ui.Style { radius: 9.0 } } else { s.row(false) }
+    if a.carry is .Some(_) { st.opacity = a.room_pale(id) }
     tap_in(mut v, "line", id, 8.0, y, w, 34.0, st, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
         let x: f32 = if deep { 36.0 } else { 8.0 }
         let k: f32 = if deep { 16.0 } else { 20.0 }
@@ -548,7 +557,7 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
         // The way to the devices stands beside each where there is room; a right click opens it everywhere.
         let ways = w > 260.0
         let tools: f32 = if ways { 126.0 } else { 104.0 }
-        tap(mut v, "self", 0, 4.0, 7.0, w - tools - 8.0, 44.0, soft(s, 0.0), .Card { user: me.id, x: RAIL + 8.0, y: a.h - 440.0 }) { mut v =>
+        tap(mut v, "self", 0, 4.0, 7.0, w - tools - 8.0, 44.0, soft(s, 0.0), .Card { user: me.id, x: RAIL + 8.0, y: a.h }) { mut v =>
             if me.id == 0 { plate(mut v, 6.0, 6.0, 32.0, 32.0, 16.0, s.raise) } else { face(mut v, a, s, "f", 0, me, 6.0, 6.0, 32.0, AVATAR) }
             status_dot(mut v, s, "dot", 0, Status.of(a.store.status), 28.0, 28.0, 16.0, under)
             let room = w - tools - 56.0

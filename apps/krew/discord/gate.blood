@@ -274,6 +274,11 @@ pub fn members_json(guild: u64, start: str, limit: u64) -> str {
     "{\"op\":8,\"d\":{\"guild_id\":\"$guild\",\"query\":${quoted(start)},\"limit\":$limit,\"presences\":true}}"
 }
 
+/// Asks who these are in a server, a hundred at most.
+pub fn known_json(guild: u64, who: Vec<u64>) -> str {
+    "{\"op\":8,\"d\":{\"guild_id\":\"$guild\",\"user_ids\":[${std.text.join(["\"$u\"" for u in who], ",")}],\"presences\":false}}"
+}
+
 /// The user's status, and in words what they are up to.
 pub fn status_json(status: str, text: str) -> str {
     let doing = if text == "" { "" } else { "{\"name\":\"Custom Status\",\"type\":4,\"state\":${quoted(text)}}" }

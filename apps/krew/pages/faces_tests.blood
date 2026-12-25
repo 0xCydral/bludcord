@@ -1,0 +1,21 @@
+namespace krew
+
+test "who wrote to the user stands above the servers until it is read" {
+    provide { Meter.Fixed } {
+        let a = App { now: 1_800_000_000_000, signed: true, w: 1240.0, h: 800.0 }
+        a.store.ready = true
+        let bare = a.rail_first()
+        for (id, last, pings) in [(11u64, 900u64, 2u64), (12, 950, 0), (13, 990, 1)] {
+            a.store.channels.insert(id, Channel { id, kind: if id == 13 { .Group } else { .Dm }, last })
+            a.store.direct.push(id)
+            a.store.reads.insert(id, Read { last: if pings > 0 { 1 } else { last }, pings })
+        }
+        a.arrange()
+        assert a.faces == [13, 11] && a.rail_first() == bare + 2.0 * a.rung()
+        // What a face tells is not counted a second time.
+        assert a.home_calls() == 0
+        let _ = a.store.mark_read(13)
+        a.arrange()
+        assert a.faces == [11] && a.rail_first() == bare + a.rung()
+    }
+}

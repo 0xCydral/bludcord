@@ -1,9 +1,10 @@
-/// Things that are dragged inside the window: servers and folders in the rail, people from one call to another, files in the box.
+/// Things that are dragged inside the window: servers and folders in the rail, channels in their list (`shift.blood`), people from one
+/// call to another, files in the box.
 /// Pressing and letting go without a pull is still the click it would be.
 namespace krew
 
 @derive(Copy, Eq, Show)
-pub enum Cargo { File(u64), Guild(u64), Folder(u64), Person(u64) }
+pub enum Cargo { File(u64), Guild(u64), Folder(u64), Person(u64), Room(u64) }
 
 @derive(Copy, Eq, Show)
 pub struct Carry {
@@ -47,7 +48,7 @@ pub fn App.carry_hear(a: App, load: Cargo, ev: ui.InputEvent) -> Option<ui.Reply
             let across = load is .File(_)
             let back = if across { key is .Left } else { key is .Up && ev.mods.cmd }
             let on = if across { key is .Right } else { key is .Down && ev.mods.cmd }
-            if load is .Person(_) || !(back || on) || ev.mods.opt { return .None }
+            if load is .Person(_) | .Room(_) || !(back || on) || ev.mods.opt { return .None }
             .Some(.Send(.Carry(.Step { load, by: if back { -1 } else { 1 } })))
         }
         _ => .None
@@ -67,9 +68,6 @@ pub fn App.carry_do(mut a: App, what: CarryDo) {
         .Pull { x, y } => if a.carry is .Some(c) {
             let on = c.on || (x - c.x0).abs() + (y - c.y0).abs() > PULLED
             a.carry = .Some(Carry { x, y, on, ..c })
-            // At the ends of a list it goes on under the mouse.
-            let pane: Pane = if c.load is .Person(_) { .Side } else { .Rail }
-            if on && !(c.load is .File(_)) { if y < 46.0 { a.slide_by(pane, -14.0) } else if y > a.h - 60.0 { a.slide_by(pane, 14.0) } }
         }
         .Quit => a.carry = .None
         .Drop => {
@@ -77,19 +75,20 @@ pub fn App.carry_do(mut a: App, what: CarryDo) {
             if !c.on { a.carry = .None; a.pressed_on(c); return }
             match c.load {
                 .File(n) => { let to = a.file_under(c.x); a.carry = .None; a.move_file(n, to); a.wish(.FocusBox) }
+                .Room(id) => { let to = a.notch(); a.carry = .None; a.drop_room(id, to); if a.open != 0 { a.wish(.FocusBox) } }
                 .Person(user) => { let to = a.call_under(c.x, c.y); a.carry = .None; if to is .Some(id) { let _ = a.move_to_call(user, id) } }
                 _ => {
                     let to = a.berth_at(c)
                     a.carry = .None
                     if to is .None { return }
-                    let all = rearranged(a.store.rail_folders(), c.load, to, (id_at(a.now) >> 10) & 0x7FFF_FFFF)
-                    a.set_folders(all)
+                    let was = a.store.rail_folders()
+                    a.set_folders(rearranged(was, c.load, to, fresh_folder(was, a.now)))
                 }
             }
         }
         .Step { load, by } => match load {
             .File(n) => { let to = n.to_i64() + by; if to >= 0 { a.move_file(n, to.to_u64()) } }
-            .Person(_) => {}
+            .Person(_) | .Room(_) => {}
             _ => { let to = a.berth_by(load, by); if !(to is .None) { let all = rearranged(a.store.rail_folders(), load, to, 0); a.set_folders(all) } }
         }
     }
@@ -101,8 +100,32 @@ priv fn App.pressed_on(mut a: App, c: Carry) {
         .Guild(id) => { a.go(id); a.wish(.FocusBox) }
         .Folder(id) => { let _ = a.update_folder(id) }
         .Person(user) => { let x = a.main_x(); a.show_card(user, x, c.y - 16.0) }
+        .Room(id) => if a.store.is_group(id) { a.shut_group(id) } else { a.click_channel(id) }
         .File(n) => a.open_form(.File { n })
     }
+}
+
+/// Any number will do for a folder, as long as no other has it.
+pub fn fresh_folder(all: Vec<Folder>, now: i64) -> u64 {
+    let n = std.num.max((id_at(now) >> 10) & 0x7FFF_FFFF, 1)
+    while all.any({ f => f.id == n }) { n += 1 }
+    n
+}
+
+/// Held at an end of a list, that goes on under the mouse: which, and how far in one step. Nothing at its very end.
+pub fn App.carry_pull(a: App) -> (Pane, f32) {
+    let none: (Pane, f32) = (.Rail, 0.0)
+    let .Some(c) = a.carry else { return none }
+    if !c.on || c.load is .File(_) { return none }
+    let side = c.load is .Person(_) | .Room(_)
+    if side && (c.x < RAIL - 30.0 || c.x > RAIL + a.side_w() + 60.0) || !side && c.x > RAIL + 60.0 { return none }
+    let pane: Pane = if side { .Side } else { .Rail }
+    let top = if side { a.side_top() } else { 0.0 }
+    let end = if side { top + a.side_room() } else { a.h }
+    let at = a.slides[pane.ix()]
+    if c.y < top + 46.0 && at > 0.0 { return (pane, 0.0 - (top + 46.0 - std.num.max(c.y, top)) * 0.22) }
+    if c.y > end - 46.0 && at < a.slide_most[pane.ix()] { return (pane, (std.num.min(c.y, end) - end + 46.0) * 0.22) }
+    none
 }
 
 /// Opens or shuts a folder of the rail.
@@ -229,6 +252,16 @@ pub fn draw_carry(a: App, s: Skin, mut v: ui.View<Msg>) {
     if !c.on { return }
     match c.load {
         .File(_) => {}
+        .Room(id) => {
+            let group = a.store.is_group(id)
+            let name = cut(mut v, a.store.title(id), 14.0, FACE_NOTE, 200.0)
+            let w = width_of(mut v, name, 14.0, FACE_NOTE) + 46.0
+            put(mut v, "load", 0, c.x + 10.0, c.y - 8.0, w, 32.0, ui.Style { opacity: if a.notch() is .At { .. } { 1.0 } else { 0.75 }, ..s.held() }) { mut v =>
+                coat(mut v, s, .Sheet, w, 32.0)
+                icon(mut v, "i", 0, if group { .Down } else { channel_icon(a, id) }, 10.0, 8.0, 16.0, s.dim)
+                tell_line(mut v, a, name, 34.0, 0.0, w, 32.0, Pen { size: 14.0, face: FACE_NOTE, color: s.text })
+            }
+        }
         .Person(user) => {
             let to = a.call_under(c.x, c.y)
             if to is .Some(id) {

@@ -110,12 +110,13 @@ pub fn Store.meet(mut s: Store, u: User) {
 
 priv fn Store.rename(mut s: Store, user: u64) { s.renamed.insert(user, true) }
 
-/// Has the messages that show someone who changed laid out again, and no others.
-pub fn Store.relabel(mut s: Store) {
-    if s.renamed.len() == 0 { return }
+/// Has the messages that show someone who changed laid out again, and no others. Tells whether anyone did.
+pub fn Store.relabel(mut s: Store) -> bool {
+    if s.renamed.len() == 0 { return false }
     let who = std.mem.replace(mut s.renamed, Map.new<u64, bool>())
     let rev = s.next_rev()
     s.logs.for_each_mut { _, mut l => for m in mut l.msgs { if shows(m, who) { m.rev = rev } } }
+    true
 }
 
 /// Whether a message may show one of `who`. Text may name people that Discord does not list.
@@ -163,7 +164,8 @@ pub fn Store.join(mut s: Store, guild: u64, m: Member) {
         all.insert(m.user, m.clone())
     }
     if !fresh { return }
-    if m.user != s.me.id { s.rename(m.user); return }
+    s.rename(m.user)
+    if m.user != s.me.id { return }
     s.epoch += 1
     let _ = s.guilds.modify(guild) { mut g => g.mine = m.roles.clone() }
 }
@@ -237,9 +239,10 @@ pub enum Line {
     Plans { count: u64 }
 }
 
-priv fn rank(k: ChannelKind) -> i64 { if k is .Voice | .Stage { 1 } else { 0 } }
+/// Calls stand under what is written, in every category.
+pub fn rank(k: ChannelKind) -> i64 { if k is .Voice | .Stage { 1 } else { 0 } }
 
-priv fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
+pub fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
     let keyed: Vec<(i64, i64, u64)> = []
     for id in ids { if s.channels.get_view(id) is .Some(c) { keyed.push((rank(c.kind), c.position, id)) } }
     keyed.sort_by_key { k => (k.0, k.1, k.2) }
@@ -251,6 +254,7 @@ priv fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
 pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line> {
     let out: Vec<Line> = []
     let .Some(all) = s.inside.get_view(guild) else { return out }
+    let manages = s.may(guild, MANAGE_CHANNELS)
     let loose: Vec<u64> = []
     let groups: Vec<u64> = []
     let under: Map<u64, Vec<u64>> = Map.new()
@@ -266,7 +270,8 @@ pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line>
     for id in s.sorted(move loose) { s.add_lines(mut out, id, threads, false, open) }
     for g in s.sorted(move groups) {
         let kids = s.sorted(under.get_cloned(g) ?? [])
-        if kids.len() == 0 { continue }
+        // An empty one is only of use to those who can put something in it.
+        if kids.len() == 0 && !(manages && s.can(g, MANAGE_CHANNELS)) { continue }
         let closed = shut.contains(g)
         out.push(.Group { id: g, shut: closed })
         for id in kids { s.add_lines(mut out, id, threads, closed, open) }
@@ -447,7 +452,9 @@ pub enum Page {
 /// Takes in a page of history, in any order. `asked` is how many were asked for.
 pub fn Store.fill(mut s: Store, channel: u64, page: Page, move got: Vec<Message>, asked: u64) {
     got.sort_by_key { m => m.id }
-    for m in mut got { m.rev = s.next_rev() }
+    // Discord's answers leave out which server a message is in, and with it what its people are called there.
+    let home = s.home_of(channel)
+    for m in mut got { m.rev = s.next_rev(); if home != 0 { m.guild = home } }
     for m in got { s.learn(m) }
     let arrived: Vec<str> = [m.nonce.clone() for m in got if m.nonce != ""]
     let last = if s.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
@@ -591,6 +598,9 @@ priv fn Store.arrive(mut s: Store, a: Arrival) {
     for u in a.people { s.meet(u) }
     for c in a.channels { s.put_channel(c) }
     for m in a.members { s.join(id, m) }
+    // `join` passes over whoever is known as they are, but the server that was just put here knows nothing of the user's roles.
+    let mine: Option<Vec<u64>> = if s.member(id, s.me.id) is .Some(m) { .Some(m.roles.clone()) } else { .None }
+    if mine is .Some(roles) { s.guilds.modify(id) { mut g => g.mine = roles.clone() } }
     for (user, p) in a.seen { s.seen.insert(user, p.clone()) }
     for v in a.voices { s.voices.insert(v.user, v) }
     s.epoch += 1
@@ -655,7 +665,8 @@ pub fn Store.recall(mut s: Store, p: Past) {
     for q in p.quiet { s.quiet.insert(q.id, q.quiet) }
     if p.messages.len() > 0 {
         let msgs = [m.clone() for m in p.messages]
-        for m in mut msgs { m.rev = s.next_rev() }
+        let home = s.home_of(p.open)
+        for m in mut msgs { m.rev = s.next_rev(); if home != 0 { m.guild = home } }
         s.logs.insert(p.open, Log { msgs, top: p.top })
     }
     s.ready = true

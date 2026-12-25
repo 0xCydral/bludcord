@@ -211,7 +211,8 @@ pub enum Msg {
     Bar { pane: Pane, what: Pull, y: f32, h: f32 }
     Act { id: u64, act: Act }
     ReactBar { id: u64 }
-    More { id: u64, x: f32, y: f32 }
+    /// `link` is the one under the mouse.
+    More { id: u64, x: f32, y: f32, link: str }
     Do(Deed)
     Close
     Panel(Panel)
@@ -717,7 +718,12 @@ pub struct App {
     /// The files that are sent covered.
     pub veils: Vec<str> = []
     pub panel: Panel = .People
+    /// The conversations whose faces stand above the servers.
+    pub faces: Vec<u64> = []
     pub hits: Vec<Message> = []
+    /// Whom Discord was asked about, by server, and what was on show then.
+    pub sought: Map<u64, Vec<u64>> = Map.new()
+    pub sought_for: Vec<u64> = []
     pub hit_sheets: Vec<Sheet> = []
     /// The width they are laid out for.
     pub hit_for: f32 = 0.0
@@ -791,6 +797,8 @@ pub struct App {
     upload_cancelled: Vec<u64> = []
     /// Folders to write when the settings proto 1 comes, and which change they are.
     folders_want: Option<Vec<Folder>> = .None
+    /// How they were put before that, in case Discord refuses.
+    folders_was: Vec<Folder> = []
     folders_rev: u64 = 0
     folders_sent: u64 = 0
     /// Favourites waiting to be written into settings proto 2, which fields changed, and which
@@ -898,6 +906,11 @@ pub fn App.beside_x(a: App) -> f32 { a.main_w() - a.panel_w() + if !a.office() &
 pub fn App.beside_w(a: App) -> f32 { a.panel_w() - if a.office() { 0.0 } else if a.panel_w() >= a.main_w() { 16.0 } else { 8.0 } }
 pub fn App.beside_h(a: App) -> f32 { a.page_h() - a.head() - if a.office() { 0.0 } else { 8.0 } }
 
+/// What the card of a person is wide, with what it keeps from the window's edge.
+pub const CARD_ROOM: f32 = CARD_W + 6.0
+/// Where the card of someone goes who stands between `left` and `right`: beside them, where there is room.
+pub fn App.card_x(a: App, left: f32, right: f32) -> f32 { if right + 8.0 + CARD_ROOM <= a.w || left < CARD_ROOM + 8.0 { right + 8.0 } else { left - 8.0 - CARD_W } }
+
 /// Where the part for messages starts.
 pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.side_w() } }
 
@@ -908,8 +921,9 @@ pub fn App.side_top(a: App) -> f32 { if a.office() { a.head() } else { a.lip() +
 pub fn App.side_room(a: App) -> f32 { a.side_h() }
 
 /// How tall the bar over everything is.
-/// How far down in the rail the first server is.
-pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 76.0 } }
+/// How far down in the rail the first face is, and the first server.
+pub fn App.face_first(a: App) -> f32 { if a.office() { 66.0 } else { 68.0 } }
+pub fn App.rail_first(a: App) -> f32 { (if a.office() { 66.0 } else { 76.0 }) + a.faces.len().to_f32() * a.rung() }
 pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = BODY
@@ -953,12 +967,14 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_mic()
     a.arrange_screens()
     a.rail = a.rail_marks()
+    a.faces = a.faces_now()
     a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
     if !a.office() { let n = if a.store.guilds.get_view(a.place) is .Some(g) { g.plans } else { 0 }; if n > 0 { let _ = a.list.insert(0, .Plans { count: n }) catch { _ => {} } } }
     a.arrange_log()
     a.arrange_bars()
     a.arrange_chain()
     a.arrange_hits()
+    a.seek_names()
     // Until Discord hands out its list, and if it never does, the people known so far.
     if a.roll_old && (a.store.bot || a.store.roll.list == "") && a.place != 0 { a.store.roll = a.store.own_roll(a.place, 2_000) }
     a.roll_old = false
@@ -1046,7 +1062,7 @@ priv fn counts_time(m: Message) -> bool {
 priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.rows.clear()
     a.moving = false
-    a.store.relabel()
+    if a.store.relabel() { a.hit_sheets.clear() }
     let g = Scene { guild: a.guild(), cast: a.cast(), tight: a.tight(), ..a.scene() }
     let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
     let n = l.ids.len()
@@ -1488,6 +1504,31 @@ pub fn App.watch(mut a: App) {
         let known = if a.store.members.get_view(guild) is .Some(m) { m.len() } else { 0 }
         if known < 3 || known < std.num.min(a.store.roll.total, 50) { a.wish(.Say(members_json(guild, "", 0))) }
     } else { a.wish(.Say(subscribe_json(guild, a.open, 0))) }
+}
+
+/// Messages that are loaded do not say what their people are called in the server, nor their roles. Discord is asked about those
+/// it has not told of, each of them once.
+priv fn App.seek_names(mut a: App) {
+    let guild = a.guild()
+    if guild == 0 || a.demo || !a.store.ready || !(a.link is .Up) { return }
+    let .Some(l) = a.store.logs.get_view(a.open) else { return }
+    let shows: Vec<u64> = [a.open, l.newest(), if l.msgs.len() > 0 { l.msgs[0].id } else { 0 }, if a.hits.len() > 0 { a.hits[0].id + a.hits.len() } else { 0 }]
+    if shows == a.sought_for { return }
+    let who: Vec<u64> = []
+    let asked = a.sought.get_cloned(guild) ?? []
+    for all in [l.msgs.view_of(), a.hits.view_of()] {
+        for m in all {
+            let named: Vec<u64> = if m.webhook { [] } else { [m.author.id] }
+            for u in m.mentions { named.push(u.id) }
+            if m.reply is .Some(q) { if q.author.id != 0 { named.push(q.author.id) } }
+            for id in named { if !(a.store.member(guild, id) is .Some(_)) && !asked.contains(id) { asked.push(id); who.push(id) } }
+        }
+    }
+    a.sought_for = shows
+    if who.len() == 0 { return }
+    a.sought.insert(guild, asked)
+    let from: u64 = 0
+    while from < who.len() { let to = std.num.min(from + 100, who.len()); a.wish(.Say(known_json(guild, [who[i] for i in from..to]))); from = to }
 }
 
 /// Notes the open channel as read, here and at Discord, if its newest message is in view.

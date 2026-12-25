@@ -180,6 +180,25 @@ pub fn App.proto_saved(mut a: App, which: u8, settings: str, out_of_date: bool) 
     }
 }
 
+/// Discord did not take a change of the settings at all: what it has is shown again.
+pub fn App.proto_refused(mut a: App, which: u8, why: str) {
+    a.proto_busy.retain { x => x != which }
+    a.proto_tries.insert(which.to_u64(), 0)
+    if which == 2 {
+        a.fav_emo_dirty = false
+        a.fav_gif_dirty = false
+        a.fav_emo_sent = false
+        a.fav_gif_sent = false
+        if a.store.proto2 != "" { a.store.favorites = read_favorites_text(a.store.proto2) }
+        a.fail("The favourites could not be changed: $why")
+        return
+    }
+    if a.folders_want is .None { a.fail(why); return }
+    a.folders_want = .None
+    a.store.sort_rail(a.folders_was.clone())
+    a.fail("The servers could not be put there: $why")
+}
+
 // ---- the order of servers and folders ----
 
 pub fn App.send_folders(mut a: App) {
@@ -196,6 +215,7 @@ pub fn App.send_folders(mut a: App) {
 /// Puts the servers into these folders, here at once and at Discord without touching any other
 /// field of the settings proto.
 pub fn App.set_folders(mut a: App, all: Vec<Folder>) {
+    if a.folders_want is .None { a.folders_was = a.store.rail_folders() }
     a.store.sort_rail(all.clone())
     a.folders_want = .Some(all.clone())
     a.folders_rev += 1

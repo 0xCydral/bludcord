@@ -63,6 +63,14 @@ pub fn stills(m: Message) -> Vec<Still> {
     out
 }
 
+/// The links of a text that are hidden, and under which cover.
+priv fn hidden_links(text: str) -> Vec<(str, u32)> {
+    let out: Vec<(str, u32)> = []
+    if !text.contains("||") { return out }
+    for b in read_mark(text) { for sp in b.spans { if sp.look.veil > 0 { if sp.bit is .Link { url, .. } { out.push((url.clone(), sp.look.veil)) } } } }
+    out
+}
+
 /// The picture an embed shows large, if it shows one so.
 priv fn picture_in(e: Embed) -> Option<Picture> {
     if e.image is .Some(p) { return .Some(p.clone()) }
@@ -138,7 +146,23 @@ pub fn lay_message(s: Store, g: Scene, mut c: Widths, m: Message, width: f32, to
     }
     let nth: u64 = 0
     if !built { y = lay_files(mut out, mut c, g, m, left, right, y, mut nth) }
-    for e in m.embeds { y = lay_embed(mut out, mut c, s, g, e, left, std.num.min(right, left + CARD_MOST), y, mut nth) }
+    let lids = hidden_links(m.text)
+    for e in m.embeds {
+        let veil: u32 = 0
+        for (url, n) in lids { if e.url != "" && (url == e.url || url == "${e.url}/" || "$url/" == e.url) { veil = n } }
+        if veil == 0 { y = lay_embed(mut out, mut c, s, g, e, left, std.num.min(right, left + CARD_MOST), y, mut nth); continue }
+        // The preview of a hidden link would tell what it is, so it is hidden with it.
+        let card = Sheet {}
+        let low = lay_embed(mut card, mut c, s, g, e, left, std.num.min(right, left + CARD_MOST), y, mut nth)
+        let end = left
+        for p in mut card.plates { p.veil = veil; end = std.num.max(end, p.x + p.w) }
+        for p in mut card.pics { p.veil = veil; end = std.num.max(end, p.x + p.w) }
+        for x in mut card.words { x.veil = veil }
+        for p in mut card.spots { p.veil = veil }
+        if low > y { out.spots.push(Spot { x: left, y: y + 5.0, w: end - left, h: low - y - 8.0, act: .Reveal { n: veil }, radius: 10.0, hint: "Show what is hidden" }) }
+        out.lay(move card, 0.0, 0.0)
+        y = low
+    }
     for st in m.stickers {
         out.pics.push(Shown { x: left, y: y + 4.0, w: 150.0, h: 150.0, what: .Pic(sticker_pic(st, 150.0, false, g)), moves: st.format != 1 })
         y += 158.0

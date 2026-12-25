@@ -4,6 +4,22 @@ What people who use Krew will notice, newest first.
 
 ## 0.5.0
 
+- **Older messages say what people are called in the server**, and show their colour there. Before, that was so only for whoever had
+  written while Krew ran or stood in the list at the right.
+- **Channels and categories can be dragged into order**, in servers where you may change them: among others, into another category
+  or out of all. A channel keeps its own rights, unless you say that it should take over those of its new category. Whoever may
+  change channels also sees empty categories. Escape, or letting go beside the list, leaves everything as it was.
+- Who wrote to you in private, or in a group, stands with their face above the servers until you have read it.
+- The card of a person opens beside the face or name you clicked, no longer always at the same height; one's own opens above one's
+  own line.
+- **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to the
+  message itself is now **Copy message link**.
+- The preview of a link that is hidden as a spoiler is hidden with it.
+- Channels that take a role no longer go missing after Krew has connected again.
+- When Discord refuses a new order of servers, or a favourite, it goes back to how it was, and one line says why.
+- What you drag scrolls its list on by itself while you hold it at an end.
+- On Linux the desktop no longer refuses to share the screen with "The desktop has no way to share the screen". Closing its question
+  without choosing anything does not say so either, and stopping while it is open holds nothing up.
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
   the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
   of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.
