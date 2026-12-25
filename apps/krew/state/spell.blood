@@ -1,0 +1,168 @@
+/// Words that are spelled wrong in what is being written, as the system's own checker has it, in all of the user's languages at once:
+/// a word is wrong only when every one of them says so. What is written never leaves this computer for it.
+namespace krew
+
+/// Of a word: whether it is wrong, and what may have been meant.
+@derive(Eq, Show)
+pub struct Doubt { pub word: str, pub wrong: bool, pub meant: Vec<str> = [] }
+
+pub struct Spell {
+    /// There is a checker here.
+    pub there: bool = false
+    /// What was asked already; a word is right until it is said to be wrong.
+    pub known: Map<str, Doubt> = Map.new()
+    /// The user wants to hear no more of these until the program ends.
+    pub fine: Vec<str> = []
+    /// What the boxes held when that was last looked at, and when it is to be looked up.
+    box: str = ""
+    beside: str = ""
+    pub due: i64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum TextDo { Cut, Copy, Paste, All }
+
+/// So long after the last key words are looked up.
+const SPELL_REST: i64 = 200
+
+pub fn App.arrange_spell(mut a: App) {
+    if !a.prefs.spell || !a.spell.there { a.spell.due = 0; return }
+    let now = (a.edit.text.clone(), a.chain.desk.edit.text.clone())
+    if a.spell.box != now.0 || a.spell.beside != now.1 { a.spell.box = now.0; a.spell.beside = now.1; a.spell.due = a.now + SPELL_REST; return }
+    if a.spell.due == 0 || a.now < a.spell.due { return }
+    a.spell.due = 0
+    if a.spell.known.len() > 4_000 { a.spell.known.clear() }
+    let ask: Vec<str> = []
+    for (text, apart) in [(now.0, a.stands.clone()), (now.1, a.chain.desk.stands.clone())] {
+        for w in words_to_spell(text, apart) {
+            let word = part(text, w.0, w.1)
+            if !a.spell.known.contains(word) { a.spell.known.insert(word.clone(), Doubt { word: word.clone(), wrong: false }); ask.push(word.clone()) }
+        }
+    }
+    if ask.len() > 0 { a.wish(.Spell(ask)) }
+}
+
+/// The checker has answered. What someone here is called is no mistake.
+pub fn App.spelled(mut a: App, all: Vec<Doubt>) {
+    let names: Set<str> = Set.new()
+    let any = false
+    for d in all { if d.wrong { any = true } }
+    if any { a.store.users.for_each { _, u => for bit in std.text.lower("${u.name} ${u.global}").split_whitespace() { let _ = names.insert(bit.clone()) } } }
+    for d in all { a.spell.known.insert(d.word.clone(), Doubt { wrong: d.wrong && !names.contains(std.text.lower(d.word)), ..d.clone() }) }
+}
+
+/// Where the wrong words of a text are. The one that is still being written, right before `caret`, is not judged yet.
+pub fn App.misspelled(a: App, text: str, apart: Vec<(str, str)>, caret: Option<u64>) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if !a.prefs.spell || !a.spell.there || text == "" { return out }
+    for w in words_to_spell(text, apart) { if caret != .Some(w.1) && a.doubt(part(text, w.0, w.1)) is .Some(_) { out.push(w) } }
+    out
+}
+
+priv fn App.doubt(a: App, word: str) -> Option<Doubt> {
+    if a.spell.fine.contains(std.text.lower(word)) { return .None }
+    if a.spell.known.get_cloned(word) is .Some(d) { if d.wrong { return .Some(d) } }
+    .None
+}
+
+/// The right mouse button in a box for writing: what may have been meant, and what is done with text. `at` is where in it that was.
+pub fn App.menu_text(mut a: App, at: u64, x: f32, y: f32) {
+    let all: Vec<Item> = []
+    let text = a.edit.text.clone()
+    for w in a.misspelled(text, a.stands, .None) {
+        if at < w.0 || at > w.1 { continue }
+        let word = part(text, w.0, w.1)
+        let d = a.doubt(word) ?? Doubt { word: word.clone(), wrong: true }
+        for m in d.meant { if all.len() < 5 { all.push(Item { label: m.clone(), icon: .Edit, deed: .Respell { from: w.0, to: w.1, was: word.clone(), new: m.clone() } }) } }
+        all.push(Item { label: "Add to dictionary", icon: .Plus, deed: .LearnWord(word.clone()) })
+        all.push(Item { label: "Ignore", icon: .Cross, deed: .SkipWord(word.clone()) })
+    }
+    if a.edit.chosen() != "" { all.push(Item { label: "Cut", icon: .Cross, deed: .Text(.Cut) }); all.push(Item { label: "Copy", icon: .Copy, deed: .Text(.Copy) }) }
+    all.push(Item { label: "Paste", icon: .File, deed: .Text(.Paste) })
+    if text != "" { all.push(Item { label: "Select all", icon: .Check, deed: .Text(.All) }) }
+    // Above the line, which is to be read meanwhile.
+    a.menu(x, y - menu_h(all) - 16.0, all)
+}
+
+/// What a line of that menu does, in the box that was written in last.
+pub fn App.text_deed(mut a: App, d: Deed) {
+    let aside = a.go_beside()
+    match d {
+        // The text may have changed since the menu was opened.
+        .Respell { from, to, was, new } => if to <= a.edit.text.len() && part(a.edit.text, from, to) == was { a.edit.replace(from, to, new); a.suggest() }
+        .LearnWord(word) => { a.spell.known.insert(word.clone(), Doubt { word: word.clone(), wrong: false }); a.wish(.SpellAdd(word.clone())) }
+        .SkipWord(word) => a.spell.fine.push(std.text.lower(word))
+        .Text(.Cut) => if a.edit.chosen() != "" { a.wish(.Clip(a.edit.chosen())); a.edit.write_over(""); a.suggest() }
+        .Text(.Copy) => if a.edit.chosen() != "" { a.wish(.Clip(a.edit.chosen())) }
+        .Text(.Paste) => a.wish(.Paste)
+        .Text(.All) => a.edit.all()
+        _ => {}
+    }
+    if aside { a.leave_side() }
+    a.caret_at = a.tick
+    a.wish(.FocusBox)
+}
+
+test "wrong words are looked up once typing rests, and one can put them right" {
+    provide { Meter.Fixed } {
+        let a = App { signed: true, now: 10_000 }
+        a.store.meet(User { id: 5, name: "wrena", global: "Juniper" })
+        a.edit = Edit.of("wrogn hola Juniper wrogn ")
+        a.arrange_spell()
+        assert a.wishes.len() == 0
+        // Without a checker nothing is ever asked.
+        a.spell.there = true
+        a.arrange_spell()
+        a.now += 150
+        a.arrange_spell()
+        assert a.wishes.len() == 0
+        a.now += 60
+        a.arrange_spell()
+        assert a.wishes.len() == 1
+        if a.wishes[0] is .Spell(ws) { assert ws == ["wrogn", "hola", "Juniper"] } else { assert false }
+        a.spelled([Doubt { word: "wrogn", wrong: true, meant: ["wrong", "grown"] }, Doubt { word: "hola", wrong: false }, Doubt { word: "Juniper", wrong: true }])
+        assert a.misspelled(a.edit.text, [], .None) == [(0, 5), (19, 24)]
+        // The word at the caret is still being written.
+        assert a.misspelled(a.edit.text, [], .Some(24)) == [(0, 5)]
+        a.menu_text(2, 100.0, 100.0)
+        let words: Vec<str> = if a.over is .Menu { items, .. } { [i.label.clone() for i in items] } else { [] }
+        assert words == ["wrong", "grown", "Add to dictionary", "Ignore", "Paste", "Select all"]
+        let _ = a.update(.Do(.Respell { from: 0, to: 5, was: "wrogn", new: "wrong" }))
+        assert a.edit.text == "wrong hola Juniper wrogn "
+        // The menu was about a text that is no longer there: nothing happens.
+        let _ = a.update(.Do(.Respell { from: 0, to: 5, was: "wrogn", new: "grown" }))
+        assert a.edit.text == "wrong hola Juniper wrogn "
+        let _ = a.update(.Do(.SkipWord("wrogn")))
+        assert a.misspelled(a.edit.text, [], .None).len() == 0
+        a.spell.fine.clear()
+        a.prefs.spell = false
+        assert a.misspelled(a.edit.text, [], .None).len() == 0
+    }
+}
+
+priv fn arrow(mut a: App, up: bool) needs { Meter } { let _ = a.box_input(ui.InputEvent { kind: .Key { key: if up { .Up } else { .Down }, repeat: false }, time_ns: 0, mods: ui.Mods { shift: true }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 1.0, 1.0) }) }
+
+test "Shift and Up go up the messages to answer, and down again" {
+    provide { Meter.Fixed } {
+        let a = App { signed: true, w: 1240.0, h: 800.0 }
+        a.store.me = User { id: 1, name: "me" }
+        let other = User { id: 5, name: "ana" }
+        let _ = a.store.apply(.Start(Start { me: User { id: 1, name: "me" }, people: [other.clone()], direct: [Channel { id: 300, kind: .Dm, people: [5], last: 12 }] }), 0)
+        a.open = 300
+        a.store.fill(300, .Latest, [Message { id: 10, channel: 300, author: other.clone(), text: "one", at: 1 }, Message { id: 11, channel: 300, author: User { id: 1, name: "me" }, text: "two", at: 2 }, Message { id: 12, channel: 300, author: other, text: "three", at: 3 }], 50)
+        arrow(mut a, true)
+        assert a.reply_to == 12 && a.reply_ping
+        arrow(mut a, true)
+        assert a.reply_to == 11 && !a.reply_ping
+        arrow(mut a, true)
+        arrow(mut a, true)
+        assert a.reply_to == 10
+        for _ in 0..3 { arrow(mut a, false) }
+        assert a.reply_to == 0
+        // With something written it marks text, as everywhere.
+        a.edit = Edit.of("text")
+        a.arrange()
+        arrow(mut a, true)
+        assert a.reply_to == 0
+    }
+}

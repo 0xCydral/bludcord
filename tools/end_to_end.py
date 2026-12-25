@@ -6,7 +6,7 @@
 Its settings, cache and saved files go to a temporary folder. SLOW=2 gives it twice the time for everything, for
 machines without a graphics card.
 """
-import base64, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 here = os.path.dirname(os.path.abspath(__file__))
 WINDOWS = os.name == "nt"
@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -243,11 +243,16 @@ class Run:
                     open(at, "w").write(real)
                 env.pop("XDG_RUNTIME_DIR", None)
                 run_dir = os.path.join(self.home, "run")
-                if name in ("pictures", "voice", "calls"):
+                if name in ("pictures", "voice", "calls", "tts"):
                     # The helper takes made-up devices and plays from this machine only when told that it is a test.
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
                     env.update(XDG_RUNTIME_DIR=run_dir, KREW_AV_TEST="1")
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
+            if name == "spells":
+                env.update(KREW_TEST_WORDS=os.path.join(self.home, "words"), KREW_TEST_FORMATS="M/d/yyyy|h:mm tt")
+            if name == "tts":
+                # Never a speaker here: what the voice would say goes into this file.
+                env.update(KREW_TEST_SPEECH=os.path.join(self.home, "speech.txt"), KREW_TEST_SPEECH_HOLD=str(3000 * SLOW))
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
@@ -262,7 +267,10 @@ class Run:
                 p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
                 late = threading.Timer(60 * SLOW, p.kill)
                 late.start()
+                self.seen = []
                 for line in p.stdout:
+                    if line.startswith("seen "):
+                        self.seen.append(json.loads(line[5:]))
                     if line.strip().isdigit():
                         order = controls[int(line)][1]
                         order() if callable(order) else self.control(order)
@@ -366,7 +374,7 @@ def main():
             wait 200
             type number 77
             key enter
-            wait 700
+            wait 1700
             shot 4.png
             key esc
             wait 100
@@ -447,7 +455,7 @@ def main():
             key enter
             wait 900
             shot 5.png
-            click 600 115
+            pick How does it work?
             wait 900
             shot 6.png
             key ctrl+k
@@ -462,6 +470,14 @@ def main():
             wait 100
             shot 10.png
             key enter
+            wait 400
+            pick Marks
+            wait 300
+            pick Help
+            wait 300
+            key esc
+            wait 200
+            pick Post
             wait 900
             shot 11.png
         """
@@ -784,6 +800,8 @@ def main():
             right 1100 272
             wait 300
             shot 3.png
+            pick In this server
+            wait 300
             pick Ban
             wait 400
             pick Reason
@@ -830,6 +848,8 @@ def main():
             key ctrl+,
             wait 400
             click 300 702
+            wait 400
+            key enter
             wait 700
             shot 4.png
         """)
@@ -914,10 +934,10 @@ def main():
             do sounds
             wait 1500
             shot 1.png
-            right 620 268
+            right 600 287
             wait 500
             shot 2.png
-            click 455 268
+            click 455 287
             wait 700
             shot 3.png
             key esc
@@ -931,7 +951,7 @@ def main():
             wheel 700 400 400
             wait 500
             shot 4.png
-            pick Soundboard
+            pick How loud the
             wait 500
             shot 5.png
             key esc
@@ -961,6 +981,211 @@ def main():
             wait 600
             key alt+right
             wait 500
+        """, token="test-token")
+
+    def forum():
+        # A forum as Discord has it, also when it says "try again", sends an empty page, refuses, or asks to slow down.
+        out["forum"] = Run("forum", """
+            wait 1500
+            click 40 105
+            wait 900
+            seen
+            key ctrl+k
+            wait 300
+            type quest
+            wait 200
+            key enter
+            wait 2600
+            shot 1.png
+            seen
+            wheel 700 500 6000
+            wait 900
+            seen
+            key ctrl+f
+            wait 100
+            type part 3
+            wait 60
+            seen
+            wait 2200
+            seen
+            shot 2.png
+            key esc
+            wait 900
+            seen
+            type defect
+            wait 1100
+            seen
+            key esc
+            wait 700
+            type hollow
+            wait 1200
+            seen
+            shot 3.png
+            pick Show all posts
+            wait 700
+            type not for you
+            wait 1100
+            seen
+            shot 4.png
+            key esc
+            wait 700
+            pick Bug
+            wait 700
+            pick Newest
+            wait 900
+            seen
+            shot 5.png
+            key ctrl+f
+            wait 100
+            key down
+            wait 60
+            key down
+            wait 60
+            seen
+            key enter
+            wait 900
+            key alt+left
+            wait 900
+            seen
+            shot 6.png
+        """, token="test-token")
+
+    def beside():
+        # A post beside its forum: opened by a click, written in, the edge pulled, another one, closed by Escape, and the way back.
+        out["beside"] = Run("beside", """
+            window 1920 1080
+            wait 1500
+            click 40 105
+            wait 900
+            key ctrl+k
+            wait 300
+            type quest
+            wait 200
+            key enter
+            wait 2600
+            pick Bug
+            wait 900
+            wheel 700 700 300
+            wait 700
+            seen
+            shot 1.png
+            pick How does it work?
+            wait 1300
+            seen
+            shot 2.png
+            type written beside it
+            key enter
+            wait 900
+            shot 3.png
+            type a draft that stays
+            wait 200
+            key ctrl+f
+            wait 200
+            key down
+            wait 100
+            key enter
+            wait 1300
+            seen
+            pick How does it work?
+            wait 1300
+            shot 4.png
+            down 1253 500
+            wait 100
+            move 1040 500
+            wait 100
+            up 1040 500
+            wait 600
+            shot 5.png
+            seen
+            key esc
+            wait 900
+            seen
+            shot 6.png
+            key alt+left
+            wait 900
+            seen
+            key alt+right
+            wait 600
+            key alt+right
+            wait 900
+            pick Open whole
+            wait 700
+            seen
+            shot 7.png
+        """, token="test-token")
+
+    def found():
+        # The search in what was written, from a forum, a channel and a private chat; and going to posts, people and settings by name.
+        out["found"] = Run("found", """
+            wait 1500
+            click 40 105
+            wait 900
+            key ctrl+k
+            wait 300
+            type quest
+            wait 200
+            key enter
+            wait 2200
+            pick Search messages
+            wait 500
+            type from:ana reply
+            wait 100
+            key enter
+            wait 2600
+            found
+            shot 1.png
+            pick In this channel
+            wait 900
+            found
+            pick From Ana 🌱
+            wait 900
+            found
+            shot 2.png
+            pick First found
+            wait 1200
+            found
+            shot 3.png
+            key esc
+            wait 300
+            key ctrl+k
+            wait 300
+            type last year
+            wait 1300
+            found
+            shot 4.png
+            key enter
+            wait 900
+            key ctrl+k
+            wait 300
+            type noise
+            wait 700
+            found
+            key enter
+            wait 900
+            shot 5.png
+            key esc
+            wait 300
+            key ctrl+k
+            wait 300
+            type @ana
+            wait 300
+            key enter
+            wait 900
+            key ctrl+f
+            wait 300
+            type hi
+            key enter
+            wait 900
+            found
+            shot 6.png
+            key back
+            key back
+            type not for you
+            key enter
+            wait 900
+            found
+            key esc
+            wait 300
         """, token="test-token")
 
     def inbox():
@@ -1080,6 +1305,32 @@ def main():
             wait 1200
         """, token="test-token")
 
+    def unkept():
+        # Neither the settings nor the drafts can be written: a file stands where their folders go. It is said once. When the way is
+        # free they are written by themselves, before the program ends.
+        spots = {}
+        def bar(home):
+            for top in ("config", "cache"):
+                os.makedirs(os.path.join(home, top), exist_ok=True)
+                spots[top] = os.path.join(home, top, "krew")
+                open(spots[top], "w").close()
+        def free():
+            for at in spots.values(): os.remove(at)
+        def look():
+            seen["there"] = [os.path.exists(os.path.join(spots[t], n)) for t, n in (("config", "prefs.json"), ("cache", "drafts.json"), ("cache", "past.json"))]
+        seen = {"there": []}
+        out["unkept"] = Run("unkept", """
+            wait 1500
+            click 40 105
+            wait 1200
+            type half a thought
+            wait 3500
+            shot 1.png
+            wait 40500
+            shot 2.png
+        """, token="test-token", before=bar, controls=[(7.0, free), (46.0, look)], slow=1)
+        out["unkept"].there = seen["there"]
+
     def unsent():
         # A message still on its way at Quit stands failed at the next start, and goes again with the same nonce.
         out["unsent"] = Run("unsent", """
@@ -1105,6 +1356,37 @@ def main():
             key enter
             wait 50
         """, token="test-token")
+
+    def tts():
+        # /tts written here goes as words marked to be read aloud and is read here once; Ana's waits behind it, shows the speaker,
+        # and a click on that ends it. What the voice says goes into a file, and each takes three seconds.
+        out["tts"] = Run("tts", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type /
+            wait 400
+            shot 1.png
+            key enter
+            wait 300
+            shot 2.png
+            type hello there
+            wait 200
+            shot 3.png
+            key enter
+            wait 700
+            type plain words
+            key enter
+            wait 3200
+            shot 4.png
+            click 416 698
+            wait 500
+            move 700 200
+            wait 200
+            shot 5.png
+            wait 1800
+        """, token="test-token", controls=[(6.0, {"say": "read **this** please", "with": {"tts": True}}),
+                                            (9.6, {"say": "from pictures", "in": "2002", "with": {"tts": True}})])
 
     def favs():
         # Favourites read from proto 2; a change keeps unknown bytes, is refused once as stale, then read anew and sent with the newer version.
@@ -1150,7 +1432,208 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    def daily():
+        # A private chat that waits stands above the servers; its menu names a friend anew and blocks only after a question; one key reads a server.
+        out["daily"] = Run("daily", """
+            wait 1200
+            click 40 105
+            wait 300
+            shot 0.png
+            wait 700
+            move 700 300
+            wait 200
+            shot 1.png
+            move 36 95
+            wait 400
+            shot 2.png
+            click 36 95
+            wait 900
+            shot 3.png
+            click 36 34
+            wait 500
+            click 160 88
+            wait 500
+            right 170 170
+            wait 400
+            pick What you call
+            wait 400
+            key ctrl+a
+            type Sprout
+            wait 100
+            pick Save
+            wait 900
+            shot 4.png
+            click 700 102
+            wait 200
+            type sprou
+            wait 400
+            shot 5.png
+            key enter
+            wait 700
+            click 36 34
+            wait 500
+            right 170 170
+            wait 400
+            pick Block
+            wait 400
+            shot 6.png
+            key esc
+            wait 300
+            right 170 170
+            wait 400
+            pick Block
+            wait 300
+            key enter
+            wait 700
+            click 40 105
+            wait 900
+            key ctrl+k
+            wait 200
+            type pict
+            wait 200
+            key enter
+            wait 900
+            key shift+esc
+            wait 700
+            key ctrl+alt+up
+            wait 500
+            shot 7.png
+        """, token="test-token", controls=[(1.8, {"say": "psst, look", "in": "3001"}), (14.5, {"say": "to all"})])
+
+    def peeps():
+        # Two show their screens in a call one is not in: the mouse on them asks for a small picture, of one there is none.
+        seat = lambda who: {"event": "VOICE_STATE_UPDATE", "d": {"guild_id": "2000", "channel_id": "2004", "user_id": who, "session_id": "s" + who, "self_stream": True, "self_mute": False, "self_deaf": False}}
+        out["peeps"] = Run("peeps", """
+            wait 1500
+            click 40 105
+            wait 1800
+            shot 1.png
+            move 220 219
+            wait 100
+            move 222 221
+            wait 1200
+            shot 2.png
+            move 220 251
+            wait 100
+            move 222 253
+            wait 900
+            shot 3.png
+            move 700 500
+            wait 500
+            shot 4.png
+        """, token="test-token", controls=[(2.0, seat("1000002")), (2.4, seat("1000003"))])
+
+    def spells():
+        # A checker made up for the test marks two words; one is put right, one learnt. Dates as in the United States.
+        def before(home):
+            with open(os.path.join(home, "words"), "w") as f:
+                f.write("wrogn=wrong,grown\nteh=the\nAna=Anna\n")
+        out["spells"] = Run("spells", """
+            wait 1500
+            click 40 105
+            wait 1200
+            shot 0.png
+            type hola wrogn teh Ana jajaja
+            key space
+            wait 60
+            shot 1.png
+            wait 700
+            shot 2.png
+            right 474 745
+            wait 400
+            shot 3.png
+            pick wrong
+            wait 300
+            right 510 745
+            wait 400
+            pick Add to
+            wait 700
+            shot 4.png
+            key enter
+            wait 700
+            key shift+up
+            wait 200
+            key shift+up
+            wait 300
+            shot 5.png
+            type so it is
+            key enter
+            wait 700
+        """, token="test-token", before=before)
+
+    def rail():
+        # Ana writes in private and her face comes up over the servers; the first server is pulled under the second; then her face is clicked.
+        out["rail"] = Run("rail", """
+            wait 1500
+            click 40 105
+            wait 2600
+            shot 1.png
+            click 385 325
+            wait 500
+            shot 4.png
+            key esc
+            click 1000 256
+            wait 500
+            shot 5.png
+            key esc
+            click 120 763
+            wait 500
+            shot 6.png
+            key esc
+            wait 200
+            down 36 155
+            move 38 175
+            move 40 232
+            wait 300
+            shot 2.png
+            up 40 232
+            wait 900
+            click 36 90
+            wait 1500
+            shot 3.png
+        """, token="test-token", controls=[
+            (2.2, {"event": "GUILD_CREATE", "d": {"id": "6000", "name": "Side Hall", "icon": None, "owner_id": "1000002", "member_count": 1,
+                                                  "roles": [{"id": "6000", "name": "@everyone", "permissions": str(1 << 10 | 1 << 11 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False}],
+                                                  "channels": [{"id": "6001", "type": 0, "name": "corner", "position": 0, "permission_overwrites": [], "last_message_id": None}],
+                                                  "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}}),
+            (2.8, {"say": "are you there", "in": "3001"})])
+
+    def shift():
+        # In a server of one's own a channel goes under another category, where the rights are others, and takes them over. Then that
+        # category goes over the first.
+        out["shift"] = Run("shift", """
+            wait 3200
+            click 36 105
+            wait 1200
+            shot 1.png
+            down 150 157
+            move 152 172
+            move 160 270
+            wait 300
+            shot 2.png
+            up 160 270
+            wait 700
+            shot 3.png
+            key enter
+            wait 1000
+            shot 4.png
+            down 120 197
+            move 122 180
+            move 124 112
+            wait 300
+            shot 5.png
+            up 124 112
+            wait 900
+            shot 6.png
+        """, token="test-token", controls=[
+            (2.2, {"event": "GUILD_CREATE", "d": {"id": "6000", "name": "Own Hall", "icon": None, "owner_id": "1000001", "member_count": 1,
+                                                  "roles": [{"id": "6000", "name": "@everyone", "permissions": str(1 << 10 | 1 << 11 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False}],
+                                                  "channels": [{"id": i, "type": t, "name": n, "position": p, "parent_id": u, "permission_overwrites": o, "last_message_id": None} for i, t, n, p, u, o in (
+                                                      ("6001", 0, "corner", 0, None, []), ("6010", 4, "Rooms", 0, None, []), ("6011", 0, "smile", 1, "6010", []), ("6012", 0, "plain", 2, "6010", []),
+                                                      ("6020", 4, "Quiet", 1, None, [{"id": "6000", "type": 0, "allow": "0", "deny": "1024"}]), ("6021", 0, "attic", 3, "6020", []))],
+                                                  "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
+
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1221,7 +1704,62 @@ def main():
             check("sends a file", len(whole) == 1 and 'filename="a photo.png"' in whole[0] and '"attachments":[{"id":0,"filename":"a photo.png"}]' in whole[0] and "PNG" in whole[0], whole)
         check("writes in private", [l["body"]["content"] for l in c.rest("POST", "/channels/3001/messages")] == ["psst"])
         posts = [l["body"] for l in c.rest("POST", "/channels/2003/threads")]
-        check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it", posts)
+        check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it" and posts[0]["applied_tags"] == ["301"], posts)
+
+    if "forum" in out:
+        f = out["forum"]
+        seen = f.seen + [{"posts": [], "under": [], "word": "", "why": "", "at": ""}] * (12 - len(f.seen))
+        start, first, end, typed, part, whole, other, hollow, refused, marked, keyed, back = seen[:12]
+        # Not the question of Ctrl+K for a post called like that.
+        asked = [l["query"] for l in f.rest("GET", "/channels/2003/threads/search") if not l["query"].startswith("name=quest&")]
+        asked += [""] * (3 - len(asked))
+        check("forum: asks again while Discord is sorting, and shows what came", len(asked) > 1 and asked[0] == asked[1] and len(first["posts"]) >= 25 and first["posts"][0] == "Read this first" and not first["why"], (asked[:2], first))
+        check("forum: open and old posts both, without a word on it", "archived" not in asked[0] and "Old bug from last year" in end["posts"] and "How does it work?" in end["posts"], (asked[0], end["posts"]))
+        check("forum: goes on at the end of the list", len(end["posts"]) == 31 and any("offset=25" in q for q in asked), (len(end["posts"]), asked[:4]))
+        check("forum: five followed posts under it, and how many more", start["under"] == first["under"] and len(first["under"]) == 6 and first["under"][-1] == "2 more", (start["under"], first["under"]))
+        check("forum: finds titles at once", typed["posts"][:1] == ["Question about part 3"] or "Question about part 3" in typed["posts"], typed)
+        check("forum: finds them again after being told to wait", sum("name=part%203" in q for q in asked) == 2 and "Question about part 30" in part["posts"] and part["word"] == f"{len(part['posts'])} posts", (part, asked))
+        check("forum: Escape brings the whole forum back", len(whole["posts"]) == 31 and whole["word"] == "", (len(whole["posts"]), whole["word"]))
+        check("forum: shows what Discord finds by another word", other["posts"] == ["Old bug from last year"] and other["word"] == "1 post", other)
+        check("forum: an empty answer that promises more is the end", hollow["posts"] == [] and hollow["word"] == "0 posts" and sum("name=hollow" in q for q in asked) == 1, (hollow, asked))
+        check("forum: a refusal is one calm sentence", refused["posts"] == [] and refused["why"] == "Discord does not let you look through the posts here", refused)
+        check("forum: a mark and the order", "How does it work?" in marked["posts"] and "Question about part 3" not in marked["posts"] and "tag=302" in asked[-2] and "sort_by=creation_time" in asked[-2] and marked["word"].endswith(" posts"), (marked, asked[-3:]))
+        check("forum: the keys go to a post and open it", keyed["at"] == keyed["posts"][1] if len(keyed["posts"]) > 1 else False, keyed)
+        check("forum: the way back leads to the same place", back["posts"] == marked["posts"] and back["at"] == keyed["at"], back)
+        kept = json.load(open(f"{f.home}/config/krew/prefs.json"))
+        check("forum: remembers marks and order", kept["forum_tags"] == {"2003": ["302"]} and kept["forum_order"] == {"2003": 1}, (kept.get("forum_tags"), kept.get("forum_order")))
+
+    if "beside" in out:
+        f = out["beside"]
+        blank = {"posts": [], "beside": "", "open": "", "w": 0, "slide": -1, "text": ""}
+        alone, one, two, pulled, closed, left, whole = (f.seen + [blank] * 7)[:7]
+        said = f.rest("POST", "/messages")
+        check("beside: a click opens the post beside its forum", alone["beside"] == "" and one["beside"] and one["beside"] == one["open"] and one["posts"] == alone["posts"], (alone, one))
+        check("beside: what is written goes to the post", len(said) == 1 and said[0]["body"]["content"] == "written beside it" and said[0]["path"].split("/")[4] not in ("2001", "2003"), said)
+        check("beside: another post, with a box of its own", two["beside"] and two["beside"] != one["beside"] and two["text"] == "", two)
+        check("beside: the first one's draft is there again, and the edge is pulled", pulled["beside"] == one["beside"] and pulled["text"] == "a draft that stays" and pulled["w"] > one["w"] + 150, (one["w"], pulled))
+        check("beside: Escape closes it and leaves the forum as it was", closed["beside"] == "" and closed["open"] == "questions" and closed["posts"] == alone["posts"] and closed["slide"] == alone["slide"], (alone["slide"], closed))
+        check("beside: the way back then leaves the forum", left["open"] == "general", left["open"])
+        check("beside: forward again, and open whole", whole["open"] == one["open"] and whole["beside"] == "", whole)
+        check("beside: remembers how wide", json.load(open(f"{f.home}/config/krew/prefs.json"))["post_w"] > 0)
+        check("beside: the forum is not asked anew for closing it", len([l for l in f.rest("GET", "/channels/2003/threads/search") if "tag=302" in l["query"]]) <= 2, [l["query"] for l in f.rest("GET", "/threads/search")])
+
+    if "found" in out:
+        f = out["found"]
+        blank = {"open": False, "in": "", "text": "", "chips": [], "why": "", "busy": True, "hits": [], "leads": []}
+        whole, here, bare, there, post, page, private, refused = (f.seen + [blank] * 8)[:8]
+        asked = [(l["path"], l["query"]) for l in f.rest("GET", "/messages/search")]
+        check("found: searches a server from a forum, again while Discord is sorting", whole["open"] and len(asked) > 1 and asked[0] == asked[1] and "author_id=" in asked[0][1] and "content=reply" in asked[0][1] and "channel_id" not in asked[0][1] and whole["hits"], (asked[:2], whole))
+        check("found: a filter is a chip and leaves the text", whole["chips"] == ["From Ana 🌱"] and whole["text"] == "reply", whole)
+        check("found: says which post something is from", all("›" in h[0] for h in whole["hits"] if h[0].startswith("questions")) and any(h[0].startswith("questions  ›  ") for h in whole["hits"]), whole["hits"][:3])
+        check("found: one click to this channel alone", here["in"] == "questions" and any("channel_id=2003" in q for _, q in asked) and here["hits"], (here["in"], asked))
+        check("found: a click on a filter lets go of it", bare["chips"] == [] and bare["hits"] and "author_id" not in asked[-3][1] and len(bare["hits"]) >= len(here["hits"]), (bare["chips"], asked))
+        rooms = {l["path"].split("/")[4] for l in f.rest("GET", "/messages")}
+        check("found: goes to the post a message is in", rooms - {"2001", "2002", "2003", "3001"} and not there["open"], (rooms, there["open"]))
+        check("found: an old post is found by name through Discord", ["Old bug from last year", "questions  ·  Test Hall"] in post["leads"] and any("name=last%20year" in l["query"] for l in f.rest("GET", "/threads/search")), post["leads"])
+        check("found: the settings by name", page["leads"][:1] == [["Take the noise out", "Settings  ·  Voice and video"]], page["leads"])
+        check("found: a private chat", private["hits"] and private["hits"][0][1] == "hi there" and any(p.endswith("/channels/3001/messages/search") for p, _ in asked), (private, asked[-2:]))
+        check("found: a refusal is one calm sentence", refused["why"] == "Discord does not let you search here" and not refused["hits"], refused)
 
     if "noticed" in out and WINDOWS:
         skip("noticed: a click on the desktop's own notice", "there the program has cards of its own; tools/tray.py tries them")
@@ -1378,7 +1916,7 @@ def main():
         check("bot: signs in, asking for less when refused", len(first) == 2 and first[1]["intents"] & 258 == 0 and first[1]["intents"] & 32768 and first[1]["token"] == "test-token", first)
         check("bot: reads and writes", len(b.rest("GET", "/channels/2001/messages")) >= 1 and [l["body"]["content"] for l in b.rest("POST", "/channels/2001/messages")] == ["hello from a bot"], b.lines[-8:])
         bots = [l for l in b.lines if "rest" in l]
-        check("bot: says it is a bot", bots and all(l["agents"][0].startswith("DiscordBot (krew") and l["props"] is None and l["cookie"] is None for l in bots) and all(l["call"][0].startswith("DiscordBot") for l in b.lines if "call" in l), bots[:1])
+        check("bot: says it is a bot", bots and all(l["agents"][0].startswith("DiscordBot (Krew") and l["props"] is None and l["cookie"] is None for l in bots) and all(l["call"][0].startswith("DiscordBot") for l in b.lines if "call" in l), bots[:1])
         check("bot: asks for nothing that bots may not", 14 not in [l.get("gateway") for l in b.lines] and not [l for l in b.lines if l.get("path", "").endswith(("/ack", "/settings", "/profile", "/search"))], [l.get("path") for l in b.lines])
         check("bot: has no inbox and no favourites to ask for", not [l for l in b.lines if "settings-proto" in l.get("path", "") or "/mentions" in l.get("path", "")], [l.get("path") for l in b.lines if "settings-proto" in l.get("path", "") or "mentions" in l.get("path", "")])
 
@@ -1409,7 +1947,7 @@ def main():
 
     if "gone" in out:
         g = out["gone"]
-        late = [l for l in g.lines if "rest" in l and l["path"].startswith("/api/v9/channels/2002")]
+        late = [l for l in g.lines if "rest" in l and l["path"].startswith(("/api/v9/channels/2002", "/api/v9/channels/2003/threads"))]
         after = g.lines[g.lines.index(late[0]):] if late else []
         check("gone: asks nothing more once the sign-in is refused", late and len([l for l in after if "rest" in l]) <= 3 and len([l for l in g.lines if "call" in l]) == 1, [l.get("path") for l in after])
         check("gone: lets go of the token", not os.path.exists(f"{g.home}/config/krew/token"))
@@ -1429,6 +1967,21 @@ def main():
                 seen = {at(x, y)[:3] for x in range(320, 1000, 5) for y in range(100, 720, 5)}
                 check(f"stickers: draws the vector one and the moving PNG in picture {n}", {(255, 0, 0), (0, 200, 0)} <= seen, sorted(seen)[:9])
 
+    if "rail" in out:
+        c = out["rail"]
+        put = [base64.b64decode(l["body"]["settings"]) for l in c.rest("PATCH", "/users/@me/settings-proto/1")]
+        at = lambda b, g: b.find(g.to_bytes(8, "little"))
+        # The server that came last stood first.
+        check("rail: a server that is pulled under the next is put there at Discord, once", len(put) == 1 and 0 <= at(put[0], 2000) < at(put[0], 6000), put)
+        check("rail: a click on the face opens the conversation, which is read then", any("/channels/3001/messages/" in l["path"] and l["path"].endswith("/ack") for l in c.lines if l.get("rest") == "POST"), [l for l in c.lines if l.get("rest") == "POST"])
+
+    if "shift" in out:
+        c = out["shift"]
+        sent = [l["body"] for l in c.rest("PATCH", "/guilds/6000/channels")]
+        check("shift: a channel that is pulled under another category goes there, and takes over the rights only once that is said",
+              sent[:2] == [[{"id": "6011", "position": 4, "parent_id": "6020"}], [{"id": "6011", "position": 4, "parent_id": "6020", "lock_permissions": True}]], sent)
+        check("shift: a category moves as a whole", sent[2:] == [[{"id": "6020", "position": 0}, {"id": "6010", "position": 1}]], sent)
+
     if "wrong" in out:
         w = out["wrong"]
         check("a wrong token is tried once", [l["gateway"] for l in w.lines if "gateway" in l] == [2], w.lines[:5])
@@ -1440,7 +1993,7 @@ def main():
         check("board: asks for the names of the soundboard", "/api/v9/guilds/2000/soundboard-sounds" in asked and "/api/v9/soundboard-default-sounds" in asked, asked)
         sent = [l["body"] for l in c.rest("POST", "/channels/2001/send-soundboard-sound")]
         check("board: the sound kept at hand stands first, and plays when the first tile is clicked", len(sent) == 1 and sent[0].get("sound_id") == "702" and sent[0].get("source_guild_id") == "2000", sent)
-        check("board: the changed order is seen in the shelf", differ("board", 1, 2, "300x44+378+246") > 0.02, differ("board", 1, 2, "300x44+378+246"))
+        check("board: the changed order is seen in the shelf", differ("board", 1, 2, "300x74+378+235") > 0.02, differ("board", 1, 2, "300x74+378+235"))
         check("board: the track in the settings page moves when it is clicked", differ("board", 4, 5, "400x120+460+520") > 0.005, differ("board", 4, 5, "400x120+460+520"))
         p = json.load(open(f"{c.home}/config/krew/prefs.json"))
         check("board: the favourite sound and the loudness of the soundboard are kept", p.get("sound_favs") == ["702"] and p.get("ears", {}).get("board") == 50, (p.get("sound_favs"), p.get("ears", {}).get("board")))
@@ -1473,6 +2026,45 @@ def main():
         check("unread: the first unread is loaded around, when one wants to go there", len(around) == 1, around)
         check("unread: opening it marks it read", len(acks) >= 1, [l.get("path") for l in c.lines if "ack" in l.get("path", "")])
 
+    if "daily" in out:
+        c = out["daily"]
+        rail, tip = "60x56+6+70", "140x34+72+78"
+        check("daily: who writes in private comes up above the servers", differ("daily", "0", "1", rail) > 0.05, differ("daily", "0", "1", rail))
+        check("daily: the mouse on it says who that is", differ("daily", "1", "2", tip) > 0.1, differ("daily", "1", "2", tip))
+        check("daily: a click opens the chat, and it leaves the rail", any("/channels/3001/messages" in l["path"] for l in c.lines if l.get("rest") == "GET") and differ("daily", "1", "3", rail) > 0.05 and differ("daily", "0", "3", "30x30+21+90") < 0.05, (differ("daily", "1", "3", rail), differ("daily", "0", "3", "30x30+21+90")))
+        named = [l["body"] for l in c.rest("PATCH", "/relationships/1000002")]
+        check("daily: a friend is called what one likes", named == [{"nickname": "Sprout"}], named)
+        check("daily: and is found by that name", differ("daily", "4", "5", "500x40+400+140") < 0.02 and not c.rest("POST", "/users/@me/relationships"), differ("daily", "4", "5", "500x40+400+140"))
+        blocks = [l["body"] for l in c.rest("PUT", "/relationships/1000002")]
+        check("daily: blocking asks, and does it once that is answered", blocks == [{"type": 2}] and differ("daily", "4", "6", "400x160+420+300") > 0.02, blocks)
+        bulk = [i["channel_id"] for l in c.rest("POST", "/read-states/ack-bulk") for i in l["body"]["read_states"]]
+        check("daily: one key marks a server as read", bulk == ["2001"], bulk)
+
+    if "peeps" in out:
+        c = out["peeps"]
+        asked = [l["path"].split("/streams/")[1] for l in c.lines if l.get("rest") == "GET" and "/streams/" in l["path"]]
+        got = [l for l in c.lines if l.get("cdn") == "/cdn/peeps/ana.png"]
+        spot = "300x160+370+140"
+        check("peeps: asks for each screen once, while the mouse is on it", asked == ["guild:2000:2004:1000002/preview", "guild:2000:2004:1000003/preview"], asked)
+        check("peeps: the picture is fetched and shown beside them", len(got) == 1 and differ("peeps", "1", "2", spot) > 0.1, (len(got), differ("peeps", "1", "2", spot)))
+        check("peeps: where there is none its place says so", differ("peeps", "2", "3", spot) > 0.1 and differ("peeps", "1", "3", spot) > 0.02, differ("peeps", "2", "3", spot))
+        check("peeps: gone with the mouse", differ("peeps", "1", "4", spot) < 0.02, differ("peeps", "1", "4", spot))
+        check("peeps: no stream is opened for it", not any(l.get("gateway") == 20 for l in c.lines))
+        kept = [f for d, _, fs in os.walk(os.path.join(c.home, "cache")) for f in fs]
+        check("peeps: and it is not kept on the disk", not [f for f in kept if f == hashlib.sha256(f"http://127.0.0.1:{c.port}/cdn/peeps/ana.png".encode()).hexdigest()[:32]], kept)
+
+    if "spells" in out:
+        c = out["spells"]
+        under = "300x5+410+749"
+        check("spells: a line comes under wrong words once typing rests", differ("spells", "1", "2", under) > 0.05, differ("spells", "1", "2", under))
+        check("spells: put right and learnt, the lines are gone", differ("spells", "2", "4", under) > 0.05, differ("spells", "2", "4", under))
+        sent = c.rest("POST", "/channels/2001/messages")
+        check("spells: the word is changed in what is sent", [l["body"]["content"] for l in sent] == ["hola wrong teh Ana jajaja", "so it is"], [l["body"] for l in sent])
+        added = os.path.join(c.home, "words.added")
+        check("spells: the other is the user's own word now", os.path.exists(added) and open(added).read() == "teh", os.path.exists(added))
+        told = [l for l in c.lines if l.get("said")]
+        check("spells: Shift+Up twice replies to the message above the last", len(sent) == 2 and sent[1]["body"].get("message_reference", {}).get("message_id") not in (None, told[0].get("id") if told else ""), sent[1:] and sent[1]["body"])
+
     if "drafts" in out:
         c = out["drafts"]
         sent = [l["body"]["content"] for l in c.rest("POST", "/channels/2001/messages")]
@@ -1482,6 +2074,9 @@ def main():
         drafts = kept.get("all", [])
         check("drafts: what was left is on disk at the end", any(str(d.get("channel")) == "2001" and d.get("text") == "left for later" for d in drafts), kept)
         check("drafts: only for the owner to read", WINDOWS or (os.stat(path).st_mode & 0o777 == 0o600), os.path.exists(path) and oct(os.stat(path).st_mode & 0o777))
+
+    if "unkept" in out:
+        check("unkept: settings, drafts and the last messages are written by themselves once the disk takes them", out["unkept"].there == [True, True, True], out["unkept"].there)
 
     if "unsent" in out:
         c = out["unsent"]
@@ -1505,6 +2100,18 @@ def main():
         fpath = os.path.join(f.home, "cache", "krew", "drafts.json")
         fkept = json.loads(open(fpath).read()) if os.path.exists(fpath) else {}
         check("unsent: Quit waited for a short text and it arrived, so it is not kept", len(fsent) == 1 and fkept.get("unsent", []) == [], (fsent, fkept))
+
+    if "tts" in out:
+        c = out["tts"]
+        sent = [l["body"] for l in c.rest("POST", "/channels/2001/messages") if isinstance(l.get("body"), dict)]
+        mine = [b for b in sent if b.get("content") in ("hello there", "plain words")]
+        check("tts: /tts words goes as words with tts true, plain words with tts false",
+              len(mine) == 2 and any(b["content"] == "hello there" and b.get("tts") is True and b.get("nonce") for b in mine)
+              and any(b["content"] == "plain words" and b.get("tts") is False for b in mine), sent)
+        speech_path = os.path.join(c.home, "speech.txt")
+        speech = open(speech_path, encoding="utf-8").read().splitlines() if os.path.exists(speech_path) else []
+        check("tts: one's own is read once, then the other's, and the click on its speaker ends that; other channels are quiet",
+              speech == ["Me said hello there", "Ana \U0001f331 said read this please", "(ended)"], speech)
 
     if "uploads" in out:
         c = out["uploads"]

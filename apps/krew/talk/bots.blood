@@ -110,7 +110,13 @@ pub fn App.hint_commands(mut a: App) -> bool {
     if !text.starts_with("/") || a.editing != 0 || a.store.bot || text.contains("\n") || a.stands.len() > 0 { return false }
     a.learn_commands()
     let want = std.text.lower(std.text.trim(part(text, 1, text.len())))
+    // Once the words of Discord's own /tts have begun, Enter sends them and nothing is suggested.
+    if a.tts_offered() && text.starts_with("/tts ") { a.hints.clear(); return false }
     let found: Vec<(u64, str, Hint)> = []
+    if a.tts_offered() {
+        let fit = near("tts", want)
+        if fit > 1 || want == "" { found.push((0, "tts".clone(), Hint { label: "/tts", note: "Discord", put: "/tts", wire: "", tts: true })) }
+    }
     if a.commands.get_view(a.command_home()) is .Some(all) {
         for i in 0..all.len() {
             let c = all[i].clone()

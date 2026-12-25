@@ -24,7 +24,7 @@ pub fn Site.of_env() -> Site needs { std.sys.Env } {
     s
 }
 
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.6.0"
 
 /// Discord asks bots to name themselves this way; a user account's client names itself plainly.
 pub fn agent(token: str) -> str { if token.starts_with("Bot ") { "DiscordBot (Krew, ${VERSION})" } else { "krew/${VERSION}" } }
@@ -62,9 +62,16 @@ pub enum News {
     Renewed { old: str, new: str }
     /// Whether a program for streaming runs, and the newest release there is.
     Films(bool)
+    /// There is a checker of spelling; and what it says of some words.
+    Speller
+    Spelled(Vec<Doubt>)
     Newest(str)
     /// One of the system's own notices was clicked.
     Noticed { channel: u64, message: u64 }
+    /// The drafts, or what was last on screen, were written to the disk or could not be.
+    Written { drafts: bool, ok: bool }
+    /// A message read aloud ended, or was stopped.
+    Spoken(u64)
     /// A word for the user from a task.
     Note { text: str, bad: bool }
     /// Bytes of file `file` of an upload were handed to its request.
@@ -74,6 +81,10 @@ pub enum News {
 /// How a program that helps this one is. `Missing` is for good: it cannot be started here.
 @derive(Copy, Eq, Show)
 pub enum Helper { Off, Starting, Up, Missing }
+
+/// One message for the voice that reads aloud.
+@derive(Eq, Show)
+pub struct SpeakJob { pub id: u64 = 0, pub turn: u64 = 0, pub tongue: u64 = 0, pub text: str = "", pub loud: u64 = 100, pub device: str = "" }
 
 pub fn Helper.runs(h: Helper) -> bool { h is .Starting | .Up }
 

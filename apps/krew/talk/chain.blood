@@ -152,11 +152,8 @@ pub fn App.open_chain(mut a: App, id: u64) {
     if m.channel != a.open { a.enter(m.channel) }
     a.close_chain()
     a.panel = .Chain
-    a.hits.clear()
-    a.hit_sheets.clear()
+    a.find_rest()
     a.find_hints.clear()
-    a.find_turn += 1
-    a.hits_busy = false
     a.slides[Pane.Side2.ix()] = 0.0
     a.chain = Chain { from: id, last: true }
     if a.store.message(a.open, id) is .None { a.chain.old.push(m) }
@@ -513,13 +510,15 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
             say(mut v, word, 0.0, 0.0, ww, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
         }
     }
-    knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "", .Panel(.Chain))
+    knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "Close", .Panel(.Chain))
     plate(mut v, 0.0, CHAIN_TOP - 1.0, w, 1.0, 0.0, if s.office { s.line } else { s.fade(s.text, 0.12) })
 }
 
 priv fn knot_reply(a: App, id: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let link = ""
+    for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) { if a.hits[i].id == id { link = a.link_in(a.hit_sheets[i], id, ev.x, ev.y) } }
     match ev.kind {
-        .Down { button, .. } => if button is .Right { .Send(.More { id, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred }) } else { .Pass }
+        .Down { button, .. } => if button is .Right { .Send(.More { id, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y - a.barred, link: link }) } else { .Pass }
         .Wheel { .. } => wheel(.Side2, move ev)
         _ => .Pass
     }
@@ -539,10 +538,10 @@ priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
             let near = on(mut v, "knot", id) || on(mut v, "go", id)
             tap_in(mut v, "knot", id, 0.0, y, w, tall, ui.Style { bg: .Some(if id == to { s.fade(s.iris, 0.09) } else { ui.Color.clear() }), hover_bg: .Some(s.fade(if id == to { s.iris } else { s.text }, if id == to { 0.13 } else { 0.04 })) }, .Side(.Pick(id)), { move ev => knot_reply(a, id, move ev) }) { mut v =>
                 if id == to { plate(mut v, 0.0, 0.0, 3.0, tall, 0.0, s.iris) }
-                draw_sheet(a, s, mut v, a.hit_sheets[i], id, a.hits[i].delivery is .Sending)
+                draw_sheet(a, s, mut v, a.hit_sheets[i], id, a.hits[i].delivery is .Sending, SheetSpot { x: a.main_x() + a.beside_x(), y: a.lip() + a.head() + CHAIN_TOP + y - up, left: a.main_x() + a.beside_x(), right: a.w })
                 if first && a.hits[i].is_talk() { face(mut v, a, s, "f", 0, a.hits[i].author, seat(.Beside), avatar_top_of(a.hits[i], chain_top(a.hits, i).1), seat_w(.Beside), AVATAR) }
             }
-            if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, "", .Act { id, act: .Jump { channel: a.open, message: id } }) }
+            if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, "To it", .Act { id, act: .Jump { channel: a.open, message: id } }) }
         }
         y += tall
     }

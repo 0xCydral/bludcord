@@ -40,6 +40,10 @@ pub enum Wish {
     /// A line for the helper program, which is started for it; or its end.
     Av(str)
     AvOff
+    /// Reads a message aloud with the computer's voice, and stops what is being read.
+    Speak(SpeakJob)
+    /// `turn` is the last that is to end.
+    SpeechStop(u64)
     /// A short sound the system plays itself, when the helper is not there.
     Chime(str)
     /// Writes the program's place to start with Windows, or takes it away.
@@ -48,6 +52,9 @@ pub enum Wish {
     Trash(str)
     /// Files brought back with a draft are looked at, as one may have gone meanwhile.
     CheckFiles
+    /// Words to look up, and one that is right from now on.
+    Spell(Vec<str>)
+    SpellAdd(str)
     /// A message with files that was called off before it left.
     CancelUpload(u64)
     Quit
@@ -96,6 +103,19 @@ pub enum Deed {
     Thread { id: u64 }
     ReadAll { channel: u64 }
     ReadGuild { guild: u64 }
+    /// Every server and every private chat.
+    /// In the box for writing: a word put right, one for the user's dictionary, one to say nothing of; and cutting, pasting and so on.
+    Respell { from: u64, to: u64, was: str, new: str }
+    LearnWord(str)
+    SkipWord(str)
+    Text(TextDo)
+    ReadWorld
+    ToInbox
+    About { channel: u64 }
+    /// Folds all categories of a server, or opens them.
+    FoldAll { guild: u64, on: bool }
+    /// Leaves muted channels out of the list of a server, or not any more.
+    HideMuted { guild: u64 }
     Unmute { guild: u64, channel: u64 }
     Each(Vec<Deed>)
     CopyId { id: u64 }
@@ -193,11 +213,12 @@ pub enum Over {
     Screens
     /// Who called, and what is unread.
     Inbox
+    /// All of what a channel is about.
+    About { channel: u64 }
 }
 
 pub enum Msg {
     /// The mouse takes hold of the drop, or lets it go.
-    Pet(PetDo)
     Info(ui.WindowInfo)
     Frame
     Tick
@@ -213,7 +234,8 @@ pub enum Msg {
     Bar { pane: Pane, what: Pull, y: f32, h: f32 }
     Act { id: u64, act: Act }
     ReactBar { id: u64 }
-    More { id: u64, x: f32, y: f32 }
+    /// `link` is the one under the mouse.
+    More { id: u64, x: f32, y: f32, link: str }
     Do(Deed)
     Close
     Panel(Panel)
@@ -226,12 +248,20 @@ pub enum Msg {
     FindGo
     FindKey { by: i64 }
     FindTab
+    /// Ctrl+F, and with Shift: what was written, in a forum too.
+    FindFocus
+    /// Looks in the open channel alone, or in the whole server.
+    FindWhere(bool)
+    /// Lets go of a filter.
+    FindDrop { n: u64 }
     FindTake { n: u64 }
     Tray(Tray)
     Emojis(str)
     TakeEmoji { n: u64, stay: bool }
     EmojiGroup { n: u64 }
     MenuAt { what: Target, x: f32, y: f32 }
+    /// The mouse rests on someone who shows their screen, or left them.
+    Peep(PeepAt)
     Card { user: u64, x: f32, y: f32 }
     Settings
     Fold
@@ -271,6 +301,7 @@ pub enum Msg {
     Tab(Tab)
     FriendName(str)
     FriendGo
+    FriendEnter
     Accept { user: u64 }
     Browse(str)
     Toastless { n: u64 }
@@ -316,6 +347,14 @@ pub enum Msg {
     Inbox(InboxDo)
     Back
     Forward
+    /// The next channel, or the next with something new; the next server; and a page up or down in the messages.
+    Walk { by: i64, news: bool }
+    Hop { by: i64 }
+    Leaf { by: f32 }
+    /// All of the open server is read.
+    ReadPlace
+    /// Shows all of what a channel is about.
+    About { channel: u64 }
     /// Goes to the first unread message of the open channel.
     JumpUnread
     /// Goes to the newest message and marks the channel read.
@@ -326,11 +365,15 @@ pub enum Msg {
     Fav(FavDo)
     /// Moves someone into another call, when the user may.
     MovePerson { user: u64, channel: u64 }
+    /// All the posts one follows under a forum in the list of channels, or only some.
+    Unroll { forum: u64 }
+    /// What is done in a forum.
+    Forum(ForumDo)
 }
 
 @derive(Copy, Eq, Show)
 /// What a menu is about. `Gear`: which microphone or speakers. `Loud`: the sound of the screen someone shows. `Told`: what one is told of a channel.
-pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add, Loud(u64), Told(u64), Gear(Gear) }
+pub enum Target { Channel(u64), Guild(u64), User(u64), Folder(u64), Add, Loud(u64), Told(u64), Gear(Gear), Home }
 
 /// Where a channel's list stands: at the newest message, or with the top of one message at a
 /// height, so nothing jumps when others are loaded above or grow.
@@ -339,7 +382,7 @@ pub struct Hold { pub stick: bool = true, pub id: u64 = 0, pub y: f32 = 0.0 }
 
 /// `day` and `minute` are when it was laid out, as far as it matters: a message says "Yesterday"
 /// from midnight on, and may say how long ago something was.
-pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, top: Top, day: i64 = 0, minute: i64 = 0 }
+pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, top: Top, day: i64 = 0, minute: i64 = 0, read: bool = false }
 
 @derive(Copy, Eq, Show)
 pub struct Seen {
@@ -394,9 +437,9 @@ pub struct Draft {
 }
 
 /// A message as it was sent, to send it again as it was if it does not arrive.
-pub struct Outgoing { channel: u64, wire: str, reply: Option<Quote> = .None, files: Vec<str> = [], ping: bool = true, veils: Vec<str> = [], sticker: Option<Sticker> = .None, spoken: Option<(str, f32, str)> = .None }
+pub struct Outgoing { channel: u64, wire: str, reply: Option<Quote> = .None, files: Vec<str> = [], ping: bool = true, veils: Vec<str> = [], sticker: Option<Sticker> = .None, spoken: Option<(str, f32, str)> = .None, tts: bool = false }
 
-pub struct Hint { pub label: str, pub note: str, pub put: str, pub wire: str, pub pic: Option<Pic> = .None, pub user: u64 = 0, pub run: u64 = 0, pub path: str = "" }
+pub struct Hint { pub label: str, pub note: str, pub put: str, pub wire: str, pub pic: Option<Pic> = .None, pub user: u64 = 0, pub run: u64 = 0, pub path: str = "", pub tts: bool = false }
 
 @derive(Eq)
 pub struct Toast { pub text: str, pub bad: bool, pub until: i64 }
@@ -422,8 +465,12 @@ pub struct Prefs {
     /// a stream that has the whole window.
     pub chat_shut: Vec<u64> = []
     pub chat_w: u64 = CHAT_W
+    /// How wide a post is beside its forum, 0 for as the window allows.
+    pub post_w: u64 = 0
     pub told_wide: bool = false
     pub calm: bool = false
+    /// Words that are spelled wrong get a line.
+    pub spell: bool = true
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
     /// On Windows, closing the window leaves the program running beside the clock.
@@ -433,10 +480,15 @@ pub struct Prefs {
     /// The list of channels folded away.
     pub folded: bool = false
     pub shut: Vec<u64> = []
+    /// The servers in whose list muted channels are left out.
+    pub thin: Vec<u64> = []
     /// The server folders that are open.
     pub unfolded: Vec<u64> = []
     /// The channel last open in each server, 0 for private ones.
     pub last: Map<u64, u64> = Map.new()
+    /// The marks chosen in each forum, and its order: 0 last active, 1 newest.
+    pub forum_tags: Map<u64, Vec<u64>> = Map.new()
+    pub forum_order: Map<u64, u64> = Map.new()
     /// The emoji and stickers used last, newest first.
     pub handy: Vec<Emoji> = []
     pub handy_stickers: Vec<Sticker> = []
@@ -446,6 +498,10 @@ pub struct Prefs {
     pub ears: Ears = Ears {}
     /// The corner in which a call stands while one reads elsewhere (`App.corner_at`).
     pub corner: u8 = 0
+    /// Where it was put instead, in ten thousandths of the room there is for it, so that a window of another size keeps it in view.
+    pub corner_spot: Option<(u64, u64)> = .None
+    /// How wide it was pulled. 0 is as wide as fits the window.
+    pub corner_w: u64 = 0
     /// How large everything is, in percent, and whether messages stand close to each other.
     pub size: u64 = 100
     pub tight: bool = false
@@ -461,9 +517,13 @@ pub struct Prefs {
     pub newer_at: i64 = 0
     pub newer_is: str = ""
     pub newer_put: str = ""
+    /// Discord's /tts messages read aloud: 0 in the channel looked at, 1 in every channel, 2 never.
+    pub tts: u8 = 0
 }
 
-pub enum Quest { Channel(u64), Guild(u64), User(u64) }
+/// Where a name leads: also to a page of the settings, and to the line of it with that name.
+@derive(Eq, Show)
+pub enum Quest { Channel(u64), Guild(u64), User(u64), Page { leaf: Leaf, label: str } }
 pub struct Lead { pub what: Quest, pub label: str, pub note: str, pub news: bool = false }
 
 pub struct Profile { pub bio: str = "", pub accent: u32 = 0, pub pronouns: str = "", pub guilds: Vec<(u64, str)> = [], pub friends: Vec<u64> = [] }
@@ -475,8 +535,6 @@ pub struct Plan { pub name: str = "", pub about: str = "", pub place: str = "", 
 /// What Discord said to a form.
 @derive(Eq, Show)
 pub struct Formed { pub id: u64 = 0, pub code: str = "", pub guild: u64 = 0, pub channel: u64 = 0 }
-
-pub struct Post { pub channel: u64, pub first: str = "", pub who: u64 = 0 }
 
 pub struct App {
     pub store: Store = Store.new()
@@ -520,6 +578,10 @@ pub struct App {
     pub now: i64 = 0
     /// How far the local time is ahead of UTC, in seconds.
     pub zone: i64 = 0
+    pub dates: Dates = Dates {}
+    /// They were looked up since the window was last in front.
+    pub dates_seen: bool = false
+    pub spell: Spell = Spell {}
     /// Nanoseconds that only grow, for movement.
     pub tick: u64 = 0
 
@@ -573,10 +635,9 @@ pub struct App {
     pub on_words: bool = false
     /// The reaction under the mouse, when to ask who chose it, and who is known to have chosen which.
     pub on_react: ReactAt = ReactAt {}
-    pub pet: Pet = Pet {}
-    /// Its picture, and that of the one that sleeps where there is nothing else.
-    pub drop: Wet = Wet {}
+    /// The picture of the drop that sleeps where there is nothing else.
     pub nap: Wet = Wet {}
+    pub sign: Sign = Sign {}
     /// The material of blood in this look, and the three places that have it: where one is, what is new, and who speaks.
     pub gem: Gem = Gem {}
     pub vein: Vein = Vein {}
@@ -665,6 +726,15 @@ pub struct App {
     /// The program for sound and moving pictures.
     pub helper: Helper = .Off
     pub av_busy: i64 = 0
+    /// What it was told since it was started, until it says hello: said again if it falls over before that. How often it did, when it
+    /// is started again (0: nothing waits), and whether it was let go of and may still be on its way out.
+    pub av_said: Vec<str> = []
+    pub av_falls: u64 = 0
+    pub av_again: i64 = 0
+    pub av_leaves: bool = false
+    /// Whether this computer has a voice, and the /tts messages being read aloud.
+    pub voice: bool = false
+    pub speech: Speech = Speech {}
     /// The people of the open channel's call above its messages.
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
@@ -722,10 +792,22 @@ pub struct App {
     pub expect: u64 = 0
     pub expect_room: u64 = 0
     pub rail: Vec<Rung> = []
+    /// Pictures of the screens others show, and whose is shown beside the mouse.
+    pub peeps: Map<u64, Peep> = Map.new()
+    pub peep_at: PeepAt = PeepAt {}
+    /// How far the list of each server was scrolled when one left it.
+    side_at: Map<u64, f32> = Map.new()
+    /// What the open channel is about, laid out, while all of it is shown.
+    pub about: Sheet = Sheet {}
     /// The files that are sent covered.
     pub veils: Vec<str> = []
     pub panel: Panel = .People
+    /// The conversations whose faces stand above the servers.
+    pub faces: Vec<u64> = []
     pub hits: Vec<Message> = []
+    /// Whom Discord was asked about, by server, and what was on show then.
+    pub sought: Map<u64, Vec<u64>> = Map.new()
+    pub sought_for: Vec<u64> = []
     pub hit_sheets: Vec<Sheet> = []
     /// The width they are laid out for.
     pub hit_for: f32 = 0.0
@@ -735,6 +817,17 @@ pub struct App {
     pub hits_from: u64 = 0
     /// The search that `find` holds has been answered.
     pub find_done: bool = false
+    /// The filters that hold, each as it is written; whether only the open channel is searched, and whether anything was asked.
+    pub find_set: Vec<str> = []
+    pub find_here: bool = false
+    pub find_asked: bool = false
+    /// The server or private chat the search was opened in last; in another one it begins empty.
+    pub find_home: u64 = 0
+    /// Why nothing came, in a sentence, and when it is asked again.
+    pub find_why: str = ""
+    pub find_due: i64 = 0
+    pub find_tries: u64 = 0
+    pub find_lay: FindLay = FindLay {}
     pub find_hints: Vec<Hint> = []
     /// The conversation shown beside the messages; its messages are in `hits`.
     pub chain: Chain = Chain {}
@@ -745,8 +838,13 @@ pub struct App {
     /// The suggestion that Enter takes.
     pub find_at: Option<u64> = .None
     pub find: str = ""
-    find_turn: u64 = 0
+    pub find_turn: u64 = 0
     pub query: str = ""
+    /// When Discord is asked for posts by the name that is typed to go to, as which question.
+    pub titles_due: i64 = 0
+    pub titles_turn: u64 = 0
+    /// The line of the settings to show once they are open.
+    pub form_seek: str = ""
     pub leads: Vec<Lead> = []
     pub lead_at: u64 = 0
     pub emoji_query: str = ""
@@ -761,10 +859,13 @@ pub struct App {
     pub list: Vec<Line> = []
     pub tab: Tab = .Online
     pub friend_name: str = ""
-    pub posts: Vec<Post> = []
-    pub posts_of: u64 = 0
+    pub forum: Forum = Forum {}
+    /// The forums under which all posts one follows are listed.
+    pub unrolled: Vec<u64> = []
     /// A new post is on its way; what was written stays until Discord has it.
     pub posting: bool = false
+    /// The form for a new post was filled from the box at the foot.
+    pub post_from_box: bool = false
     pub profiles: Map<u64, Profile> = Map.new()
     pub roll_old: bool = true
     roll_upto: u64 = 0
@@ -799,6 +900,8 @@ pub struct App {
     upload_cancelled: Vec<u64> = []
     /// Folders to write when the settings proto 1 comes, and which change they are.
     folders_want: Option<Vec<Folder>> = .None
+    /// How they were put before that, in case Discord refuses.
+    folders_was: Vec<Folder> = []
     folders_rev: u64 = 0
     folders_sent: u64 = 0
     /// Favourites waiting to be written into settings proto 2, which fields changed, and which
@@ -828,13 +931,16 @@ pub fn App.say(mut a: App, text: str, bad: bool) {
     a.toasts.push(Toast { text: text.clone(), bad, until: a.now + if bad { 7_000 } else { 3_000 } })
 }
 
-pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, scale: a.scale, cdn: a.site.cdn.clone() } }
+pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, dates: a.dates, scale: a.scale, cdn: a.site.cdn.clone(), reading: if a.speech.now is .Some(s) { s.id } else { 0 } } }
 
 /// The server the open channel belongs to, 0 for private ones.
 pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(c) { c.guild } else { 0 } }
 
-/// The height left for a forum's posts above the box for a new one.
-pub fn App.forum_h(a: App) -> f32 { if a.store.can_send(a.open) { a.log_h } else { a.page_h() - a.head() } }
+/// The height left for a forum's posts above the box for a new one, under the bar with its search.
+pub fn App.forum_h(a: App) -> f32 {
+    let box = a.is_forum() && a.store.can_send(a.open)
+    std.num.max((if box { a.log_h } else { a.page_h() - a.head() }) - a.forum.lay.bar - if box { 8.0 } else { 0.0 }, 40.0)
+}
 
 pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Forum } else { false } }
 
@@ -843,7 +949,7 @@ pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .S
 pub fn App.full_stage(a: App) -> bool { !a.chat_shown() }
 
 pub fn App.panel_now(a: App) -> Panel {
-    if a.open == 0 || a.is_forum() { return .None }
+    if a.open == 0 || a.is_forum() && !(a.panel is .Find) { return .None }
     if a.panel is .People {
         if a.stage_large() || a.chat_at() is .Over { if !a.stage_people { return .None } } else if !a.prefs.people || a.is_narrow() { return .None }
         if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm { return .None } }
@@ -906,6 +1012,11 @@ pub fn App.beside_x(a: App) -> f32 { a.main_w() - a.panel_w() + if !a.office() &
 pub fn App.beside_w(a: App) -> f32 { a.panel_w() - if a.office() { 0.0 } else if a.panel_w() >= a.main_w() { 16.0 } else { 8.0 } }
 pub fn App.beside_h(a: App) -> f32 { a.page_h() - a.head() - if a.office() { 0.0 } else { 8.0 } }
 
+/// What the card of a person is wide, with what it keeps from the window's edge.
+pub const CARD_ROOM: f32 = CARD_W + 6.0
+/// Where the card of someone goes who stands between `left` and `right`: beside them, where there is room.
+pub fn App.card_x(a: App, left: f32, right: f32) -> f32 { if right + 8.0 + CARD_ROOM <= a.w || left < CARD_ROOM + 8.0 { right + 8.0 } else { left - 8.0 - CARD_W } }
+
 /// Where the part for messages starts.
 pub fn App.main_x(a: App) -> f32 { if a.prefs.folded { RAIL } else { RAIL + a.side_w() } }
 
@@ -916,8 +1027,9 @@ pub fn App.side_top(a: App) -> f32 { if a.office() { a.head() } else { a.lip() +
 pub fn App.side_room(a: App) -> f32 { a.side_h() }
 
 /// How tall the bar over everything is.
-/// How far down in the rail the first server is.
-pub fn App.rail_first(a: App) -> f32 { if a.office() { 66.0 } else { 76.0 } }
+/// How far down in the rail the first face is, and the first server.
+pub fn App.face_first(a: App) -> f32 { if a.office() { 66.0 } else { 68.0 } }
+pub fn App.rail_first(a: App) -> f32 { (if a.office() { 66.0 } else { 76.0 }) + a.faces.len().to_f32() * a.rung() }
 pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = BODY
@@ -961,17 +1073,24 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_mic()
     a.arrange_screens()
     a.rail = a.rail_marks()
-    a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open) }
+    a.faces = a.faces_now()
+    a.list = if a.place == 0 { [] } else { a.store.lines(a.place, a.prefs.shut, a.open, a.unrolled) }
+    if a.prefs.thin.contains(a.place) { a.list = a.without_muted() }
     if !a.office() { let n = if a.store.guilds.get_view(a.place) is .Some(g) { g.plans } else { 0 }; if n > 0 { let _ = a.list.insert(0, .Plans { count: n }) catch { _ => {} } } }
     a.arrange_log()
     a.arrange_bars()
     a.arrange_chain()
+    a.arrange_find()
     a.arrange_hits()
+    a.seek_names()
     // Until Discord hands out its list, and if it never does, the people known so far.
     if a.roll_old && (a.store.bot || a.store.roll.list == "") && a.place != 0 { a.store.roll = a.store.own_roll(a.place, 2_000) }
     a.roll_old = false
     a.arrange_slides()
+    a.arrange_about()
     a.arrange_corner()
+    a.arrange_peeps()
+    a.arrange_spell()
     a.want_around()
     a.run_clips()
 }
@@ -998,7 +1117,7 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
     let n = l.msgs.len()
     if n == 0 { return Strip {} }
     let out = Strip { newest: l.newest(), hs: [if l.top { 150.0 } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
-    let tops = tops_of(l, mark, g.now, g.zone)
+    let tops = tops_of(l, mark, g.now, g.local())
     // Close together each says who speaks.
     if g.tight { for i in 0..n { if l.msgs[i].is_talk() { tops[i].first = true; tops[i].later = false } } }
     let day = day_of(g.now, g.zone).number
@@ -1011,13 +1130,13 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
         let minute = if counts_time(l.msgs[i]) { g.now / 60_000 } else { 0 }
         let h: f32 = -1.0
         if laid.get_view(id) is .Some(k) {
-            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.top == tops[i] && k.day == day && k.minute == minute { h = k.sheet.own; deep.push(k.sheet.deep) }
+            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.top == tops[i] && k.day == day && k.minute == minute && k.read == (id == g.reading) { h = k.sheet.own; deep.push(k.sheet.deep) }
         }
         if h < 0.0 {
             let sheet = lay_message(s, g, mut widths, l.msgs[i], wide, tops[i])
             h = sheet.own
             deep.push(sheet.deep)
-            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, top: tops[i].clone(), day, minute })
+            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, top: tops[i].clone(), day, minute, read: id == g.reading })
         }
         out.ids.push(id)
         own.push(h)
@@ -1054,7 +1173,7 @@ priv fn counts_time(m: Message) -> bool {
 priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.rows.clear()
     a.moving = false
-    a.store.relabel()
+    if a.store.relabel() { a.hit_sheets.clear() }
     let g = Scene { guild: a.guild(), cast: a.cast(), tight: a.tight(), ..a.scene() }
     let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
     let n = l.ids.len()
@@ -1273,7 +1392,7 @@ priv fn App.arrange_hits(mut a: App) needs { Meter } {
 }
 
 /// Lets each scrolling list know how long it is.
-priv fn App.arrange_slides(mut a: App) {
+priv fn App.arrange_slides(mut a: App) needs { Meter } {
     let side: f32 = 16.0
     if a.place == 0 { side += a.store.direct.len().to_f32() * a.talk_h() + a.talks_from() + 4.0 } else { for l in a.list { side += a.line_h(l) } }
     a.limit(.Rail, a.rail_first() + (a.rail.len() + if a.office() { 1 } else { 2 }).to_f32() * a.rung() + 20.0, a.h - 8.0)
@@ -1294,8 +1413,8 @@ priv fn App.arrange_slides(mut a: App) {
         a.chain.tall = right
         a.limit(.Side2, right, a.chain_room())
         if a.chain.stick { a.slides[i] = a.slide_most[i] }
-    } else { a.limit(.Side2, right, a.beside_h() - if a.panel is .Find { FIND_TOP } else { 0.0 }) }
-    a.limit(.Forum, a.posts.len().to_f32() * 84.0 + 40.0, a.forum_h())
+    } else { a.limit(.Side2, right, a.beside_h() - if a.panel is .Find { a.find_lay.tall } else { 0.0 }) }
+    a.arrange_forum()
     a.limit(.Friends, a.friends().len().to_f32() * 60.0 + 30.0, a.page_h() - a.head() - 132.0)
     a.arrange_inbox()
     a.limit(.Quick, a.leads.len().to_f32() * 44.0, a.quick_room())
@@ -1307,6 +1426,36 @@ pub fn App.limit(mut a: App, p: Pane, all: f32, room: f32) {
     let i = p.ix()
     a.slide_most[i] = std.num.max(all - room, 0.0)
     a.slides[i] = std.num.min(a.slides[i], a.slide_most[i])
+}
+
+/// The list of the open server without what is muted there, apart from what is open or calls the user. Who is in a call goes with it.
+pub fn App.without_muted(a: App) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let gone = false
+    for l in a.list {
+        match l {
+            .Item { id, .. } => { gone = a.store.is_muted(id) && id != a.open && a.store.pings(id) == 0; if !gone { out.push(l) } }
+            .Voice { .. } => if !gone { out.push(l) }
+            _ => { gone = false; out.push(l) }
+        }
+    }
+    out
+}
+
+/// How wide the sheet is with what a channel is about, and how high its words may be before they scroll.
+pub const ABOUT_W: f32 = 560.0
+pub fn App.about_room(a: App) -> f32 { std.num.min(a.about.h + 24.0, std.num.max(a.h - 190.0, 120.0)) }
+
+priv fn App.arrange_about(mut a: App) needs { Meter } {
+    let .About { channel } = a.over else { return }
+    let g = Scene { guild: a.guild(), cast: .Beside, ..a.scene() }
+    let topic = if a.store.channels.get_view(channel) is .Some(c) { c.topic.clone() } else { "" }
+    a.about = set_mark(a.store, g, mut a.widths, read_mark(topic), 24.0, std.num.min(ABOUT_W, a.w - 40.0) - 28.0, 0.0, 15.0, "")
+    let room = a.about_room()
+    a.limit(.Form, a.about.h + 24.0, room)
+    let need: Vec<Pic> = []
+    for p in a.about.pics { if p.what is .Pic(x) { need.push(x.clone()) } }
+    for p in need { a.want(p) }
 }
 
 /// The rail from top to bottom.
@@ -1325,32 +1474,47 @@ const TALK_H: f32 = 46.0
 pub fn App.talk_h(a: App) -> f32 { if a.office() { 32.0 } else { TALK_H } }
 /// How far down in the list the first conversation is.
 pub fn App.talks_from(a: App) -> f32 { 88.0 }
-/// The room above what a search found: its field, and the words that narrow it.
-pub const FIND_TOP: f32 = 86.0
 /// The line that says how many were found.
 pub const FOUND_H: f32 = 22.0
 /// The line under each of them, with where it was said and the way there.
 pub const HIT_FOOT: f32 = 30.0
 pub fn App.line_h(a: App, l: Line) -> f32 {
     let office = a.office()
-    match l { .Group { .. } => if office { 34.0 } else { 38.0 }, .Item { deep, .. } => if deep && office { 30.0 } else { 34.0 }, .Voice { .. } => if office { 28.0 } else { 32.0 }, .Plans { .. } => 34.0 }
+    match l { .Group { .. } => if office { 34.0 } else { 38.0 }, .Item { deep, .. } => if deep && office { 30.0 } else { 34.0 }, .Voice { .. } => if office { 28.0 } else { 32.0 }, .Plans { .. } => 34.0, .More { .. } => if office { 28.0 } else { 30.0 } }
 }
 pub fn App.seat_h(a: App, s: Seat) -> f32 { match s { .Head { .. } => if a.office() { 36.0 } else { 43.0 }, _ => if a.office() { 44.0 } else { 42.0 } } }
 
-/// The people of the friends page's open tab, by name.
+/// The people of the friends page's open tab, by name. What is typed there is looked for in every name they have, and also among
+/// the friends who are not here right now.
 pub fn App.friends(a: App) -> Vec<u64> {
+    let want = std.text.lower(std.text.trim(a.friend_name))
+    let tab = if want != "" && a.tab is .Online { Tab.All } else { a.tab }
     let out: Vec<(str, u64)> = []
     a.store.bonds.for_each { id, b =>
-        let fits = match a.tab {
-            .Online => b is .Friend && !(a.store.presence(id).status is .Offline | .Hidden)
-            .All => b is .Friend
-            .Waiting => b is .Asked | .Asking
-            .Blocked => b is .Blocked
+        if a.in_tab(tab, id, b) {
+            let name = std.text.lower(a.store.name_in(0, id))
+            let u = a.store.user(id)
+            if want == "" || name.contains(want) || std.text.lower(u.name).contains(want) || std.text.lower(u.shown()).contains(want) { out.push((name, id)) }
         }
-        if fits { out.push((std.text.lower(a.store.name_in(0, id)), id)) }
     }
     out.sort_by_key { p => (p.0.clone(), p.1) }
     [p.1 for p in out]
+}
+
+priv fn App.in_tab(a: App, tab: Tab, id: u64, b: Bond) -> bool {
+    match tab {
+        .Online => b is .Friend && !(a.store.presence(id).status is .Offline | .Hidden)
+        .All => b is .Friend
+        .Waiting => b is .Asked | .Asking
+        .Blocked => b is .Blocked
+    }
+}
+
+/// How many people a tab of the friends page has.
+pub fn App.tab_count(a: App, tab: Tab) -> u64 {
+    let n: u64 = 0
+    a.store.bonds.for_each { id, b => if a.in_tab(tab, id, b) { n += 1 } }
+    n
 }
 
 // ---- history ----
@@ -1372,7 +1536,8 @@ pub fn App.load(mut a: App, channel: u64, page: Page) {
 
 /// Goes to a message, loading the stretch around it when it is not here.
 pub fn App.jump(mut a: App, channel: u64, message: u64) {
-    if channel != a.open { a.enter(channel) }
+    // What covers the messages would cover the one that is gone to.
+    if channel != a.open { a.enter(channel) } else if a.chat_covered() { a.chat_do(.Turn) }
     a.seek = message
     if a.store.message(channel, message) is .None { a.load(channel, .Around(message)) }
 }
@@ -1382,27 +1547,58 @@ pub fn App.jump(mut a: App, channel: u64, message: u64) {
 pub fn App.go(mut a: App, place: u64) {
     a.over = .None
     if place == a.place && a.open != 0 && place != 0 { return }
+    a.turn_side(place)
     a.place = place
     a.prefs.place = place
-    a.slides[Pane.Side.ix()] = 0.0
     let last = a.prefs.last.get_cloned(place) ?? 0
     if place != 0 && !(a.store.channels.contains(last) && a.store.can(last, VIEW)) {
         last = 0
-        for l in a.store.lines(place, [], 0) {
+        for l in a.store.lines(place, [], 0, []) {
             if l is .Item { id, .. } { if a.store.channels.get_view(id) is .Some(c) { if last == 0 && c.kind is .Text | .News { last = id } } }
         }
     }
     a.enter(last)
 }
 
+/// The list of another server comes up where one left it.
+priv fn App.turn_side(mut a: App, place: u64) {
+    if place == a.place { return }
+    let i = Pane.Side.ix()
+    a.side_at.insert(a.place, a.slides[i])
+    a.slides[i] = a.side_at.get_cloned(place) ?? 0.0
+    a.eases[i] = 0.0
+}
+
+/// How far the list of channels is to be moved to a channel out of sight that calls the user: up is negative, 0 for none. What is below
+/// comes first, as that is where most of a list is.
+pub fn App.side_calls(a: App) -> f32 {
+    if a.place == 0 || a.office() { return 0.0 }
+    let up = a.slides[Pane.Side.ix()]
+    let room = a.side_room()
+    let above: f32 = 0.0
+    let y = SIDE_TOP
+    for l in a.list {
+        let h = a.line_h(l)
+        if l is .Item { id, .. } { if a.store.pings(id) > 0 && id != a.open {
+            if y + h * 0.5 > up + room { return y - up - room * 0.5 }
+            if y + h * 0.5 < up { above = y - up - room * 0.5 }
+        } }
+        y += h
+    }
+    above
+}
+
 pub fn App.enter(mut a: App, channel: u64) {
     let same = channel != 0 && channel == a.open
+    let beside = a.post_beside()
+    a.place_post(channel)
     a.over = .None
     a.lens.wide = false
     a.under = false
     a.close_chain()
     if channel != a.open {
         if a.editing != 0 { a.stop_edit() }
+        if a.prefs.tts == 0 { a.speech_stop() }
         a.keep_draft()
         a.open = channel
         a.take_draft()
@@ -1418,18 +1614,21 @@ pub fn App.enter(mut a: App, channel: u64) {
         a.holds.insert(channel, Hold {})
         a.begin_left_off(channel)
     }
-    if a.panel is .Pins | .Find { a.panel = .People; a.hits.clear(); a.hit_sheets.clear() }
+    // What was found in a server stays beside what one opens of it.
+    let stays = a.panel is .Find && a.find_asked && !a.find_here && a.place != 0 && a.store.home_of(channel) == a.place && !a.is_narrow() && a.chat_at() is .Below | .Shut
+    if a.panel is .Pins | .Find && !stays { a.panel = .People; a.find_rest() }
     a.store.tidy(channel)
     if channel == 0 { a.prefs.last.insert(0, 0); a.remember(a.place, 0); a.wish(.Save); a.wish(.Title("Krew")); return }
     let .Some(c) = a.store.channels.get_cloned(channel) else { return }
-    if c.guild != a.place { a.place = c.guild; a.slides[Pane.Side.ix()] = 0.0 }
+    if c.guild != a.place { a.turn_side(c.guild); a.place = c.guild }
     a.prefs.place = a.place
     a.prefs.last.insert(a.place, channel)
     a.remember(a.place, channel)
     a.wish(.Save)
     a.wish(.FocusBox)
     a.wish(.Title("${if c.guild != 0 { "#" } else { "" }}${a.store.title(channel)} — Krew"))
-    if c.kind is .Forum { a.posts.clear(); a.posts_of = channel; a.slides[Pane.Forum.ix()] = 0.0; a.load_posts(channel); return }
+    // Closing the post beside it leaves a forum as it is.
+    if c.kind is .Forum { if !beside || a.forum.of != channel { a.open_forum(channel) }; return }
     let ready = if a.store.logs.get_view(channel) is .Some(l) { l.tail && l.msgs.len() > 0 } else { false }
     if !same { a.holds.insert(channel, Hold {}) }
     if !ready {
@@ -1479,13 +1678,6 @@ pub fn App.take_draft(mut a: App) {
     if a.files.len() > 0 { a.wish(.CheckFiles) }
 }
 
-priv fn App.load_posts(mut a: App, channel: u64) {
-    let path = if a.store.bot { "/channels/$channel/threads/archived/public?limit=50" } else { "/channels/$channel/threads/search?archived=false&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=0" }
-    // A bot is told the open threads by the gateway; only the older ones have to be asked for.
-    if a.store.bot { a.store.channels.for_each { id, c => if c.kind is .Thread && c.parent == channel { a.posts.push(Post { channel: id, who: c.owner }) } } }
-    a.wish(.Ask(Job { tag: .Threads { channel }, path }))
-}
-
 /// Asks Discord for the open server's member list and typing.
 pub fn App.watch(mut a: App) {
     let guild = a.guild()
@@ -1496,6 +1688,31 @@ pub fn App.watch(mut a: App) {
         let known = if a.store.members.get_view(guild) is .Some(m) { m.len() } else { 0 }
         if known < 3 || known < std.num.min(a.store.roll.total, 50) { a.wish(.Say(members_json(guild, "", 0))) }
     } else { a.wish(.Say(subscribe_json(guild, a.open, 0))) }
+}
+
+/// Messages that are loaded do not say what their people are called in the server, nor their roles. Discord is asked about those
+/// it has not told of, each of them once.
+priv fn App.seek_names(mut a: App) {
+    let guild = a.guild()
+    if guild == 0 || a.demo || !a.store.ready || !(a.link is .Up) { return }
+    let .Some(l) = a.store.logs.get_view(a.open) else { return }
+    let shows: Vec<u64> = [a.open, l.newest(), if l.msgs.len() > 0 { l.msgs[0].id } else { 0 }, if a.hits.len() > 0 { a.hits[0].id + a.hits.len() } else { 0 }]
+    if shows == a.sought_for { return }
+    let who: Vec<u64> = []
+    let asked = a.sought.get_cloned(guild) ?? []
+    for all in [l.msgs.view_of(), a.hits.view_of()] {
+        for m in all {
+            let named: Vec<u64> = if m.webhook { [] } else { [m.author.id] }
+            for u in m.mentions { named.push(u.id) }
+            if m.reply is .Some(q) { if q.author.id != 0 { named.push(q.author.id) } }
+            for id in named { if !(a.store.member(guild, id) is .Some(_)) && !asked.contains(id) { asked.push(id); who.push(id) } }
+        }
+    }
+    a.sought_for = shows
+    if who.len() == 0 { return }
+    a.sought.insert(guild, asked)
+    let from: u64 = 0
+    while from < who.len() { let to = std.num.min(from + 100, who.len()); a.wish(.Say(known_json(guild, [who[i] for i in from..to]))); from = to }
 }
 
 /// Notes the open channel as read, here and at Discord, if its newest message is in view.

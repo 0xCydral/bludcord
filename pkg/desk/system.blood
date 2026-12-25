@@ -120,6 +120,32 @@ pub fn set_start_with_windows(on: bool) -> bool needs { Native } {
 /// What is written in the registry to start the program: its path in quotes, and `--hidden`.
 pub fn start_command(exe: str) -> str { "\"$exe\" --hidden" }
 
+/// The patterns in which the user has Windows write a day and an hour, such as `dd/MM/yyyy` and `HH:mm`; empty elsewhere.
+pub fn formats() -> (str, str) needs { Native } {
+    let out: Vec<u8> = Vec.filled(256, 0)
+    let n = match std.os.target() { .Windows => Native.formats(mut out), _ => 0 }
+    if n == 0 || n > 256 { return ("", "") }
+    let two = std.text.from_utf8_lossy(out.view_of()[0..n]).split("\n")
+    if two.len() < 2 { ("", "") } else { (two[0].clone(), two[1].clone()) }
+}
+
+/// What the system's own checker of spelling says of a word. It stays with the task that asked first.
+@derive(Eq, Show)
+pub enum Spelled { NoChecker, Right, Wrong(Vec<str>) }
+
+pub fn spell(word: str) -> Spelled needs { Native } {
+    let out: Vec<u8> = Vec.filled(1024, 0)
+    let n = match std.os.target() { .Windows => Native.spell(std.bytes.of_str(word), mut out), _ => 0 }
+    if n == 0 { return .NoChecker }
+    if n == 1 || n > 1026 { return .Right }
+    .Wrong([w.clone() for w in std.text.from_utf8_lossy(out.view_of()[0..(n - 2)]).split("\n") if w != ""])
+}
+
+/// Puts a word into the user's own dictionary, which their other programs use too.
+pub fn spell_add(word: str) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.spell_add(std.bytes.of_str(word)) != 0, _ => false }
+}
+
 /// Milliseconds since the last mouse or keyboard input anywhere on this computer; 0 where it cannot be told.
 pub fn idle_ms() -> u64 needs { Native } {
     match std.os.target() { .Windows => Native.idle_ms(), _ => 0 }

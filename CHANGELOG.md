@@ -13,6 +13,56 @@ What people who use Krew will notice, newest first.
   it away and theirs comes by Discord. Under Voice and video stand how much of the line such a screen may take at most, how good its
   sound is, and whether Overlan's server may carry all of it; as it comes, that server is spared.
 
+## 0.6.0
+
+What you notice first:
+
+- **Watching a stream is smooth, also beside a game.** Each picture of a large stream costs Krew a tenth of what it did, and a small stream shown
+  large keeps its edges and its small text.
+- **The search is there everywhere**, in forums and private chats too: the whole server or only this channel, with filters you click on and off. Ctrl+K
+  finds posts, threads, people and settings by any word of their name.
+- **A post opens beside its forum**, with its own box to write in, so that you never lose your place in the list. Pull the edge between them to where you
+  like it; Escape closes the post.
+- **See a shared screen before you watch it.** A small picture stands in its place in the call, on the person's card, and beside their name while
+  the mouse rests there.
+- **Wrong words get a fine line** on Windows, in Spanish and English at once. A right click has what you may have meant.
+- **Who wrote to you in private stands above the servers**, with their face, until you have read it.
+- **`/tts` reads a message aloud** to everyone who has the channel open. Under Notifications you say where you want to hear that, or never.
+- **The soundboard** says how loud it is, has a star on each sound you like, and shows with their faces who played what.
+- **Friends** are found by any of their names, and you can give them names of your own ("What you call them").
+- **Older messages show names and colours** as the server has them, and in servers of your own you drag channels into order.
+
+And besides:
+
+- The blood in Krew's sign sways when a message for you comes, and lies still again.
+- Everybody has one menu wherever you meet them. Removing a friend, blocking and signing out ask first.
+- The right mouse button on Krew's sign marks everything as read; Shift+Esc does it for the open server. A category can be marked or folded with
+  all others, and a server can hide its muted channels. What is muted says until when.
+- A click on what a channel is about shows all of it. A name that is cut is shown whole under the mouse, and the mouse on a time shows the day.
+- Each list of channels comes up where you left it, and says when you are mentioned farther up or down. A voice channel with few places says how full
+  it is.
+- A picture you look at has buttons to save, copy and open it. **Copy link** copies the link in a message.
+- Every sign says what it does when the mouse rests on it. A right click where you write cuts, copies and pastes.
+- Dates and hours are written as Windows is set to. Shift+Up replies to the last message, Ctrl+Alt+Up and Down go from server to server, Ctrl+P opens
+  what is pinned; Ctrl+/ has all keys.
+- The card of a person opens beside where you clicked, says since when they are there, and a click copies the name of their account.
+- When the program for sound falls over at its start it is tried again, and the call goes on by itself. What cannot be saved is said, and tried again.
+- Huge moving stickers no longer hold Krew up, a hidden link hides its preview too, and channels that need a role stay after connecting again.
+- On Linux the screen can be shared again where the desktop refused it.
+
+## 0.5.1
+
+- **Forums can be searched.** Over the posts stand a search, the forum's marks and the order, last active or newest. Titles that are there are
+  found while you type, by any of their words and without accents; Discord looks through the rest, old posts too, and more come as you scroll.
+  Marks and order are remembered for each forum. Ctrl+F goes to the search, the arrows from post to post, Enter opens, Escape empties it.
+- A post shows its marks, how much was written, whether something is new, when it was last active, its first picture, and whether it is pinned or
+  locked. In a wide window two or three stand side by side. The way back from a post leads to where you were.
+- In the list of channels at most five of the posts you follow stand under a forum, the last ones written in, with **Show N more** for the others.
+- **New post** opens a form with title, text, marks and files. It stays until Discord has the post, so a refusal loses nothing.
+- **The small picture of a call stays where you put it.** It can stand anywhere in the window, and is pulled larger or smaller at its corners. Krew
+  remembers both. A double click on one of its corners puts it back.
+- Krew has an icon of its own: a glass speech bubble, half full of blood.
+
 ## 0.5.0
 
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of

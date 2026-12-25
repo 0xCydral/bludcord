@@ -16,6 +16,7 @@
 
 // `ui`'s own. Its Blood side belongs to the one task that has the window.
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+extern uint64_t blood_ui_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h);
 
 // No event of the toolkit's own: it only ends the wait for one.
 #define WAKE_EVENT 0x4002u
@@ -103,7 +104,7 @@ bool desk_fit(const uint8_t *from, uint32_t w, uint32_t h, int64_t pitch, bool b
 }
 
 // `helpers/av/PROTOCOL.md` has the layout. Every value is read once and looked at before it is used.
-uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint64_t cap) {
+uint64_t desk_film_view(const uint8_t *at, uint64_t size, const uint8_t **pixels, uint64_t *bytes) {
     if (!at || size < 64) return 0;
     uint32_t magic, newest, dims[2];
     uint64_t from;
@@ -115,6 +116,97 @@ uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint6
     if (dims[0] == 0 || dims[1] == 0 || dims[0] > 8192 || dims[1] > 8192) return 0;
     const uint64_t all = (uint64_t)dims[0] * dims[1] * 4;
     if (from > size || all > size - from) return 0;
-    if (out && cap >= all) memcpy(out, at + from, all);
+    if (pixels) *pixels = at + from;
+    if (bytes) *bytes = all;
     return (uint64_t)dims[0] << 32 | dims[1];
+}
+
+uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint64_t cap) {
+    const uint8_t *px = NULL;
+    uint64_t all = 0;
+    const uint64_t dims = desk_film_view(at, size, &px, &all);
+    if (!dims) return 0;
+    if (out && cap >= all) memcpy(out, px, all);
+    return dims;
+}
+
+uint64_t desk_film_upload(const uint8_t *at, uint64_t size, uint64_t host, uint64_t image) {
+    if (host == 0) return 0;
+    const uint8_t *px = NULL;
+    uint64_t all = 0;
+    const uint64_t dims = desk_film_view(at, size, &px, &all);
+    if (!dims) return 0;
+    const uint64_t w = dims >> 32, h = dims & 0xffffffffu;
+    const uint64_t id = blood_ui_image(host, image, px, all, w, h);
+    if (id == 0 || id > 0xffffffffu) return 0;
+    return (id << 32) | (w << 16) | h;
+}
+
+uint64_t desk_film_sample_from(const uint8_t *at, uint64_t size, uint64_t sw, uint64_t sh, uint8_t *out, uint64_t cap) {
+    if (!out || sw == 0 || sh == 0 || sw > 8192 || sh > 8192 || cap < sw * sh * 4) return 0;
+    const uint8_t *px = NULL;
+    uint64_t all = 0;
+    const uint64_t dims = desk_film_view(at, size, &px, &all);
+    if (!dims) return 0;
+    const uint64_t w = dims >> 32, h = dims & 0xffffffffu;
+    for (uint64_t y = 0; y < sh; y++) {
+        uint64_t sy = (y * h + h / 2) / sh;
+        if (sy >= h) sy = h - 1;
+        const uint8_t *src_row = px + sy * w * 4;
+        uint8_t *dst_row = out + y * sw * 4;
+        for (uint64_t x = 0; x < sw; x++) {
+            uint64_t sx = (x * w + w / 2) / sw;
+            if (sx >= w) sx = w - 1;
+            memcpy(dst_row + x * 4, src_row + sx * 4, 4);
+        }
+    }
+    return 1;
+}
+
+// ---- reading aloud ----
+
+/// The last turn that was ended. A turn may be ended before it begins.
+static uint64_t speech_ended;
+
+bool speech_over(uint64_t turn) { return turn <= __atomic_load_n(&speech_ended, __ATOMIC_SEQ_CST); }
+
+static bool speech_named(const char *name) {
+    const char *is = getenv(name);
+    return is && *is;
+}
+
+/// No test is ever heard.
+static bool speech_testing(void) { return speech_named("KREW_AV_TEST") || speech_named("KREW_TEST_SERVER") || speech_named("KREW_TEST_SPEECH"); }
+
+static void speech_noted(const void *text, uint64_t len) {
+    const char *path = getenv("KREW_TEST_SPEECH");
+    FILE       *f = path && *path ? fopen(path, "ab") : NULL;
+    if (!f) return;
+    if (len) fwrite(text, 1, len, f);
+    fputc('\n', f);
+    fclose(f);
+}
+
+uint64_t desk_speech_ready(void) { return speech_testing() ? 1 : speech_ready_here(); }
+
+uint64_t desk_speech_say(const uint8_t *text, uint64_t len, uint64_t loud, uint64_t tongue, uint64_t turn, const uint8_t *device, uint64_t devlen) {
+    if (speech_over(turn)) return 0;
+    if (!speech_testing()) return speech_say_here(text, len, loud, tongue, turn, device, devlen);
+    speech_noted(text, len);
+    const char *hold = getenv("KREW_TEST_SPEECH_HOLD");
+    for (long left = hold ? strtol(hold, NULL, 10) : 0; left > 0; left -= 10) {
+        if (speech_over(turn)) { speech_noted("(ended)", 7); break; }
+#ifdef _WIN32
+        Sleep(10);
+#else
+        nanosleep(&(struct timespec){ .tv_nsec = 10000000 }, NULL);
+#endif
+    }
+    return 1;
+}
+
+uint64_t desk_speech_stop(uint64_t turn) {
+    uint64_t was = __atomic_load_n(&speech_ended, __ATOMIC_SEQ_CST);
+    while (was < turn && !__atomic_compare_exchange_n(&speech_ended, &was, turn, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {}
+    return 1;
 }
