@@ -126,8 +126,16 @@ pub fn lay_message(s: Store, g: Scene, mut c: Widths, m: Message, width: f32, to
     }
     if g.tight && (body == "" || m.forwarded) { y += g.line(); in_by = 0.0 }
     let edited = if m.edited { "(edited)" } else { "" }
+    // What is being read aloud shows a small speaker before its text; a click on it ends the reading.
+    let body_left = left
+    if g.reading != 0 && g.reading == m.id && body != "" {
+        let sx = if g.tight { left + in_by } else { left }
+        out.pics.push(Shown { x: sx, y: y + 3.0, w: 16.0, h: 16.0, what: .Icon(.Speaker), ink: .Link })
+        out.spots.push(Spot { x: sx - 2.0, y: y, w: 20.0, h: 21.0, act: .Silence, touch: .Glow, radius: 5.0, hint: "Stop reading aloud" })
+        if g.tight { in_by += 22.0 } else { body_left = left + 22.0 }
+    }
     if body != "" {
-        let t = set_mark(s, Scene { in_by, ..g.clone() }, mut c, read_mark(body), left, right, y, g.body(), edited)
+        let t = set_mark(s, Scene { in_by, ..g.clone() }, mut c, read_mark(body), body_left, right, y, g.body(), edited)
         let h = t.h
         out.lay(move t, 0.0, 0.0)
         y += h

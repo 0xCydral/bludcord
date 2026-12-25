@@ -31,6 +31,8 @@
 #include <wincodec.h>
 #include <wincred.h>
 #include <winreg.h>
+#include <objbase.h>
+#include <sapi.h>
 
 uint64_t desk_wake(void);
 
@@ -1669,4 +1671,298 @@ uint64_t desk_slip_keys(const uint8_t *title, uint64_t len, uint64_t on) {
     // Whoever has gone on to another window by themselves stays there.
     if (!win || front != win || !to || !IsWindow(to)) return 0;
     return SetForegroundWindow(to) ? 1 : 0;
+}
+
+// ---- reading aloud ----
+// SAPI's own voice (ISpVoice) on a thread of its own. COM is set up and let go on that thread alone. What
+// is said stops at once when `desk_speech_stop` is called from another thread, and nothing stays queued.
+
+static SRWLOCK speak_lock = SRWLOCK_INIT;
+static HANDLE  speak_wake, speak_done, speak_thread;
+static wchar_t *speak_text, *speak_device;
+static uint64_t speak_loud;
+static volatile LONG speak_stop;
+static int speak_started;
+
+static bool com_enter(bool *leave) {
+    const HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    *leave = SUCCEEDED(hr);
+    return SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE;
+}
+
+static void wlower(wchar_t *s) {
+    for (; *s; s++) if (*s >= L'A' && *s <= L'Z') *s += 32;
+}
+
+/// Spanish or English by a few common words; 0 when the words are neither or both alike.
+static int speech_lang(const wchar_t *say) {
+    static const wchar_t *en[] = {
+        L"the", L"a", L"an", L"is", L"are", L"was", L"were", L"be", L"to", L"of", L"and", L"in", L"that", L"it", L"for", L"on",
+        L"with", L"as", L"at", L"by", L"this", L"not", L"but", L"from", L"have", L"has", L"had", L"you", L"i", L"hello", L"thanks",
+        L"please", L"what", L"how", L"where", L"when", L"who", L"why", L"today", L"tomorrow", L"good", L"yes", L"no", L"do", L"does",
+        L"did", L"can", L"will", L"would", L"should", L"my", L"your", L"me", L"we", L"they", L"he", L"she", L"there", L"here", L"said",
+        L"night", L"morning", L"this", L"these", L"those", L"about", L"just", L"very", L"all", L"some", L"any", L"more", L"most",
+    };
+    static const wchar_t *es[] = {
+        L"el", L"la", L"los", L"las", L"de", L"que", L"y", L"en", L"un", L"una", L"es", L"por", L"para", L"con", L"no", L"se", L"del",
+        L"al", L"lo", L"como", L"pero", L"si", L"hola", L"gracias", L"buenos", L"buenas", L"dias", L"tardes", L"noches", L"quiero",
+        L"tiene", L"estoy", L"esta", L"todo", L"nada", L"aqui", L"donde", L"cuando", L"porque", L"tambien", L"ahora", L"luego", L"hoy",
+        L"muy", L"bien", L"son", L"fue", L"era", L"hay", L"sin", L"sobre", L"entre", L"o", L"mi", L"tu", L"su", L"nuestro", L"yo",
+        L"ella", L"ellos", L"nosotros", L"decir", L"dijo", L"hablar", L"favor", L"adios", L"casa", L"agua", L"comida", L"tiempo",
+    };
+    int english = 0, spanish = 0;
+    wchar_t word[40];
+    size_t n = 0;
+    const wchar_t *p = say;
+    for (;;) {
+        const wchar_t c = *p;
+        const bool letter = (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (c >= 0xC0 && c != 0x2014 && c != 0x2018 && c != 0x2019 && c != 0x201C && c != 0x201D);
+        if (letter) {
+            if (n + 1 < sizeof word / sizeof *word) word[n++] = (c >= L'A' && c <= L'Z') ? c + 32 : c;
+        } else if (n > 0) {
+            word[n] = 0;
+            for (size_t k = 0; k < sizeof en / sizeof *en; k++) if (wcscmp(word, en[k]) == 0) { english++; break; }
+            for (size_t k = 0; k < sizeof es / sizeof *es; k++) if (wcscmp(word, es[k]) == 0) { spanish++; break; }
+            n = 0;
+        }
+        if (!c) break;
+        p++;
+    }
+    if (spanish > english) return 2;
+    if (english > spanish) return 1;
+    return 0;
+}
+
+/// Selects a voice in the language of what is said when one is installed, else the system's own.
+static void speech_voice_for(ISpVoice *voice, const wchar_t *say, ISpObjectToken *fallback) {
+    const int lang = speech_lang(say);
+    if (lang == 0) {
+        if (fallback) ISpVoice_SetVoice(voice, fallback);
+        return;
+    }
+    const unsigned want = lang == 2 ? 0x0A : 0x09;
+    bool found = false;
+    ISpObjectTokenCategory *cat = NULL;
+    if (SUCCEEDED(CoCreateInstance(&CLSID_SpObjectTokenCategory, NULL, CLSCTX_INPROC_SERVER, &IID_ISpObjectTokenCategory, (void **)&cat)) && cat) {
+        if (SUCCEEDED(ISpObjectTokenCategory_SetId(cat, SPCAT_VOICES, FALSE))) {
+            IEnumSpObjectTokens *all = NULL;
+            if (SUCCEEDED(ISpObjectTokenCategory_EnumTokens(cat, NULL, NULL, &all)) && all) {
+                ISpObjectToken *tok = NULL;
+                while (IEnumSpObjectTokens_Next(all, 1, &tok, NULL) == S_OK && tok) {
+                    LPWSTR tag = NULL;
+                    if (SUCCEEDED(ISpDataKey_GetStringValue((ISpDataKey *)tok, L"Language", &tag)) && tag) {
+                        const wchar_t *p = tag;
+                        while (*p) {
+                            while (*p == L' ' || *p == L';') p++;
+                            if (!*p) break;
+                            wchar_t *end = NULL;
+                            const unsigned long lcid = wcstoul(p, &end, 16);
+                            if (end != p) {
+                                if ((lcid & 0x3FFu) == want && SUCCEEDED(ISpVoice_SetVoice(voice, tok))) found = true;
+                                p = end;
+                            } else {
+                                p++;
+                            }
+                            if (found) break;
+                        }
+                        CoTaskMemFree(tag);
+                    }
+                    ISpObjectToken_Release(tok);
+                    tok = NULL;
+                    if (found) break;
+                }
+                IEnumSpObjectTokens_Release(all);
+            }
+        }
+        ISpObjectTokenCategory_Release(cat);
+    }
+    if (!found && fallback) ISpVoice_SetVoice(voice, fallback);
+}
+
+/// Sends the voice to the output chosen for calls when its token can be told apart by the device's name,
+/// and to the default one otherwise.
+static void speech_output_for(ISpVoice *voice, const wchar_t *device, ISpObjectToken *fallback) {
+    bool set = false;
+    if (device && *device) {
+        wchar_t want[512];
+        wcsncpy(want, device, 511);
+        want[511] = 0;
+        wlower(want);
+        const wchar_t *brace = wcsrchr(want, L'{');
+        ISpObjectTokenCategory *cat = NULL;
+        if (SUCCEEDED(CoCreateInstance(&CLSID_SpObjectTokenCategory, NULL, CLSCTX_INPROC_SERVER, &IID_ISpObjectTokenCategory, (void **)&cat)) && cat) {
+            if (SUCCEEDED(ISpObjectTokenCategory_SetId(cat, SPCAT_AUDIOOUT, FALSE))) {
+                IEnumSpObjectTokens *all = NULL;
+                if (SUCCEEDED(ISpObjectTokenCategory_EnumTokens(cat, NULL, NULL, &all)) && all) {
+                    ISpObjectToken *tok = NULL;
+                    while (IEnumSpObjectTokens_Next(all, 1, &tok, NULL) == S_OK && tok) {
+                        LPWSTR id = NULL;
+                        if (SUCCEEDED(ISpObjectToken_GetId(tok, &id)) && id) {
+                            wchar_t have[1024];
+                            wcsncpy(have, id, 1023);
+                            have[1023] = 0;
+                            wlower(have);
+                            if (wcsstr(have, want) || (brace && *brace && wcsstr(have, brace)))
+                                if (SUCCEEDED(ISpVoice_SetOutput(voice, (IUnknown *)tok, FALSE))) set = true;
+                            CoTaskMemFree(id);
+                        }
+                        ISpObjectToken_Release(tok);
+                        tok = NULL;
+                        if (set) break;
+                    }
+                    IEnumSpObjectTokens_Release(all);
+                }
+            }
+            ISpObjectTokenCategory_Release(cat);
+        }
+    }
+    if (!set && fallback) ISpVoice_SetOutput(voice, (IUnknown *)fallback, FALSE);
+}
+
+static DWORD WINAPI speak_proc(void *arg) {
+    (void)arg;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    ISpVoice *voice = NULL;
+    ISpObjectToken *default_voice = NULL, *default_output = NULL;
+    if (SUCCEEDED(CoCreateInstance(&CLSID_SpVoice, NULL, CLSCTX_ALL, &IID_ISpVoice, (void **)&voice)) && voice) {
+        ISpVoice_GetVoice(voice, &default_voice);
+        ISpVoice_GetOutputObjectToken(voice, &default_output);
+    }
+    for (;;) {
+        WaitForSingleObject(speak_wake, INFINITE);
+        AcquireSRWLockExclusive(&speak_lock);
+        wchar_t *text = speak_text, *device = speak_device;
+        const uint64_t loud = speak_loud;
+        speak_text = NULL;
+        speak_device = NULL;
+        ReleaseSRWLockExclusive(&speak_lock);
+        if (voice && text) {
+            speech_voice_for(voice, text, default_voice);
+            ISpVoice_SetVolume(voice, (USHORT)(loud > 100 ? 100 : loud));
+            speech_output_for(voice, device, default_output);
+            if (SUCCEEDED(ISpVoice_Speak(voice, text, SPF_IS_NOT_XML | SPF_ASYNC | SPF_PURGEBEFORESPEAK, NULL))) {
+                for (;;) {
+                    if (InterlockedCompareExchange(&speak_stop, 0, 0)) {
+                        ISpVoice_Speak(voice, NULL, SPF_PURGEBEFORESPEAK | SPF_ASYNC, NULL);
+                        break;
+                    }
+                    if (ISpVoice_WaitUntilDone(voice, 15) != S_FALSE) break;
+                }
+            }
+            // Purged at the end, so nothing of what was said stays queued.
+            ISpVoice_Speak(voice, NULL, SPF_PURGEBEFORESPEAK | SPF_ASYNC, NULL);
+        }
+        free(text);
+        free(device);
+        SetEvent(speak_done);
+    }
+    return 0;
+}
+
+static bool speak_ensure(void) {
+    bool good = false;
+    AcquireSRWLockExclusive(&speak_lock);
+    if (!speak_started) {
+        speak_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+        speak_done = CreateEventW(NULL, FALSE, FALSE, NULL);
+        if (speak_wake && speak_done) {
+            speak_thread = CreateThread(NULL, 0, speak_proc, NULL, 0, NULL);
+            speak_started = speak_thread != NULL;
+        }
+        good = speak_started != 0;
+    } else {
+        good = true;
+    }
+    ReleaseSRWLockExclusive(&speak_lock);
+    return good;
+}
+
+uint64_t speech_ready_here(void) {
+    bool leave = false;
+    if (!com_enter(&leave)) return 0;
+    bool has = false;
+    ISpVoice *voice = NULL;
+    if (SUCCEEDED(CoCreateInstance(&CLSID_SpVoice, NULL, CLSCTX_ALL, &IID_ISpVoice, (void **)&voice)) && voice) {
+        ISpObjectToken *token = NULL;
+        if (SUCCEEDED(ISpVoice_GetVoice(voice, &token)) && token) {
+            has = true;
+            ISpObjectToken_Release(token);
+        }
+        ISpVoice_Release(voice);
+    }
+    if (leave) CoUninitialize();
+    return has ? 1 : 0;
+}
+
+uint64_t speech_say_here(const uint8_t *text, uint64_t len, uint64_t loud, const uint8_t *device, uint64_t devlen) {
+    if (!speak_ensure()) return 0;
+    wchar_t *words = wide(text, len);
+    if (!words) return 0;
+    wchar_t *where = device && devlen ? wide(device, devlen) : NULL;
+    InterlockedExchange(&speak_stop, 0);
+    AcquireSRWLockExclusive(&speak_lock);
+    speak_text = words;
+    speak_device = where;
+    speak_loud = loud;
+    ReleaseSRWLockExclusive(&speak_lock);
+    SetEvent(speak_wake);
+    WaitForSingleObject(speak_done, INFINITE);
+    return 1;
+}
+
+uint64_t speech_stop_here(void) {
+    InterlockedExchange(&speak_stop, 1);
+    return 1;
+}
+
+/// Renders a phrase into a temporary wave file with SAPI, opens no sound device, and says whether the
+/// file holds sound.
+uint64_t desk_speech_probe(void) {
+    bool leave = false;
+    if (!com_enter(&leave)) return 0;
+    bool good = false;
+    ISpVoice *voice = NULL;
+    ISpStream *stream = NULL;
+    wchar_t path[MAX_PATH];
+    path[0] = 0;
+    if (SUCCEEDED(CoCreateInstance(&CLSID_SpVoice, NULL, CLSCTX_ALL, &IID_ISpVoice, (void **)&voice)) && voice &&
+        SUCCEEDED(CoCreateInstance(&CLSID_SpStream, NULL, CLSCTX_ALL, &IID_ISpStream, (void **)&stream)) && stream) {
+        wchar_t dir[MAX_PATH];
+        const DWORD n = GetTempPathW(MAX_PATH, dir);
+        if (n > 0 && n < MAX_PATH) swprintf(path, MAX_PATH, L"%lskrew-speech-%lu.wav", dir, (unsigned long)GetCurrentProcessId());
+        WAVEFORMATEX fmt;
+        memset(&fmt, 0, sizeof fmt);
+        fmt.wFormatTag = WAVE_FORMAT_PCM;
+        fmt.nChannels = 1;
+        fmt.nSamplesPerSec = 22050;
+        fmt.wBitsPerSample = 16;
+        fmt.nBlockAlign = (WORD)(fmt.nChannels * fmt.wBitsPerSample / 8);
+        fmt.nAvgBytesPerSec = fmt.nSamplesPerSec * fmt.nBlockAlign;
+        if (path[0] &&
+            SUCCEEDED(ISpStream_BindToFile(stream, path, SPFM_CREATE_ALWAYS, &SPDFID_WaveFormatEx, &fmt, 0)) &&
+            SUCCEEDED(ISpVoice_SetOutput(voice, (IUnknown *)stream, TRUE)) &&
+            SUCCEEDED(ISpVoice_Speak(voice, L"Testing one two three.", SPF_IS_NOT_XML, NULL))) {
+            ISpStream_Close(stream);
+            FILE *f = _wfopen(path, L"rb");
+            if (f) {
+                fseek(f, 0, SEEK_END);
+                const long size = ftell(f);
+                fseek(f, 0, SEEK_SET);
+                long loud = 0;
+                if (size >= 64) {
+                    for (long at = 0; at < size && loud <= 40; at++) {
+                        const int c = fgetc(f);
+                        if (at >= 44 && c != 0 && c != 0x7f && c != 0x80) loud++;
+                    }
+                }
+                fclose(f);
+                good = loud > 40;
+            }
+        }
+    }
+    if (stream) ISpStream_Release(stream);
+    if (voice) ISpVoice_Release(voice);
+    if (path[0]) DeleteFileW(path);
+    if (leave) CoUninitialize();
+    return good ? 1 : 0;
 }

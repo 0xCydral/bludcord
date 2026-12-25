@@ -118,3 +118,39 @@ uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint6
     if (out && cap >= all) memcpy(out, at + from, all);
     return (uint64_t)dims[0] << 32 | dims[1];
 }
+
+// ---- reading aloud ----
+
+static bool speech_testing(void) {
+    const char *on = getenv("KREW_AV_TEST");
+    return on && *on;
+}
+
+uint64_t desk_speech_ready(void) {
+    if (speech_testing()) return 1;
+    return speech_ready_here();
+}
+
+uint64_t desk_speech_say(const uint8_t *text, uint64_t len, uint64_t loud, const uint8_t *device, uint64_t devlen) {
+    if (speech_testing()) {
+        const char *path = getenv("KREW_TEST_SPEECH");
+        if (path && *path) {
+            FILE *f = fopen(path, "ab");
+            if (f) {
+                if (len) fwrite(text, 1, len, f);
+                fputc('\n', f);
+                fclose(f);
+            }
+        }
+        (void)loud;
+        (void)device;
+        (void)devlen;
+        return 1;
+    }
+    return speech_say_here(text, len, loud, device, devlen);
+}
+
+uint64_t desk_speech_stop(void) {
+    if (speech_testing()) return 1;
+    return speech_stop_here();
+}

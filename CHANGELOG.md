@@ -10,6 +10,13 @@ What people who use Krew will notice, newest first.
 - Who played which sound is seen for four seconds: on their place in the call, beside their name in the list of channels and in the
   panel at the foot of the list ("Ana: airhorn"). Resting the mouse on the button "Soundboard" names the last three, and when. A right
   click on a sound in the shelf keeps it at hand, and the sounds kept stand first.
+- **Settings that could not be written are said.** If the settings, or what was last on screen, cannot be saved to this disk, one line says so
+  once, and it is tried again every 30 seconds until it works; nothing pretends it was kept.
+- **Discord's own `/tts`.** Type `/tts` and its words, or pick it first in the list above the bots' commands: the words go under the read-aloud
+  mark. Messages marked so by others are read aloud by this computer's own voice (SAPI on Windows, `spd-say` or `say` elsewhere), with a small
+  speaker before their text while they are read and a click on it ends it. Notifications has **Read /tts messages aloud**: in the channel you
+  look at, in every channel, or never; muted servers and channels, people muted for you or blocked, Do not disturb, deaf and streamer mode with
+  hidden notifications stay quiet. Without a voice the setting says so.
 - **Nothing on its way is lost at Quit.** A message or upload still being sent when the program ends waits as failed in its
   channel at the next start, can be sent again under the same mark (Discord drops a second copy), and goes away by itself if
   Discord already has it. Quitting lets a short text finish for up to two seconds; the window closes at once, and uploads are

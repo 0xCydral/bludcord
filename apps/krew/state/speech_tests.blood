@@ -1,0 +1,291 @@
+namespace krew
+
+const TTS_NOW: i64 = 1_800_000_000_000
+
+priv fn talker() -> App {
+    let a = App { now: TTS_NOW, token: "one", signed: true, link: .Up, w: 1240.0, h: 800.0 }
+    a.store = ready()
+    a.place = 100
+    a.open = 201
+    a.voice = true
+    a.store.fill(201, .Latest, [], 50)
+    a
+}
+
+priv fn tts_said(id: u64, channel: u64, who: u64, text: str, tts: bool) -> Event {
+    ev("MESSAGE_CREATE", "{\"id\":\"$id\",\"channel_id\":\"$channel\",\"type\":0,\"content\":${quoted(text)},\"timestamp\":\"2026-01-02T03:04:05.678000+00:00\",\"author\":{\"id\":\"$who\",\"username\":\"u$who\"},\"tts\":$tts}", 1)
+}
+
+priv fn speaks_in(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for w in a.wishes { if w is .Speak { id, .. } { out.push(id) } }
+    out
+}
+
+priv fn tts_hints(a: App) -> u64 {
+    let n: u64 = 0
+    for h in a.hints { if h.tts { n += 1 } }
+    n
+}
+
+test "only Discord's own /tts is read, and only where it is allowed" {
+    let a = talker()
+    // Not marked: nothing.
+    a.hear(.Event(tts_said(7000, 201, 2, "plain", false)))
+    assert a.speech.now is .None && speaks_in(a).len() == 0
+    // Marked and in the channel looked at: read with the name the server shows.
+    a.hear(.Event(tts_said(7001, 201, 2, "hello", true)))
+    assert a.speech.now is .Some(s) && s.id == 7001 && s.text == "Annie said hello"
+    assert speaks_in(a) == [7001u64]
+    // The same message again from the gateway is not read twice.
+    a.hear(.Event(tts_said(7001, 201, 2, "hello", true)))
+    assert a.speech.queue.len() == 0 && speaks_in(a).len() == 1
+    // What the user sent with another program comes back as their own: not read.
+    a.speech_done(7001)
+    a.hear(.Event(tts_said(7002, 201, 1, "mine", true)))
+    assert a.speech.now is .None && a.speech.queue.len() == 0
+    // Never from history.
+    a.store.fill(201, .Latest, [Message { id: 7003, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "from history", tts: true }], 50)
+    assert a.speech.now is .None
+    // Never from edits.
+    a.hear(.Event(tts_said(7004, 201, 2, "first", true)))
+    a.speech_done(7004)
+    a.hear(.Event(ev("MESSAGE_UPDATE", "{\"id\":\"7004\",\"channel_id\":\"201\",\"content\":\"changed\",\"tts\":true}", 1)))
+    assert a.speech.now is .None && a.speech.queue.len() == 0
+    // Never when the setting says Never.
+    a.prefs.tts = 2
+    a.hear(.Event(tts_said(7005, 201, 2, "quiet", true)))
+    assert a.speech.now is .None
+    // In the channel looked at: another channel is not read; in every channel it is.
+    a.prefs.tts = 0
+    a.hear(.Event(tts_said(7006, 204, 2, "elsewhere", true)))
+    assert a.speech.now is .None
+    a.prefs.tts = 1
+    a.hear(.Event(tts_said(7007, 204, 2, "everywhere", true)))
+    assert a.speech.now is .Some(s) && s.id == 7007
+    a.speech_done(7007)
+    a.prefs.tts = 0
+    // No voice on this computer: nothing.
+    a.voice = false
+    a.hear(.Event(tts_said(7008, 201, 2, "silent", true)))
+    assert a.speech.now is .None
+    a.voice = true
+    // A muted channel or server.
+    let _ = a.store.apply(ev("USER_GUILD_SETTINGS_UPDATE", "{\"guild_id\":\"100\",\"muted\":false,\"channel_overrides\":[{\"channel_id\":\"201\",\"muted\":true}]}", 1), 0)
+    a.hear(.Event(tts_said(7009, 201, 2, "muted", true)))
+    assert a.speech.now is .None
+    let _ = a.store.apply(ev("USER_GUILD_SETTINGS_UPDATE", "{\"guild_id\":\"100\",\"muted\":true,\"channel_overrides\":[]}", 1), 0)
+    a.hear(.Event(tts_said(7010, 201, 2, "muted server", true)))
+    assert a.speech.now is .None
+    let _ = a.store.apply(ev("USER_GUILD_SETTINGS_UPDATE", "{\"guild_id\":\"100\",\"muted\":false,\"channel_overrides\":[]}", 1), 0)
+    // A person one hushed or blocked.
+    a.prefs.ears.hushed = [2]
+    a.hear(.Event(tts_said(7011, 201, 2, "hushed", true)))
+    assert a.speech.now is .None
+    a.prefs.ears.hushed = []
+    a.store.bonds.insert(3, .Blocked)
+    a.hear(.Event(tts_said(7012, 201, 3, "blocked", true)))
+    assert a.speech.now is .None
+    // Do not disturb and deaf.
+    a.store.status = "dnd"
+    a.hear(.Event(tts_said(7013, 201, 2, "dnd", true)))
+    assert a.speech.now is .None
+    a.store.status = "online"
+    a.prefs.ears.deaf = true
+    a.hear(.Event(tts_said(7014, 201, 2, "deaf", true)))
+    assert a.speech.now is .None
+    a.prefs.ears.deaf = false
+    // Streamer mode, while notifications are hidden.
+    a.prefs.stream = true
+    a.prefs.hide_told = true
+    a.hear(.Event(tts_said(7015, 201, 2, "streamed", true)))
+    assert a.speech.now is .None
+    a.prefs.hide_told = false
+    a.hear(.Event(tts_said(7016, 201, 2, "shown", true)))
+    assert a.speech.now is .Some(s) && s.id == 7016
+}
+
+test "what is said: name, links, emoji, spoilers, code, at most 300 letters" {
+    let a = talker()
+    let words = spoken_text(a.store, 100, "hello **world** ||secret|| `x = 1` https://example.com [site](https://a.b) <:wave:55> 😀 <@2>")
+    assert words == "hello world hidden words code a link a link wave grinning Annie"
+    assert spoken_text(a.store, 100, "```\nlet x = 1\n```") == "code"
+    assert spoken_text(a.store, 100, "||one|| and ||two||") == "hidden words and hidden words"
+    let m = Message { id: 1, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", tts: true }
+    assert said_words(a.store, m) == "Annie said hello"
+    let dm = Message { id: 2, channel: 300, guild: 0, author: User { id: 2, name: "ana" }, text: "hello", tts: true }
+    assert said_words(a.store, dm) == "Ana said hello"
+    let long = Message { id: 3, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: std.text.repeat("a", 500), tts: true }
+    let said = said_words(a.store, long)
+    assert char_count(said) == 300 && said.starts_with("Annie said aaa")
+}
+
+test "read in order, five waiting at most, one at a time, and leaving ends what was only read there" {
+    let a = talker()
+    for i in 0..8 { a.hear(.Event(tts_said(7100 + i, 201, 2, "word $i", true))) }
+    assert a.speech.now is .Some(s) && s.id == 7100
+    assert [x.id for x in a.speech.queue] == [7101u64, 7102, 7103, 7104, 7105]
+    // Only the first was handed to the voice.
+    assert speaks_in(a) == [7100u64]
+    a.speech_done(7100)
+    assert a.speech.now is .Some(s) && s.id == 7101
+    assert [x.id for x in a.speech.queue] == [7102u64, 7103, 7104, 7105]
+    assert speaks_in(a) == [7100u64, 7101]
+    // Leaving the channel ends what was only read there.
+    a.wishes.clear()
+    a.enter(204)
+    assert a.speech.now is .None && a.speech.queue.len() == 0
+    let stopped = false
+    for w in a.wishes { if w is .SpeechStop { stopped = true } }
+    assert stopped
+    // In every channel it was not only read there, so leaving does not end it.
+    let b = talker()
+    b.prefs.tts = 1
+    b.hear(.Event(tts_said(7110, 201, 2, "stays", true)))
+    b.wishes.clear()
+    b.enter(204)
+    assert b.speech.now is .Some(s) && s.id == 7110
+    let stopped_b = false
+    for w in b.wishes { if w is .SpeechStop { stopped_b = true } }
+    assert !stopped_b
+}
+
+test "a click on the speaker ends the reading, and the speaker is shown only while it is read" {
+    let a = talker()
+    a.hear(.Event(tts_said(7200, 201, 2, "listen", true)))
+    let .Some(m) = a.store.message(201, 7200) else { assert false; return }
+    let m = m.to_owned()
+    provide { Meter.Fixed } {
+        let g = Scene { guild: 100, now: a.now, cast: .Page, reading: 7200 }
+        let k = lay_message(a.store, g, mut Widths {}, m.clone(), 800.0, Top {})
+        let sil: u64 = 0
+        for p in k.spots { if p.act is .Silence { sil += 1 } }
+        let sp: u64 = 0
+        for p in k.pics { match p.what { .Icon(.Speaker) => sp += 1, _ => {} } }
+        assert sil == 1 && sp == 1
+        let k0 = lay_message(a.store, Scene { reading: 0, ..g.clone() }, mut Widths {}, m.clone(), 800.0, Top {})
+        let none: u64 = 0
+        for p in k0.spots { if p.act is .Silence { none += 1 } }
+        for p in k0.pics { match p.what { .Icon(.Speaker) => none += 1, _ => {} } }
+        assert none == 0
+    }
+    a.wishes.clear()
+    a.act(7200, .Silence)
+    assert a.speech.now is .None && a.speech.queue.len() == 0
+    let stopped = false
+    for w in a.wishes { if w is .SpeechStop { stopped = true } }
+    assert stopped
+}
+
+test "the wire carries tts true only for Discord's own /tts, and answers and files go as ever" {
+    let a = talker()
+    let _ = a.store.apply(ev("GUILD_ROLE_UPDATE", "{\"guild_id\":\"100\",\"role\":{\"id\":\"100\",\"name\":\"@everyone\",\"permissions\":\"72704\",\"position\":0}}", 1), 0)
+    // Plain text: tts false.
+    a.edit = Edit.of("plain words")
+    a.send()
+    let .Some(j) = last_sent(a) else { assert false; return }
+    assert j.body.contains("\"tts\":false") && j.body.contains("\"content\":\"plain words\"")
+    a.wishes.clear()
+    // /tts words: tts true, only the words go.
+    a.edit = Edit.of("/tts hello there")
+    a.send()
+    let .Some(j2) = last_sent(a) else { assert false; return }
+    assert j2.body.contains("\"tts\":true") && j2.body.contains("\"content\":\"hello there\"") && a.edit.text == ""
+    a.wishes.clear()
+    // An answer goes along as ever.
+    a.reply_to = 55
+    a.reply_ping = false
+    a.edit = Edit.of("/tts answer me")
+    a.send()
+    let .Some(j3) = last_sent(a) else { assert false; return }
+    assert j3.body.contains("\"tts\":true") && j3.body.contains("\"message_reference\":{\"message_id\":\"55\"}") && j3.body.contains("\"replied_user\":false")
+    a.wishes.clear()
+    // With files, /tts is ordinary words with the files: tts false.
+    a.files = ["/tmp/one.bin"]
+    a.edit = Edit.of("/tts with a file")
+    a.send()
+    let .Some(j4) = last_sent(a) else { assert false; return }
+    assert j4.body.contains("\"tts\":false") && j4.body.contains("\"content\":\"/tts with a file\"")
+    a.files.clear()
+    a.wishes.clear()
+    // Editing is never a /tts.
+    a.editing = 6000
+    a.edit = Edit.of("/tts changed")
+    a.send()
+    let patched: Option<Job> = .None
+    for w in a.wishes { if w is .Mail(j) { if j.verb is .Patch { patched = .Some(j.clone()) } } }
+    let .Some(j5) = patched else { assert false; return }
+    assert j5.verb is .Patch && j5.body.contains("\"content\":\"/tts changed\"")
+}
+
+test "/tts is offered first with Discord above the bots, only where the right is, and in private chats" {
+    let a = talker()
+    // A bot's command of the same name.
+    a.commands.insert(100, [Command { id: 9, app: 8, app_name: "Drip", kind: 1, path: ["tts"], about: "a bot's tts" }])
+    a.commands.insert(300, [Command { id: 9, app: 8, app_name: "Drip", kind: 1, path: ["tts"], about: "a bot's tts" }])
+    // Channel 201 has no right 4096: only the bot's is listed.
+    a.edit = Edit.of("/")
+    assert a.hint_commands() && tts_hints(a) == 0
+    // Given the right, Discord's own stands first, the bot's stays below it.
+    let _ = a.store.apply(ev("GUILD_ROLE_UPDATE", "{\"guild_id\":\"100\",\"role\":{\"id\":\"100\",\"name\":\"@everyone\",\"permissions\":\"72704\",\"position\":0}}", 1), 0)
+    assert a.tts_offered()
+    assert a.hint_commands() && a.hints[0].label == "/tts" && a.hints[0].note == "Discord" && a.hints[0].tts && tts_hints(a) == 1
+    let below = false
+    for i in 1..a.hints.len() { if a.hints[i].run == 9 && a.hints[i].path == "tts" { below = true } }
+    assert below
+    // Taking it puts the command in the box as chosen, with room for the words after it.
+    a.take_hint(0)
+    assert a.edit.text == "/tts " && a.hints.len() == 0
+    a.edit = Edit.of("/tts hello")
+    assert !a.hint_commands()
+    a.wishes.clear()
+    a.send()
+    let .Some(j) = last_sent(a) else { assert false; return }
+    assert j.path == "/channels/201/messages" && j.body.contains("\"tts\":true") && j.body.contains("\"content\":\"hello\"")
+    // In a private chat it is there too, above the bot's.
+    let b = talker()
+    b.open = 300
+    b.commands.insert(300, [Command { id: 9, app: 8, app_name: "Drip", kind: 1, path: ["tts"], about: "a bot's tts" }])
+    b.edit = Edit.of("/")
+    assert b.hint_commands() && b.hints[0].tts && b.hints[0].note == "Discord" && tts_hints(b) == 1
+    let below_b = false
+    for i in 1..b.hints.len() { if b.hints[i].run == 9 { below_b = true } }
+    assert below_b
+}
+
+test "the setting reads /tts aloud here, everywhere or never, and says when there is no voice" {
+    let a = talker()
+    let f = a.page_form(.Told)
+    let at: i64 = -1
+    for i in 0..f.entries.len() {
+        if f.entries[i].key == "tts" {
+            at = i.to_i64()
+            assert f.entries[i].label == "Read /tts messages aloud" && f.entries[i].hint == ""
+            assert [c.label.clone() for c in f.entries[i].picks] == ["In the channel I look at", "In every channel", "Never"]
+            assert f.entries[i].chosen == ["here"]
+        }
+    }
+    assert at >= 0
+    // Without a voice the setting says so.
+    a.voice = false
+    let g = a.page_form(.Told)
+    for e in g.entries { if e.key == "tts" { assert e.hint != "" } }
+    // Changing it holds at once, and Never ends what is read.
+    a.voice = true
+    a.hear(.Event(tts_said(7300, 201, 2, "playing", true)))
+    a.form = a.page_form(.Told)
+    a.form.duty = .Set(.Told)
+    a.form.entries[at.to_u64()].chosen = ["none"]
+    a.wishes.clear()
+    a.settle(at.to_u64())
+    assert a.prefs.tts == 2 && a.speech.now is .None
+    let stopped = false
+    for w in a.wishes { if w is .SpeechStop { stopped = true } }
+    assert stopped
+    // The choice survives a round trip through prefs.
+    for mode in 0..3 {
+        let p = Prefs { tts: mode.to_u8() }
+        assert prefs_of(prefs_json(p)).tts == mode.to_u8()
+    }
+    assert prefs_of("{}").tts == 0
+}

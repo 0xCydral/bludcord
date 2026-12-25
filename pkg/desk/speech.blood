@@ -1,0 +1,18 @@
+/// Reading text aloud with the computer's own voice.
+namespace desk
+
+/// Whether this computer has a voice for reading text aloud.
+pub fn speech_ready() -> bool needs { Native } { Native.speech_ready() != 0 }
+
+/// Reads `text` aloud at `loud` percent (0..100) on `device` (empty for the system's own), and waits
+/// until it ends or another thread calls `speech_stop`.
+pub fn speech_say(text: str, loud: u64, device: str) needs { Native } {
+    let _ = Native.speech_say(std.bytes.of_str(text), loud, std.bytes.of_str(device))
+}
+
+/// Ends what is being read aloud now, from any thread.
+pub fn speech_stop() needs { Native } { let _ = Native.speech_stop() }
+
+/// Windows: renders a phrase into a temporary wave file with the system's voice, opens no speaker and
+/// tells whether the file holds sound. False elsewhere.
+pub fn speech_probe() -> bool needs { Native } { Native.speech_probe() != 0 }

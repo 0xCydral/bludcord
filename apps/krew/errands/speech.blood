@@ -1,0 +1,10 @@
+/// The one voice that reads /tts messages aloud: one at a time, in the order the window sends them.
+namespace krew
+
+pub fn speech_worker(speaks: std.sync.Channel<SpeakJob>, news: std.sync.Channel<News>) needs { desk.Native } {
+    loop {
+        let j = speaks.recv() catch { _ => return }
+        desk.speech_say(j.text, j.loud, j.device)
+        tell(news, .Spoken(j.id))
+    }
+}

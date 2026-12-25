@@ -97,6 +97,7 @@ pub fn App.hear(mut a: App, move n: News) {
         .Films(on) => a.filmed_by(on)
         .Newest(tag) => a.newer_came(tag)
         .Noticed { channel, message } => a.go_told(channel, message)
+        .Spoken(id) => a.speech_done(id)
     }
 }
 
@@ -148,6 +149,7 @@ pub fn App.measure_anew(mut a: App) {
 pub fn App.sign_out(mut a: App, forget: bool) {
     // A call, a recording and what plays end first, while there is still a line to say so on.
     a.hush_all()
+    a.speech_stop()
     a.wish(.Leave { forget })
     a.store = Store.new()
     a.laid.clear()
@@ -273,6 +275,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
             }
         }
         .Heard { message, ping, loud } => {
+            a.speech_hear(message.clone())
             if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
             a.chat_heard(message)
             if message.channel == a.open && a.focused && a.at_bottom() && a.chat_shown() {
@@ -616,7 +619,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Stars(on) => a.show_stars(on)
         .Fold => a.fold()
         // Whoever says they are online still goes idle when they leave, as in Discord.
-        .Status(s) => { a.status_set = s != "online"; a.auto_idle = false; a.store.status = s.clone(); a.wish(.Say(status_json(s, a.own_status)))
+        .Status(s) => { a.status_set = s != "online"; a.auto_idle = false; a.store.status = s.clone(); if s == "dnd" { a.speech_stop() }; a.wish(.Say(status_json(s, a.own_status)))
             // A person's own status is a setting of the account; over the gateway alone it may not count.
             if !a.store.bot { a.wish(.Ask(Job { tag: .Hush, verb: .Patch, path: "/users/@me/settings", body: "{\"status\":${quoted(s)}}" })) }
         }
@@ -908,11 +911,12 @@ pub fn App.act(mut a: App, id: u64, act: Act) {
             a.chain_drop(id)
             a.chain.apart = apart
             a.veils = was.veils.clone()
-            if was.sticker is .Some(k) { a.post_sticker_as(id, k) } else if was.spoken is .Some(x) { a.post_voice_as(id, was.channel, x.0, x.1, x.2) } else { a.post_as(id, was.wire, was.reply, was.files, was.ping) }
+            if was.sticker is .Some(k) { a.post_sticker_as(id, k) } else if was.spoken is .Some(x) { a.post_voice_as(id, was.channel, x.0, x.1, x.2) } else { a.post_as(id, was.wire, was.reply, was.files, was.ping, was.tts) }
             a.veils.clear()
             a.chain.apart = false
         }
         .Drop => { a.chain_drop(id); if a.unsent.remove(id) is .Some(o) { if o.spoken is .Some(x) { a.wish(.Trash(x.0)) } }; a.store.forget_pending(a.open, id) }
+        .Silence => a.speech_stop()
     }
 }
 
@@ -1237,6 +1241,11 @@ pub fn App.send(mut a: App) {
     let text = std.text.trim(a.edit.text)
     if a.open == 0 { return }
     if a.side { a.send_beside(text); return }
+    // Discord's own /tts: the words after it go as an ordinary message marked to be read aloud.
+    if a.tts_command(text) {
+        a.send_tts(text)
+        return
+    }
     // A command on its own that matches one is run, not written.
     if text.starts_with("/") && a.editing == 0 && a.files.len() == 0 && a.hint_commands() {
         let h = a.hints[a.hint_at].clone()
@@ -1330,6 +1339,29 @@ pub fn App.send_off(mut a: App, move note: Message, move body: str, move out: Ou
     a.unsent.insert(id, move out)
 }
 
+/// Sends the words of Discord's own /tts as a message marked to be read aloud. Answers, drafts and
+/// the box's ways work as ever; no files go with it.
+priv fn App.send_tts(mut a: App, text: str) {
+    let words = a.wired(std.text.trim(part(text, 5, text.len())))
+    if words == "" { return }
+    if !a.store.can_send(a.open) { a.fail("Writing here is not allowed"); return }
+    if a.slow_hold(a.open) { return }
+    if char_count(words) > 2_000 { a.fail("Too long by ${char_count(words) - 2_000} characters: Discord takes 2000"); return }
+    let reply: Option<Quote> = if a.reply_to != 0 { let m = a.find_message(a.reply_to); .Some(Quote { id: m.id, author: m.author.clone(), text: m.text.clone() }) } else { .None }
+    a.edit = Edit {}
+    a.hints.clear()
+    a.reply_to = 0
+    a.typed_at = 0
+    a.stands.clear()
+    let _ = a.drafts.remove(a.open)
+    a.mark = 0
+    let ping = a.reply_ping
+    a.reply_ping = true
+    a.post(words, reply, [], ping, true)
+    a.veils.clear()
+    a.to_bottom()
+}
+
 /// Sends a sticker by itself.
 pub fn App.post_sticker(mut a: App, k: Sticker) { a.post_sticker_as(a.nonce(), k) }
 
@@ -1350,12 +1382,12 @@ pub fn char_count(s: str) -> u64 {
 }
 
 /// Shows the message at once and sends it.
-pub fn App.post(mut a: App, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool) {
-    a.post_as(a.nonce(), wire, reply, files, ping)
+pub fn App.post(mut a: App, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool, tts: bool = false) {
+    a.post_as(a.nonce(), wire, reply, files, ping, tts)
 }
 
 /// The same under a mark already given: sent again, it keeps the one it had.
-pub fn App.post_as(mut a: App, id: u64, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool) {
+pub fn App.post_as(mut a: App, id: u64, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool, tts: bool = false) {
     let guild = a.guild()
     // `@silent` in front keeps the other side's bell still.
     let still = wire == "@silent" || wire.starts_with("@silent ")
@@ -1365,9 +1397,9 @@ pub fn App.post_as(mut a: App, id: u64, wire: str, reply: Option<Quote>, files: 
     let note = Message { id, channel: a.open, guild, author: a.store.me.clone(), text: shown, at: a.now, kind: if reply is .Some(_) { 19 } else { 0 }, reply: reply.clone(), nonce: "$id", delivery: .Sending }
     let ref_to = if reply is .Some(q) { ",\"message_reference\":{\"message_id\":\"${q.id}\"}" } else { "" }
     let names = a.attachments_json(files, a.veils)
-    let body = "{\"content\":${quoted(said)},\"nonce\":\"$id\",\"tts\":false,\"flags\":${if still { FLAG_SILENT } else { 0 }},\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":$ping}$ref_to$names}"
+    let body = "{\"content\":${quoted(said)},\"nonce\":\"$id\",\"tts\":$tts,\"flags\":${if still { FLAG_SILENT } else { 0 }},\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":$ping}$ref_to$names}"
     a.slow_note(a.open)
-    a.send_off(move note, move body, Outgoing { channel: a.open, wire: wire.clone(), reply: reply.clone(), files: files.clone(), ping, veils: a.veils.clone() })
+    a.send_off(move note, move body, Outgoing { channel: a.open, wire: wire.clone(), reply: reply.clone(), files: files.clone(), ping, veils: a.veils.clone(), tts })
 }
 
 priv fn App.edit_last(mut a: App) {

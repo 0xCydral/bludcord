@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"]}.get(name, [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -243,11 +243,14 @@ class Run:
                     open(at, "w").write(real)
                 env.pop("XDG_RUNTIME_DIR", None)
                 run_dir = os.path.join(self.home, "run")
-                if name in ("pictures", "voice", "calls"):
+                if name in ("pictures", "voice", "calls", "tts"):
                     # The helper takes made-up devices and plays from this machine only when told that it is a test.
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
                     env.update(XDG_RUNTIME_DIR=run_dir, KREW_AV_TEST="1")
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
+            if name == "tts":
+                # Never a speaker here: what the voice would say goes into this file.
+                env["KREW_TEST_SPEECH"] = os.path.join(self.home, "speech.txt")
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
@@ -1106,6 +1109,27 @@ def main():
             wait 50
         """, token="test-token")
 
+    def tts():
+        # /tts written here goes as words marked to be read aloud; a /tts message from someone else is read aloud into the test's speech file.
+        out["tts"] = Run("tts", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type /
+            wait 400
+            shot 1.png
+            key enter
+            wait 300
+            type hello there
+            key enter
+            wait 900
+            type plain words
+            key enter
+            wait 900
+            wait 5000
+        """, token="test-token", controls=[(5.4, {"say": "read **this** please", "with": {"tts": True}}),
+                                            (7.4, {"say": "from pictures", "in": "2002", "with": {"tts": True}})])
+
     def favs():
         # Favourites read from proto 2; a change keeps unknown bytes, is refused once as stale, then read anew and sent with the newer version.
         out["favs"] = Run("favs", """
@@ -1150,7 +1174,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, tts, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1505,6 +1529,20 @@ def main():
         fpath = os.path.join(f.home, "cache", "krew", "drafts.json")
         fkept = json.loads(open(fpath).read()) if os.path.exists(fpath) else {}
         check("unsent: Quit waited for a short text and it arrived, so it is not kept", len(fsent) == 1 and fkept.get("unsent", []) == [], (fsent, fkept))
+
+    if "tts" in out:
+        c = out["tts"]
+        sent = [l["body"] for l in c.rest("POST", "/channels/2001/messages") if isinstance(l.get("body"), dict)]
+        mine = [b for b in sent if b.get("content") in ("hello there", "plain words")]
+        check("tts: /tts words goes as words with tts true, plain words with tts false",
+              len(mine) == 2 and any(b["content"] == "hello there" and b.get("tts") is True and b.get("nonce") for b in mine)
+              and any(b["content"] == "plain words" and b.get("tts") is False for b in mine), sent)
+        speech_path = os.path.join(c.home, "speech.txt")
+        speech = open(speech_path, encoding="utf-8").read().splitlines() if os.path.exists(speech_path) else []
+        check("tts: a message marked tts from someone else is read aloud with the name said",
+              len(speech) == 1 and speech[0].startswith("Ana") and speech[0].endswith(" said read this please"), speech)
+        check("tts: own messages and other channels are not read",
+              not any("hello there" in x or "plain words" in x or "from pictures" in x for x in speech), speech)
 
     if "uploads" in out:
         c = out["uploads"]

@@ -161,7 +161,7 @@ def ready():
                                        "last_message_id": channels[i][-1]["id"] if channels.get(i) else None, **k}
     return {"v": 9, "session_id": "s1", "resume_gateway_url": f"{WS}/gateway", "user": ME,
             "guilds": [{"id": GUILD, "name": "Test Hall", "icon": "i1", "owner_id": ME["id"] if KEEPER else ANA["id"], "member_count": 3,
-                        "roles": [{"id": GUILD, "name": "@everyone", "permissions": str(((1 << 21 | 1 << 20 | 1 << 9) if CALLS else 0) | ((1 << 46) if CALLS or VOICE_MESSAGES else 0) | 1 << 49 | 1 << 38 | 1 << 31 | 1 << 10 | 1 << 11 | 1 << 6 | 1 << 15 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False},
+                        "roles": [{"id": GUILD, "name": "@everyone", "permissions": str(((1 << 21 | 1 << 20 | 1 << 9) if CALLS else 0) | ((1 << 46) if CALLS or VOICE_MESSAGES else 0) | ((1 << 12) if TTS else 0) | 1 << 49 | 1 << 38 | 1 << 31 | 1 << 10 | 1 << 11 | 1 << 6 | 1 << 15 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False},
                                   {"id": "2100", "name": "Hosts", "permissions": "0", "position": 2, "color": 0x3E8FB0, "hoist": True, "mentionable": True}],
                         "channels": [ch(GENERAL, 0, "general", 0, topic="Talk"), ch(PICS, 0, "pictures", 1), ch(FORUM, 15, "questions", 2)] + ([ch("2004", 2, "Stairwell", 3)] if CALLS else []),
                         "members": [{"user": ME, "roles": []}, {"user": ANA, "roles": ["2100"]}], "emojis": [], "presences": [], "voice_states": [], "threads": []}] + crowd(),
@@ -271,6 +271,7 @@ BOT = "bot" in sys.argv
 CALLS = "calls" in sys.argv
 # With "voice-messages" all may send voice messages, without adding a voice channel.
 VOICE_MESSAGES = "voice-messages" in sys.argv
+TTS = "tts" in sys.argv
 if "lose-script" in sys.argv:
     lose_script.set()
 

@@ -99,6 +99,12 @@ pub shareable extern service Native {
     /// Gives it the keyboard, or gives that back to whoever had it.
     @target(os = "windows")
     priv fn slip_keys(title: [u8], on: u64) -> u64 = "desk_slip_keys"
+    /// Reading text aloud with the computer's voice, on a thread of its own.
+    fn speech_ready() -> u64 = "desk_speech_ready"
+    fn speech_say(text: [u8], loud: u64, device: [u8]) -> u64 = "desk_speech_say"
+    fn speech_stop() -> u64 = "desk_speech_stop"
+    /// Windows: renders a phrase with SAPI into a wave file and says whether it holds sound.
+    fn speech_probe() -> u64 = "desk_speech_probe"
     /// Lets the system part find the program's window.
     @target(os = "windows")
     priv fn window_attach() -> u64 = "desk_window_attach"

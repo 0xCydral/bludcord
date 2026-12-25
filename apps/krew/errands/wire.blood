@@ -65,6 +65,8 @@ pub enum News {
     Newest(str)
     /// One of the system's own notices was clicked.
     Noticed { channel: u64, message: u64 }
+    /// A message read aloud ended, or was stopped.
+    Spoken(u64)
     /// A word for the user from a task.
     Note { text: str, bad: bool }
     /// Bytes of file `file` of an upload were handed to its request.
@@ -74,6 +76,9 @@ pub enum News {
 /// How a program that helps this one is. `Missing` is for good: it cannot be started here.
 @derive(Copy, Eq, Show)
 pub enum Helper { Off, Starting, Up, Missing }
+
+/// One message for the voice that reads aloud.
+pub struct SpeakJob { pub id: u64 = 0, pub text: str = "", pub loud: u64 = 100, pub device: str = "" }
 
 pub fn Helper.runs(h: Helper) -> bool { h is .Starting | .Up }
 

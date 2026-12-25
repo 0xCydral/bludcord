@@ -664,7 +664,7 @@ pub fn App.call_do(mut a: App, what: CallDo) {
             if a.prefs.ears.deaf { a.prefs.ears.deaf = false; a.prefs.ears.muted = false } else { a.prefs.ears.muted = !a.prefs.ears.muted }
             a.told_ears(a.prefs.ears.muted)
         }
-        .Ears => { a.prefs.ears.deaf = !a.prefs.ears.deaf; a.told_ears(a.prefs.ears.deaf) }
+        .Ears => { a.prefs.ears.deaf = !a.prefs.ears.deaf; if a.prefs.ears.deaf { a.speech_stop() }; a.told_ears(a.prefs.ears.deaf) }
         .Camera => {
             if !(a.call.state is .Up) { return }
             if !a.call.camera && a.call.guild != 0 && !a.store.can(a.call.channel, STREAM) { a.fail("You may not show anything in this call"); return }

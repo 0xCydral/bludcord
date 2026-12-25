@@ -90,3 +90,8 @@ test "a program is spoken to through the pipes of a browser" {
         assert !c.end(50)
     }
 }
+
+test "the voice makes sound in a file without a speaker" {
+    if !(std.os.target() is .Windows) { return }
+    provide { Native } { assert speech_probe() }
+}

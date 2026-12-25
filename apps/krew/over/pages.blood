@@ -71,6 +71,9 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
                 f.entries.push(flag("badge", "Badge for what is unread", "On the taskbar button and beside the clock", p.badge))
                 f.entries.push(flag("flash", "Flashing taskbar button", "Until you look", p.flash))
             }
+            let tts = pick("tts", "Read /tts messages aloud", [("In the channel I look at", "here"), ("In every channel", "all"), ("Never", "none")], match p.tts { 0 => "here", 1 => "all", _ => "none" })
+            if !a.voice { tts.hint = "No voice reads aloud on this computer" }
+            f.entries.push(tts)
         }
         .Voice => {
             f.entries.push(pick("input", "Microphone", device_picks(a.devices.inputs, e.input), e.input))
@@ -195,6 +198,10 @@ pub fn App.settle(mut a: App, n: u64) {
         "flash" => { a.prefs.flash = e.on; if !e.on { a.flashing = false } }
         "chime" => a.prefs.chime = e.on
         "badge" => a.prefs.badge = e.on
+        "tts" => {
+            a.prefs.tts = match first { "here" => 0u8, "all" => 1, _ => 2 }
+            if a.prefs.tts == 2 { a.speech_stop() }
+        }
         "input" => { a.prefs.ears.input = first; gear = true }
         "output" => { a.prefs.ears.output = first; gear = true }
         "camera" => a.prefs.ears.camera = first

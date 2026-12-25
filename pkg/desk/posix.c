@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -262,3 +263,87 @@ uint64_t desk_program(uint8_t *out, uint64_t cap) {
     memcpy(out, path, n);
     return n;
 }
+
+// ---- reading aloud ----
+// The program that reads is the one the desktop has: spd-say on Linux, say on macOS. The words come after
+// `--`, so that nothing in them is taken for an option.
+
+static _Atomic bool speech_stop_wanted;
+
+static const char *speech_program(void) {
+#ifdef __APPLE__
+    return "say";
+#else
+    return "spd-say";
+#endif
+}
+
+static bool speech_found(void) {
+    const char *name = speech_program();
+#ifdef __APPLE__
+    if (access("/usr/bin/say", X_OK) == 0) return true;
+#endif
+    const char *path = getenv("PATH");
+    if (!path) return false;
+    while (*path) {
+        const char *end = strchr(path, ':');
+        const size_t n = end ? (size_t)(end - path) : strlen(path);
+        if (n > 0 && n < 4000) {
+            char full[4096];
+            memcpy(full, path, n);
+            full[n] = '/';
+            strcpy(full + n + 1, name);
+            if (access(full, X_OK) == 0) return true;
+        }
+        if (!end) break;
+        path = end + 1;
+    }
+    return false;
+}
+
+uint64_t speech_ready_here(void) { return speech_found() ? 1 : 0; }
+
+uint64_t speech_say_here(const uint8_t *text, uint64_t len, uint64_t loud, const uint8_t *device, uint64_t devlen) {
+    (void)loud;
+    (void)device;
+    (void)devlen;
+    const char *prog = speech_program();
+    if (!speech_found() || len >= 100000) return 0;
+    char *words = malloc(len + 1);
+    if (!words) return 0;
+    memcpy(words, text, len);
+    words[len] = 0;
+    char *argv[] = { (char *)prog, (char *)"--", words, NULL };
+    posix_spawn_file_actions_t acts;
+    posix_spawn_file_actions_init(&acts);
+    posix_spawn_file_actions_addopen(&acts, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&acts, 1, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&acts, 2, "/dev/null", O_WRONLY, 0);
+    atomic_store(&speech_stop_wanted, false);
+    pid_t pid = 0;
+    const int bad = posix_spawnp(&pid, prog, &acts, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&acts);
+    free(words);
+    if (bad) return 0;
+    int status = 0;
+    for (;;) {
+        const pid_t got = waitpid(pid, &status, WNOHANG);
+        if (got == pid || (got < 0 && errno != EINTR)) break;
+        if (atomic_load(&speech_stop_wanted)) {
+            kill(pid, SIGTERM);
+            nanosleep(&(struct timespec){ .tv_nsec = 20000000 }, NULL);
+            kill(pid, SIGKILL);
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            break;
+        }
+        nanosleep(&(struct timespec){ .tv_nsec = 10000000 }, NULL);
+    }
+    return 1;
+}
+
+uint64_t speech_stop_here(void) {
+    atomic_store(&speech_stop_wanted, true);
+    return 1;
+}
+
+uint64_t desk_speech_probe(void) { return 0; }

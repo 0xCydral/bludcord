@@ -1,0 +1,138 @@
+/// Discord's own /tts read aloud: who is read, what is said, the order and the ending.
+namespace krew
+
+/// One message being read aloud: "NAME said WORDS".
+@derive(Eq, Show)
+pub struct Saying { pub id: u64 = 0, pub channel: u64 = 0, pub text: str = "" }
+
+pub struct Speech { pub queue: Vec<Saying> = [], pub now: Option<Saying> = .None }
+
+/// How many messages may wait behind the one being read.
+pub const SPEECH_WAIT: u64 = 5
+/// How many letters of a message are said at most.
+pub const SPEECH_LETTERS: u64 = 300
+
+/// Whether Discord's own /tts can be written here: where the right 4096 is, and in private chats.
+pub fn App.tts_offered(a: App) -> bool {
+    a.open != 0 && a.store.can_send(a.open) && a.store.can(a.open, SEND_TTS)
+}
+
+/// Whether what is typed is Discord's /tts followed by its words.
+pub fn App.tts_command(a: App, text: str) -> bool {
+    a.tts_offered() && a.editing == 0 && a.files.len() == 0 && (text == "/tts" || text.starts_with("/tts "))
+}
+
+/// Whether a message that just came is read aloud here.
+pub fn App.reads_tts(a: App, m: Message) -> bool {
+    if !m.tts || !a.voice || m.id == 0 || a.prefs.tts >= 2 { return false }
+    if m.author.id == a.store.me.id && m.author.id != 0 { return false }
+    if a.prefs.tts == 0 && m.channel != a.open { return false }
+    if a.store.status == "dnd" || a.prefs.ears.deaf { return false }
+    if hush_here(a.store, m.channel) { return false }
+    if a.prefs.ears.hushed.contains(m.author.id) { return false }
+    if a.store.bond(m.author.id) is .Blocked { return false }
+    // While notifications are hidden on a stream, nothing is read aloud either.
+    if a.prefs.stream && a.prefs.hide_told { return false }
+    true
+}
+
+priv fn said_add(mut out: str, piece: str) {
+    let p = std.text.trim(piece)
+    if p == "" { return }
+    if out != "" { out.push(" ") }
+    out.push(p)
+}
+
+priv fn role_named(s: Store, guild: u64, id: u64) -> str {
+    if s.guilds.get_view(guild) is .Some(g) {
+        for r in g.roles { if r.id == id { return r.name.clone() } }
+    }
+    ""
+}
+
+/// A message's words as they are said: links as "a link", emoji by name, spoilers as "hidden words",
+/// code as "code", in order.
+pub fn spoken_text(s: Store, guild: u64, text: str) -> str {
+    let out = ""
+    let veil: u32 = 0
+    for b in read_mark(text) {
+        for sp in b.spans {
+            if sp.look.veil > 0 {
+                if sp.look.veil != veil { said_add(mut out, "hidden words"); veil = sp.look.veil }
+                continue
+            }
+            veil = 0
+            if sp.look.code { said_add(mut out, "code"); continue }
+            match sp.bit {
+                .Text(t) => said_add(mut out, t.clone())
+                .Link { .. } => said_add(mut out, "a link")
+                .User { id } => {
+                    let name = s.name_in(guild, id)
+                    said_add(mut out, if name == "unknown" { "someone" } else { name })
+                }
+                .Role { id } => {
+                    let name = role_named(s, guild, id)
+                    said_add(mut out, if name == "" { "a role" } else { name })
+                }
+                .Room { id } => said_add(mut out, s.title(id))
+                .Emoji(e) => {
+                    if e.id != 0 {
+                        said_add(mut out, e.name.clone())
+                    } else {
+                        let named = named_emoji_of(e)
+                        said_add(mut out, part(named, 1, named.len() - 1))
+                    }
+                }
+                .Time { at, .. } => said_add(mut out, date_of(at, 0))
+                .Everyone(n) => said_add(mut out, n.clone())
+                .Command(n) => said_add(mut out, "/$n")
+            }
+        }
+    }
+    std.text.trim(out)
+}
+
+/// "NAME said WORDS", names as in the server, at most 300 letters; empty when there are no words.
+pub fn said_words(s: Store, m: Message) -> str {
+    let name = s.name_in(m.guild, m.author.id)
+    if name == "unknown" || name == "" { name = m.author.shown() }
+    let words = spoken_text(s, m.guild, m.text)
+    if words == "" { return "" }
+    clip_chars("$name said $words", SPEECH_LETTERS)
+}
+
+priv fn App.speech_start(mut a: App, item: Saying) {
+    a.wish(.Speak { id: item.id, text: item.text.clone(), loud: a.prefs.ears.out_gain, device: a.prefs.ears.output.clone() })
+}
+
+/// Offers a new message to be read aloud. It waits behind what is read now, at most five waiting.
+pub fn App.speech_hear(mut a: App, m: Message) {
+    if !a.reads_tts(m) { return }
+    let text = said_words(a.store, m)
+    if text == "" { return }
+    let item = Saying { id: m.id, channel: m.channel, text }
+    if a.speech.now is .None {
+        a.speech.now = .Some(item.clone())
+        a.speech_start(item)
+    } else if a.speech.queue.len() < SPEECH_WAIT {
+        a.speech.queue.push(item)
+    }
+}
+
+/// The voice ended what it was reading: the next waiting one starts.
+pub fn App.speech_done(mut a: App, id: u64) {
+    let .Some(s) = a.speech.now else { return }
+    if s.id != id { return }
+    a.speech.now = .None
+    if a.speech.queue.len() > 0 {
+        let next = a.speech.queue.remove(0) catch { _ => Saying {} }
+        if next.id != 0 { a.speech.now = .Some(next.clone()); a.speech_start(next) }
+    }
+}
+
+/// Ends what is being read now, and what waits behind it.
+pub fn App.speech_stop(mut a: App) {
+    let had = a.speech.now is .Some(_) || a.speech.queue.len() > 0
+    a.speech = Speech {}
+    if had { a.wish(.SpeechStop) }
+}
