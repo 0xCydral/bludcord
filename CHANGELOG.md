@@ -8,10 +8,26 @@ What people who use Krew will notice, newest first.
   packets wait on your line and gives way before a game or the call notices. A busy computer is no longer taken for a full line, which
   used to make the picture poor for no reason.
 - A stream one leaves and watches again shows its picture at once, also when nothing moves in it. Now and then it stayed empty.
+- **Calls and streams begin a second sooner.** Joining waited that long for something that had already come.
 - **Nobody hears you twice in your stream.** The sound of a shared screen leaves out every program that plays the call: Discord in all its
   versions, Vesktop, Legcord, ArmCord, WebCord, and another copy of Krew.
 - When somebody else's stream has the call in it too, Krew notices it after a few seconds, says whose stream it is, and offers to
   silence that stream.
+- **Your shared screen looks far better.** It is scaled once and well instead of softly, and 720p at 30 frames may use up to 6 Mbit/s where it
+  had 1.9; how much really goes out still follows your line. Small text stays readable.
+- **The graphics card does the work of sharing.** On a PC with an NVIDIA card (AMD, Intel and others are built in, but nobody has tried them yet)
+  a 1440p window shared in 720p takes about 6 % of a processor core instead of 42, and at the same rate the picture is clearly better. When
+  the card cannot, or fails in the middle, the processor goes on without a gap.
+- When everybody in the call can take it, a screen goes out in AV1 or H.265, which look better still; it changes by itself when somebody
+  comes who cannot.
+- **Smooth or Clear**, a new choice when you share: when the line is too narrow, Smooth keeps the frames and makes the picture smaller, for games;
+  Clear keeps it sharp and shows fewer frames, for text and desktops.
+- What stands still in a shared screen gets sharp within half a second, on a slow line too.
+- After a hole in the line a stream you watch goes on sooner: it waits as long as your ping makes sense of, not always 0.6 seconds.
+- A camera is asked for a large and quick enough picture first; some gave 1080p at 5 frames.
+- **Watching a stream costs less.** A 1440p stream at 60 frames took about 20 ms of the window's time for each picture and now takes one or
+  two, so the program stays quick and a game beside it keeps more of its frames.
+- **Streams stay sharp when they are shown large.** A 720p stream over a 1440p screen keeps its edges and its small text instead of going soft.
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
   the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
   of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.
@@ -28,6 +44,7 @@ What people who use Krew will notice, newest first.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.
+- A shared window no longer stands still for good while it goes on moving on your own screen.
 
 ## 0.4.0
 

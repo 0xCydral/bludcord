@@ -50,6 +50,7 @@ Windows.Graphics.Capture. llvm-mingw 20261215 links its runtime libraries into t
 | | licence |
 |---|---|
 | [FFmpeg](https://ffmpeg.org), without its GPL parts | LGPL 2.1 or later |
+| [nv-codec-headers](https://github.com/FFmpeg/nv-codec-headers), [AMF](https://github.com/GPUOpen-LibrariesAndSDKs/AMF) headers: how to talk to the encoders in the graphics card's own driver | MIT |
 | [dav1d](https://code.videolan.org/videolan/dav1d), [OpenH264](https://github.com/cisco/openh264) | BSD 2-clause |
 | [Opus](https://opus-codec.org), [RNNoise](https://github.com/xiph/rnnoise), WebRTC's audio processing | BSD 3-clause |
 | [curl](https://curl.se), with Schannel | curl's own, like MIT |

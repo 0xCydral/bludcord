@@ -140,11 +140,11 @@ test "a title is told without its program's name" {
 
 test "the choice of fineness survives a round trip" {
     let p = Prefs {}
-    p.ears = Ears { fine: 0, smooth: 60, swift: true, along: false }
+    p.ears = Ears { fine: 0, smooth: 60, swift: true, along: false, clear: true }
     let q = prefs_of(prefs_json(p)).ears
-    assert q.fine == 0 && q.smooth == 60 && q.swift && !q.along
+    assert q.fine == 0 && q.smooth == 60 && q.swift && !q.along && q.clear
     let old = prefs_of("{\"ears\":{\"input\":\"x\"}}").ears
-    assert old.fine == 1080 && old.smooth == 30 && !old.swift && old.along
+    assert old.fine == 1080 && old.smooth == 30 && !old.swift && old.along && !old.clear
     assert fine_size(0) == (0, 0) && fine_size(1440) == (2560, 1440) && fine_size(1080) == (1920, 1080)
 }
 
@@ -240,4 +240,15 @@ test "windows of one program are told apart by their titles" {
     a.show_do(.Go)
     let .Some(k) = a.show.next else { assert false; return }
     assert k.more.ends_with("short spring")
+}
+
+test "smooth or clear is kept, told to the helper, and never makes anything finer than the account may" {
+    let a = in_a_call()
+    a.store.nitro = 0
+    live_again(mut a)
+    assert orders(a, "\"fps\":30,\"sound\":true,\"clear\":false") == 1
+    a.show_do(.Clear(true))
+    assert a.prefs.ears.clear
+    a.show_do(.Go)
+    assert orders(a, "\"w\":1280,\"h\":720,\"fps\":30,\"sound\":true,\"clear\":true") == 1
 }

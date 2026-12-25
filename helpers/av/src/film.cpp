@@ -144,7 +144,6 @@ Film::~Film()
     forget(path_);
     forget(old_path_);
     av_frame_free(&last_);
-    sws_freeContext(sws_);
 }
 
 void Film::sweep()
@@ -285,18 +284,19 @@ void Film::show()
     auto format = AVPixelFormat(last_->format);
     auto desc = av_pix_fmt_desc_get(format);
     if (!desc) return;
-    sws_ = sws_getCachedContext(sws_, sw, sh, format, tw, th, AV_PIX_FMT_RGBA, SWS_BILINEAR | SWS_ACCURATE_RND, nullptr, nullptr, nullptr);
-    if (!sws_) return;
-    if (!(desc->flags & AV_PIX_FMT_FLAG_RGB)) {
-        int space = last_->colorspace == AVCOL_SPC_UNSPECIFIED ? (sh >= 720 ? SWS_CS_ITU709 : SWS_CS_ITU601) : int(last_->colorspace);
-        bool full = last_->color_range == AVCOL_RANGE_JPEG;
-        sws_setColorspaceDetails(sws_, sws_getCoefficients(space), full, sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
-    }
     std::vector<uint8_t> flat;
     if (turned_) flat.resize(bytes);
-    uint8_t* out[4] = {turned_ ? flat.data() : pixels};
-    int stride[4] = {tw * 4};
-    if (sws_scale(sws_, last_->data, last_->linesize, 0, sh, out, stride) <= 0) return;
+    AVFrame* paper = av_frame_alloc();
+    paper->format = AV_PIX_FMT_RGBA;
+    paper->width = tw;
+    paper->height = th;
+    paper->data[0] = turned_ ? flat.data() : pixels;
+    paper->linesize[0] = tw * 4;
+    // The room is ours; without a buffer of its own the scaler would bring another one.
+    paper->buf[0] = av_buffer_create(paper->data[0], bytes, [](void*, uint8_t*) {}, nullptr, 0);
+    bool good = paper->buf[0] && scaler_.scale(last_, paper);
+    av_frame_free(&paper);
+    if (!good) return;
     if (turned_) {
         auto from = reinterpret_cast<const uint32_t*>(flat.data());
         auto dst = reinterpret_cast<uint32_t*>(pixels);

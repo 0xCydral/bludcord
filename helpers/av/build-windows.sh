@@ -127,3 +127,9 @@ fi
 cp -f "$DAVE/bin/libdave.dll" "$out/libdave.dll.$$"
 mv -f "$out/libdave.dll.$$" "$out/libdave.dll"
 mv -f "$exe" "$out/krew-av.exe"
+
+# Without them a share quietly costs the processor what the graphics card would do for nothing, so it is said, last.
+have=
+for e in h264_nvenc h264_amf h264_mf; do grep -aq "$e" "$LIBS/lib/libavcodec.a" && have="$have $e"; done
+if [ -n "$have" ]; then echo "krew-av.exe encodes on the graphics card with:$have"
+else echo "WARNING: krew-av.exe has NO encoders for the graphics card; $LIBS was built without them (tools/release/windows-libs.sh)"; fi

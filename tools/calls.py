@@ -465,7 +465,7 @@ def share_screen():
 
 
 # Where the panel for the user's own screen has its button to stop: it is smaller where the desktop asks by itself.
-STOP = "1049 158" if WINDOWS else "849 300"
+STOP = "1049 158" if WINDOWS else "929 300"
 # A watched screen has its buttons at its upper right; the window that is shown here on Windows is less wide than the picture elsewhere.
 UNWATCH, LOUDER = ("779 79", "703 79") if WINDOWS else ("828 79", "752 79")
 

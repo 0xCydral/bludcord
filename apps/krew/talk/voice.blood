@@ -80,6 +80,8 @@ pub struct Ears {
     /// The second of these was chosen last, so it is kept where both do not go together.
     pub swift: bool = false
     pub along: bool = true
+    /// When the line is short: keep it sharp and show fewer pictures, not the other way round.
+    pub clear: bool = false
     pub muted: bool = false
     pub deaf: bool = false
     /// The microphone opens only while the talk key is held (Windows alone).

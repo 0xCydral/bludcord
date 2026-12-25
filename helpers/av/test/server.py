@@ -123,6 +123,7 @@ class Conn:
         self.addr = self.cipher = self.writer = None
         self.number, self.sent = -1, []
         self.up = False
+        self.codecs, self.agreed, self.last_type = {}, "H264", None
         self.speaking, self.video, self.wants = [], None, {}
         self.said_video = []
         self.package, self.ready = None, set()
@@ -462,8 +463,22 @@ class Server(asyncio.DatagramProtocol):
         if c.addr and self._by_addr.get(c.addr) is c:
             del self._by_addr[c.addr]
         for o in c.room.conns.values(): o.text(13, {"user_id": c.user})
+        self._agree(c.room)
         c.room.left(c.user)
         if self.pauses: self._wants(c.room)
+
+    def _codec(self, c):
+        """What c should send: the first of its own that everybody else takes, as Discord's voice server picks it."""
+        others = [o for o in c.room.conns.values() if o is not c and o.codecs]
+        for x in sorted((x for x in c.codecs.values() if x["type"] == "video" and x.get("encode", True)), key=lambda x: x["priority"]):
+            if all(o.codecs.get(x["name"], {}).get("decode") for o in others): return x["name"]
+        return "H264"
+
+    def _agree(self, room):
+        for c in room.conns.values():
+            if c.up and c.codecs and self._codec(c) != c.agreed:
+                c.agreed = self._codec(c)
+                c.text(14, {"video_codec": c.agreed})
 
     def _command(self, c, op, d):
         room = c.room
@@ -478,13 +493,18 @@ class Server(asyncio.DatagramProtocol):
             self._by_addr[c.addr] = c
             c.up = True
             if room.version: c.binary(25, room.sender.package)
-            c.text(4, {"audio_codec": "opus", "video_codec": "H264", "media_session_id": "m", "mode": c.mode,
+            c.agreed = self._codec(c)
+            c.text(4, {"audio_codec": "opus", "video_codec": c.agreed, "media_session_id": "m", "mode": c.mode,
                        "secret_key": list(c.key), "dave_protocol_version": room.version}, False)
             c.text(11, {"user_ids": [o.user for o in room.conns.values() if o is not c]})
             for o in room.others(c):
                 o.text(11, {"user_ids": [c.user]})
                 if o.speaking: c.text(5, {"user_id": o.user, "ssrc": o.ssrc, "speaking": o.speaking[-1]})
                 if o.video and o.video["streams"]: c.text(12, {"user_id": o.user, **{k: v for k, v in o.video.items() if k != "rtx_ssrc"}})
+            self._agree(room)
+        elif op == 14:
+            c.codecs = {x["name"]: x for x in d["codecs"]}
+            self._agree(room)
         elif op == 5:
             c.speaking.append(d["speaking"])
             for o in room.others(c): o.text(5, {"user_id": c.user, "ssrc": c.ssrc, "speaking": d["speaking"]})
@@ -583,7 +603,7 @@ class Server(asyncio.DatagramProtocol):
         else:
             if ssrc == c.ssrc + 2:   # sent again: put back as it was
                 seq = struct.unpack_from(">H", body, ext)[0]
-                p = p[:1] + bytes([p[1] & 128 | 103]) + struct.pack(">HII", seq, ts, c.ssrc + 1) + p[12:]
+                p = p[:1] + bytes([p[1] & 128 | next((x["payload_type"] for x in c.codecs.values() if x.get("rtx_payload_type") == kind), 103)]) + struct.pack(">HII", seq, ts, c.ssrc + 1) + p[12:]
                 body = body[:ext] + body[ext + 2:]
                 ssrc = c.ssrc + 1
                 c.repaired = getattr(c, "repaired", 0) + 1
@@ -592,6 +612,7 @@ class Server(asyncio.DatagramProtocol):
         s = c.stats.setdefault(ssrc, {"first": seq, "last": seq, "got": 0, "frames": 0, "before": (0, 0), "have": set()})
         s["got"] += 1
         if kind != 120 and p[1] & 128: s["frames"] += 1
+        if kind in [x["payload_type"] for x in c.codecs.values() if x["type"] == "video"]: c.last_type = kind
         s["have"].add(seq)
         if kind != 120 and (seq - s["last"]) & 0xFFFF in range(2, 200):
             gone = [(s["last"] + 1 + i) & 0xFFFF for i in range(((seq - s["last"]) & 0xFFFF) - 1)]
