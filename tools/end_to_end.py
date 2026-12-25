@@ -1379,7 +1379,8 @@ def main():
         f = out["forum"]
         seen = f.seen + [{"posts": [], "under": [], "word": "", "why": "", "at": ""}] * (12 - len(f.seen))
         start, first, end, typed, part, whole, other, hollow, refused, marked, keyed, back = seen[:12]
-        asked = [l["query"] for l in f.rest("GET", "/channels/2003/threads/search")]
+        # Not the question of Ctrl+K for a post called like that.
+        asked = [l["query"] for l in f.rest("GET", "/channels/2003/threads/search") if not l["query"].startswith("name=quest&")]
         asked += [""] * (3 - len(asked))
         check("forum: asks again while Discord is sorting, and shows what came", len(asked) > 1 and asked[0] == asked[1] and len(first["posts"]) >= 25 and first["posts"][0] == "Read this first" and not first["why"], (asked[:2], first))
         check("forum: open and old posts both, without a word on it", "archived" not in asked[0] and "Old bug from last year" in end["posts"] and "How does it work?" in end["posts"], (asked[0], end["posts"]))
@@ -1407,7 +1408,8 @@ def main():
         check("found: says which post something is from", all("›" in h[0] for h in whole["hits"] if h[0].startswith("questions")) and any(h[0].startswith("questions  ›  ") for h in whole["hits"]), whole["hits"][:3])
         check("found: one click to this channel alone", here["in"] == "questions" and any("channel_id=2003" in q for _, q in asked) and here["hits"], (here["in"], asked))
         check("found: a click on a filter lets go of it", bare["chips"] == [] and bare["hits"] and "author_id" not in asked[-3][1] and len(bare["hits"]) >= len(here["hits"]), (bare["chips"], asked))
-        check("found: goes to the message, and the results stay unless it left the channel searched", "messages" in " ".join(l["path"] for l in f.rest("GET", "/messages")), there)
+        rooms = {l["path"].split("/")[4] for l in f.rest("GET", "/messages")}
+        check("found: goes to the post a message is in", rooms - {"2001", "2002", "2003", "3001"} and not there["open"], (rooms, there["open"]))
         check("found: an old post is found by name through Discord", ["Old bug from last year", "questions  ·  Test Hall"] in post["leads"] and any("name=last%20year" in l["query"] for l in f.rest("GET", "/threads/search")), post["leads"])
         check("found: the settings by name", page["leads"][:1] == [["Take the noise out", "Settings  ·  Voice and video"]], page["leads"])
         check("found: a private chat", private["hits"] and private["hits"][0][1] == "hi there" and any(p.endswith("/channels/3001/messages/search") for p, _ in asked), (private, asked[-2:]))
@@ -1599,7 +1601,7 @@ def main():
 
     if "gone" in out:
         g = out["gone"]
-        late = [l for l in g.lines if "rest" in l and l["path"].startswith("/api/v9/channels/2002")]
+        late = [l for l in g.lines if "rest" in l and l["path"].startswith(("/api/v9/channels/2002", "/api/v9/channels/2003/threads"))]
         after = g.lines[g.lines.index(late[0]):] if late else []
         check("gone: asks nothing more once the sign-in is refused", late and len([l for l in after if "rest" in l]) <= 3 and len([l for l in g.lines if "call" in l]) == 1, [l.get("path") for l in after])
         check("gone: lets go of the token", not os.path.exists(f"{g.home}/config/krew/token"))

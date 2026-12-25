@@ -65,6 +65,23 @@ test "the server, this channel, and a private chat" {
     assert asked_find(b)[0].starts_with("/channels/900/messages/search?") && !asked_find(b)[0].contains("channel_id")
 }
 
+test "in another server or chat the search begins empty, in the same one it is as it was" {
+    let a = find_app()
+    a.panel = .People
+    a.toggle_panel(.Find)
+    a.find_typed("from:ana synth")
+    a.find_where(true)
+    a.toggle_panel(.Find)
+    a.open = 205
+    a.toggle_panel(.Find)
+    assert a.panel is .Find && a.find == "synth" && a.find_set.len() == 1 && a.find_here
+    a.toggle_panel(.Find)
+    a.store.channels.insert(900, Channel { id: 900, kind: .Dm, people: [2] })
+    a.open = 900
+    a.toggle_panel(.Find)
+    assert a.find == "" && a.find_set.len() == 0 && !a.find_here
+}
+
 test "a search that waits, is refused, or finds in a post not known before" {
     let a = find_app()
     a.find = "synth"

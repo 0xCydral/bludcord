@@ -363,7 +363,7 @@ pub fn App.find_seen(a: App) -> str {
 pub fn App.find_spot(a: App, name: str) -> Option<(f32, f32)> {
     let top = a.lip() + a.head()
     let left = a.main_x() + a.beside_x()
-    if !(a.panel_now() is .Find) { return if name == "Search messages" && a.is_forum() { .Some((a.main_x() + a.main_w() - 74.0, a.lip() + 28.0)) } else { .None } }
+    if !(a.panel_now() is .Find) { return if name == "Search messages" && a.is_forum() { .Some((a.main_x() + a.main_w() - if a.office() { 28.0 } else { 74.0 }, a.lip() + a.head() * 0.5)) } else { .None } }
     let w = a.beside_w()
     if name == "In the server" { return .Some((left + w * 0.25, top + 76.0)) }
     if name == "In this channel" { return .Some((left + w * 0.75, top + 76.0)) }

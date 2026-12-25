@@ -713,7 +713,7 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         }
         right -= k + 12.0
     } else if finds { head_knob(s, mut v, "find", .Search, right - k + if close { 0.0 } else { 2.0 }, k, a.panel is .Find, "Search  $CTRL F", .Panel(.Find)); right -= step }
-    if sign { head_knob(s, mut v, "find", .Search, right - k + 2.0, k, a.panel_now() is .Find, "Search messages  $CTRL SHIFT F", .Panel(.Find)); right -= step }
+    if sign { head_knob(s, mut v, "find", .Search, right - k + 2.0, k, a.panel_now() is .Find, "Search messages", .Panel(.Find)); right -= step }
     if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - k, k, a.panel_now() is .People, "People", .Panel(.People)); right -= step }
     if !a.is_forum() { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins, "Pinned", .Panel(.Pins)); right -= step }
     if !a.store.bot { head_knob(s, mut v, "bell", if a.store.is_muted(c.id) { .BellOff } else { .Bell }, right - k, k, false, "What you are told of this", .MenuAt { what: .Told(c.id), x: a.main_x() + right - 220.0, y: high + 2.0 }); right -= step }

@@ -728,7 +728,12 @@ pub fn App.toggle_panel(mut a: App, p: Panel) {
     a.panel = p
     a.find_rest()
     a.slides[Pane.Side2.ix()] = 0.0
-    if p is .Find { a.forum.field = false; a.wish(.FocusField) }
+    if p is .Find {
+        let home = if a.guild() != 0 { a.guild() } else { a.open }
+        if a.find_home != home { a.find = ""; a.find_set.clear(); a.find_hints.clear(); a.find_here = false; a.find_home = home }
+        a.forum.field = false
+        a.wish(.FocusField)
+    }
     if p is .Pins { a.hits_busy = true; a.wish(.Ask(Job { tag: .Pins { channel: a.open }, path: "/channels/${a.open}/pins" })) }
 }
 
