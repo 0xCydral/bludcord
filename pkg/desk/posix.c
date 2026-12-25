@@ -244,6 +244,7 @@ uint64_t desk_tray_set(const uint8_t *tip, uint64_t tip_len, const uint8_t *menu
 uint64_t desk_tray_take(void) { return 0; }
 uint64_t desk_tray_stop(void) { return 0; }
 uint64_t desk_one_start(void) { return 0; }
+uint64_t desk_quit_running(uint64_t ms) { (void)ms; return 0; }
 
 // ---- where this program is ----
 

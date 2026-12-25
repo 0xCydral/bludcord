@@ -210,7 +210,7 @@ left off, uploads and favourites.
 - A new version (`state/newer.blood`): `App.newer_due()` once in 24 hours, chore `.Newest` asks, `App.newer_word()` is what is told until
   `Msg.PutNewer`. `App.newer_h()` is the room it takes from the list.
 
-## 11. Discord's own /tts
+## 13. Discord's own /tts
 
 - `Prefs.tts`: 0 "In the channel I look at", 1 "In every channel", 2 "Never"; one entry on the page Notifications. `App.voice` says whether
   this computer has a voice, else the entry's hint says so. `App.tts_offered()` asks for the right `SEND_TTS`; `App.tts_command(text)` is

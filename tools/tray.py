@@ -714,7 +714,7 @@ def main():
                 code = r.p.wait(timeout=5.0)
                 check(f"quit: the menu's Quit ends the program within 5 s ({time.monotonic() - t0:.2f} s)", code == 0, (code, r.said_text()))
             except subprocess.TimeoutExpired:
-                check("quit: the menu's Quit ends the program within 5 s", False, "still running")
+                check("quit: the menu's Quit ends the program within 5 s", False, r.said_text())
             time.sleep(0.3)
             left = children_named(r.pid, "krew-av.exe")
             check("quit: no helper of its own is left behind", not left, left)
@@ -734,7 +734,7 @@ def main():
                 code = r0.p.wait(timeout=5.0)
                 check("off: closing ends the program", code == 0, (code, r0.said_text()))
             except subprocess.TimeoutExpired:
-                check("off: closing ends the program", False, "still running")
+                check("off: closing ends the program", False, r0.said_text())
 
         # ---- --hidden, the badge, the flash, the tray dot and a message's sound without the helper ----
         notice_name = f"krew-tray-{os.getpid()}"
@@ -861,7 +861,7 @@ def main():
                     code = rs.p.wait(timeout=5.0)
                     check(f"session: WM_ENDSESSION ends the program within 5 s ({time.monotonic() - t0:.2f} s)", code == 0, (code, rs.said_text()))
                 except subprocess.TimeoutExpired:
-                    check("session: WM_ENDSESSION ends the program within 5 s", False, "still running")
+                    check("session: WM_ENDSESSION ends the program within 5 s", False, rs.said_text())
             else:
                 check("session: the tray window is there for the desktop's messages", False, windows_of(rs.pid))
     finally:

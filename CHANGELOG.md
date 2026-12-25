@@ -17,6 +17,9 @@ What people who use Krew will notice, newest first.
 - When that program ends in the middle of a call, nothing of it stays behind: a share, the ringing and an unfinished voice message end with it.
 - Moving stickers made of thousands of frames no longer hold Krew up, and the drop that waits for Discord hops slowly while you are in another window.
 - The number on the taskbar button is no longer lost for good when Windows does not hand over the taskbar at once: Krew keeps trying.
+- `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts
+  Krew again as it was. `krew --forget` takes the sign-in, drafts and last messages from this computer; removing Krew does that too.
+- Quitting saves settings and drafts before anything else, and the window is gone at once.
 
 ## 0.5.0
 

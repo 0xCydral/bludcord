@@ -160,6 +160,12 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
     }
 }
 
+/// Settings, drafts and the last messages, as they are at the end.
+priv fn keep_all(home: Home, a: App) needs { std.sys.Fs } {
+    let _ = save_prefs(home, a.prefs)
+    if a.keeps_past() { let _ = save_past(home, a.recap_json()); let _ = save_drafts(home, a.drafts_json()) }
+}
+
 /// Writes the settings when they are others than those on the disk, and says once when that does not work.
 priv fn save_now(home: Home, mut a: App, mut saved: OnDisk) needs { std.sys.Fs } {
     let now = prefs_json(a.prefs)
@@ -804,10 +810,16 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
         }
     }
-    // The window is gone at once. A short text on its way gets two seconds to arrive; uploads are not waited for.
-    if !demo { desk.speech_stop(a.speech.turn) }
+    // All is kept before anything else, for whoever is in a hurry may end the program by force. What is still on its way counts as not sent.
+    desk.stamp("quit asked")
+    if !demo { desk.speech_stop(a.speech.turn); keep_all(home, a) }
+    desk.stamp("all is kept")
+    // The window is gone at once, also when the graphics card takes its time to let go of it.
+    let _ = r.with_window(FAR) { mut win => let _ = win.set_visible(false) }
     r.close()
-    if !demo {
+    desk.stamp("the window is closed")
+    // A short text on its way gets two seconds to arrive; uploads are not waited for.
+    if !demo && a.waiting_text() {
         let by = std.sys.Clock.now() + 2_000_000_000
         while a.waiting_text() && std.sys.Clock.now() < by {
             while true {
@@ -819,8 +831,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
             if a.waiting_text() { std.sys.Clock.sleep(std.time.millis(10)) }
         }
-        let _ = save_prefs(home, a.prefs)
-        if a.keeps_past() { let _ = save_past(home, a.recap_json()); let _ = save_drafts(home, a.drafts_json()) }
+        keep_all(home, a)
+        desk.stamp("what was on its way is seen to")
     }
     if amiss { 3 } else { 0 }
 }

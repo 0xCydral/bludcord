@@ -749,6 +749,44 @@ uint64_t desk_one_start(void) {
     return 1;
 }
 
+/// Whether a window of that program can be seen: else it is beside the clock.
+typedef struct { DWORD id; bool open; } OpenSearch;
+
+static BOOL CALLBACK open_seen(HWND w, LPARAM arg) {
+    OpenSearch *s = (OpenSearch *)arg;
+    DWORD       id = 0;
+    GetWindowThreadProcessId(w, &id);
+    if (id != s->id || !IsWindowVisible(w)) return TRUE;
+    s->open = true;
+    return FALSE;
+}
+
+/// Asks the copy that runs from this very file to quit, as its menu beside the clock does, and waits `ms`; after that it is ended by
+/// force. 0 when none ran, 1 when it still runs, 10 when it was beside the clock, 11 when its window was open. A copy from another folder,
+/// say one that is being tried, is left alone.
+uint64_t desk_quit_running(uint64_t ms) {
+    wchar_t own[1024], path[1024];
+    if (!GetModuleFileNameW(NULL, own, 1024)) return 0;
+    uint64_t said = 0;
+    for (HWND w = NULL, next = FindWindowExW(NULL, NULL, TRAY_CLASS, NULL); (w = next) != NULL;) {
+        next = FindWindowExW(NULL, w, TRAY_CLASS, NULL);
+        OpenSearch s = { 0 };
+        GetWindowThreadProcessId(w, &s.id);
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, s.id);
+        DWORD  n = 1024;
+        if (!p) continue;
+        if (QueryFullProcessImageNameW(p, 0, path, &n) && _wcsicmp(path, own) == 0) {
+            EnumWindows(open_seen, (LPARAM)&s);
+            PostMessageW(w, WM_COMMAND, 4, 0);
+            bool gone = WaitForSingleObject(p, (DWORD)ms) == WAIT_OBJECT_0;
+            if (!gone && TerminateProcess(p, 1)) gone = WaitForSingleObject(p, 2000) == WAIT_OBJECT_0;
+            said = !gone ? 1 : s.open ? 11 : 10;
+        }
+        CloseHandle(p);
+    }
+    return said;
+}
+
 // ---- emoji ----
 
 // Microsoft has Direct2D and DirectWrite for C++ alone. This is all that is needed of them: places in the
@@ -1201,7 +1239,7 @@ uint64_t desk_chime(const uint8_t *what, uint64_t len) {
 
 static const GUID taskbar_clsid = { 0x56fdf344, 0xfd6d, 0x11d0, { 0x95, 0x8a, 0x00, 0x60, 0x97, 0xc9, 0xa0, 0x90 } };
 static const GUID taskbar_iid = { 0xea1afb91, 0x9e28, 0x4b86, { 0x90, 0xe9, 0x9e, 0x9f, 0x8a, 0x5e, 0xef, 0xaf } };
-#define TB_CALL(p, place, back, ...) ((back(STDMETHODCALLTYPE *)(void *, __VA_ARGS__))(*(void ***)(p))[place])
+#define TB_CALL(p, place, back, ...) ((back(STDMETHODCALLTYPE *)(void * __VA_OPT__(,) __VA_ARGS__))(*(void ***)(p))[place])
 
 static void *taskbar_list;
 static HICON  overlay_icon;
