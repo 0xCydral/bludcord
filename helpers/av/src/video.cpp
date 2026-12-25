@@ -254,7 +254,8 @@ void Share::want(int quality, double pixels)
 
 void Share::set_rate(int bps)
 {
-    rate_ = std::clamp(bps, 150000, 16000000);
+    // Direct sharing reaches 25 Mbit/s at 1440p60; Discord's own ceiling stays as its server sets it.
+    rate_ = std::clamp(bps, 150000, 25000000);
 }
 
 static void encoder_rate(AVCodecContext* c, int rate)
@@ -269,7 +270,7 @@ void Share::update_encoder_rate(int rate)
 #if HAVE_OPENH264_DIRECT
     if (openh264_) {
         auto* svc = static_cast<ISVCEncoder*>(openh264_);
-        int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 16000000));
+        int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 25000000));
         SBitrateInfo mi_all{SPATIAL_LAYER_ALL, max_rate};
         SBitrateInfo bi_all{SPATIAL_LAYER_ALL, rate};
         SBitrateInfo mi0{SPATIAL_LAYER_0, max_rate};
@@ -340,7 +341,7 @@ bool Share::open_encoder(int w, int h, int fps)
             SEncParamExt param{};
             svc->GetDefaultParams(&param);
             int rate = rate_;
-            int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 16000000));
+            int max_rate = int(std::min<int64_t>(int64_t(rate) * 115 / 100, 25000000));
             param.iUsageType = CAMERA_VIDEO_REAL_TIME;
             param.iPicWidth = w;
             param.iPicHeight = h;

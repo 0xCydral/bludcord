@@ -71,9 +71,9 @@ void Congestion::set_rtt(int rtt_ms)
 
 int Congestion::effective_ceiling_locked() const
 {
-    // Never above 8 Mbit/s unless the server itself names a higher REMB ceiling.
+    // Never above 8 Mbit/s unless the server itself names a higher REMB ceiling (direct sharing goes to 25).
     int cap = std::min(natural_ceiling_, kDefaultCeiling);
-    if (remb_bps_ > kDefaultCeiling) cap = std::min(natural_ceiling_, int(std::min(remb_bps_, 16000000.0)));
+    if (remb_bps_ > kDefaultCeiling) cap = std::min(natural_ceiling_, int(std::min(remb_bps_, 25000000.0)));
     return std::max(kMinRate, cap);
 }
 
