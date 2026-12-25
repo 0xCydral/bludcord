@@ -172,6 +172,7 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
     v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
         if a.hits_busy && a.hits.len() == 0 { say(mut v, "Looking…", 0.0, 24.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true }); return }
         if a.hits.len() == 0 {
+            if !finding && a.store.can(a.open, MANAGE_MESSAGES) || !finding && a.guild() == 0 { say(mut v, "Pin is in the menu of a message", 0.0, 50.0, w, 22.0, Pen { size: 13.0, color: s.faint, mid: true }) }
             say(mut v, if !finding { "Nothing is pinned here" } else if a.find_done { "Nothing found" } else { "Enter searches the whole server" }, 0.0, 24.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true })
             return
         }

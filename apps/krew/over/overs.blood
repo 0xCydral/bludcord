@@ -318,9 +318,16 @@ priv fn draw_view(a: App, s: Skin, mut v: ui.View<Msg>, shots: Vec<Still>, at: u
         round_knob(mut v, s, "next", .Right, a.w - 74.0, a.h * 0.5 - 24.0, .Turn { by: 1 })
     }
     round_knob(mut v, s, "shut", .Cross, a.w - 74.0, 26.0, .Close)
-    round_knob(mut v, s, "keep", .Download, a.w - 130.0, 26.0, .Act { id: 0, act: .Copy(k.web.clone()) })
+    // What one wants of a picture, without the right mouse button.
+    let web = if k.web != "" { k.web.clone() } else { k.url.clone() }
+    round_knob(mut v, s, "keep", .Download, a.w - 130.0, 26.0, .Do(.SavePicture(k.clone())))
+    round_knob(mut v, s, "copy", .Copy, a.w - 186.0, 26.0, .Do(.CopyPicture(k.clone())))
+    round_knob(mut v, s, "web", .Expand, a.w - 242.0, 26.0, .Do(.Web(web)))
     if a.over is .Menu { .. } { return }
-    if on(mut v, "keep", 0) { tip(mut v, s, "Copy the address", a.w - 106.0, 80.0) }
+    if on(mut v, "shut", 0) { tip(mut v, s, "Close  Esc", a.w - 56.0, 80.0) }
+    if on(mut v, "keep", 0) { tip(mut v, s, if k.film != "" { "Save the GIF" } else { "Save" }, a.w - 106.0, 80.0) }
+    if on(mut v, "copy", 0) { tip(mut v, s, "Copy", a.w - 162.0, 80.0) }
+    if on(mut v, "web", 0) { tip(mut v, s, "Open in the browser", a.w - 218.0, 80.0) }
     if on(mut v, "shot", 0) { tip(mut v, s, "Open in the browser", a.w * 0.5, y + 14.0) }
 }
 

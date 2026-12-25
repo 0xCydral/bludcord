@@ -366,6 +366,14 @@ priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
     }
     v.on_input({ move ev => wheel(.Side, move ev) })
     v.end(move hold)
+    let calls = a.side_calls()
+    if calls != 0.0 {
+        let x = RAIL + std.f32.floor((a.side_w() - 128.0) * 0.5)
+        press(mut v, "mention", 0, x, if calls < 0.0 { top + 4.0 } else { top + h - 34.0 }, 128.0, 28.0, s, .Stamp, .Slide { pane: .Side, by: calls }) { mut v =>
+            icon(mut v, "i", 0, if calls < 0.0 { .Up } else { .Down }, 11.0, 7.0, 14.0, s.on_wet)
+            say(mut v, "Mentions", 32.0, 0.0, 90.0, 28.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.on_wet })
+        }
+    }
     // The whole of a name that was cut: outside of the list, whose edge would cut it again.
     if named.0 != "" && a.over is .None { let all = cut(mut v, named.0, 14.0, ui.FACE_SEMIBOLD, 720.0); side_tip(a, s, mut v, all, RAIL + a.side_w() - 2.0, top + named.1 - a.slides[Pane.Side.ix()]) }
     if s.office { office_side_head(a, s, mut v); return }

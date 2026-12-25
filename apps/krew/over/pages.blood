@@ -308,7 +308,7 @@ pub fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             let called = cut(mut v, if a.demo { "made-up account" } else if a.account(me.name) == "" { "account hidden" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 13.0, 0, lw - 82.0)
             say(mut v, called, 62.0, foot + 17.0, lw - 76.0, 18.0, Pen { size: 13.0, color: s.dim })
         }
-        word_button(mut v, a, s, "out", 0, "Sign out", 20.0, foot + 48.0, lw - 40.0, 36.0, if s.blood { s.raise } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(.SignOut))
+        word_button(mut v, a, s, "out", 0, "Sign out", 20.0, foot + 48.0, lw - 40.0, 36.0, if s.blood { s.raise } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(sure("Sign out?", "To come back you need your phone, or your password.", "Sign out", .SignOut)))
         say(mut v, title.clone(), lw + 28.0, 18.0, 300.0, 36.0, Pen { size: s.title(28.0), face: ui.FACE_BOLD, color: s.text })
         if a.form.wrong != "" { say(mut v, a.form.wrong, lw + 200.0, 18.0, w - lw - 262.0, 36.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: s.gold, end: true }) }
         knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "Close  Esc", .Close)

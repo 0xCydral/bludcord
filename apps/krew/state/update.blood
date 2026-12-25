@@ -183,6 +183,8 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.react_due = 0
     a.packs.clear()
     a.rail.clear()
+    a.rail_talks.clear()
+    a.side_at.clear()
     a.session = ""
     a.own_status = ""
     a.status_set = false
@@ -1823,10 +1825,11 @@ pub fn App.deed(mut a: App, d: Deed) {
         .Fill(duty) => a.open_form(duty)
         .List(stock) => { a.under = true; a.open_shelf(stock) }
         .Copy(text) => { a.wish(.Clip(text.clone())); a.say("Copied", false); if a.under { a.over = .Shelf } else if was is .Card { .. } { a.over = was } }
-        .CopyPicture(k) => a.copy_picture(k)
-        .SavePicture(k) => a.save_picture(k)
+        // Asked for while a picture is looked at, that stays.
+        .CopyPicture(k) => { a.copy_picture(k); if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
+        .SavePicture(k) => { a.save_picture(k); if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
         .TryCard => { a.card_do(.Try); if was is .Settings { a.over = .Settings } }
-        .Web(url) => { a.browse(url); if was is .Settings { a.over = .Settings } }
+        .Web(url) => { a.browse(url); if was is .Settings { a.over = .Settings } else if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
         .Card { user } => a.show_card(user, a.w * 0.5 - 150.0, a.h * 0.2)
         .Go { guild: g } => a.go(g)
         .Enter { channel } => a.enter(channel)

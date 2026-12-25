@@ -182,3 +182,36 @@ test "the menu of what is muted says for how long" {
         assert daily_menu(a).contains("Unmute · 04:04")
     }
 }
+
+test "the list of a server comes up where one left it, and tells of a call out of sight" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.go(70)
+        a.h = 260.0
+        a.arrange()
+        let i = Pane.Side.ix()
+        assert a.slide_most[i] > 40.0
+        // The one that calls is the third under the category: below what is seen.
+        let by = a.side_calls()
+        assert by > 0.0
+        a.slides[i] = 40.0
+        a.go(80)
+        a.arrange()
+        assert a.slides[i] == 0.0 && a.side_calls() == 0.0
+        a.go(70)
+        a.arrange()
+        assert a.slides[i] == 40.0
+    }
+}
+
+test "signing out asks, and a picture stays while it is saved" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        let shots: Vec<Still> = [Still { url: "https://cdn.discordapp.com/a.png", name: "a.png", w: 100, h: 80 }]
+        a.over = .View { shots: [shots[0].clone()], at: 0 }
+        let _ = a.update(.Do(.CopyPicture(shots[0].clone())))
+        assert a.over is .View { .. }
+        let _ = a.update(.Do(sure("Sign out?", "", "Sign out", .SignOut)))
+        assert a.over is .Ask { .. } && a.signed
+    }
+}

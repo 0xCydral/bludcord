@@ -737,6 +737,8 @@ pub struct App {
     pub rail: Vec<Rung> = []
     /// Private chats in which something is unread, above the servers.
     pub rail_talks: Vec<u64> = []
+    /// How far the list of each server was scrolled when one left it.
+    side_at: Map<u64, f32> = Map.new()
     /// What the open channel is about, laid out, while all of it is shown.
     pub about: Sheet = Sheet {}
     /// The files that are sent covered.
@@ -1460,9 +1462,9 @@ pub fn App.jump(mut a: App, channel: u64, message: u64) {
 pub fn App.go(mut a: App, place: u64) {
     a.over = .None
     if place == a.place && a.open != 0 && place != 0 { return }
+    a.turn_side(place)
     a.place = place
     a.prefs.place = place
-    a.slides[Pane.Side.ix()] = 0.0
     let last = a.prefs.last.get_cloned(place) ?? 0
     if place != 0 && !(a.store.channels.contains(last) && a.store.can(last, VIEW)) {
         last = 0
@@ -1471,6 +1473,34 @@ pub fn App.go(mut a: App, place: u64) {
         }
     }
     a.enter(last)
+}
+
+/// The list of another server comes up where one left it.
+priv fn App.turn_side(mut a: App, place: u64) {
+    if place == a.place { return }
+    let i = Pane.Side.ix()
+    a.side_at.insert(a.place, a.slides[i])
+    a.slides[i] = a.side_at.get_cloned(place) ?? 0.0
+    a.eases[i] = 0.0
+}
+
+/// How far the list of channels is to be moved to a channel out of sight that calls the user: up is negative, 0 for none. What is below
+/// comes first, as that is where most of a list is.
+pub fn App.side_calls(a: App) -> f32 {
+    if a.place == 0 || a.office() { return 0.0 }
+    let up = a.slides[Pane.Side.ix()]
+    let room = a.side_room()
+    let above: f32 = 0.0
+    let y = SIDE_TOP
+    for l in a.list {
+        let h = a.line_h(l)
+        if l is .Item { id, .. } { if a.store.pings(id) > 0 && id != a.open {
+            if y + h * 0.5 > up + room { return y - up - room * 0.5 }
+            if y + h * 0.5 < up { above = y - up - room * 0.5 }
+        } }
+        y += h
+    }
+    above
 }
 
 pub fn App.enter(mut a: App, channel: u64) {
@@ -1500,7 +1530,7 @@ pub fn App.enter(mut a: App, channel: u64) {
     a.store.tidy(channel)
     if channel == 0 { a.prefs.last.insert(0, 0); a.remember(a.place, 0); a.wish(.Save); a.wish(.Title("Krew")); return }
     let .Some(c) = a.store.channels.get_cloned(channel) else { return }
-    if c.guild != a.place { a.place = c.guild; a.slides[Pane.Side.ix()] = 0.0 }
+    if c.guild != a.place { a.turn_side(c.guild); a.place = c.guild }
     a.prefs.place = a.place
     a.prefs.last.insert(a.place, channel)
     a.remember(a.place, channel)

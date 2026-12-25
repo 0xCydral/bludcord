@@ -40,6 +40,10 @@ What people who use Krew will notice, newest first.
 - A voice channel with room for only so many says how full it is.
 - Ctrl+Alt+Up and Ctrl+Alt+Down go from server to server, and Ctrl+P opens what is pinned. The keys for the next channel and for a page
   up or down work where there is no box to write in too.
+- A picture that is looked at has buttons to save it, to copy it and to open it in the browser, and stays open meanwhile.
+- The list of channels of each server comes up where you left it. A channel out of sight that calls you is told of at the edge of the list, and
+  a click goes there.
+- Signing out asks first.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.
