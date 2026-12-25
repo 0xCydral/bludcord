@@ -37,7 +37,7 @@ pub struct Past {
     pub messages: Vec<Message> = []
 }
 
-priv fn whose(token: str) -> u64 { std.hash.xxh64(std.bytes.of_str(token), PAST_FORM) }
+pub fn whose(token: str) -> u64 { std.hash.xxh64(std.bytes.of_str(token), PAST_FORM) }
 
 /// The open channel and its last messages, what its server's list shows, and the names in it all.
 pub fn App.recap(a: App) -> Past {

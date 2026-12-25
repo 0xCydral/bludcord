@@ -164,9 +164,10 @@ def script(play, name, slow=SLOW, controls=()):
 class Run:
     """One run of the program with a server of its own."""
 
-    def __init__(self, name, play, token=None, controls=(), before=None, again=None, slow=SLOW, make_files=None):
+    def __init__(self, name, play, token=None, controls=(), before=None, again=None, second=None, slow=SLOW, make_files=None):
         """`controls` has what the server does (or a function) and when, in seconds from the start of `play`; `again` is played in
-        a second start, when Discord is out of reach. `make_files` makes [name, bytes] files that the file chooser returns."""
+        a second start, when Discord is out of reach; `second` is played in a second start with Discord and the same folder still there.
+        `make_files` makes [name, bytes] files that the file chooser returns."""
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
         os.makedirs(self.home)
@@ -281,6 +282,18 @@ class Run:
                 open(f"{self.home}/play", "w").write(script(again, name, slow))
                 p = subprocess.run([app, "--play", f"{self.home}/play"], env=env, capture_output=True, text=True, timeout=60 * SLOW)
                 check(f"{name}: starts again with nobody there", p.returncode == 0, p.stdout[-600:] + p.stderr[-1500:])
+            if second:
+                # What was on disk when the first start ended, before the second start changes it.
+                self.before_second = {}
+                cache = os.path.join(self.home, "cache", "krew")
+                if os.path.isdir(cache):
+                    for n in os.listdir(cache):
+                        if n.endswith(".json"):
+                            self.before_second[n] = open(os.path.join(cache, n), encoding="utf-8").read()
+                open(f"{self.home}/play", "w").write(script(second, name, slow))
+                env.pop("KREW_TOKEN", None)  # with the token it kept
+                p = subprocess.run([app, "--play", f"{self.home}/play"], env=env, capture_output=True, text=True, timeout=60 * SLOW)
+                check(f"{name}: starts again with Discord there", p.returncode == 0, p.stdout[-600:] + p.stderr[-1500:])
         finally:
             server.kill()
             server.wait()
@@ -1037,6 +1050,62 @@ def main():
             wait 1200
         """, token="test-token", make_files=[("big.bin", 25_000_000)])
 
+    def drafts():
+        # What was written comes back after another channel, and what was left is on disk at the end.
+        out["drafts"] = Run("drafts", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type a draft kept
+            key ctrl+k
+            wait 300
+            type pictures
+            wait 200
+            key enter
+            wait 900
+            key ctrl+k
+            wait 300
+            type general
+            wait 200
+            key enter
+            wait 900
+            key enter
+            wait 900
+            type left for later
+            key ctrl+k
+            wait 300
+            type pictures
+            wait 200
+            key enter
+            wait 1200
+        """, token="test-token")
+
+    def unsent():
+        # A message still on its way at Quit stands failed at the next start, and goes again with the same nonce.
+        out["unsent"] = Run("unsent", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type held at the door
+            key enter
+            wait 400
+        """, token="test-token", second="""
+            wait 1500
+            key esc
+            wait 400
+            pick Try again
+            wait 1800
+        """)
+        # A short text that arrives within two seconds is waited for, and is not kept.
+        out["unsentfast"] = Run("unsentfast", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type slow answer
+            key enter
+            wait 50
+        """, token="test-token")
+
     def favs():
         # Favourites read from proto 2; a change keeps unknown bytes, is refused once as stale, then read anew and sent with the newer version.
         out["favs"] = Run("favs", """
@@ -1081,7 +1150,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, favs, board)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1403,6 +1472,39 @@ def main():
         check("unread: opening far behind asks after the read mark", len([q for q in after if q.startswith("after=")]) == 1, after)
         check("unread: the first unread is loaded around, when one wants to go there", len(around) == 1, around)
         check("unread: opening it marks it read", len(acks) >= 1, [l.get("path") for l in c.lines if "ack" in l.get("path", "")])
+
+    if "drafts" in out:
+        c = out["drafts"]
+        sent = [l["body"]["content"] for l in c.rest("POST", "/channels/2001/messages")]
+        check("drafts: what was written comes back after another channel", sent == ["a draft kept"], sent)
+        path = os.path.join(c.home, "cache", "krew", "drafts.json")
+        kept = json.load(open(path)) if os.path.exists(path) else {}
+        drafts = kept.get("all", [])
+        check("drafts: what was left is on disk at the end", any(str(d.get("channel")) == "2001" and d.get("text") == "left for later" for d in drafts), kept)
+        check("drafts: only for the owner to read", WINDOWS or (os.stat(path).st_mode & 0o777 == 0o600), os.path.exists(path) and oct(os.stat(path).st_mode & 0o777))
+
+    if "unsent" in out:
+        c = out["unsent"]
+        before = json.loads(c.before_second.get("drafts.json", "{}"))
+        held = before.get("unsent", [])
+        note = held[0].get("note", {}) if len(held) == 1 else {}
+        delivery = note.get("delivery", {})
+        unsent_why = delivery.get("Failed", {}).get("0") if isinstance(delivery, dict) else None
+        check("unsent: what was on its way at Quit is kept as failed", len(held) == 1 and note.get("text") == "held at the door"
+              and unsent_why == "The program ended before it was sent" and str(note.get("channel")) == "2001" and note.get("nonce") == str(note.get("id")), before)
+        posts = [l["body"] for l in c.rest("POST", "/channels/2001/messages") if isinstance(l.get("body"), dict) and l["body"].get("content") == "held at the door"]
+        nonces = {b.get("nonce") for b in posts}
+        check("unsent: sent again with the same nonce", len(posts) == 2 and len(nonces) == 1 and None not in nonces and note.get("nonce") in nonces, posts)
+        said = [l for l in c.lines if l.get("said") and l.get("content") == "held at the door"]
+        check("unsent: exactly one message arrived", len(said) == 1 and said[0].get("nonce") in nonces, said)
+        after_path = os.path.join(c.home, "cache", "krew", "drafts.json")
+        after = json.loads(open(after_path).read()) if os.path.exists(after_path) else {}
+        check("unsent: once sent again it is not kept", after.get("unsent", []) == [], after)
+        f = out["unsentfast"]
+        fsent = [l for l in f.lines if l.get("said") and l.get("content") == "slow answer"]
+        fpath = os.path.join(f.home, "cache", "krew", "drafts.json")
+        fkept = json.loads(open(fpath).read()) if os.path.exists(fpath) else {}
+        check("unsent: Quit waited for a short text and it arrived, so it is not kept", len(fsent) == 1 and fkept.get("unsent", []) == [], (fsent, fkept))
 
     if "uploads" in out:
         c = out["uploads"]

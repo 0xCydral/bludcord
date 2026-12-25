@@ -4,6 +4,19 @@ What people who use Krew will notice, newest first.
 
 ## 0.5.0
 
+- The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
+  the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
+  of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.
+- Who played which sound is seen for four seconds: on their place in the call, beside their name in the list of channels and in the
+  panel at the foot of the list ("Ana: airhorn"). Resting the mouse on the button "Soundboard" names the last three, and when. A right
+  click on a sound in the shelf keeps it at hand, and the sounds kept stand first.
+- **Nothing on its way is lost at Quit.** A message or upload still being sent when the program ends waits as failed in its
+  channel at the next start, can be sent again under the same mark (Discord drops a second copy), and goes away by itself if
+  Discord already has it. Quitting lets a short text finish for up to two seconds; the window closes at once, and uploads are
+  not waited for.
+- **Drafts keep everything.** What you were writing stays in its channel, with its files, their names, marks and descriptions, and the
+  message it answered; it comes back after a restart too. A file that went away meanwhile is left out and one line says so. Signing
+  out lets go of them.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.
@@ -25,12 +38,6 @@ What people who use Krew will notice, newest first.
 look and releases of its own. Your sign-in, settings and last messages come along at the first start, and the setup removes the program with the
 old name. Krew comes from [bludcord](https://github.com/binoverfl0w/bludcord) by binoverfl0w and keeps its licence.
 
-- The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
-  the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
-  of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.
-- Who played which sound is seen for four seconds: on their place in the call, beside their name in the list of channels and in the
-  panel at the foot of the list ("Ana: airhorn"). Resting the mouse on the button "Soundboard" names the last three, and when. A right
-  click on a sound in the shelf keeps it at hand, and the sounds kept stand first.
 - **Stop watching** leaves someone's screen while the call goes on. It stands beside the buttons of the call, over a screen that has
   the whole window, on the small call in the corner and in the person's menu; before, only a cross on the picture did it, and only
   while the mouse was there. The menu of who shows their screen can also begin watching it.

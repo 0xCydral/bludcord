@@ -15,6 +15,8 @@ const TRIM_AFTER: u64 = 3_000_000_000
 /// How often what is on screen is written down for the next start, when it changed.
 const PAST_EVERY: u64 = 30_000_000_000
 const PAST_SOON: u64 = 1_500_000_000
+/// How often drafts are written down while they change.
+const DRAFTS_EVERY: u64 = 3_000_000_000
 /// So many pictures let go of at once are worth a trim.
 const TRIM_DROPS: u64 = 24
 
@@ -230,6 +232,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             a.wishes.retain { w => !(w is .Enter { .. }) }
             k.enter(home, a.token, a.store.status)
             if a.prefs.past && a.recall(load_past(home)) { desk.stamp("the last time is shown") }
+            if a.prefs.past { let _ = a.recall_drafts(load_drafts(home)) }
         }
     }
     let play = Play.new(script)
@@ -261,6 +264,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     // Which channel and which newest message what is on disk ends with.
     let past_of: (u64, u64) = (0, 0)
     let past_at = a.tick + PAST_EVERY
+    // The drafts as they were last written, and when to look whether they changed.
+    let drafts_of = ""
+    let drafts_at = a.tick + DRAFTS_EVERY
     let drawn: u64 = 0
     let carded: u64 = 0
     // Where the cards' window is, in pixels, how much of it is there, and when the system was last asked about its screen.
@@ -415,6 +421,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             past_at = a.tick + PAST_EVERY
             let now = a.past_ends()
             if now != past_of && a.keeps_past() { past_of = now; let _ = k.secrets.try_send(.Past(a.recap_json())) }
+        }
+        if a.tick >= drafts_at {
+            drafts_at = a.tick + DRAFTS_EVERY
+            let now = a.drafts_json()
+            if now != drafts_of && a.keeps_past() { drafts_of = now.clone(); let _ = k.secrets.try_send(.Drafts(now)) }
         }
         if trim_at != 0 && a.tick >= trim_at { let _ = desk.Native.trim(); trim_at = 0 }
         // Pictures are taken a few at a time, so that a wall of them does not hold the window up.
@@ -618,6 +629,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Chime(what) => if !demo { let _ = desk.chime(what.clone()) }
                 .StartWith(on) => { a.starts = desk.set_start_with_windows(on); fresh = true }
                 .Trash(path) => std.sys.Fs.remove(path) catch { _ => {} }
+                .CheckFiles => a.check_draft_files()
                 .CancelUpload(id) => { let _ = k.key.with_mutex { mut p => p.cancelled.insert(id) } }
                 .Quit => r.request_quit()
             }
@@ -753,7 +765,23 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
         }
     }
-    if !demo { save_prefs(home, a.prefs); if a.keeps_past() { save_past(home, a.recap_json()) } }
+    // The window is gone at once. A short text on its way gets two seconds to arrive; uploads are not waited for.
+    r.close()
+    if !demo {
+        let by = std.sys.Clock.now() + 2_000_000_000
+        while a.waiting_text() && std.sys.Clock.now() < by {
+            while true {
+                let .Ok(n) = k.news.try_recv() else { break }
+                match move n {
+                    .Reply(x) => { a.tell_time(); a.hear(.Reply(move x)) }
+                    _ => {}
+                }
+            }
+            if a.waiting_text() { std.sys.Clock.sleep(std.time.millis(10)) }
+        }
+        save_prefs(home, a.prefs)
+        if a.keeps_past() { save_past(home, a.recap_json()); let _ = save_drafts(home, a.drafts_json()) }
+    }
     if amiss { 3 } else { 0 }
 }
 

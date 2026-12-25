@@ -976,8 +976,10 @@ pub fn App.end_record(mut a: App, send: bool) {
     if !send { a.wish(.Trash(a.rec.path.clone())); a.rec = Recorder {} }
 }
 
-pub fn App.post_voice(mut a: App, channel: u64, path: str, secs: f32, wave: str) {
-    let id = a.nonce()
+pub fn App.post_voice(mut a: App, channel: u64, path: str, secs: f32, wave: str) { a.post_voice_as(a.nonce(), channel, path, secs, wave) }
+
+/// The same under a mark already given: sent again, it keeps the one it had.
+pub fn App.post_voice_as(mut a: App, id: u64, channel: u64, path: str, secs: f32, wave: str) {
     let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
     let f = File { name: "voice-message.ogg", mime: "audio/ogg", ms: (secs * 1000.0).to_u64(), wave: wave.clone() }
     let body = "{\"content\":\"\",\"nonce\":\"$id\",\"tts\":false,\"flags\":$FLAG_VOICE,\"attachments\":[{\"id\":0,\"filename\":${quoted(file_name(path))},\"duration_secs\":$secs,\"waveform\":${quoted(wave)}}]}"

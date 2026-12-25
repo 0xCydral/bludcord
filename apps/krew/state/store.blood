@@ -449,9 +449,15 @@ pub fn Store.fill(mut s: Store, channel: u64, page: Page, move got: Vec<Message>
     got.sort_by_key { m => m.id }
     for m in mut got { m.rev = s.next_rev() }
     for m in got { s.learn(m) }
+    let arrived: Vec<str> = [m.nonce.clone() for m in got if m.nonce != ""]
     let last = if s.channels.get_view(channel) is .Some(c) { c.last } else { 0 }
     let at = s.log_at(channel)
     s.logs.with_value_mut(at) { mut l => take_page(mut l, page, got, asked, last) }
+    // What was kept as failed and is in the history after all goes by itself.
+    if arrived.len() > 0 {
+        let nonces = arrived.clone()
+        s.logs.with_value_mut(at) { mut l => drop_arrived(mut l.msgs, nonces.clone()) }
+    }
     let newest: u64 = 0
     if s.logs.get_view(channel) is .Some(l) { if l.tail { newest = l.newest() } }
     // A page may be older than what was heard since it was asked for.
@@ -909,6 +915,7 @@ pub fn Store.own_roll(s: Store, guild: u64, most: u64) -> Roll {
 
 priv fn drop_id(mut v: Vec<u64>, id: u64) { v.retain { x => x != id } }
 priv fn drop_messages(mut v: Vec<Message>, ids: Vec<u64>) { v.retain { m => !ids.contains(m.id) } }
+priv fn drop_arrived(mut v: Vec<Message>, nonces: Vec<str>) { v.retain { m => m.delivery is .Sent || !nonces.contains(m.nonce) } }
 priv fn drop_react(mut v: Vec<React>, e: Emoji) { v.retain { r => !same_emoji(r.emoji, e) } }
 priv fn drop_role(mut v: Vec<Role>, id: u64) { v.retain { r => r.id != id } }
 

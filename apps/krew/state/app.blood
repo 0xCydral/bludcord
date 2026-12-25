@@ -46,6 +46,8 @@ pub enum Wish {
     StartWith(bool)
     /// Removes a file this program made.
     Trash(str)
+    /// Files brought back with a draft are looked at, as one may have gone meanwhile.
+    CheckFiles
     /// A message with files that was called off before it left.
     CancelUpload(u64)
     Quit
@@ -378,7 +380,16 @@ pub struct Slot {
 }
 
 /// What was being written in a channel, and what the names in it stand for.
-pub struct Draft { pub text: str = "", pub stands: Vec<(str, str)> = [] }
+pub struct Draft {
+    pub text: str = ""
+    pub stands: Vec<(str, str)> = []
+    pub files: Vec<str> = []
+    pub veils: Vec<str> = []
+    /// What the files of the draft are sent as, apart from their path.
+    pub file_meta: Vec<(str, FileMeta)> = []
+    pub reply_to: u64 = 0
+    pub reply_ping: bool = true
+}
 
 /// A message as it was sent, to send it again as it was if it does not arrive.
 pub struct Outgoing { channel: u64, wire: str, reply: Option<Quote> = .None, files: Vec<str> = [], ping: bool = true, veils: Vec<str> = [], sticker: Option<Sticker> = .None, spoken: Option<(str, f32, str)> = .None }
@@ -1388,9 +1399,6 @@ pub fn App.enter(mut a: App, channel: u64) {
         a.open = channel
         a.take_draft()
         a.shown.clear()
-        a.reply_to = 0
-        a.files.clear()
-        a.veils.clear()
         a.hints.clear()
     }
     a.open = channel
@@ -1427,17 +1435,40 @@ pub fn App.enter(mut a: App, channel: u64) {
     if c.guild == 0 && !a.store.bot { a.wish(.Say("{\"op\":13,\"d\":{\"channel_id\":\"$channel\"}}")) }
 }
 
+/// What the files in the box are sent as.
+priv fn App.box_meta(a: App) -> Vec<(str, FileMeta)> {
+    let meta: Vec<(str, FileMeta)> = []
+    for p in a.files { if a.file_meta.get_cloned(p) is .Some(m) { meta.push((p.clone(), m)) } }
+    meta
+}
+
+/// The open channel's draft as it stands in the box.
+pub fn App.open_draft(a: App) -> Draft {
+    Draft { text: a.edit.text.clone(), stands: a.stands.clone(), files: a.files.clone(), veils: a.veils.clone(), file_meta: a.box_meta(), reply_to: a.reply_to, reply_ping: a.reply_ping }
+}
+
+/// Nothing is waiting in the box for this draft.
+pub fn Draft.empty(d: Draft) -> bool { d.text == "" && d.files.len() == 0 && d.reply_to == 0 }
+
 /// Puts what is being written away, for when its channel is open again.
 pub fn App.keep_draft(mut a: App) {
     let stands = std.mem.replace(mut a.stands, [])
     if a.open == 0 { return }
-    if a.edit.text == "" { let _ = a.drafts.remove(a.open) } else { a.drafts.insert(a.open, Draft { text: a.edit.text.clone(), stands }) }
+    let d = Draft { text: a.edit.text.clone(), stands, files: a.files.clone(), veils: a.veils.clone(), file_meta: a.box_meta(), reply_to: a.reply_to, reply_ping: a.reply_ping }
+    if d.empty() { let _ = a.drafts.remove(a.open) } else { a.drafts.insert(a.open, d) }
 }
 
 pub fn App.take_draft(mut a: App) {
     let d = a.drafts.remove(a.open) ?? Draft {}
     a.edit = Edit.of(d.text)
     a.stands = d.stands.clone()
+    a.files = d.files.clone()
+    a.veils = d.veils.clone()
+    a.file_meta = Map.new()
+    for (p, m) in d.file_meta { a.file_meta.insert(p.clone(), m.clone()) }
+    a.reply_to = d.reply_to
+    a.reply_ping = d.reply_ping
+    if a.files.len() > 0 { a.wish(.CheckFiles) }
 }
 
 priv fn App.load_posts(mut a: App, channel: u64) {

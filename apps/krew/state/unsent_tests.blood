@@ -1,0 +1,116 @@
+namespace krew
+
+priv fn sender() -> App {
+    let a = App { now: 1_800_000_000_000, token: "one", signed: true, link: .Up, w: 1240.0, h: 800.0 }
+    a.store = ready()
+    a.place = 100
+    a.open = 201
+    a.store.fill(201, .Latest, [], 50)
+    a
+}
+
+priv fn last_sent(a: App) -> Option<Job> {
+    let out: Option<Job> = .None
+    for w in a.wishes { if w is .Mail(j) { if j.tag is .Send { .. } { out = .Some(j.clone()) } } }
+    out
+}
+
+test "what was on its way when the program ended stands failed at the next start and goes again with the same nonce" {
+    let a = sender()
+    a.edit = Edit.of("halfway")
+    a.send()
+    let log = a.store.logs.get_cloned(201) ?? Log {}
+    let id = log.msgs[log.msgs.len() - 1].id
+    assert a.waiting_text()
+    let kept = a.drafts_json()
+
+    let b = App { now: 1_800_000_000_000, token: "one", signed: true, link: .Up }
+    b.store = ready()
+    b.place = 100
+    b.open = 204
+    assert b.recall_drafts(kept)
+    assert b.unsent.contains(id) && !b.waiting_text()
+    assert b.store.message(201, id) is .Some(m) && m.delivery is .Failed("The program ended before it was sent") && m.nonce == "$id" && m.text == "halfway"
+    // The channel loads its history and the failed message stays below it.
+    b.store.fill(201, .Latest, [Message { id: 5000, channel: 201, text: "old" }], 50)
+    assert b.store.message(201, id) is .Some(m) && m.delivery is .Failed(_)
+    // Sent again, it keeps its mark.
+    b.wishes.clear()
+    b.open = 201
+    b.act(id, .Retry)
+    let .Some(j) = last_sent(b) else { assert false; return }
+    assert j.tag is .Send { id: sid, .. } && sid == id
+    assert j.body.contains("\"nonce\":\"$id\"") && j.body.contains("\"content\":\"halfway\"")
+}
+
+test "a message Discord already has with its mark is not kept, and drops by itself from history" {
+    let a = sender()
+    a.edit = Edit.of("arrived")
+    a.send()
+    let log = a.store.logs.get_cloned(201) ?? Log {}
+    let id = log.msgs[log.msgs.len() - 1].id
+    // The gateway brings the real one first: the note goes, and it is not kept.
+    let real = Message { id: id + 10, channel: 201, guild: 100, author: a.store.me.clone(), text: "arrived", nonce: "$id", delivery: .Sent }
+    a.store.apply(.Said { message: real.clone(), member: .None }, a.now)
+    let kept = a.drafts_json()
+    let b = App { now: 1_800_000_000_000, token: "one", signed: true, link: .Up }
+    b.store = ready()
+    assert b.recall_drafts(kept) && b.unsent.len() == 0 && b.store.message(201, id) is .None
+
+    // The same from history: a failed one kept before is dropped when its mark shows up.
+    let c = sender()
+    c.edit = Edit.of("already there")
+    c.send()
+    let l2 = c.store.logs.get_cloned(201) ?? Log {}
+    let id2 = l2.msgs[l2.msgs.len() - 1].id
+    let kept2 = c.drafts_json()
+    let d = App { now: 1_800_000_000_000, token: "one", signed: true, link: .Up }
+    d.store = ready()
+    d.open = 201
+    d.place = 100
+    assert d.recall_drafts(kept2)
+    assert d.store.message(201, id2) is .Some(_) && d.unsent.contains(id2)
+    d.hear(.Reply(.Page { channel: 201, page: .Latest, asked: 50, messages: [Message { id: 9000, channel: 201, guild: 100, author: d.store.me.clone(), text: "already there", nonce: "$id2", delivery: .Sent }] }))
+    assert d.store.message(201, id2) is .None && !d.unsent.contains(id2)
+}
+
+test "quitting waits for a short text and not for uploads, and a message in time is not kept" {
+    let a = sender()
+    a.edit = Edit.of("words")
+    a.send()
+    assert a.waiting_text()
+    let log = a.store.logs.get_cloned(201) ?? Log {}
+    let id = log.msgs[log.msgs.len() - 1].id
+    // Once it failed, there is nothing left to wait for, and its reason stays.
+    a.hear(.Reply(.Failed { tag: .Send { channel: 201, id }, status: 0, why: "No connection" }))
+    assert !a.waiting_text() && a.unsent.contains(id)
+    let kept = a.drafts_json()
+    let b = App { now: 1_800_000_000_000, token: "one", signed: true, link: .Up }
+    b.store = ready()
+    assert b.recall_drafts(kept) && b.store.message(201, id) is .Some(m) && m.delivery is .Failed("No connection")
+
+    // A file is an upload, and uploads are not waited for.
+    let c = sender()
+    c.set_file_size("/tmp/x.bin", 10)
+    c.files = ["/tmp/x.bin"]
+    c.edit = Edit.of("with a file")
+    c.send()
+    assert !c.waiting_text()
+    // So is a sticker.
+    let e = sender()
+    e.post_sticker(Sticker { id: 5, name: "Wave" })
+    assert !e.waiting_text()
+
+    // What arrives while quitting is not kept.
+    let f = sender()
+    f.edit = Edit.of("in time")
+    f.send()
+    let lf = f.store.logs.get_cloned(201) ?? Log {}
+    let fid = lf.msgs[lf.msgs.len() - 1].id
+    f.hear(.Reply(.Sent { channel: 201, id: fid, message: Message { id: 8000, channel: 201, guild: 100, author: f.store.me.clone(), text: "in time", delivery: .Sent } }))
+    assert !f.waiting_text() && !f.unsent.contains(fid)
+    let gone = f.drafts_json()
+    let g = App { now: 1_800_000_000_000, token: "one", signed: true, link: .Up }
+    g.store = ready()
+    assert g.recall_drafts(gone) && g.unsent.len() == 0
+}

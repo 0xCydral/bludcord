@@ -195,6 +195,13 @@ pub fn save_past(home: Home, text: str) needs { std.sys.Fs } { if home.cache != 
 pub fn load_past(home: Home) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text("${home.cache}/$PAST_FILE")? } catch { _ => "" } }
 pub fn forget_past(home: Home) needs { std.sys.Fs } { std.sys.Fs.remove("${home.cache}/$PAST_FILE") catch { _ => {} } }
 
+// ---- drafts, beside what was last on screen ----
+
+/// Drafts are as private as what was last on screen, and kept under the same rule.
+pub fn save_drafts(home: Home, text: str) -> bool needs { std.sys.Fs } { if home.cache != "" { write_own(home.cache, DRAFTS_FILE, text) } else { false } }
+pub fn load_drafts(home: Home) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text("${home.cache}/$DRAFTS_FILE")? } catch { _ => "" } }
+pub fn forget_drafts(home: Home) needs { std.sys.Fs } { std.sys.Fs.remove("${home.cache}/$DRAFTS_FILE") catch { _ => {} } }
+
 // ---- pictures kept on disk ----
 
 const DAY_NS: i64 = 86_400_000_000_000

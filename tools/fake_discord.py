@@ -697,6 +697,14 @@ class Handler(BaseHTTPRequestHandler):
                 if o is None:
                     o = json.loads(raw.split(b'name="payload_json"')[1].split(b"\r\n\r\n", 1)[1].split(b"\r\n--")[0])
                 o.setdefault("content", "")
+                if o["content"] == "held at the door" and "held at the door" not in limited:
+                    # The first request arrives, but the message never gets into the channel.
+                    limited.add("held at the door")
+                    time.sleep(60)
+                    return self.answer(500, {"message": "held", "code": 0})
+                if o["content"] == "slow answer":
+                    # Arrives after a moment, as a slow line does while the program quits.
+                    time.sleep(0.4 * float(os.environ.get("SLOW", "1")))
                 if o["content"] == "wait for it" and "wait" not in limited:
                     limited.add("wait")
                     return self.answer(429, {"message": "slow down", "retry_after": 0.6, "global": False}, Retry_After="1")
@@ -719,6 +727,7 @@ class Handler(BaseHTTPRequestHandler):
                     m["type"], m["message_reference"] = 19, o["message_reference"]
                     m["referenced_message"] = next((x for x in all_ if x["id"] == o["message_reference"]["message_id"]), None)
                 all_.append(m)
+                log(said=m["id"], nonce=o.get("nonce"), content=o["content"])
                 tell_all("MESSAGE_CREATE", m)
                 return self.answer(200, m)
             if p[-1] == "ack":

@@ -304,7 +304,9 @@ priv fn App.answer(mut a: App, move r: Reply) {
     match move r {
         .Page { channel, page, asked, messages } => {
             if a.next_page(channel, page) { return }
+            let arrived: Vec<u64> = [num_in(m.nonce) for m in messages if m.nonce != ""]
             a.store.fill(channel, page, messages, asked)
+            a.nonces_arrived(channel, arrived)
             if channel != a.open { return }
             let near = a.near()
             match page {
@@ -369,7 +371,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
             if a.posting && channel.parent != 0 {
                 a.posting = false
                 let _ = a.drafts.remove(channel.parent)
-                if a.open == channel.parent { a.edit = Edit {}; a.stands.clear(); a.files.clear() }
+                if a.open == channel.parent { a.edit = Edit {}; a.stands.clear(); a.files.clear(); a.veils.clear(); a.reply_to = 0 }
             }
             a.enter(channel.id)
         }
@@ -413,6 +415,18 @@ priv fn App.answer(mut a: App, move r: Reply) {
             .Pins { .. } | .Find { .. } => { a.hits_busy = false; a.fail(why) }
             _ => a.fail(why)
         }
+    }
+}
+
+/// What Discord's history holds with the mark of a message we kept: it arrived after all.
+pub fn App.nonces_arrived(mut a: App, channel: u64, arrived: Vec<u64>) {
+    for id in arrived {
+        if id == 0 || !a.unsent.contains(id) { continue }
+        if a.unsent.get_view(id) is .Some(o) { if o.channel != channel { continue } }
+        let _ = a.unsent.remove(id)
+        let _ = a.uploads.remove(id)
+        a.store.forget_pending(channel, id)
+        a.chain_drop(id)
     }
 }
 
@@ -894,7 +908,7 @@ pub fn App.act(mut a: App, id: u64, act: Act) {
             a.chain_drop(id)
             a.chain.apart = apart
             a.veils = was.veils.clone()
-            if was.sticker is .Some(k) { a.post_sticker(k) } else if was.spoken is .Some(x) { a.post_voice(was.channel, x.0, x.1, x.2) } else { a.post(was.wire, was.reply, was.files, was.ping) }
+            if was.sticker is .Some(k) { a.post_sticker_as(id, k) } else if was.spoken is .Some(x) { a.post_voice_as(id, was.channel, x.0, x.1, x.2) } else { a.post_as(id, was.wire, was.reply, was.files, was.ping) }
             a.veils.clear()
             a.chain.apart = false
         }
@@ -1317,11 +1331,13 @@ pub fn App.send_off(mut a: App, move note: Message, move body: str, move out: Ou
 }
 
 /// Sends a sticker by itself.
-pub fn App.post_sticker(mut a: App, k: Sticker) {
+pub fn App.post_sticker(mut a: App, k: Sticker) { a.post_sticker_as(a.nonce(), k) }
+
+/// The same under a mark already given: sent again, it keeps the one it had.
+pub fn App.post_sticker_as(mut a: App, id: u64, k: Sticker) {
     if a.open == 0 || !a.store.can_send(a.open) { return }
     if a.slow_hold(a.open) { return }
     a.used_sticker(k)
-    let id = a.nonce()
     a.send_off(Message { id, channel: a.open, guild: a.guild(), author: a.store.me.clone(), at: a.now, stickers: [k.clone()], nonce: "$id", delivery: .Sending },
         "{\"content\":\"\",\"nonce\":\"$id\",\"tts\":false,\"sticker_ids\":[\"${k.id}\"]}", Outgoing { channel: a.open, wire: "", sticker: .Some(k.clone()) })
     a.to_bottom()
@@ -1335,7 +1351,11 @@ pub fn char_count(s: str) -> u64 {
 
 /// Shows the message at once and sends it.
 pub fn App.post(mut a: App, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool) {
-    let id = a.nonce()
+    a.post_as(a.nonce(), wire, reply, files, ping)
+}
+
+/// The same under a mark already given: sent again, it keeps the one it had.
+pub fn App.post_as(mut a: App, id: u64, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool) {
     let guild = a.guild()
     // `@silent` in front keeps the other side's bell still.
     let still = wire == "@silent" || wire.starts_with("@silent ")

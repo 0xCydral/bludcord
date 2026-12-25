@@ -1,0 +1,141 @@
+/// Drafts kept on disk beside what was last on screen: writing not yet sent, by channel.
+namespace krew
+
+const DRAFTS_FORM: u64 = 1
+const DRAFTS_FILE: str = "drafts.json"
+
+@derive(std.Json)
+pub struct KeptStand { pub a: str = "", pub b: str = "" }
+
+@derive(std.Json)
+pub struct KeptMeta { pub path: str = "", pub name: str = "", pub about: str = "" }
+
+@derive(std.Json)
+pub struct KeptDraft {
+    pub channel: u64 = 0
+    pub text: str = ""
+    pub stands: Vec<KeptStand> = []
+    pub files: Vec<str> = []
+    pub veils: Vec<str> = []
+    pub meta: Vec<KeptMeta> = []
+    pub reply_to: u64 = 0
+    pub reply_ping: bool = true
+}
+
+@derive(std.Json)
+pub struct KeptDrafts {
+    pub form: u64 = 0
+    /// Whose they are, told by the token without holding it.
+    pub who: u64 = 0
+    pub all: Vec<KeptDraft> = []
+    /// Messages that had not arrived when the program ended.
+    pub unsent: Vec<KeptUnsent> = []
+}
+
+@derive(std.Json)
+pub struct KeptSpoken { pub path: str = "", pub secs: f32 = 0.0, pub wave: str = "" }
+
+@derive(std.Json)
+pub struct KeptOutgoing {
+    pub channel: u64 = 0
+    pub wire: str = ""
+    pub reply: Option<Quote> = .None
+    pub files: Vec<str> = []
+    pub ping: bool = true
+    pub veils: Vec<str> = []
+    pub sticker: Option<Sticker> = .None
+    pub spoken: Option<KeptSpoken> = .None
+}
+
+@derive(std.Json)
+pub struct KeptUnsent { pub note: Message = Message { id: 0 }, pub out: KeptOutgoing = KeptOutgoing {} }
+
+/// Why a message that was still on its way when the program ended did not arrive.
+const UNSENT_WHY: str = "The program ended before it was sent"
+
+/// Every draft there is: the open channel's from the box, and those put away.
+pub fn App.all_drafts(a: App) -> Vec<(u64, Draft)> {
+    let out: Vec<(u64, Draft)> = []
+    a.drafts.for_each { channel, d =>
+        // While a message is edited the box holds that message, and the channel's draft is the one put away.
+        if channel != a.open || a.editing != 0 { out.push((channel, d.clone())) }
+    }
+    if a.open != 0 && a.editing == 0 {
+        let d = a.open_draft()
+        if !d.empty() { out.push((a.open, d)) }
+    }
+    out.sort_by_key { p => p.0 }
+    out
+}
+
+pub fn App.drafts_json(a: App) -> str {
+    let k = KeptDrafts { form: DRAFTS_FORM, who: whose(a.token) }
+    for (channel, d) in a.all_drafts() {
+        let meta: Vec<KeptMeta> = []
+        for (path, m) in d.file_meta { meta.push(KeptMeta { path: path.clone(), name: m.name.clone(), about: m.about.clone() }) }
+        k.all.push(KeptDraft { channel, text: d.text.clone(), stands: [KeptStand { a: s.0.clone(), b: s.1.clone() } for s in d.stands], files: d.files.clone(), veils: d.veils.clone(), meta, reply_to: d.reply_to, reply_ping: d.reply_ping })
+    }
+    let sent: Vec<KeptUnsent> = []
+    a.unsent.for_each { id, o =>
+        if a.store.message(o.channel, id) is .Some(m) {
+            if !(m.delivery is .Sent) {
+                let why = match m.delivery { .Failed(w) => w.clone(), _ => UNSENT_WHY.clone() }
+                let note = Message { delivery: .Failed(why), ..m.to_owned() }
+                let spoken: Option<KeptSpoken> = if o.spoken is .Some(x) { .Some(KeptSpoken { path: x.0.clone(), secs: x.1, wave: x.2.clone() }) } else { .None }
+                sent.push(KeptUnsent { note, out: KeptOutgoing { channel: o.channel, wire: o.wire.clone(), reply: o.reply.clone(), files: o.files.clone(), ping: o.ping, veils: o.veils.clone(), sticker: o.sticker.clone(), spoken } })
+            }
+        }
+    }
+    sent.sort_by_key { u => u.note.id }
+    k.unsent = move sent
+    std.json.encode(k)
+}
+
+/// Takes back the drafts kept for this account. A damaged file is no trouble: none is taken.
+pub fn App.recall_drafts(mut a: App, text: str) -> bool {
+    let k: KeptDrafts = std.json.decode(text) catch { _ => return false }
+    if k.form != DRAFTS_FORM || k.who != whose(a.token) { return false }
+    a.drafts.clear()
+    for d in k.all {
+        if d.channel == 0 { continue }
+        let meta: Vec<(str, FileMeta)> = [(m.path.clone(), FileMeta { name: m.name.clone(), about: m.about.clone() }) for m in d.meta]
+        let draft = Draft { text: d.text.clone(), stands: [(s.a.clone(), s.b.clone()) for s in d.stands], files: d.files.clone(), veils: d.veils.clone(), file_meta: meta, reply_to: d.reply_to, reply_ping: d.reply_ping }
+        if !draft.empty() { a.drafts.insert(d.channel, draft) }
+    }
+    a.unsent.clear()
+    for u in k.unsent {
+        let note = u.note
+        if note.id == 0 || note.channel == 0 || note.delivery is .Sent { continue }
+        let id = note.id
+        let why = match note.delivery { .Failed(w) => w.clone(), _ => UNSENT_WHY.clone() }
+        let kept = Message { delivery: .Failed(why), nonce: if note.nonce == "" { "$id" } else { note.nonce.clone() }, ..note.clone() }
+        let spoken: Option<(str, f32, str)> = if u.out.spoken is .Some(x) { .Some((x.path.clone(), x.secs, x.wave.clone())) } else { .None }
+        a.unsent.insert(id, Outgoing { channel: u.out.channel, wire: u.out.wire.clone(), reply: u.out.reply.clone(), files: u.out.files.clone(), ping: u.out.ping, veils: u.out.veils.clone(), sticker: u.out.sticker.clone(), spoken })
+        a.store.pend(kept)
+    }
+    if a.open != 0 && a.editing == 0 { a.take_draft() }
+    true
+}
+
+/// Whether a short text with no files is on its way; quitting lets it finish, up to two seconds.
+pub fn App.waiting_text(a: App) -> bool {
+    let any = false
+    a.unsent.for_each { id, o =>
+        if o.files.len() == 0 && o.sticker is .None && o.spoken is .None {
+            if a.store.message(o.channel, id) is .Some(m) { if m.delivery is .Sending { any = true } }
+        }
+    }
+    any
+}
+
+/// Files brought back with a draft that are gone are left out, and one line says so.
+pub fn App.check_draft_files(mut a: App) needs { std.sys.Fs } {
+    if a.files.len() == 0 { return }
+    let gone: Vec<str> = []
+    for p in a.files { if !(std.sys.Fs.exists(p) catch { _ => false }) { gone.push(p.clone()) } }
+    if gone.len() == 0 { return }
+    a.files.retain { p => !gone.contains(p) }
+    a.veils.retain { p => !gone.contains(p) }
+    for p in gone { let _ = a.file_meta.remove(p); let _ = a.file_sizes.remove(p) }
+    a.say(if gone.len() == 1 { "A file is gone, so it was left out" } else { "${gone.len()} files are gone, so they were left out" }, true)
+}

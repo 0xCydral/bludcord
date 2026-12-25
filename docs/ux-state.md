@@ -115,6 +115,21 @@ left off, uploads and favourites.
   entry; `Reply.Failed`/`Reply.Slow` keep `why`. Nothing is sent twice.
 - Cost: one multipart POST as before; progress news per file (no extra HTTP); cancel may send one
   DELETE if Discord already answered.
+- Drafts: `a.drafts` holds what was being written in each channel (`Draft { text, stands, files,
+  veils, file_meta, reply_to, reply_ping }`); `App.enter` keeps the open channel's and takes the
+  next one's, files included. Files brought back that are gone are left out by
+  `App.check_draft_files` (the `.CheckFiles` wish) with one toast. `App.all_drafts` is the open
+  channel's draft from the box and those put away; `App.drafts_json` / `App.recall_drafts` keep
+  them in `drafts.json` beside `past.json`, under the same account key and `keeps_past()` rule,
+  written at most every 3 s when changed and at the end; signing out or `NoPast` removes the file.
+- Sends not yet arrived: `a.unsent` goes into the same `drafts.json` under `unsent`, with
+  `.Failed("The program ended before it was sent")` for what was still `.Sending`;
+  `App.recall_drafts` puts them back into the store as failed and into `a.unsent`. Retry
+  (`Act.Retry`) sends with the same id/nonce through `App.post_as`, `App.post_sticker_as` and
+  `App.post_voice_as`. A history page carrying that nonce drops the failed note by itself
+  (`Store.fill` and `App.nonces_arrived`). At Quit the window closes first; `show()` waits up to
+  2 s while `App.waiting_text()` (plain text, no files, sticker or voice, `.Sending`) holds,
+  takes `.Reply` news meanwhile, then saves prefs, past and drafts.
 
 ## 7. Favourites
 
