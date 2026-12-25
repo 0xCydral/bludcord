@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name == "forum" else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -262,7 +262,10 @@ class Run:
                 p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
                 late = threading.Timer(60 * SLOW, p.kill)
                 late.start()
+                self.seen = []
                 for line in p.stdout:
+                    if line.startswith("seen "):
+                        self.seen.append(json.loads(line[5:]))
                     if line.strip().isdigit():
                         order = controls[int(line)][1]
                         order() if callable(order) else self.control(order)
@@ -447,7 +450,7 @@ def main():
             key enter
             wait 900
             shot 5.png
-            click 600 115
+            pick How does it work?
             wait 900
             shot 6.png
             key ctrl+k
@@ -462,6 +465,14 @@ def main():
             wait 100
             shot 10.png
             key enter
+            wait 400
+            pick Marks
+            wait 300
+            pick Help
+            wait 300
+            key esc
+            wait 200
+            pick Post
             wait 900
             shot 11.png
         """
@@ -963,6 +974,73 @@ def main():
             wait 500
         """, token="test-token")
 
+    def forum():
+        # A forum as Discord has it, also when it says "try again", sends an empty page, refuses, or asks to slow down.
+        out["forum"] = Run("forum", """
+            wait 1500
+            click 40 105
+            wait 900
+            seen
+            key ctrl+k
+            wait 300
+            type quest
+            wait 200
+            key enter
+            wait 2600
+            shot 1.png
+            seen
+            wheel 700 500 6000
+            wait 900
+            seen
+            key ctrl+f
+            wait 100
+            type part 3
+            wait 60
+            seen
+            wait 2200
+            seen
+            shot 2.png
+            key esc
+            wait 900
+            seen
+            type defect
+            wait 1100
+            seen
+            key esc
+            wait 700
+            type hollow
+            wait 1200
+            seen
+            shot 3.png
+            pick Show all posts
+            wait 700
+            type not for you
+            wait 1100
+            seen
+            shot 4.png
+            key esc
+            wait 700
+            pick Bug
+            wait 700
+            pick Newest
+            wait 900
+            seen
+            shot 5.png
+            key ctrl+f
+            wait 100
+            key down
+            wait 60
+            key down
+            wait 60
+            seen
+            key enter
+            wait 900
+            key alt+left
+            wait 900
+            seen
+            shot 6.png
+        """, token="test-token")
+
     def inbox():
         # Mentions by the gateway and from the endpoint, unread previews only when looked at, mark all, go to one, put one away.
         out["inbox"] = Run("inbox", """
@@ -1150,7 +1228,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1221,7 +1299,29 @@ def main():
             check("sends a file", len(whole) == 1 and 'filename="a photo.png"' in whole[0] and '"attachments":[{"id":0,"filename":"a photo.png"}]' in whole[0] and "PNG" in whole[0], whole)
         check("writes in private", [l["body"]["content"] for l in c.rest("POST", "/channels/3001/messages")] == ["psst"])
         posts = [l["body"] for l in c.rest("POST", "/channels/2003/threads")]
-        check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it", posts)
+        check("starts a forum's post", len(posts) == 1 and posts[0]["name"] == "A new *post*" and posts[0]["message"]["content"] == "with more to it" and posts[0]["applied_tags"] == ["301"], posts)
+
+    if "forum" in out:
+        f = out["forum"]
+        seen = f.seen + [{"posts": [], "under": [], "word": "", "why": "", "at": ""}] * (12 - len(f.seen))
+        start, first, end, typed, part, whole, other, hollow, refused, marked, keyed, back = seen[:12]
+        asked = [l["query"] for l in f.rest("GET", "/channels/2003/threads/search")]
+        asked += [""] * (3 - len(asked))
+        check("forum: asks again while Discord is sorting, and shows what came", len(asked) > 1 and asked[0] == asked[1] and len(first["posts"]) >= 25 and first["posts"][0] == "Read this first" and not first["why"], (asked[:2], first))
+        check("forum: open and old posts both, without a word on it", "archived" not in asked[0] and "Old bug from last year" in end["posts"] and "How does it work?" in end["posts"], (asked[0], end["posts"]))
+        check("forum: goes on at the end of the list", len(end["posts"]) == 31 and any("offset=25" in q for q in asked), (len(end["posts"]), asked[:4]))
+        check("forum: five followed posts under it, and how many more", start["under"] == first["under"] and len(first["under"]) == 6 and first["under"][-1] == "2 more", (start["under"], first["under"]))
+        check("forum: finds titles at once", typed["posts"][:1] == ["Question about part 3"] or "Question about part 3" in typed["posts"], typed)
+        check("forum: finds them again after being told to wait", sum("name=part%203" in q for q in asked) == 2 and "Question about part 30" in part["posts"] and part["word"] == f"{len(part['posts'])} posts", (part, asked))
+        check("forum: Escape brings the whole forum back", len(whole["posts"]) == 31 and whole["word"] == "", (len(whole["posts"]), whole["word"]))
+        check("forum: shows what Discord finds by another word", other["posts"] == ["Old bug from last year"] and other["word"] == "1 post", other)
+        check("forum: an empty answer that promises more is the end", hollow["posts"] == [] and hollow["word"] == "0 posts" and sum("name=hollow" in q for q in asked) == 1, (hollow, asked))
+        check("forum: a refusal is one calm sentence", refused["posts"] == [] and refused["why"] == "Discord does not let you look through the posts here", refused)
+        check("forum: a mark and the order", "How does it work?" in marked["posts"] and "Question about part 3" not in marked["posts"] and "tag=302" in asked[-2] and "sort_by=creation_time" in asked[-2] and marked["word"].endswith(" posts"), (marked, asked[-3:]))
+        check("forum: the keys go to a post and open it", keyed["at"] == keyed["posts"][1] if len(keyed["posts"]) > 1 else False, keyed)
+        check("forum: the way back leads to the same place", back["posts"] == marked["posts"] and back["at"] == keyed["at"], back)
+        kept = json.load(open(f"{f.home}/config/krew/prefs.json"))
+        check("forum: remembers marks and order", kept["forum_tags"] == {"2003": ["302"]} and kept["forum_order"] == {"2003": 1}, (kept.get("forum_tags"), kept.get("forum_order")))
 
     if "noticed" in out and WINDOWS:
         skip("noticed: a click on the desktop's own notice", "there the program has cards of its own; tools/tray.py tries them")

@@ -6,6 +6,38 @@ priv fn someone(id: u64, name: str, shown: str) -> User { User { id: (id + 900_0
 
 priv fn tagged(id: u64, name: str, shown: str, guild: u64, text: str, art: str) -> User { User { tag: ServerTag { guild, text: text.clone(), art: art.clone(), told: true }, ..someone(id, name, shown) } }
 
+/// The marks a forum's posts may wear, in the made-up account.
+pub fn demo_labels() -> Vec<Label> {
+    [Label { id: 8101, name: "Question", emoji: Emoji { name: "❓" } }, Label { id: 8102, name: "Guide", emoji: Emoji { name: "📘" } }, Label { id: 8103, name: "Solved", emoji: Emoji { name: "✅" } }]
+}
+
+const HOUR: i64 = 3_600_000
+
+/// Titles of a forum's posts in the made-up account, one of them as long as Discord allows.
+const POSTS: [str; 34] = [
+    "Which soldering iron for a beginner?", "Filter oscillates on its own", "Panel lettering that lasts", "Mein Netzteil brummt, und ich weiß nicht warum", "Una canción hecha solo con ruido", "Where do you buy knobs that do not feel cheap", "Sequencer drops every ninth step"
+    "I have measured the same transistor eleven times on three days and got eleven different numbers, why?", "Show your workbench", "Reverb from a biscuit tin", "Do not order from that shop", "Swap meet in March", "Calibrating by ear", "A case out of old skis", "Is this capacitor supposed to be warm"
+    "Bus board or flying leads", "The quietest op-amp under a coin", "MIDI clock drifts over an hour", "Learning to read schematics", "First module, be gentle", "Ghost notes when the fridge starts", "Drums from relays", "A mixer with only two knobs", "Pots that crackle"
+    "How deep is deep enough for a rack", "Sync two old machines", "Printing panels at home", "Tuning drifts with the heating", "The manual nobody has", "Looking for a schematic from 1978", "Power rails explained slowly", "Best cable length, once and for all", "Noise as an instrument", "Trades: spring list"
+]
+
+/// The posts of a forum in the made-up account, with their first messages.
+pub fn demo_posts(channel: u64, guild: u64, now: i64) -> Vec<(Channel, Message)> {
+    let u = demo_people()
+    let base = now / HOUR * HOUR
+    let out: Vec<(Channel, Message)> = []
+    for i in 0..POSTS.len() {
+        let n = i.to_i64()
+        let id = id_at(base - (5 + n * 9 + n * n) * HOUR)
+        let last = id_at(base - if n == 1 { 40 * 60_000 } else { (1 + n * 5 + n * n / 2) * HOUR })
+        let tags: Vec<u64> = if i % 9 == 8 { [] } else if i % 6 == 0 { [8101, 8103] } else if i % 7 == 4 { [8102, 8101, 8103] } else { [8101 + i % 3] }
+        let first = Message { id, channel: id, guild, author: u[1 + i * 5 % (u.len() - 1)].clone(), text: TALK[i * 3 % 12].clone(), at: made_at(id) }
+        if i % 4 == 0 || i == 2 { let name = if i % 8 == 0 { "dawn" } else { "noon" }; first.files = [File { id: 11 + i, name: "$name.jpg", mime: "image/jpeg", url: "demo:tide/$name", size: 210_000, w: 1280, h: 720 }] }
+        out.push((Channel { id, guild, kind: .Thread, name: POSTS[i].clone(), parent: channel, owner: first.author.id, count: [4u64, 13, 22, 1, 156, 9, 40, 12_400][i % 8], last, tagged: tags, flags: if i == 0 { CHANNEL_PINNED } else { 0 }, archived: i > 22, locked: i == 10, joined: i < 22 }, first))
+    }
+    out
+}
+
 pub fn demo_people() -> Vec<User> {
     [
         someone(1, "you", "You"), tagged(2, "maren", "Maren", GARAGE, "SYNT", "t1"), someone(3, "okto", "Okto"), tagged(4, "juniper", "Juniper 🌿", TREES, "TREE", "t3")
@@ -47,7 +79,7 @@ pub fn demo_start(now: i64) -> Event {
             Channel { last, ..room(8_000_003, GARAGE, .Text, "schematics", 2, 8_000_010) }
             room(8_000_004, GARAGE, .Text, "parts-swap", 3, 8_000_010)
             Channel { count: 12, ..room(8_000_030, GARAGE, .Thread, "oscillator drift", 0, 8_000_003) }
-            room(8_000_005, GARAGE, .Forum, "help", 4, 8_000_010)
+            Channel { tags: demo_labels(), flags: CHANNEL_REQUIRE_TAG, ..room(8_000_005, GARAGE, .Forum, "help", 4, 8_000_010) }
             room(8_000_011, GARAGE, .Category, "Hangout", 2, 0)
             Channel { last, ..room(8_000_006, GARAGE, .Text, "off-topic", 1, 8_000_011) }
             room(8_000_007, GARAGE, .Text, "🎧・music", 2, 8_000_011)
@@ -256,17 +288,26 @@ pub fn demo_answer(j: Job, me: User, now: i64) -> Vec<News> {
         }
         .Pins { channel } => { let all = demo_page(channel, 0, now); [.Reply(.Pins { channel, messages: [Message { pinned: true, ..all[0].clone() }] })] }
         .Find { turn } => { let all = demo_page(SHIP, 0, now); [.Reply(.Found { turn, messages: [all[1].clone(), all[2].clone(), all[4].clone()], total: 3 })] }
-        .Threads { channel } => {
-            let u = demo_people()
-            let names: [str; 3] = ["Filter oscillates on its own", "Which soldering iron for a beginner?", "Panel lettering that lasts"]
-            let threads: Vec<Channel> = []
-            let firsts: Vec<Message> = []
-            for i in 0..3 {
-                let id = id_at(now - (i.to_i64() + 1) * 5 * 3_600_000)
-                threads.push(Channel { id, guild: GARAGE, kind: .Thread, name: names[i].clone(), parent: channel, owner: u[i + 3].id, count: 4 + i * 9, last: id })
-                firsts.push(Message { id, channel: id, guild: GARAGE, author: u[i + 3].clone(), text: TALK[i * 3].clone(), at: made_at(id) })
+        .Threads { channel, offset, turn } => {
+            // As Discord answers: what was asked is in the path.
+            let q = j.path.split("?")
+            let want = ""
+            let marks: Vec<u64> = []
+            let newest = false
+            for bit in q[q.len() - 1].split("&") {
+                if bit.starts_with("name=") { std.url.decode_component(part(bit, 5, bit.len()), mut want) catch { _ => {} } }
+                if bit.starts_with("tag=") { marks.push(num_in(part(bit, 4, bit.len()))) }
+                if bit == "sort_by=creation_time" { newest = true }
             }
-            [.Reply(.Threads { channel, threads, firsts })]
+            let all: Vec<(u64, Channel, Message)> = []
+            for (c, m) in demo_posts(channel, if channel >= 8_300_000 && channel < 8_400_000 { TIDE } else { GARAGE }, now) {
+                let hit = marks.len() == 0
+                for t in c.tagged { if marks.contains(t) { hit = true } }
+                if hit && forum_fits(c.name, want) { all.push((ALL - if newest { c.id } else { c.last }, c.clone(), m.clone())) }
+            }
+            all.sort_by_key { p => p.0 }
+            let end = std.num.min(offset + FORUM_PAGE, all.len())
+            [.Reply(.Threads { channel, offset, turn, threads: [all[i].1.clone() for i in offset..end], firsts: [all[i].2.clone() for i in offset..end], total: all.len(), more: end < all.len() })]
         }
         .Profile { user } => {
             let u = demo_people()

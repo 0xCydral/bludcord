@@ -235,6 +235,8 @@ pub enum Line {
     Voice { user: u64 }
     /// The server's events, over its channels.
     Plans { count: u64 }
+    /// So many posts of the forum `id` more than stand under it, or than would if not `all` were shown.
+    More { id: u64, count: u64, all: bool }
 }
 
 priv fn rank(k: ChannelKind) -> i64 { if k is .Voice | .Stage { 1 } else { 0 } }
@@ -247,8 +249,8 @@ priv fn Store.sorted(s: Store, move ids: Vec<u64>) -> Vec<u64> {
 }
 
 /// The server's channels that may be seen, under their categories. A shut category still shows
-/// what is unread in it, and the open channel.
-pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line> {
+/// what is unread in it, and the open channel. `whole` are the forums with all their posts under them.
+pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64, whole: Vec<u64>) -> Vec<Line> {
     let out: Vec<Line> = []
     let .Some(all) = s.inside.get_view(guild) else { return out }
     let loose: Vec<u64> = []
@@ -263,22 +265,39 @@ pub fn Store.lines(s: Store, guild: u64, shut: Vec<u64>, open: u64) -> Vec<Line>
             if !c.archived { threads.push_entry(c.parent, id) }
         } else if c.parent == 0 || !s.channels.contains(c.parent) { loose.push(id) } else { under.push_entry(c.parent, id) }
     }
-    for id in s.sorted(move loose) { s.add_lines(mut out, id, threads, false, open) }
+    for id in s.sorted(move loose) { s.add_lines(mut out, id, threads, false, open, whole) }
     for g in s.sorted(move groups) {
         let kids = s.sorted(under.get_cloned(g) ?? [])
         if kids.len() == 0 { continue }
         let closed = shut.contains(g)
         out.push(.Group { id: g, shut: closed })
-        for id in kids { s.add_lines(mut out, id, threads, closed, open) }
+        for id in kids { s.add_lines(mut out, id, threads, closed, open, whole) }
     }
     out
 }
 
-priv fn Store.add_lines(s: Store, mut out: Vec<Line>, id: u64, threads: Map<u64, Vec<u64>>, closed: bool, open: u64) {
+/// So many posts stand under a forum in the list of channels.
+pub const POSTS_UNDER: u64 = 5
+
+priv fn Store.add_lines(s: Store, mut out: Vec<Line>, id: u64, threads: Map<u64, Vec<u64>>, closed: bool, open: u64, all: Vec<u64>) {
     if !closed || id == open || s.unread(id) { out.push(.Item { id, deep: false }) }
-    for t in s.sorted(threads.get_cloned(id) ?? []) {
-        if !closed || t == open || s.unread(t) { out.push(.Item { id: t, deep: true }) }
+    let kids = s.sorted(threads.get_cloned(id) ?? [])
+    let more: u64 = 0
+    if (if s.channels.get_view(id) is .Some(c) { c.kind is .Forum } else { false }) {
+        // Under a forum stand only the posts the user follows, those written in last; all others are in the forum itself.
+        kids.retain { t => t == open || (if s.channels.get_view(t) is .Some(c) { c.joined } else { false }) }
+        kids.sort_by_key { t => ALL - s.newest(t) }
+        if closed { kids.retain { t => t == open || s.unread(t) } }
+        if kids.len() > POSTS_UNDER {
+            more = kids.len() - POSTS_UNDER
+            if closed || !all.contains(id) {
+                for i in POSTS_UNDER..kids.len() { if kids[i] == open { kids[POSTS_UNDER - 1] = open } }
+                kids.truncate(POSTS_UNDER)
+            }
+        }
     }
+    for t in kids { if !closed || t == open || s.unread(t) { out.push(.Item { id: t, deep: true }) } }
+    if more > 0 && !closed { out.push(.More { id, count: more, all: all.contains(id) }) }
     if closed { return }
     s.voices.for_each { user, v => if v.channel == id { out.push(.Voice { user }) } }
 }

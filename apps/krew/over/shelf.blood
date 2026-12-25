@@ -435,7 +435,7 @@ priv fn App.talk_slips(a: App, rooms: bool) -> Vec<Slip> {
     let guilds: Vec<u64> = if here != 0 { [here] } else { [] }
     for g in a.store.order { if g != here { guilds.push(g) } }
     for g in guilds {
-        for l in a.store.lines(g, [], 0) {
+        for l in a.store.lines(g, [], 0, []) {
             if l is .Item { id, .. } { if a.store.can_send(id) { if a.store.channels.get_view(id) is .Some(c) { if !(c.kind is .Forum | .Voice | .Stage) { out.push(Slip { label: a.store.title(id), note: a.store.guild_name(g), channel: id, icon: channel_icon(a, id), value: "$id" }) } } } }
         }
     }
@@ -487,7 +487,10 @@ pub fn App.ask_stock(mut a: App) {
         .Invites { guild } => ["/guilds/$guild/invites"]
         .Audit { guild } => ["/guilds/$guild/audit-logs?limit=100"]
         .Events { guild } => ["/guilds/$guild/scheduled-events?with_user_count=true"]
-        .Threads { channel, old } => [if a.store.bot { if old { "/channels/$channel/threads/archived/public?limit=100" } else { "/guilds/${a.store.home_of(channel)}/threads/active" } } else { "/channels/$channel/threads/search?archived=$old&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=0" }]
+        .Threads { channel, old } => {
+            let name = if q == "" { "" } else { "&name=$q" }
+            [if a.store.bot { if old { "/channels/$channel/threads/archived/public?limit=100" } else { "/guilds/${a.store.home_of(channel)}/threads/active" } } else { "/channels/$channel/threads/search?archived=$old&sort_by=last_message_time&sort_order=desc&limit=25&tag_setting=match_some&offset=0$name" }]
+        }
         .Reacted { channel, message, emoji } => ["/channels/$channel/messages/$message/reactions/${emoji_path(emoji)}?limit=100"]
         .Voters { channel, message, answer } => ["/channels/$channel/polls/$message/answers/$answer?limit=100"]
         .Gifs { .. } => if q == "" { ["/gifs/trending?provider=tenor&locale=en-US&media_format=tinygif"] } else { ["/gifs/search?q=$q&media_format=tinygif&provider=tenor&locale=en-US"] }
@@ -755,6 +758,7 @@ pub fn App.seek_shelf(mut a: App, text: str) {
     if a.only_stars && a.shelf.stock is .Gifs { .. } { a.fill_stars(); return }
     // Discord is asked once the typing pauses.
     if a.shelf.stock is .Gifs { .. } | .People { .. } | .NewAccess { .. } | .Holders { .. } { a.shelf.due = a.now + 350 }
+    if a.shelf.stock is .Threads { .. } && !a.store.bot { a.shelf.due = a.now + 350 }
 }
 
 /// Up and down through the shelf with the keys.

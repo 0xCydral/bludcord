@@ -123,7 +123,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
 pub const HOME_PAGE: str = "https://github.com/0xCydral/krew"
 
 /// Every key, in groups; a line without words begins one.
-const KEYS: [(str, str, str); 40] = [
+const KEYS: [(str, str, str); 44] = [
     ("Going somewhere", "", "")
     ("", "Go to a server, channel or person", "Ctrl K")
     ("", "Back, forward", "Alt Left, Alt Right")
@@ -137,6 +137,10 @@ const KEYS: [(str, str, str); 40] = [
     ("Reading", "", "")
     ("", "Up and down a page", "PageUp, PageDown")
     ("", "To the newest message, and mark as read", "Esc")
+    ("In a forum", "", "")
+    ("", "Search its posts", "Ctrl F")
+    ("", "From post to post, in an empty box or the search", "Up, Down")
+    ("", "Open the marked one, or the first that was found", "Enter")
     ("Writing", "", "")
     ("", "Send", "Enter")
     ("", "New line", "Shift Enter")

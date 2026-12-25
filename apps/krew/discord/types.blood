@@ -100,11 +100,25 @@ pub struct Channel {
     pub hushed: bool = false
     /// Someone's first words to the user, who has not said yet that they want them.
     pub stranger: bool = false
+    /// Discord's flags of a channel: a pinned thread, or a forum that demands a mark.
+    pub flags: u64 = 0
 }
+
+/// A thread that stands first in its forum.
+pub const CHANNEL_PINNED: u64 = 2
+/// A forum whose posts need at least one mark.
+pub const CHANNEL_REQUIRE_TAG: u64 = 16
+
+/// Whether its posts need a mark. Without any marks none can be asked for.
+pub fn Channel.wants_mark(c: Channel) -> bool { (c.flags & CHANNEL_REQUIRE_TAG) != 0 && c.tags.len() > 0 }
 
 /// A mark for posts in a forum.
 @derive(Eq, Show, std.Json)
-pub struct Label { pub id: u64, pub name: str = "", pub emoji: Emoji = Emoji {} }
+pub struct Label {
+    pub id: u64, pub name: str = "", pub emoji: Emoji = Emoji {}
+    /// Only who looks after the threads may put it on a post.
+    pub kept: bool = false
+}
 
 /// Servers put together in the rail. One outside of any is a folder without a number.
 @derive(Eq, Show, std.Json)

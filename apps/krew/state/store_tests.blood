@@ -31,9 +31,9 @@ test "the first event fills the account" {
 
 test "channels are listed in order, without the hidden ones" {
     let s = ready()
-    assert s.lines(100, [], 0) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: false }, .Item { id: 201, deep: false }, .Item { id: 203, deep: false }, .Voice { user: 2 }]
+    assert s.lines(100, [], 0, []) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: false }, .Item { id: 201, deep: false }, .Item { id: 203, deep: false }, .Voice { user: 2 }]
     // Shut, it still shows what is unread.
-    assert s.lines(100, [200], 0) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: true }, .Item { id: 201, deep: false }]
+    assert s.lines(100, [200], 0, []) == [.Item { id: 204, deep: false }, .Group { id: 200, shut: true }, .Item { id: 201, deep: false }]
 }
 
 test "unread and pings" {

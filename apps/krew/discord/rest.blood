@@ -22,7 +22,8 @@ pub enum Tag {
     /// Who chose a reaction.
     Reactors { message: u64, emoji: Emoji }
     Find { turn: u64 }
-    Threads { channel: u64 }
+    /// The posts of a forum, or of a channel's threads: `offset` from the start, as the `turn`-th question.
+    Threads { channel: u64, offset: u64, turn: u64 }
     /// Opens a private conversation.
     Talk
     Profile { user: u64 }
@@ -90,7 +91,9 @@ pub enum Reply {
     Chain { channel: u64, from: u64, messages: Vec<Message> }
     Reactors { message: u64, emoji: Emoji, people: Vec<User> }
     Found { turn: u64, messages: Vec<Message>, total: u64 }
-    Threads { channel: u64, threads: Vec<Channel>, firsts: Vec<Message> }
+    /// Discord is still sorting what is asked for, and says how many seconds that takes.
+    Later { tag: Tag, seconds: u64 }
+    Threads { channel: u64, offset: u64, turn: u64, threads: Vec<Channel>, firsts: Vec<Message>, total: u64, more: bool }
     Talk { channel: Channel, people: Vec<User> }
     Profile { user: u64, person: User, profile: Profile, people: Vec<User> }
     Formed { turn: u64, what: Formed }
@@ -203,8 +206,9 @@ priv fn run_job(site: Site, pass: Pass, jar: std.sync.Shared<std.sync.Mutex<http
             }
             continue
         }
-        // Discord is still sorting what is searched; it says for how long.
-        if resp.status == 202 && j.tag is .Find { .. } | .Threads { .. } | .Stock { .. } && turn < 4 { std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(std.num.max(wait_in(resp.header("retry-after")), 1_500_000_000), 5_000_000_000).to_i64() }); continue }
+        // Discord is still sorting what is searched; it says for how long. A forum shows that, and asks again by itself.
+        if resp.status == 202 { if j.tag is .Threads { .. } { return .Some(.Later { tag: j.tag.clone(), seconds: slow_wait(resp) ?? 1 }) } }
+        if resp.status == 202 && j.tag is .Find { .. } | .Stock { .. } && turn < 4 { std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(std.num.max(wait_in(resp.header("retry-after")), 1_500_000_000), 5_000_000_000).to_i64() }); continue }
         if resp.status >= 500 && j.verb is .Get && turn < 3 { std.sys.Clock.sleep(std.time.millis(800)); continue }
         // Even an errand nobody is told about must say this one, so that the rest stop.
         if resp.status == 401 && code_of(resp) != NEEDS_CODE { return .Some(.Failed { tag: j.tag.clone(), status: 401, why: reason(resp) }) }
@@ -417,13 +421,18 @@ priv fn read_reply(j: Job, resp: http.ClientResponse) -> Option<Reply> {
             jeach(n, "messages") { near => each(near) { m => if jbool(m, "hit") { out.push(message_of(m)) } } }
             .Some(.Found { turn, messages: out, total: jnum(n, "total_results") })
         }
-        .Threads { channel } => {
+        .Threads { channel, offset, turn } => {
             let threads: Vec<Channel> = []
             let people: Vec<User> = []
             let firsts: Vec<Message> = []
             jeach(n, "threads") { t => threads.push(channel_of(t, 0, mut people)) }
+            // The threads the user follows come with their member here.
+            jeach(n, "members") { m =>
+                let id = jid(m, "id")
+                for t in mut threads { if t.id == id { t.joined = true } }
+            }
             jeach(n, "first_messages") { m => firsts.push(message_of(m)) }
-            .Some(.Threads { channel, threads, firsts })
+            .Some(.Threads { channel, offset, turn, threads, firsts, total: jnum(n, "total_results"), more: jbool(n, "has_more") })
         }
         .Talk => {
             let people: Vec<User> = []

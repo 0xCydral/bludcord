@@ -257,3 +257,20 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - What is opened beside a large call (search, pins, people, a chain) stands in the place of the messages; their sign leads back.
 - Messages: `Msg.Chat(ChatDo)`. In a script: `pick Back to everyone`, `pick What passes`, `pick The edge`; in the demo `do tell there`,
   `do tell crowd`. `tools/calls.py EXE FOLDER beside` tries it with a real stream.
+
+## 13. Forums
+
+- `a.forum` (`state/forum.blood`) is the forum that was opened last and stays while one of its posts is read: search, place and marked post
+  are there on the way back. `App.arrange_forum` works out the bar (`forum.lay`) and the posts in order (`forum.list`) before each picture;
+  drawing (`draw_forum` in `pages/panels.blood`) and `App.forum_spot` only read them. All a user does is `Msg.Forum(ForumDo)`.
+- `forum.posts` is all that is known of it, `forum.found` what Discord found for the present question. A post is shown when its title holds every word
+  that is looked for (`forum_fits`) or Discord found it, and it has one of the marks chosen. `Post.at` is what it is ordered by: it is taken when Discord
+  answers or the forum is opened, so that nothing moves away while one looks.
+- Requests: `GET /channels/{id}/threads/search` with 25 at a time, 300 ms after typing, at once for marks and order, and for the next stretch 300 points before the
+  end of the list. No `archived` in it: `true` would be the old ones alone, `false` the open ones. Each question has a number (`turn`); answers to older ones are dropped.
+- Discord sorts a server at the first search and answers 202: `Reply.Later` sets `forum.due`, and it is asked again by itself, eight times at most. What it refuses is one
+  sentence on the page (`forum.why`), never a toast.
+- How many messages of a post are new is known only when its messages are here (`App.post_new`); else it says "New".
+- `Store.lines` shows at most `POSTS_UNDER` followed posts under a forum, the last ones written in and always the open one; `a.unrolled` holds the forums with all.
+- In a script: `seen` writes what a forum and the list of channels show as JSON; `pick` knows posts, marks, "Last active", "Newest", "New post", "Empty the search",
+  "Show all posts", "Try again" and "Show all followed".
