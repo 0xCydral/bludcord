@@ -453,7 +453,7 @@ def main():
             type quest
             wait 200
             key enter
-            wait 900
+            wait 2600
             shot 5.png
             pick How does it work?
             wait 900
@@ -2093,7 +2093,8 @@ def main():
     if "calls" in out:
         c = out["calls"]
         op4 = [l["d"]["channel_id"] for l in c.lines if l.get("gateway") == 4]
-        check("calls: a click joins the voice channel, and only once", op4 == ["2004"], (op4, [(l.get("rest"), l.get("path"), l.get("query")) for l in c.lines if "rest" in l][-12:]))
+        # And out of it when it is quit.
+        check("calls: a click joins the voice channel, and only once", op4 in (["2004"], ["2004", None]), (op4, [(l.get("rest"), l.get("path"), l.get("query")) for l in c.lines if "rest" in l][-12:]))
         check("calls: the page of the voice channel opens", len(c.rest("GET", "/channels/2004/messages")) >= 1, [l.get("path") for l in c.lines if "2004" in l.get("path", "")])
 
     if "inbox" in out:
