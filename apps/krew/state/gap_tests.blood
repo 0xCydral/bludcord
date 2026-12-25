@@ -550,6 +550,12 @@ test "the microphone is tried also in a call, and says when nothing came through
         assert a.over is .Menu { .. } && a.tries.at is .Speaks
         let _ = a.heard_av(.Tried { over: true, heard: false })
         assert a.over is .Menu { .. } && a.tries.mute
+        // The three ways stand where the menu stood.
+        let foot = if a.over is .Menu { y, items, .. } { y + menu_h(items) } else { 0.0 }
+        let ways: Vec<Item> = if a.over is .Menu { items, .. } { [i.clone() for i in items if i.label == "Your voice"] } else { [] }
+        for i in ways { let _ = a.update(.Do(i.deed.clone())) }
+        let .Menu { y, items, .. } = a.over else { assert false; return }
+        assert items.len() == 3 && items[0].icon is .Check && (y + menu_h(items) - foot).abs() < 0.5
         // It is over with what shows it, and the helper has the last word no more.
         a.over = .None
         a.arrange_mic()

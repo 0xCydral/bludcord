@@ -1855,6 +1855,8 @@ pub fn App.deed(mut a: App, d: Deed) {
         .More(items) => {
             let (x, y) = if was is .Menu { x, y, .. } { (x, y) } else { (a.w * 0.5, a.h * 0.3) }
             let under = a.under
+            // One that stands on the foot of the list goes on standing there.
+            let y = if a.gear is .Some(_) { a.h - ME_H - menu_h(items) - 8.0 } else { y }
             a.menu(x, y, [i.clone() for i in items])
             a.under = under
         }
