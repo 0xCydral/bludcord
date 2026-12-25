@@ -599,6 +599,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     // They stand on the same disk, so one sentence is enough for both.
                     let known = past.told || drafts.told
                     let first = if d { drafts.ended(ok, a.tick) } else { past.ended(ok, a.tick) }
+                    // The last page is looked at only now and then: at the latest when it may be tried again, or that would slip by a whole round.
+                    if !d && !ok { past_at = a.tick + KEEP_EVERY }
                     if first && !known { a.fail("Drafts and the last messages could not be saved. Krew keeps trying") }
                 }
                 .Spoken(id) => a.hear(.Spoken(id))
