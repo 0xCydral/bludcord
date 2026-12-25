@@ -448,7 +448,7 @@ pub fn App.forum_do(mut a: App, what: ForumDo) {
         }
         .Again => a.forum_reload()
         .Wide => a.forum.wide = !a.forum.wide
-        .New => if a.store.can_send(channel) { a.open_form(.NewPost { channel }) }
+        .New => if a.store.can_send(channel) { a.open_form(.NewPost { channel }); a.take_begun(channel) }
         .Go => {
             let at = if a.forum.at != 0 { a.forum.at } else if std.text.trim(a.forum.query) != "" && a.forum.list.len() > 0 { a.forum.list[0] } else { return }
             a.enter(at)

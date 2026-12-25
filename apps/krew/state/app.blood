@@ -856,9 +856,7 @@ pub struct App {
     pub forum: Forum = Forum {}
     /// The forums under which all posts one follows are listed.
     pub unrolled: Vec<u64> = []
-    /// A new post is on its way; what was written stays until Discord has it.
-    pub posting: bool = false
-    /// The form for a new post was filled from the box at the foot.
+    /// The form for a new post was filled with what was begun in the box that stood under a forum before.
     pub post_from_box: bool = false
     pub profiles: Map<u64, Profile> = Map.new()
     pub roll_old: bool = true
@@ -941,11 +939,8 @@ pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.
 /// The server the open channel belongs to, 0 for private ones.
 pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(c) { c.guild } else { 0 } }
 
-/// The height left for a forum's posts above the box for a new one, under the bar with its search.
-pub fn App.forum_h(a: App) -> f32 {
-    let box = a.is_forum() && a.store.can_send(a.open)
-    std.num.max((if box { a.log_h } else { a.page_h() - a.head() }) - a.forum.lay.bar - if box { 8.0 } else { 0.0 }, 40.0)
-}
+/// The height left for a forum's posts, under the bar with its search.
+pub fn App.forum_h(a: App) -> f32 { std.num.max(a.page_h() - a.head() - a.forum.lay.bar, 40.0) }
 
 pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Forum } else { false } }
 

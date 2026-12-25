@@ -289,6 +289,7 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - Discord sorts a server at the first search and answers 202: `Reply.Later` sets `forum.due`, and it is asked again by itself, eight times at most. What it refuses is one
   sentence on the page (`forum.why`), never a toast.
 - How many messages of a post are new is known only when its messages are here (`App.post_new`); else it says "New".
+- A forum has no box for writing. The wish `.FocusBox` goes to the search there (`take_focus`). What an earlier version kept as its draft is put into the form for a new post (`App.take_begun`).
 - `Store.lines` shows at most `POSTS_UNDER` followed posts under a forum, the last ones written in and always the open one; `a.unrolled` holds the forums with all.
 - In a script: `seen` writes what a forum and the list of channels show as JSON; `pick` knows posts, marks, "Last active", "Newest", "New post", "Empty the search",
   "Show all posts", "Try again" and "Show all followed".

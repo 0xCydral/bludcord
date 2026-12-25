@@ -905,11 +905,12 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
     for w in a.wishes { if w is .FocusBox { box = true } }
     a.wishes.retain { w => !(w is .FocusBox) }
     let all = ui.key("all")
+    let posts = all.child("main").index(0).child("in").child("forum").index(0).child("in").child("query").index(0).child("in").child("room").child("text")
+    // A forum has no box for writing: what one types there is looked for.
+    if box && !field && a.over is .None && a.is_forum() { return .Some(posts) }
     if field {
         // The search over a forum's posts stands over them always.
-        if a.over is .None && a.forum_takes() {
-            return .Some(all.child("main").index(0).child("in").child("forum").index(0).child("in").child("query").index(0).child("in").child("room").child("text"))
-        }
+        if a.over is .None && a.forum_takes() { return .Some(posts) }
         let home = match a.over {
             .Quick => all.child("over").child("quick").index(0).child("in").child("query")
             .Emoji { .. } => all.child("over").child("emoji").index(0).child("in").child("query")

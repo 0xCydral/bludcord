@@ -87,9 +87,9 @@ pub fn App.tray_now(a: App) -> Option<Tray> {
 
 /// Opens a part of the tray, or closes it if it is open. What was looked for goes along.
 pub fn App.open_tray(mut a: App, t: Tray) {
-    if a.open == 0 || !a.store.can_send(a.open) || (t is .Gifs && a.store.bot) { return }
+    if a.open == 0 || a.is_forum() || !a.store.can_send(a.open) || (t is .Gifs && a.store.bot) { return }
     // While a message is changed there is only its text.
-    if !(t is .Emoji) && (a.editing != 0 || a.is_forum()) { return }
+    if !(t is .Emoji) && a.editing != 0 { return }
     let now = a.tray_now()
     if now == .Some(t) { a.over = .None; a.wish(.FocusBox); return }
     let look = match now { .None => "", .Some(.Emoji) => a.emoji_query.clone(), .Some(_) => a.shelf.query.clone() }
@@ -138,7 +138,7 @@ pub fn App.take_more(mut a: App, n: u64) {
 
 /// What stands beside the box for writing. The rest is behind the plus.
 pub fn App.tools(a: App) -> Vec<Tool> {
-    if a.editing != 0 || a.is_forum() || a.log_w < 560.0 { return [.Emoji] }
+    if a.editing != 0 || a.log_w < 560.0 { return [.Emoji] }
     let out: Vec<Tool> = []
     if a.voice_items().len() > 0 { out.push(.Voice) }
     if !a.store.bot { out.push(.Gifs) }
@@ -250,7 +250,7 @@ priv fn sheet(mut v: ui.View<Msg>, s: Skin, a: App, key: str, hear: |move ui.Inp
 }
 
 priv fn draw_tabs(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
-    let all: Vec<(Tray, str)> = if a.store.bot { [(Tray.Stickers, "Stickers"), (Tray.Emoji, "Emoji")] } else if a.editing != 0 || a.is_forum() { [(Tray.Emoji, "Emoji")] } else { [(Tray.Gifs, "GIFs"), (Tray.Stickers, "Stickers"), (Tray.Emoji, "Emoji")] }
+    let all: Vec<(Tray, str)> = if a.store.bot { [(Tray.Stickers, "Stickers"), (Tray.Emoji, "Emoji")] } else if a.editing != 0 { [(Tray.Emoji, "Emoji")] } else { [(Tray.Gifs, "GIFs"), (Tray.Stickers, "Stickers"), (Tray.Emoji, "Emoji")] }
     let step = (SHELF_W - 24.0) / all.len().to_f32()
     for i in 0..all.len() {
         let (t, name) = all[i].clone()

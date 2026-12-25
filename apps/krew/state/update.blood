@@ -87,6 +87,8 @@ pub fn App.hear(mut a: App, move n: News) {
             if a.open == 0 || !a.store.can_send(a.open) { a.fail("Nothing can be sent here"); return }
             a.over = .None
             a.under = false
+            // Over a forum they begin a post.
+            if a.is_forum() { a.forum_do(.New); a.form_files(paths, 0); return }
             let left: u64 = 10 - std.num.min(a.files.len(), 10)
             let aside = a.go_beside()
             for p in paths { if a.files.len() < 10 && !a.files.contains(p) { a.files.push(p.clone()) } }
@@ -241,7 +243,6 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.mark = 0
     a.seek = 0
     a.hover = 0
-    a.posting = false
     a.hits_busy = false
     a.grab = .None
     a.left = LeftOff {}
@@ -391,11 +392,6 @@ priv fn App.answer(mut a: App, move r: Reply) {
         .Threads { channel, offset, turn, threads, firsts, total, more } => a.forum_got(channel, offset, turn, threads, firsts, total, more)
         .Talk { channel, people } => {
             let _ = a.store.apply(.ChannelSet { channel: channel.clone(), people: people.clone() }, a.now)
-            if a.posting && channel.parent != 0 {
-                a.posting = false
-                let _ = a.drafts.remove(channel.parent)
-                if a.open == channel.parent { a.empty_box() }
-            }
             a.enter(channel.id)
         }
         .Profile { user, person, profile, people } => {
@@ -431,7 +427,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
             .Fix { what, fix } => if status != 404 || !(fix is .Keep { .. }) { a.mend(fix); a.fail("$what: $why") }
             .Reactors { message, emoji } => a.reactors.insert(react_key(message, emoji), Reactors { why: why.clone() })
             .ProtoSave { which } => a.proto_refused(which, why)
-            .Talk => { a.posting = false; a.fail(why) }
+            .Talk => a.fail(why)
             .Form { turn } => if a.over is .Form && a.form.turn == turn { a.form.busy = false; a.form.wrong = why.clone() } else { a.fail(why) }
             .Stock { turn, .. } => { if a.over is .Shelf && a.shelf.turn == turn { a.shelf.busy = false; a.shelf.wrong = why.clone() }; a.fail(why) }
             .Call(e) => { a.fail("${e.what}: $why"); if a.over is .Shelf { a.shelf.busy = false } }
@@ -565,7 +561,12 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Upload(what) => a.upload_do(what)
         .Fav(what) => a.fav_do(what)
         .MovePerson { user, channel } => { let _ = a.move_to_call(user, channel) }
-        .Forum(what) => a.forum_do(what)
+        .Forum(what) => {
+            // The keyboard comes back to the search from the signs beside it.
+            let beside = what is .Tag(_) | .Order(_) | .Wide | .Again
+            a.forum_do(what)
+            if beside && a.is_forum() && !(a.panel_now() is .Find) { a.wish(.FocusBox) }
+        }
         .Unroll { forum } => if a.unrolled.contains(forum) { a.unrolled.retain { x => x != forum } } else { a.unrolled.push(forum) }
         .Shut { id } => a.shut_group(id)
         .Log(ev) => a.log_input(ev)
@@ -1184,7 +1185,7 @@ priv fn App.typed(mut a: App, text: str) {
     a.suggest()
     if a.edit.text == "" || a.editing != 0 || a.open == 0 { return }
     // Told at most every eight seconds, as Discord's own clients do.
-    if a.now - a.typed_at > 8_000 && !a.edit.text.starts_with("/") && !a.is_forum() {
+    if a.now - a.typed_at > 8_000 && !a.edit.text.starts_with("/") {
         a.typed_at = a.now
         a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/channels/${a.open}/typing" }))
     }
@@ -1205,17 +1206,6 @@ priv fn App.box_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool needs { Meter }
         }
     }
     if a.global_key(k, m) { return false }
-    // With nothing written the arrows go through the posts of a forum.
-    if a.is_forum() && a.edit.text == "" && a.files.len() == 0 && !m.shift && !m.cmd && !m.opt {
-        match k {
-            .Up => { a.forum_do(.Move { dx: 0, dy: -1 }); return false }
-            .Down => { a.forum_do(.Move { dx: 0, dy: 1 }); return false }
-            .Left => { a.forum_do(.Move { dx: -1, dy: 0 }); return false }
-            .Right => { a.forum_do(.Move { dx: 1, dy: 0 }); return false }
-            .Enter => { a.forum_do(.Go); return false }
-            _ => {}
-        }
-    }
     match k {
         .Enter => if m.shift || m.opt { a.typed("\n") } else { a.send() }
         .Backspace => { a.edit.erase(false, m.cmd); a.suggest() }
@@ -1299,7 +1289,6 @@ pub fn App.send(mut a: App) {
     if a.files_too_big(a.open) is .Some(why) { a.fail(why); return }
     let wire = a.wired(text)
     if wire.len() > 2_000 && char_count(wire) > 2_000 { a.fail("Too long by ${char_count(wire) - 2_000} characters: Discord takes 2000"); return }
-    if a.is_forum() { a.start_post(wire); return }
     let reply: Option<Quote> = if a.reply_to != 0 { let m = a.find_message(a.reply_to); .Some(Quote { id: m.id, author: m.author.clone(), text: m.text.clone() }) } else { .None }
     let files = a.files.clone()
     a.files.clear()
@@ -1320,31 +1309,15 @@ pub fn App.send(mut a: App) {
 /// Lets go of what is in the box: it has been sent.
 pub fn App.empty_box(mut a: App) { a.edit = Edit {}; a.stands.clear(); a.files.clear(); a.veils.clear(); a.reply_to = 0 }
 
-/// A forum's post: the first line names it, the rest is its first message.
-priv fn App.start_post(mut a: App, wire: str) {
-    if a.posting { return }
-    let end = wire.find("\n") ?? wire.len()
-    let title = std.text.trim(part(wire, 0, end))
-    let rest = std.text.trim(part(wire, end, wire.len()))
-    if title == "" { a.fail("A post needs a title: the first line"); return }
-    if char_count(title) > 100 { a.fail("The first line is the title, and it takes 100 characters"); return }
-    // Where a post needs a mark the form asks for it, with what is written here already in it.
-    if (if a.store.channels.get_view(a.open) is .Some(c) { c.wants_mark() } else { false }) {
-        let own = std.text.trim(a.edit.text)
-        let cut_at = own.find("\n") ?? own.len()
-        a.open_form(.NewPost { channel: a.open })
-        a.write_field(0, std.text.trim(part(own, 0, cut_at)))
-        a.form.entries[1].edit = Edit.of(std.text.trim(part(own, cut_at, own.len())))
-        a.form_files(a.files.clone(), 0)
-        a.post_from_box = true
-        a.form.wrong = "Posts here need a mark: choose one"
-        return
-    }
-    if rest == "" && a.files.len() == 0 { rest = title.clone() }
-    a.posting = true
-    let names = [a.sent_file_name(p, a.veils) for p in a.files]
-    a.slow_note(a.open)
-    a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/channels/${a.open}/threads", body: post_json(title, [], rest, a.attachments_json(a.files, a.veils)), files: a.files.clone(), veils: a.veils.clone(), names }))
+/// What was begun in the box that stood under a forum in earlier versions goes into the form for a new post: the first line is the title.
+pub fn App.take_begun(mut a: App, channel: u64) {
+    if a.open != channel || a.edit.text == "" && a.files.len() == 0 { return }
+    let own = std.text.trim(a.edit.text)
+    let end = own.find("\n") ?? own.len()
+    a.write_field(0, std.text.trim(part(own, 0, end)))
+    a.form.entries[1].edit = Edit.of(std.text.trim(part(own, end, own.len())))
+    a.form_files(a.files.clone(), 0)
+    a.post_from_box = true
 }
 
 /// Text that comes out as it is where Markdown is read.
@@ -1570,7 +1543,7 @@ priv fn App.menu_plus(mut a: App) {
     let here = a.open
     let g = a.guild()
     let all: Vec<Item> = []
-    if !a.is_forum() && a.editing == 0 {
+    if a.editing == 0 {
         // What has no room beside the box.
         let tools = a.tools()
         if !a.store.bot && !tools.contains(.Gifs) { all.push(Item { label: "GIF", icon: .Gif, deed: .Tray(.Gifs) }) }
@@ -1586,7 +1559,7 @@ priv fn App.menu_plus(mut a: App) {
     if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
     if all.len() == 1 { a.deed(all[0].deed); return }
     let tall = menu_h(all)
-    a.menu(a.log_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
+    a.menu(a.log_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 4.0, all)
     a.plus = files
 }
 

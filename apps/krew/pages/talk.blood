@@ -320,7 +320,7 @@ priv fn draw_writing(a: App, s: Skin, mut v: ui.View<Msg>, c: Channel, y: f32, w
             plate(mut v, w - 49.0, low + 8.0, 1.0, 20.0, 0.0, hue(0xd1d1d1))
             if a.box_on { plate(mut v, 0.0, a.box_h + extra - 2.0, w, 2.0, 0.0, s.iris) }
         }
-        let hint = if c.kind is .Forum { if a.posting { "Posting…" } else { "New post: its title, then Shift+Enter and the rest" } } else if s.office { "Type a message" } else if a.guild() == 0 || c.kind is .Thread { "Message ${a.store.title(a.open)}" } else { let voice = c.kind is .Voice | .Stage; "Message ${if voice { "" } else { "#" }}${a.store.title(a.open)}" }
+        let hint = if s.office { "Type a message" } else if a.guild() == 0 || c.kind is .Thread { "Message ${a.store.title(a.open)}" } else { let voice = c.kind is .Voice | .Stage; "Message ${if voice { "" } else { "#" }}${a.store.title(a.open)}" }
         draw_box(a, s, mut v, a.edit, a.lines, a.stands, a.box_on, false, a.box_in(), top, a.box_w() + 8.0, a.box_h, hint)
         draw_tools(a, s, mut v, w, low)
         let ready = std.text.trim(a.edit.text) != "" || a.files.len() > 0
