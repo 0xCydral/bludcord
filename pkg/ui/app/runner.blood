@@ -384,6 +384,8 @@ pub struct Runner<WinId, Msg> {
     priv open_errs: Vec<ui.app.OpenError<WinId>>
     priv quit_policy: ui.app.QuitPolicy = .LastWindowClosed
     priv idle_wait_ms: u64 = ui.app.DEFAULT_IDLE_WAIT_MS
+    /// When the next wait ends at the latest, see `Runner.wake_in`; 0 for no such time.
+    priv wake_due_ns: u64 = 0u64
     priv next_win_seq: u64 = 1u64
     priv last_now_ns: u64 = 0u64
     priv host_clock_ns: u64 = 0u64
@@ -783,6 +785,13 @@ pub fn Runner.invalidate<WinId: std.Eq, Msg>(mut r: ui.app.Runner<WinId, Msg>, i
     if find_live(r, id) is .Some(ix) {
         r.live[ix].session.invalidate()
     }
+}
+
+/// Ends the next wait so long from now, without a message to anybody. It is a point in time: what is drawn until then does not put it
+/// off. With `.None` nothing does but what is there already.
+@budget(max_heap_allocs: 0)
+pub fn Runner.wake_in<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>, ns: Option<u64>) needs { ui.WindowHost } {
+    r.wake_due_ns = if ns is .Some(n) { std.u64.saturating_add(ui.WindowHost.now_ns(), n) } else { 0u64 }
 }
 
 /// Shows window `id` again as it was drawn last: for when an image has other pixels under the same id, and all else is as it was.
@@ -1280,6 +1289,7 @@ priv fn compute_wait_ms<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> u64 {
         cap = ui.app.ACTIVE_WAIT_MS
     }
     let best = ui.Wakeup.wait_ms(r.sh.wakeup(), r.now_ns(), cap)
+    if r.wake_due_ns != 0u64 { best = ui.Wakeup.wait_ms(.At { deadline_ns: r.wake_due_ns }, r.now_ns(), best) }
     let i: u64 = 0u64
     while i < r.live.len() {
         if r.live[i].again || r.live[i].session.has_work() || r.live[i].sh.has_pending_submit() {

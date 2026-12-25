@@ -446,7 +446,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 a.seen = seen
                 desk.stamp(if seen { "in sight" } else { "out of sight" })
                 // Without drawing it looks again from time to time.
-                if !seen { r.set_idle_wait_ms(400) }
+                r.set_idle_wait_ms(if seen { ui.app.DEFAULT_IDLE_WAIT_MS } else { 400 })
+                if !seen { r.wake_in(.None) }
                 if seen { fresh = true; for (key, w, h) in late { let _ = k.news.try_send(.Av(.Frame { key: key.clone(), w, h })) }; late = [] }
             }
         }
@@ -935,7 +936,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if a.tick + 500_000 >= bled + step { bled = if a.tick < bled + step * 2 { bled + step } else { a.tick } }
                 next = if soon == 0 { bled + step } else { std.num.min(bled + step, soon) }
             }
-            r.set_idle_wait_ms(if next == 0 { ui.app.DEFAULT_IDLE_WAIT_MS } else { std.num.max((next.saturating_sub(std.sys.Clock.now()) + 500_000) / 1_000_000, 1) })
+            r.wake_in(if next == 0 { .None } else { .Some(next.saturating_sub(std.sys.Clock.now())) })
         }
         if hid {
             match play.next(a, Work { woke, laid: a.turns, drawn, shown }) {

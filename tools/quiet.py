@@ -18,8 +18,9 @@ HZ = os.sysconf("SC_CLK_TCK")
 REST = 10
 # How often the window may be built in ten seconds, and its thread wake. Every ten seconds it looks after itself, also out of sight.
 LIMITS = {"still": (2, 8), "writing": (2, 8), "blur": (2, 8), "cover": (1, 30), "tray": (1, 8), "call": (3, 12), "callcover": (1, 32), "busy": (90, 320), "busyblur": (60, 250),
-          "busycover": (1, 230), "talk": (4, 400), "talkgame": (4, 150), "talkcover": (1, 140), "watch": (4, 600), "large": (4, 600), "watchcover": (1, 60)}
+          "busycover": (1, 230), "talk": (4, 480), "talkgame": (4, 150), "talkcover": (1, 140), "watch": (4, 600), "large": (4, 600), "watchcover": (1, 60)}
 ELSEWHERE = "2002"
+SMOOTH = {"talk": 280, "watch": 280}
 IN = """
     wait 1200
     click 40 105
@@ -139,6 +140,8 @@ def run(case):
     drew, woke, laid, shown = (int(x or 0) for x in m.groups())
     most = LIMITS.get(case)
     bad = bool(most) and (drew > most[0] or woke > most[1])
+    # And it is as smooth as it was: thirty steps a second while somebody speaks, unless this computer cannot draw as fast, and every picture of a stream.
+    bad = bad or case in SMOOTH and shown < SMOOTH[case]
     out = [f"{'WRONG' if bad else 'ok   '} {case:10} in {REST} s: woke {woke}, laid out {laid}, built {drew}, shown again {shown}"]
     for p, (share, wakes, rows) in ((k, v) for k, v in got.items() if k != "krew"):
         out.append(f"        {'krew' if p == got['krew'] else 'helper':7} {share:5.1f} % of a processor, {wakes:5.0f} wake-ups/s: " + ", ".join(f"{n} {w:.0f}/s {s:.1f} %" for s, w, n in rows[:5] if w > 0.5))
