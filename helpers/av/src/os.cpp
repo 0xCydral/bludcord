@@ -71,10 +71,9 @@ SocketId open_udp_bound(const std::string& ip, int port, int sndbuf)
     if (inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) return kNoSocket;
     int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) return kNoSocket;
-    int rcv = 1 << 20, tos = IPTOS_DSCP_EF;
+    int rcv = 4 << 20;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcv, sizeof rcv);
     setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof sndbuf);
-    setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos);
     if (bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
         close(fd);
         return kNoSocket;

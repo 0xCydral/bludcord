@@ -21,7 +21,7 @@ enum Type : uint8_t { kHello = 1 };
 
 constexpr int64_t kHelloEveryMs = 2000;
 constexpr int64_t kPeerExpireMs = 10000;
-constexpr int64_t kReplyEveryMs = 400;
+constexpr int64_t kOldKeyMs = 10000;
 
 // Who the user said somebody is, shared by all stream calls in this helper:
 // (Overlan member, Discord user id) -> what is known about it.
@@ -48,20 +48,16 @@ bool take_ask(uint32_t member, const std::string& user)
     return true;
 }
 
-// The hello key: BLAKE2b of what the call is, keyed with the DAVE epoch authenticator. Only members
-// of the stream call's MLS group hold that authenticator; nobody else on the network can read a
-// hello or make one. It does not protect against a member of the call itself, nor against Discord.
+// The hello key: BLAKE2b of which call it is, keyed with the DAVE epoch authenticator. Only members of
+// the stream call's MLS group hold that authenticator, and it changes whenever somebody joins or
+// leaves. So a member of the network who is not in the call can neither read a hello nor make one,
+// and Discord's servers, which never see the authenticator, cannot either. It does not protect
+// against somebody who is in the call and claims to be another who is: that is what the question
+// "says to be NAME, is that right?" is for.
 void hello_key(const std::array<uint8_t, 32>& auth, const std::string& scope, uint8_t out[32])
 {
     std::string label = "krew-direct/hello/v1|" + scope;
     crypto_generichash(out, 32, reinterpret_cast<const uint8_t*>(label.data()), label.size(), auth.data(), auth.size());
-}
-
-std::array<uint8_t, 16> call_hash(const std::string& scope)
-{
-    std::array<uint8_t, 16> out{};
-    crypto_generichash(out.data(), out.size(), reinterpret_cast<const uint8_t*>(scope.data()), scope.size(), nullptr, 0);
-    return out;
 }
 
 uint8_t our_codecs()
@@ -73,36 +69,49 @@ uint8_t our_codecs()
     return c;
 }
 
+// What is inside a hello, always of one size so that its length says nothing:
+// codecs, w, h, fps, flags, from, to, length of the user id, the user id filled up.
+// `from` and `to` are Overlan member numbers. Without them, a member who is not in the call could
+// send on a hello they were sent, and be taken for the one who made it.
+constexpr size_t kUserRoom = 20;
+constexpr size_t kHelloBody = 1 + 2 + 2 + 1 + 1 + 4 + 4 + 1 + kUserRoom;
+constexpr size_t kHelloSize = 4 + 24 + kHelloBody + 16;  // head, nonce, body, tag
+
 struct Hello {
-    uint8_t codecs = 0;
-    uint16_t max_w = 0, max_h = 0;
-    uint8_t max_fps = 0;
-    std::array<uint8_t, 16> hash{};
+    uint8_t codecs = 0, max_fps = 0, flags = 0;
+    int max_w = 0, max_h = 0;
+    uint32_t from = 0, to = 0;
     std::string user;
 };
 
-bool decode_hello(const uint8_t* b, size_t n, Hello& h)
+bool write_hello(const Hello& h, uint8_t b[kHelloBody])
 {
-    // version, codecs, w, h, fps, flags, call hash, user length, user
-    if (n < 1 + 1 + 2 + 2 + 1 + 1 + 16 + 2 || n > 256) return false;
-    size_t i = 0;
-    if (b[i++] != kVersion) return false;
-    h.codecs = b[i++];
-    h.max_w = uint16_t(b[i] | b[i + 1] << 8);
-    i += 2;
-    h.max_h = uint16_t(b[i] | b[i + 1] << 8);
-    i += 2;
-    h.max_fps = b[i++];
-    ++i;  // flags
-    memcpy(h.hash.data(), b + i, 16);
-    i += 16;
-    uint16_t ul = uint16_t(b[i] | b[i + 1] << 8);
-    i += 2;
-    if (ul == 0 || ul > 32 || n - i != ul) return false;
-    h.user.assign(reinterpret_cast<const char*>(b + i), ul);
-    for (char c : h.user)
-        if (c < '0' || c > '9') return false;
+    if (h.user.empty() || h.user.size() > kUserRoom) return false;
+    memset(b, 0, kHelloBody);
+    b[0] = h.codecs;
+    put16(b + 1, uint16_t(h.max_w));
+    put16(b + 3, uint16_t(h.max_h));
+    b[5] = h.max_fps;
+    b[6] = h.flags;
+    put32(b + 7, h.from);
+    put32(b + 11, h.to);
+    b[15] = uint8_t(h.user.size());
+    memcpy(b + 16, h.user.data(), h.user.size());
     return true;
+}
+
+bool read_hello(const uint8_t b[kHelloBody], Hello& h)
+{
+    h.codecs = b[0];
+    h.max_w = be16(b + 1);
+    h.max_h = be16(b + 3);
+    h.max_fps = b[5];
+    h.flags = b[6];
+    h.from = be32(b + 7);
+    h.to = be32(b + 11);
+    if (!b[15] || b[15] > kUserRoom) return false;
+    h.user.assign(reinterpret_cast<const char*>(b + 16), b[15]);
+    return std::all_of(h.user.begin(), h.user.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
 // One UDP socket for the whole helper, bound to our own Overlan address, and the thread that sends
@@ -120,7 +129,6 @@ class Engine {
         all_.push_back(d);
         if (!thread_.joinable()) {
             stop_ = false;
-            overlan::watch().start();
             thread_ = std::thread([this] { loop(); });
         }
         cv_.notify_all();
@@ -175,10 +183,13 @@ class Engine {
                     sock_ = kNoSocket;
                     bound_ip_.clear();
                 }
+                // Out of the call: Overlan is not asked either.
+                overlan::watch().stop();
                 std::unique_lock lock(m_);
                 cv_.wait(lock, [&] { return stop_ || !all_.empty(); });
                 continue;
             }
+            overlan::watch().start();
             overlan::Snapshot snap = overlan::watch().latest();
             int64_t now = now_ms();
             if (!snap.usable()) {
@@ -194,7 +205,8 @@ class Engine {
                     sock_ = open_udp_bound(snap.self_address, kPort);
                     bound_ip_ = sock_ != kNoSocket ? snap.self_address : "";
                     next_bind = now + 2000;
-                    say("direct: listen on %s:%d: %s", snap.self_address.c_str(), kPort, sock_ != kNoSocket ? "ok" : "failed");
+                    if (sock_ != kNoSocket) say("direct: listening on our Overlan address");
+                    else say("direct: our Overlan address cannot be listened on");
                 }
             }
             auto send = [this](const std::string& ip, int port, const void* data, size_t size) {
@@ -208,10 +220,8 @@ class Engine {
                     long n = recv_from(sock_, b, sizeof b, ip, port);
                     if (n < 0) break;
                     if (n < 4 || b[0] != 'K' || b[1] != 'D' || b[3] != kVersion) continue;
-                    for (auto& d : all) {
-                        if (b[2] == kHello) d->on_hello(b, size_t(n), ip, port, snap, now_ms(), send);
-                        else d->on_packet(b, size_t(n), ip, port, snap, now_ms(), send);
-                    }
+                    if (b[2] == kHello && port == kPort)
+                        for (auto& d : all) d->on_hello(b, size_t(n), ip, snap, now_ms(), send);
                 }
             }
             for (auto& d : all) d->tick(now_ms(), snap, send);
@@ -233,142 +243,101 @@ class Engine {
 
 } // namespace
 
-Direct::Direct(std::string call, bool own, std::string channel, std::string user, std::string server, Sink sink)
-  : call_(std::move(call)), scope_(channel + "/" + server), own_(own), channel_(std::move(channel)), user_(std::move(user)),
-    server_(std::move(server)), sink_(std::move(sink))
+Direct::Direct(std::string call, bool own, std::string user, Sink sink)
+  : call_(std::move(call)), own_(own), user_(std::move(user)), sink_(std::move(sink))
 {
 }
 
-Direct::~Direct() { Engine::get().erase(this); }
-
 void Direct::start() { Engine::get().add(shared_from_this()); }
+
+void Direct::stop() { Engine::get().erase(this); }
 
 void Direct::set(View v)
 {
     std::lock_guard lock(m_);
-    if (!v.keys.empty()) {
-        auto k = v.keys.front();
-        if (keys_.empty() || keys_.front() != k) {
-            keys_.insert(keys_.begin(), k);
-            if (keys_.size() > 2) keys_.resize(2);
-        }
+    if (!v.keys.empty() && (keys_.empty() || keys_.front().auth != v.keys.front())) {
+        // Not everybody hears of a new epoch in the same moment. Yet who has left must not be able
+        // to go on with the old one, so it holds for a few seconds only.
+        if (keys_.size() > 1) keys_.pop_back();
+        if (!keys_.empty()) keys_.front().until = now_ms() + kOldKeyMs;
+        keys_.insert(keys_.begin(), {v.keys.front(), 0});
+        next_hello_ = 0;
     }
     view_ = std::move(v);
 }
 
-Bytes Direct::make_hello_locked() const
+Bytes Direct::make_hello_locked(uint32_t from, uint32_t to) const
 {
-    if (keys_.empty() || user_.size() > 32) return {};
-    uint8_t key[32];
-    hello_key(keys_.front(), scope_, key);
-    auto h = call_hash(scope_);
-    // version, codecs, w, h, fps, flags, call hash, user length, user
-    uint8_t body[64];
-    size_t n = 0;
-    auto put16le = [&](uint16_t v) {
-        body[n++] = uint8_t(v);
-        body[n++] = uint8_t(v >> 8);
-    };
-    body[n++] = kVersion;
-    body[n++] = our_codecs();
-    put16le(3840);
-    put16le(2160);
-    body[n++] = 60;
-    body[n++] = 0;
-    memcpy(body + n, h.data(), 16);
-    n += 16;
-    put16le(uint16_t(user_.size()));
-    memcpy(body + n, user_.data(), user_.size());
-    n += user_.size();
-    Bytes out(28 + n + 16);
+    if (!view_.up || keys_.empty()) return {};
+    Hello h;
+    h.codecs = our_codecs();
+    h.max_w = 3840;
+    h.max_h = 2160;
+    h.max_fps = 60;
+    h.from = from;
+    h.to = to;
+    h.user = user_;
+    uint8_t body[kHelloBody], key[32];
+    if (!write_hello(h, body)) return {};
+    hello_key(keys_.front().auth, view_.scope, key);
+    Bytes out(kHelloSize);
     out[0] = 'K';
     out[1] = 'D';
     out[2] = kHello;
     out[3] = kVersion;
     randombytes_buf(out.data() + 4, 24);
-    unsigned long long clen = 0;
-    crypto_aead_xchacha20poly1305_ietf_encrypt(out.data() + 28, &clen, body, n, out.data(), 4, nullptr, out.data() + 4, key);
-    out.resize(28 + size_t(clen));
+    crypto_aead_xchacha20poly1305_ietf_encrypt(out.data() + 28, nullptr, body, sizeof body, out.data(), 4, nullptr, out.data() + 4, key);
     sodium_memzero(key, sizeof key);
     return out;
 }
 
-void Direct::on_hello(const uint8_t* p, size_t n, const std::string& ip, int, const overlan::Snapshot& snap, int64_t now, const Send& send)
+void Direct::on_hello(const uint8_t* p, size_t n, const std::string& ip, const overlan::Snapshot& snap, int64_t now, const Send& send)
 {
-    // version, codecs, w, h, fps, flags, call hash, user length, user
-    constexpr size_t kLeastBody = 1 + 1 + 2 + 2 + 1 + 1 + 16 + 2 + 1;
-    if (n < 28 + kLeastBody + 16 || n > 28 + 256 + 16) return;
     const overlan::Member* member = snap.at(ip);
-    if (!member || member->node_id == snap.self_id || !member->online) return;
+    if (n != kHelloSize || !member || member->node_id == snap.self_id || !member->online) return;
+    std::lock_guard lock(m_);
+    if (!view_.up) return;
     Hello h;
     bool opened = false;
-    {
-        std::lock_guard lock(m_);
-        if (!view_.up || keys_.empty()) return;
-        auto want = call_hash(scope_);
-        for (auto& auth : keys_) {
-            uint8_t key[32];
-            hello_key(auth, scope_, key);
-            Bytes body(n - 28);
-            unsigned long long mlen = 0;
-            int r = crypto_aead_xchacha20poly1305_ietf_decrypt(body.data(), &mlen, nullptr, p + 28, n - 28, p, 4, p + 4, key);
-            sodium_memzero(key, sizeof key);
-            if (r != 0) continue;
-            if (!decode_hello(body.data(), size_t(mlen), h)) continue;
-            if (h.hash != want || h.user == user_) continue;
-            opened = true;
-            break;
-        }
+    for (auto& k : keys_) {
+        if (k.until && now > k.until) continue;
+        uint8_t key[32], body[kHelloBody];
+        hello_key(k.auth, view_.scope, key);
+        opened = crypto_aead_xchacha20poly1305_ietf_decrypt(body, nullptr, nullptr, p + 28, n - 28, p, 4, p + 4, key) == 0
+            && read_hello(body, h);
+        sodium_memzero(key, sizeof key);
+        if (opened) break;
     }
-    if (!opened) return;
-    bool fresh = false, reply = false;
-    {
-        std::lock_guard lock(m_);
-        auto& peer = peers_[member->node_id];
-        if (peer.member == 0 || peer.user != h.user) {
-            peer = Peer{};
-            peer.member = member->node_id;
-            peer.user = h.user;
-            peer.first_at = now;
-            fresh = true;
-        }
-        peer.name = member->name;
-        peer.address = member->address;
-        peer.codecs = h.codecs;
-        peer.max_w = h.max_w;
-        peer.max_h = h.max_h;
-        peer.max_fps = h.max_fps;
-        peer.heard_at = now;
-        reply = fresh || now - peer.sent_at >= kReplyEveryMs;
+    if (!opened || h.from != member->node_id || h.to != snap.self_id) return;
+    // Discord's own list of who is in the call has the last word on who can be in it.
+    if (h.user == user_ || !view_.users.contains(h.user)) return;
+    auto& peer = peers_[member->node_id];
+    bool fresh = peer.user != h.user;
+    if (fresh) {
+        peer = Peer{};
+        peer.member = member->node_id;
+        peer.user = h.user;
+        say("direct: %s hears member %u", call_.c_str(), unsigned(member->node_id));
     }
-    if (fresh) say("direct: %s hears %s as user %s", call_.c_str(), member->name.c_str(), h.user.c_str());
-    if (reply) {
-        // Answer so the other side hears us too, at most a few times a second.
-        Bytes b;
-        {
-            std::lock_guard lock(m_);
-            if (view_.up && !keys_.empty()) b = make_hello_locked();
-            if (auto it = peers_.find(member->node_id); it != peers_.end()) it->second.sent_at = now;
-        }
-        if (!b.empty()) send(ip, kPort, b.data(), b.size());
-    }
-}
-
-void Direct::on_packet(const uint8_t*, size_t, const std::string&, int, const overlan::Snapshot&, int64_t, const Send&) {}
-
-void Direct::emit_ask(const Peer& p)
-{
-    emit(Obj().s("on", "direct_ask").s("id", call_).i("member", p.member).s("overlan", p.name).s("user", p.user).done());
+    peer.name = member->name;
+    peer.address = member->address;
+    peer.codecs = h.codecs;
+    peer.max_w = h.max_w;
+    peer.max_h = h.max_h;
+    peer.max_fps = h.max_fps;
+    peer.heard_at = now;
+    if (!fresh) return;
+    // Heard for the first time: answer at once, so that they need not wait for our next hello.
+    Bytes b = make_hello_locked(snap.self_id, member->node_id);
+    if (!b.empty()) send(ip, kPort, b.data(), b.size());
 }
 
 void Direct::emit_status_locked(const overlan::Snapshot& snap)
 {
     std::string peers = "[";
-    bool first = true;
     for (auto& [id, p] : peers_) {
-        if (!first) peers += ",";
-        first = false;
         const overlan::Member* m = snap.at(p.address);
+        if (peers.size() > 1) peers += ",";
         peers += Obj().i("member", p.member).s("name", p.name).s("user", p.user).b("ok", p.ok)
                      .s("path", m ? m->path : "").i("rtt", m && m->has_rtt ? m->rtt_ms : -1).i("loss", m && m->has_loss ? m->loss_pct : -1)
                      .done();
@@ -376,48 +345,31 @@ void Direct::emit_status_locked(const overlan::Snapshot& snap)
     peers += "]";
     std::string line = Obj().s("on", "direct").s("id", call_).b("overlan", snap.usable()).b("secure", view_.up).b("sharing", view_.sharing)
                            .raw("peers", peers).done();
-    if (line != last_status_) {
-        last_status_ = line;
-        emit(line);
-    }
+    if (line != last_status_) emit(last_status_ = line);
 }
 
 void Direct::tick(int64_t now, const overlan::Snapshot& snap, const Send& send)
 {
-    std::vector<Peer> asks;
-    Bytes hello;
-    std::vector<std::string> targets;
-    {
-        std::lock_guard lock(m_);
-        // Peers that have been silent for too long are gone.
-        for (auto it = peers_.begin(); it != peers_.end();) {
-            if (now - it->second.heard_at > kPeerExpireMs) it = peers_.erase(it);
-            else ++it;
-        }
-        for (auto& [id, p] : peers_) {
-            Who w = who_of(p.member, p.user);
-            if (w.known) p.ok = w.ok;
-            else if (!p.asked && take_ask(p.member, p.user)) {
-                p.asked = true;
-                asks.push_back(p);
-            }
-        }
-        if (view_.up && !keys_.empty() && snap.usable()) {
-            if (now >= next_hello_) {
-                hello = make_hello_locked();
-                next_hello_ = now + kHelloEveryMs;
-                for (auto& m : snap.members) {
-                    if (!m.online || m.address == snap.self_address || m.node_id == snap.self_id) continue;
-                    targets.push_back(m.address);
-                    if (auto it = peers_.find(m.node_id); it != peers_.end()) it->second.sent_at = now;
-                }
-            }
-        }
-        emit_status_locked(snap);
+    std::lock_guard lock(m_);
+    std::erase_if(peers_, [&](auto& p) {
+        auto* m = snap.by_id(p.first);
+        return now - p.second.heard_at > kPeerExpireMs || !m || !m->online || m->address != p.second.address;
+    });
+    for (auto& [id, p] : peers_) {
+        Who w = who_of(p.member, p.user);
+        p.ok = w.known && w.ok;
+        if (!w.known && take_ask(p.member, p.user))
+            emit(Obj().s("on", "direct_ask").s("id", call_).i("member", p.member).s("overlan", p.name).s("user", p.user).done());
     }
-    for (auto& p : asks) emit_ask(p);
-    if (!hello.empty())
-        for (auto& a : targets) send(a, kPort, hello.data(), hello.size());
+    if (snap.usable() && view_.up && now >= next_hello_) {
+        next_hello_ = now + kHelloEveryMs;
+        for (auto& m : snap.members) {
+            if (!m.online || m.address == snap.self_address || m.node_id == snap.self_id) continue;
+            Bytes b = make_hello_locked(snap.self_id, m.node_id);
+            if (!b.empty()) send(m.address, kPort, b.data(), b.size());
+        }
+    }
+    emit_status_locked(snap);
 }
 
 void seed_known(const Json& list)

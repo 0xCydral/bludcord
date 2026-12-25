@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -24,7 +25,8 @@ namespace overlan {
 namespace {
 
 #ifdef _WIN32
-// The narrow mask Overlan's pipe allows interactive users (crates/overlan-ipc/src/windows.rs).
+// Read and write data and attributes, and wait: all that the pipe grants to ordinary users.
+// GENERIC_WRITE would ask for more and be refused.
 constexpr DWORD kPipeAccess = 0x00100183;
 #endif
 
@@ -246,6 +248,17 @@ bool ipv4(const std::string& s)
     return parts == 4;
 }
 
+// An address inside a private network, written the usual way. What the pipe says decides where our
+// socket is bound and where packets go, so nothing of the outside world and no "any" is taken from it.
+bool overlay(const std::string& s)
+{
+    if (!ipv4(s)) return false;
+    int a = 0, b = 0;
+    if (sscanf(s.c_str(), "%d.%d", &a, &b) != 2) return false;
+    if (testing() && a == 127) return true;
+    return a == 10 || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b < 128);
+}
+
 bool parse_snapshot(const Json& r, Snapshot& out, std::string* why)
 {
     auto fail = [&](const char* w) {
@@ -263,7 +276,7 @@ bool parse_snapshot(const Json& r, Snapshot& out, std::string* why)
         s.self_id = uint32_t(std::clamp<double>(me.num("node_id", 0), 0, 4294967295.0));
         s.self_name = me.str("name").substr(0, 128);
         s.self_address = me.str("address");
-        if (!ipv4(s.self_address)) return fail("own address");
+        if (!overlay(s.self_address)) return fail("own address");
     }
     auto& ms = r["members"];
     if (ms.kind != Json::List || ms.list.size() > 4096) return fail("members");
@@ -273,7 +286,7 @@ bool parse_snapshot(const Json& r, Snapshot& out, std::string* why)
         x.node_id = uint32_t(std::clamp<double>(m.num("node_id", 0), 0, 4294967295.0));
         x.name = m.str("name").substr(0, 128);
         x.address = m.str("address");
-        if (!ipv4(x.address)) return fail("member address");
+        if (!overlay(x.address)) return fail("member address");
         x.online = m.flag("online");
         auto& path = m["path"];
         if (path.kind == Json::String) {

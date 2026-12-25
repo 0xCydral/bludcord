@@ -423,15 +423,13 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     std::unique_ptr<Share> share_;
     int mirror_w_ = 0, mirror_h_ = 0;
     std::shared_ptr<direct::Direct> direct_;
+    int64_t direct_at_ = 0;
     uint64_t share_number_ = 0;
     std::atomic<bool> sound_stop_{true};
     std::thread sound_thread_;
     int want_quality_ = 100;
     double want_pixels_ = 0;
 };
-
-// Only the main thread touches these.
-std::map<std::string, std::shared_ptr<Call>> all, leaving;
 
 void Call::state(const char* what, const std::string& why, int code)
 {
@@ -454,7 +452,7 @@ void Call::run()
     if (!stream_) sound::add_talker(shared_from_this());
     if (!own_) sound::add(voices_);
     if (stream_) {
-        direct_ = std::make_shared<direct::Direct>(id_, own_, server_.channel, server_.user, server_.server, direct::Sink{});
+        direct_ = std::make_shared<direct::Direct>(id_, own_, server_.user, direct::Sink{});
         direct_->start();
     }
     std::string why;
@@ -520,6 +518,7 @@ void Call::run()
     forget_server();
     looks_.clear();
     ws_.reset();
+    if (direct_) direct_->stop();
     direct_.reset();
     state("ended", quit_ ? "" : why, quit_ ? 0 : code);
     ended_ = true;
@@ -528,7 +527,9 @@ void Call::run()
 // What the direct side needs to know, once a turn.
 void Call::direct_tick()
 {
-    if (!direct_) return;
+    int64_t now = now_ms();
+    if (!direct_ || now < direct_at_) return;
+    direct_at_ = now + 50;
     direct::View v;
     v.up = step_ == Step::Up && dave_ && dave_->secure();
     if (v.up) {
@@ -548,8 +549,8 @@ void Call::direct_tick()
     }
     for (auto& [user, k] : looks_)
         if (k.watcher && k.w > 0 && k.h > 0) v.looks[user] = {k.w, k.h};
-    for (auto& [id, c] : all)
-        if (id != id_ && c->server_.channel == server_.channel) v.voice = true;
+    for (auto& [user, u] : users_) v.users.insert(user);
+    v.scope = server_.channel + "/" + server_.server;
     direct_->set(std::move(v));
 }
 
@@ -1705,6 +1706,9 @@ void Call::timers()
         }
     }
 }
+
+// Only the main thread touches these.
+std::map<std::string, std::shared_ptr<Call>> all, leaving;
 
 std::shared_ptr<Call> find(const std::string& id)
 {

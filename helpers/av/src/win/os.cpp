@@ -236,13 +236,14 @@ SocketId open_udp_bound(const std::string& ip, int port, int sndbuf)
     if (s == INVALID_SOCKET) return kNoSocket;
     u_long on = 1;
     ioctlsocket(s, FIONBIO, &on);
-    BOOL off = FALSE;
+    BOOL off = FALSE, alone = TRUE;
     DWORD used = 0;
     WSAIoctl(s, SIO_UDP_CONNRESET, &off, sizeof off, nullptr, 0, &used, nullptr, nullptr);
-    int rcv = 1 << 20, tos = IPTOS_DSCP_EF;
+    // Nobody else on this computer may listen in on the same port.
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&alone), sizeof alone);
+    int rcv = 4 << 20;
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcv), sizeof rcv);
     setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sndbuf), sizeof sndbuf);
-    setsockopt(s, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof tos);
     if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
         closesocket(s);
         return kNoSocket;

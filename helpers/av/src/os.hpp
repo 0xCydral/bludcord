@@ -34,6 +34,7 @@ int poll_sockets(Poll* items, int count, int timeout_ms);
 // kNoSocket if it cannot be made. `sndbuf` sizes the send buffer (smaller for video so packets do not pile up).
 SocketId open_udp_socket(const std::string& ip, int port, int sndbuf = 1 << 20);
 // A UDP socket bound to ip:port of this machine, not connected to anyone: one for every Overlan member.
+// Its packets carry no mark of urgency: a shared screen must not go before a game's inputs.
 SocketId open_udp_bound(const std::string& ip, int port, int sndbuf = 1 << 20);
 bool send_to(SocketId s, const std::string& ip, int port, const void* data, size_t size);
 // One datagram and who sent it, without waiting; -1 when there is nothing.

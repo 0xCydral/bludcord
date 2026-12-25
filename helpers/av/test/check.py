@@ -1534,6 +1534,13 @@ def overlan_pipe():
         h.do("overlan", now=True)
         e = h.wait(on="overlan_probe", timeout=5)
         ok(not e["ok"], "took a state that was none", e)
+        # What it says must not lead outside: no address of the internet and no "any" is believed.
+        for mine, other in (("0.0.0.0", "127.0.0.3"), ("8.8.8.8", "127.0.0.3"), ("127.0.0.2", "8.8.8.8"), ("127.0.0.2", "224.0.0.1")):
+            fake.set_state(make_state((1, "Me", mine), [dict(members[0], address=other)]))
+            h.mark()
+            h.do("overlan", now=True)
+            e = h.wait(on="overlan_probe", timeout=5)
+            ok(not e["ok"] and not e["members"], "believed an address outside", mine, other, e)
         # The service goes away: absent again, at once and in the watch.
         fake.close()
         h.mark()
@@ -1599,8 +1606,19 @@ def direct_hello():
             except socket.timeout: pass
         ok(got, "the member not in the call got no hello")
         hello = got[0]
-        ok(hello[:4] == b"KD\x01\x01" and len(hello) == 71, hello[:8], len(hello))
+        ok(hello[:4] == b"KD\x01\x01" and len(hello) == 80, hello[:8], len(hello))
         ok(b"Friend1" not in hello[4:] and b"900" not in hello[4:], "readable hello")
+
+        # Nor can that member send it on as their own: to neither of the two is "Spy" ever anybody.
+        b.set_members(b.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
+        time.sleep(0.4)
+        for _ in range(3):
+            for who in (a, b): spy.sendto(hello, (who.address, 47800))
+            time.sleep(0.1)
+        time.sleep(0.4)
+        for who in (a, b):
+            ok(not any(p["member"] == 9 for e in who.h.all(on="direct") for p in e["peers"]), "a hello sent on by another was believed")
+            ok(not who.h.all(on="direct_ask", member=9), "asked about a hello sent on by another")
 
         # Another call on the same network has another key: neither reads the other's hello.
         folder2 = os.path.join(folder, "other")
@@ -1618,6 +1636,22 @@ def direct_hello():
             ce = r2.wait_direct(c, timeout=1)
             ok(not ce["peers"], "another call read our hello", ce)
             ok(not c.h.all(on="direct_ask"), "asked about another call")
+            # Out of the call, nothing more is said to the network, and Overlan is not asked either.
+            a.h.do("hang", id="mine")
+            a.h.wait(on="call", id="mine", state="ended", timeout=5)
+            time.sleep(0.5)
+            spy.settimeout(0)
+            try:
+                while True: spy.recvfrom(4096)
+            except OSError: pass
+            spy.settimeout(0.3)
+            asked = len(a.fake.requests)
+            end = time.monotonic() + 4.5             # the other one goes on greeting, every two seconds
+            while time.monotonic() < end:
+                try: _, who = spy.recvfrom(4096)
+                except socket.timeout: continue
+                ok(who[0] != a.address, "a hello after the call")
+            ok(len(a.fake.requests) == asked, "asked Overlan after the call")
         finally:
             r2.close()
     finally:
