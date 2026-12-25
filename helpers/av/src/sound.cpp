@@ -85,6 +85,7 @@ float out_gain = 1;
 bool mute = false, deaf = false, talk = false;
 std::map<std::pair<std::string, bool>, float> volumes;
 std::atomic<int> loss{5}, rate{64000};
+std::atomic<bool> even{false};
 std::atomic<int64_t> latency{60000};
 std::atomic<bool> rendering{false};
 int64_t frames_played = 0;  // the thread of the speakers alone
@@ -630,6 +631,8 @@ float volume(const std::string& user, bool stream)
 
 void set_loss(int percent) { loss = std::clamp(percent, 2, 30); }
 void set_rate(int bps) { rate = std::clamp(bps, 8000, 384000); }
+void set_even(bool on) { even = on; }
+bool evens() { return even; }
 
 void set_latency(int64_t us) { latency = us; }
 int64_t latency_us() { return latency; }

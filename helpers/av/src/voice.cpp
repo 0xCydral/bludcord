@@ -148,6 +148,35 @@ bool Voice::stretch(bool shorter)
     return true;
 }
 
+// Follows how loud they are while they speak, over some seconds, and never by more than makes a whisper of a shout
+// into a voice: pauses and the room between the words are left alone.
+void Voice::even_out()
+{
+    if (pcm_.empty()) return;
+    double sum = 0;
+    for (float v : pcm_) sum += double(v) * v;
+    double db = 10 * std::log10(sum / double(pcm_.size()) + 1e-12);
+    if (even_ && db > -50) {
+        if (loud_ == 0) loud_ = db;
+        // Loud at once, soft slowly: the ends of words are no reason to turn somebody up.
+        else if (db > loud_) loud_ += (db - loud_) * 0.06;
+        else if (db > loud_ - 15) loud_ += (db - loud_) * 0.008;
+    }
+    double want = even_ && loud_ != 0 ? std::pow(10, std::clamp(-22 - loud_, -14.0, 14.0) / 20) : 1;
+    if (want == 1 && gain_ == 1) return;
+    double from = gain_, step = std::clamp(want / from, 0.93, 1.02);
+    gain_ = std::abs(from * step - want) < 0.001 ? want : from * step;
+    size_t n = pcm_.size() / 2;
+    for (size_t i = 0; i < n; ++i) {
+        float g = float(from + (gain_ - from) * double(i + 1) / double(n));
+        for (size_t c = 2 * i; c < 2 * i + 2; ++c) {
+            float v = pcm_[c] * g, a = std::abs(v);
+            // Round where it would be too loud, not cut.
+            pcm_[c] = a <= 0.7f ? v : std::copysign(0.7f + 0.3f * std::tanh((a - 0.7f) / 0.3f), v);
+        }
+    }
+}
+
 void Voice::keep_up()
 {
     if (missed_ > 0 || ending_) return;
@@ -171,9 +200,10 @@ double Voice::held_ms()
     return playing_ ? double((last_ + 1 - next_) * length_ + int64_t(pcm_.size() - at_) / 2) / 48 : 0;
 }
 
-void Voice::mix(float* out, int frames, float gain, double* energy)
+void Voice::mix(float* out, int frames, float gain, double* energy, bool even)
 {
     std::lock_guard lock(m_);
+    even_ = even;
     size_t need = size_t(frames) * 2;
     while (need > 0) {
         if (at_ == pcm_.size()) {
@@ -200,6 +230,7 @@ void Voice::mix(float* out, int frames, float gain, double* energy)
             }
             decode_next();
             keep_up();
+            even_out();
             if (pcm_.empty()) continue;
         }
         size_t n = std::min(need, pcm_.size() - at_);

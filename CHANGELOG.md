@@ -11,6 +11,8 @@ What people who use Krew will notice, newest first.
   nobody hears it, and there is always enough of it to bring a lost piece back. Before, pieces were dropped or made up.
 - The sound of a shared screen comes sooner and fits its picture better, and starts anew more quickly after a loss.
 - On Windows the devices "As the system has it" are now those Windows keeps for calls, and a headset that was unplugged is used again at once when it is back.
+- **Even out how loud people are**, a switch in Voice and video: who speaks softly is turned up and who shouts is turned down, before
+  your own dial for them. It is off until you turn it on.
 
 ## 0.7.0
 

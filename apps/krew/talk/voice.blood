@@ -73,6 +73,8 @@ pub struct Ears {
     pub out_gain: u64 = 100
     pub gate: u64 = 0
     pub clean: bool = true
+    /// Everybody in a call is brought to about the same loudness before their own dial.
+    pub even: bool = false
     pub echo: bool = true
     /// How the user's screen is shown: so many lines at most (0 for all there are), so many pictures a second, and with the sound.
     pub fine: u64 = 1080
@@ -277,6 +279,7 @@ priv fn App.av_gear(mut a: App) {
         "{\"do\":\"output\",\"device\":${quoted(e.output)},\"gain\":${e.out_gain}}"
         "{\"do\":\"mute\",\"on\":${e.muted || e.deaf}}"
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
+        "{\"do\":\"even\",\"on\":${e.even}}"
         "{\"do\":\"talk\",\"on\":${hold && a.talk_on}}"
     ]
     e.loud.for_each { user, to => if !e.hushed.contains(user) { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") } }

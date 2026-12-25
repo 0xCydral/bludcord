@@ -715,6 +715,27 @@ def voice_bitrate():
     ok(20 < got[32000] < 40 and 48 < got[None] < 80 and 180 < got[256000] < 290, "bitrates", got)
 
 @test
+def evened_voices():
+    """With the switch on, a soft voice and a loud one are heard about as loud; without it as they are."""
+    files = {}
+    for name, amp in (("soft", 0.02), ("loud", 0.5)):
+        files[name] = FOLDER + f"/{name}.f32"
+        array.array("f", [amp * math.sin(2 * math.pi * 500 * i / 48000) for i in range(48000)]).tofile(open(files[name], "wb"))
+    s = server(dave=0)
+    heard = {}
+    for name in files:
+        a, b = person("1"), person("2", "wave:" + files[name])
+        join(a, s); join(b, s)
+        plain = hears(a, 500)
+        a.do("even", on=True); time.sleep(4)
+        heard[name] = plain, hears(a, 500, pure=0.85)
+        a.do("even", on=False); time.sleep(2)
+        near(hears(a, 500) / plain, 1, 0.05, "off is not as before")
+        a.close(); b.close()
+    before, after = heard["loud"][0] / heard["soft"][0], heard["loud"][1] / heard["soft"][1]
+    ok(before > 15 and after < 3.5, "loud against soft", before, after, heard)
+
+@test
 def voice_buffer():
     """Clocks that differ, late and lost packets, in made-up time (voice_sim.cpp)."""
     here = os.path.dirname(os.path.abspath(__file__))

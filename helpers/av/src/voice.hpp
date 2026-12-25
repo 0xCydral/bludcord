@@ -14,8 +14,9 @@ class Voice {
     Voice(const Voice&) = delete;
     void packet(uint16_t seq, uint32_t time, const uint8_t* opus, size_t size, int64_t now_us);
     // Adds the next `frames` stereo frames. Costs next to nothing while the person is silent.
+    // `even`: their voice is brought to the loudness of the others first.
     // `energy`, if given, gets the sum of squares of what was taken before `gain`.
-    void mix(float* out, int frames, float gain, double* energy = nullptr);
+    void mix(float* out, int frames, float gain, double* energy = nullptr, bool even = false);
 
     double held_ms();  // how much waits now, for tests
     // Packets of which nothing came and that were made up, or got back from the one after; swings put in or left
@@ -28,6 +29,7 @@ class Voice {
   private:
     void decode_next();
     void keep_up();
+    void even_out();
     bool stretch(bool shorter);
     struct Packet {
         uint32_t time;
@@ -50,8 +52,9 @@ class Voice {
     int64_t lossy_until_ = 0;
     bool lossy_ = false;
     Counts counts_;
+    double loud_ = 0, gain_ = 1;  // how loud they speak, in dB, 0 until known; and what evens it out
     double base_ = 0, late_ = 0;  // the quickest way here, and how much later packets come at worst
-    bool timed_ = false;
+    bool timed_ = false, even_ = false;
 };
 
 inline bool is_silence(const uint8_t* p, size_t n) { return n == 3 && p[0] == 0xF8 && p[1] == 0xFF && p[2] == 0xFE; }

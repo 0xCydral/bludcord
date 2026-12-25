@@ -119,7 +119,7 @@ class Voices : public Source {
             auto it = people_.find(user);
             if (it == people_.end()) it = people_.emplace(user, Level{}).first;
             one_.assign(all_.size(), 0);
-            v->mix(one_.data(), frames, 1, &it->second.sum);
+            v->mix(one_.data(), frames, 1, &it->second.sum, sound::evens());
             float gain = deaf ? 0 : sound::volume(user, stream_);
             for (size_t i = 0; i < all_.size(); ++i) out[i] += one_[i] * gain, all_[i] += one_[i];
         }

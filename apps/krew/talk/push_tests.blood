@@ -164,3 +164,14 @@ test "a voice gets the bitrate of its channel, and a private call the usual one"
         assert lines.len() == 1 && lines[0].contains("\"rate\":$rate}")
     }
 }
+
+test "evening out how loud people are is off until it is switched on, and the helper hears of it at once" {
+    let a = push_app()
+    a.open_page(.Voice)
+    assert !a.prefs.ears.even && a.form.has("even")
+    a.wishes.clear()
+    for i in 0..a.form.entries.len() { if a.form.entries[i].key == "even" { a.form.entries[i].on = true; a.settle(i) } }
+    let lines = push_lines(a, "even")
+    assert a.prefs.ears.even && lines.len() == 1 && lines[0].contains("\"on\":true")
+    assert prefs_of(prefs_json(a.prefs)).ears.even && !prefs_of("{\"ears\":{\"input\":\"x\"}}").ears.even
+}

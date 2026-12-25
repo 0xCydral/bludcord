@@ -70,6 +70,7 @@ static void command(const Json& c)
     else if (what == "record") sound::record(c.str("path"));
     else if (what == "recorded") sound::recorded(c.flag("keep"));
     else if (what == "sound") players::sound(c.str("url"), c.num("gain", 100));
+    else if (what == "even") sound::set_even(on);
     else if (what == "chime") sound::chime(c.str("what"));
     else if (what == "sound_choose" && testing()) {
         std::string why;
