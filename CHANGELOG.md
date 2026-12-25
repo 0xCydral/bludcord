@@ -2,6 +2,12 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.5.0
+
+- **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
+- In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
+  search gets narrower, and the signs move closer together.
+
 ## 0.4.0
 
 - The messages of a call no longer go when a stream gets large: they stand beside it, with the box to write in. The edge between them can be

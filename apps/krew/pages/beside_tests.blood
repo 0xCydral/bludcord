@@ -134,6 +134,65 @@ test "what comes while they are closed is counted, passes once, and is not taken
     assert !a.store.unread(9) && a.chat_news() == 0 && a.mark == 69
 }
 
+test "the way back is in words while the mouse moves, and else an arrow" {
+    let a = call_app(1366.0)
+    assert !a.words_turn(700.0, 300.0, false, false) && a.words_beat() is .None
+    a.lens_do(.Alone { user: 7, screen: true })
+    after_ms(mut a, 1_000)
+    assert a.words_part() == 1.0
+    assert a.words_turn(700.0, 300.0, false, false) && a.words_part() == 1.0
+    after_ms(mut a, 3_900)
+    let _ = a.words_turn(700.0, 300.0, false, false)
+    assert a.words_part() == 1.0 && (a.words_beat() ?? 0) < 200_000_000
+    // It glides to the arrow, and is not looked at again after that.
+    after_ms(mut a, 200)
+    assert a.words_turn(700.0, 300.0, false, false) && a.words_part() > 0.9
+    after_ms(mut a, 90)
+    let _ = a.words_turn(700.0, 300.0, false, false)
+    assert a.words_part() > 0.0 && a.words_part() < 0.5
+    after_ms(mut a, 100)
+    let _ = a.words_turn(700.0, 300.0, false, false)
+    assert a.words_part() == 0.0 && a.words_beat() is .None
+    // Beside the stage the mouse says nothing to it, over it it does.
+    let _ = a.words_turn(20.0, 300.0, false, false)
+    assert !a.chat.worded
+    let _ = a.words_turn(701.0, 300.0, false, false)
+    after_ms(mut a, 200)
+    assert a.chat.worded && a.words_part() == 1.0
+    // Under the mouse and with the keyboard on it the words stay, however long that is.
+    for keyed in [false, true] {
+        after_ms(mut a, 9_000)
+        let _ = a.words_turn(701.0, 300.0, !keyed, keyed)
+        assert a.chat.worded
+    }
+    a.prefs.calm = true
+    let _ = a.words_turn(701.0, 300.0, false, false)
+    assert a.words_part() == 0.0
+    // The next stream begins with words again.
+    a.chat_do(.Everyone)
+    let _ = a.words_turn(701.0, 300.0, false, false)
+    a.lens_do(.Alone { user: 7, screen: true })
+    let _ = a.words_turn(701.0, 300.0, false, false)
+    assert a.words_part() == 1.0
+}
+
+test "what passes stands above the names below it" {
+    let a = call_app(1366.0)
+    a.stage_big = true
+    a.chat_do(.Turn)
+    after_ms(mut a, 0); after_ms(mut a, 1_000)
+    let base = a.stage_h - CTL_ROOM - 2.0
+    let foot = a.pass_foot(a.stage_w(), base)
+    assert foot < base && foot > a.stage_h * 0.4
+    for t in a.tiles {
+        if t.w <= 0.0 || t.x > a.stage_w() * 0.5 + 200.0 || t.x + t.w < a.stage_w() * 0.5 - 200.0 { continue }
+        let top = t.y + if t.seat { 0.0 } else { t.h - 32.0 }
+        assert top >= foot || t.y + t.h <= foot - 44.0
+    }
+    a.tiles.clear()
+    assert a.pass_foot(a.stage_w(), base) == base
+}
+
 test "on its way no other pictures are asked for, and none is let go of" {
     let a = call_app(1366.0)
     after_ms(mut a, 1_000)

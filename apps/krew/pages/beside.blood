@@ -14,6 +14,11 @@ const CHAT_GLIDE: u64 = 240_000_000
 const PASS_STAYS: u64 = 5_000_000_000
 const PASS_FADES: u64 = 220_000_000
 const PASS_H: f32 = 44.0
+const PASS_MOST: f32 = 520.0
+/// So long the way back is in words after the mouse was still, and how long it takes to become an arrow. And how large that is.
+const WORDS_STAY: u64 = 4_000_000_000
+const WORDS_GLIDE: u64 = 180_000_000
+const ARROW: f32 = 34.0
 
 @derive(Copy, Eq, Show)
 pub enum ChatPlace {
@@ -58,6 +63,13 @@ pub struct Chatter {
     /// What passes at the foot of the call, and since when.
     pub pass: Option<Message> = .None
     pub passed: u64 = 0
+    /// The way back to everybody: whether it is in words, until when, and since when it is on its way to that or from it.
+    pub worded: bool = false
+    words_until: u64 = 0
+    words_since: u64 = 0
+    words_from: f32 = 0.0
+    /// Where the mouse was last.
+    words_at: Option<(f32, f32)> = .None
 }
 
 // ---- where they are ----
@@ -166,6 +178,46 @@ pub fn App.chat_beat(a: App) -> Option<i64> {
     .Some((PASS_STAYS - PASS_FADES).saturating_sub(gone).to_i64() + 1_000_000)
 }
 
+// ---- the way back, in words or as an arrow ----
+
+/// How much of its words is there, from 0 to 1.
+pub fn App.words_part(a: App) -> f32 {
+    // The first time it is drawn nobody has looked at the mouse yet.
+    let to: f32 = if a.chat.worded || a.chat.words_until == 0 { 1.0 } else { 0.0 }
+    if a.chat.words_since == 0 || a.prefs.calm { return to }
+    let left = 1.0 - ui.clamp01((a.tick - std.num.min(a.chat.words_since, a.tick)).to_f32() / WORDS_GLIDE.to_f32())
+    to + (a.chat.words_from - to) * left * left * left
+}
+
+/// Looks where the mouse is, in the window, and whether it or the keyboard is on the button. True when that is to be drawn anew.
+pub fn App.words_turn(mut a: App, x: f32, y: f32, under: bool, keyed: bool) -> bool {
+    if !a.lens.alone || !a.in_call(a.open) || a.chat_at() is .Over { a.chat.worded = false; a.chat.words_since = 0; a.chat.words_until = 0; a.chat.words_at = .None; return false }
+    // One stream has the stage since just now.
+    if a.chat.words_until == 0 { a.chat.worded = true; a.chat.words_until = a.tick + WORDS_STAY; a.chat.words_at = .Some((x, y)); return true }
+    if a.chat.words_at != .Some((x, y)) {
+        a.chat.words_at = .Some((x, y))
+        let left = x - a.main_x()
+        let top = y - a.lip() - a.head()
+        if left >= 0.0 && left < a.stage_w() && top >= 0.0 && top < a.stage_h { a.chat.words_until = a.tick + WORDS_STAY }
+    }
+    let was = a.chat.words_since != 0
+    if was && a.tick >= a.chat.words_since + WORDS_GLIDE { a.chat.words_since = 0 }
+    let want = under || keyed || a.tick < a.chat.words_until
+    if want == a.chat.worded { return was }
+    a.chat.words_from = a.words_part()
+    a.chat.worded = want
+    a.chat.words_since = if a.prefs.calm { 0 } else { std.num.max(a.tick, 1) }
+    true
+}
+
+/// How long until something of that changes by itself.
+pub fn App.words_beat(a: App) -> Option<i64> {
+    if !a.lens.alone || a.chat.words_until == 0 { return .None }
+    if a.chat.words_since != 0 { return .Some(16_000_000) }
+    if a.chat.worded && a.tick < a.chat.words_until { return .Some((a.chat.words_until - a.tick).to_i64() + 1_000_000) }
+    .None
+}
+
 // ---- what the user does ----
 
 pub fn App.chat_do(mut a: App, what: ChatDo) {
@@ -253,18 +305,19 @@ pub fn draw_chat_edge(a: App, s: Skin, mut v: ui.View<Msg>) {
 }
 
 /// The sign in the head of the page: lit while the messages are there, with a count of what came while they are not.
-pub fn chat_knob(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32) {
+pub fn chat_knob(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, k: f32 = 36.0) {
     let lit = a.chat_shown() && !a.chat_covered()
     let over = on(mut v, "chat", 0)
     let st = if s.office { ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.05)) } } else if lit { s.make(.Lit) } else { s.ghost() }
     let n = if lit { 0 } else { a.chat_news() }
-    tap(mut v, "chat", 0, x, y, 36.0, 36.0, st, .Chat(.Turn)) { mut v =>
-        if lit && !s.office { coat(mut v, s, .Lit, 36.0, 36.0) }
-        if s.office { sign(mut v, "i", 0, if lit || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 8.0, 8.0, 20.0, if lit || over { s.iris } else { s.dim }) }
-        else { icon(mut v, "i", 0, .Chat, 8.0, 8.0, 20.0, if lit || over || n > 0 { s.hi } else { s.dim }) }
+    let i = (k - 20.0) * 0.5
+    tap(mut v, "chat", 0, x, y, k, 36.0, st, .Chat(.Turn)) { mut v =>
+        if lit && !s.office { coat(mut v, s, .Lit, k, 36.0) }
+        if s.office { sign(mut v, "i", 0, if lit || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, i, 8.0, 20.0, if lit || over { s.iris } else { s.dim }) }
+        else { icon(mut v, "i", 0, .Chat, i, 8.0, 20.0, if lit || over || n > 0 { s.hi } else { s.dim }) }
     }
-    if n > 0 { let _ = badge(mut v, a, s, n, x + 40.0, y + 7.0) }
-    if over { tip(mut v, s, if lit { "Close the messages  $CTRL J" } else { "Messages  $CTRL J" }, x + 18.0, y + 42.0) }
+    if n > 0 { let _ = badge(mut v, a, s, n, x + k + 4.0, y + 7.0) }
+    if over { tip(mut v, s, if lit { "Close the messages  $CTRL J" } else { "Messages  $CTRL J" }, x + k * 0.5, y + 42.0) }
 }
 
 /// Where that button stands: above the picture where there is room for it, else on the picture, never on its edge.
@@ -273,17 +326,40 @@ priv fn App.everyone_at(a: App) -> (f32, f32) {
     (20.0, 18.0)
 }
 
-/// Back from the one stream that has the stage to everybody, at the upper left of it.
+/// Back from the one stream that has the stage to everybody, at the upper left of it. Its words go when the mouse rests, and what is left
+/// is an arrow that hides little of the picture.
 pub fn draw_everyone(a: App, s: Skin, mut v: ui.View<Msg>) {
     if !a.lens.alone || !a.in_call(a.open) { return }
     let (x, y) = a.everyone_at()
     let word = "Back to everyone"
-    let w = std.f32.ceil(width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD)) + 50.0
-    tap(mut v, "everyone", 0, x, y, w, 36.0, ui.Style { overlay: true, shadow_blur: 10.0, shadow_dy: 5.0, shadow_alpha: 0.6, ..film_button() }, .Chat(.Everyone)) { mut v =>
-        icon(mut v, "i", 0, .Left, 11.0, 9.0, 18.0, hue(0xf1ece8))
-        say(mut v, word, 36.0, 0.0, w - 38.0, 36.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(0xf1ece8) })
+    let part = a.words_part()
+    let whole = std.f32.ceil(width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD)) + 48.0
+    let w = ARROW + (whole - ARROW) * part
+    tap(mut v, "everyone", 0, x, y, w, ARROW, ui.Style { overlay: true, clip_children: true, opacity: 0.5 + 0.5 * part, shadow_blur: 10.0, shadow_dy: 5.0, shadow_alpha: 0.6, ..film_button() }, .Chat(.Everyone)) { mut v =>
+        icon(mut v, "i", 0, .Left, 8.0, 8.0, 18.0, hue(BONE))
+        if part > 0.0 { say(mut v, word, ARROW, 0.0, whole - 36.0, ARROW, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: fade(hue(BONE), part) }) }
     }
-    if on(mut v, "everyone", 0) { tip(mut v, s, "Esc", x + w * 0.5, y + 44.0) }
+    if on(mut v, "everyone", 0) { tip(mut v, s, "Esc", x + w * 0.5, y + 42.0) }
+}
+
+/// On what that stands: above the names it would cover, and where there are names all the way up, at the foot after all.
+pub fn App.pass_foot(a: App, wide: f32, foot: f32) -> f32 {
+    if a.lens.wide { return foot }
+    let half = std.num.min(wide - 48.0, PASS_MOST) * 0.5
+    let at = foot
+    // Each step goes above one more row.
+    for _ in 0..a.tiles.len() + 1 {
+        let next = at
+        for t in a.tiles {
+            if t.w <= 0.0 || t.x >= wide * 0.5 + half || t.x + t.w <= wide * 0.5 - half { continue }
+            let top = t.y + if t.seat { 0.0 } else { t.h - if !a.office() { 32.0 } else if t.h > 230.0 { 44.0 } else { 36.0 } }
+            if top < at && t.y + t.h > at - PASS_H { next = std.num.min(next, top - 8.0) }
+        }
+        if next == at { return at }
+        at = next
+        if at - PASS_H < 8.0 { return foot }
+    }
+    foot
 }
 
 /// What somebody wrote, once, small. `foot` is what it stands on.
@@ -292,8 +368,9 @@ pub fn draw_pass(a: App, s: Skin, mut v: ui.View<Msg>, wide: f32, foot: f32) {
     let gone = a.tick - std.num.min(a.chat.passed, a.tick)
     let k: f32 = if a.prefs.calm { 1.0 } else { std.num.min(ui.clamp01(gone.to_f32() / PASS_FADES.to_f32()), ui.clamp01(PASS_STAYS.saturating_sub(gone).to_f32() / PASS_FADES.to_f32())) }
     if k <= 0.0 { return }
-    let most = std.num.min(wide - 48.0, 520.0)
+    let most = std.num.min(wide - 48.0, PASS_MOST)
     if most < 180.0 { return }
+    let foot = a.pass_foot(wide, foot)
     let plain = a.prefs.shows_plain()
     let who = if plain { "New message" } else { a.store.name_in(a.guild(), m.author.id) }
     let name = cut(mut v, who, 14.0, ui.FACE_SEMIBOLD, most * 0.4)
@@ -314,8 +391,8 @@ pub fn draw_pass(a: App, s: Skin, mut v: ui.View<Msg>, wide: f32, foot: f32) {
 pub fn App.chat_spot(a: App, name: str) -> Option<(f32, f32)> {
     if !a.in_call(a.open) { return .None }
     let top = a.lip() + a.head()
-    if name == "Back to everyone" && a.lens.alone && !(a.chat_at() is .Over) { let (x, y) = a.everyone_at(); return .Some((a.main_x() + x + 70.0, top + y + 18.0)) }
-    if name == "What passes" && a.chat.pass is .Some(_) { return .Some((a.main_x() + a.stage_w() * 0.5, top + a.stage_h - CTL_ROOM - 24.0)) }
+    if name == "Back to everyone" && a.lens.alone && !(a.chat_at() is .Over) { let (x, y) = a.everyone_at(); return .Some((a.main_x() + x + ARROW * 0.5, top + y + ARROW * 0.5)) }
+    if name == "What passes" && a.chat.pass is .Some(_) { return .Some((a.main_x() + a.stage_w() * 0.5, top + a.pass_foot(a.stage_w(), a.stage_h - if a.office() { 70.0 } else { CTL_ROOM + 2.0 }) - PASS_H * 0.5)) }
     if name == "The edge" && a.chat_at() is .Beside { return .Some((a.log_x() - 3.0, top + 200.0)) }
     .None
 }

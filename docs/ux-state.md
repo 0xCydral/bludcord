@@ -235,6 +235,10 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   the picture that is there goes along; once there it asks for the size it has.
 - While they are closed nothing is marked as read: `read_here` and `.Heard` ask `App.chat_shown()`. `App.chat_news()` counts for the sign,
   `a.chat.pass` is what passes for five seconds.
+- What passes stands above the names it would cover (`App.pass_foot`). The way back to everybody is in words for 4 s after the stream took the
+  stage and after the mouse moved over it, while the mouse is on it, and while it has the keyboard; else it is an arrow of 34 points.
+  `App.words_turn` is asked in every turn of the loop, `App.words_beat` says when it wants the next.
+- The head of a page gives way in the order of `head_room`: the topic, the search, the distance of the signs, the size of the name.
 - What is opened beside a large call (search, pins, people, a chain) stands in the place of the messages; their sign leads back.
 - Messages: `Msg.Chat(ChatDo)`. In a script: `pick Back to everyone`, `pick What passes`, `pick The edge`; in the demo `do tell there`,
   `do tell crowd`. `tools/calls.py EXE FOLDER beside` tries it with a real stream.

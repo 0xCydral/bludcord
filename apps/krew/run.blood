@@ -46,6 +46,9 @@ priv fn Lines.enter(k: Lines, home: Home, token: str, status: str) needs { std.s
 
 pub fn log_id() -> ui.Id { ui.key("all").child("main").index(0).child("in").child("talk").index(0).child("loghold").index(0) }
 
+/// The way back from one stream to everybody.
+priv fn everyone_id() -> ui.Id { ui.key("all").child("main").index(0).child("in").child("stage").index(0).child("in").child("everyone").index(0).child("in") }
+
 pub fn box_id() -> ui.Id {
     ui.key("all").child("main").index(0).child("in").child("talk").index(0).child("compose").index(0).child("in").child("boxhold").index(0).child("box")
 }
@@ -151,6 +154,11 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
 
 /// How long until the window has something new to show by itself.
 pub fn App.beat(a: App) -> i64 {
+    if a.hidden || !a.seen { return a.beat_of() }
+    std.num.min(a.beat_of(), std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
+}
+
+priv fn App.beat_of(a: App) -> i64 {
     // The microphone closes when the time after the talk key is over: before all else, and also beside the clock.
     if a.talk_on && a.talk_until > 0 { return std.num.max(a.talk_until - a.now, 0) * 1_000_000 + 1_000_000 }
     // Idle by itself comes back at the first input, so it is looked at often while it lasts.
@@ -159,7 +167,6 @@ pub fn App.beat(a: App) -> i64 {
     if a.hidden || !a.seen { return 10_000_000_000 }
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if a.vein.moves() || a.glides() { return QUICK_FRAME }
-    if a.chat_beat() is .Some(ns) { if ns < 1_000_000_000 { return ns } }
     if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return a.swell_step().to_i64() }
     // Three marks that go on by a step.
@@ -354,6 +361,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
             if a.log_over(px - a.log_x(), py - a.lip() - a.log_top()) { fresh = true }
         } else if a.log_left() { fresh = true }
+        if known != 0 && !a.hidden {
+            let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
+            if a.words_turn(px, py, r.hovers_within(FAR, everyone_id()), r.keyed(FAR) == everyone_id()) { fresh = true }
+        }
         if known != 0 && !a.hidden {
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
             let was = a.pet.here
