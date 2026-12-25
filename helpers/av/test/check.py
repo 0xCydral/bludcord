@@ -1771,6 +1771,7 @@ def direct_hello():
     """Two helpers in one stream call find each other over Overlan; who is who is asked once."""
     import socket
     from directkit import StreamRoom, loopback
+    from overline import PORTS
     folder = os.path.join(FOLDER, "dhello")
     os.makedirs(folder, exist_ok=True)
     r = StreamRoom(BINARY, folder, count=2, group=1)
@@ -1793,7 +1794,7 @@ def direct_hello():
         # A member of the network who is not in the call hears only that this PC runs Krew.
         spy_addr = loopback(9, group=1)[-1]
         spy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        spy.bind((spy_addr, 47800))
+        spy.bind((spy_addr, PORTS[3]))
         spy.settimeout(0.3)
         a.set_members(a.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
         got = []
@@ -1810,7 +1811,8 @@ def direct_hello():
         b.set_members(b.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
         time.sleep(0.4)
         for _ in range(3):
-            for who in (a, b): spy.sendto(hello, (who.address, 47800))
+            for who in (a, b):
+                for port in PORTS: spy.sendto(hello, (who.address, port))
             time.sleep(0.1)
         time.sleep(0.4)
         for who in (a, b):
