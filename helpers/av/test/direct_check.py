@@ -28,14 +28,14 @@ def one(binary, folder, case):
         span = time.monotonic() - t
         at = [e["_t"] for e in b.h.all(since=i, on="frame", key="call:theirs:1")]
         steps = [y - x for x, y in zip(at, at[1:])]
-        w = r.watch(b)
+        w, sent = r.watch(b), r.net.sent[0] - sent
         cpu = r.parties[0].h.cpu()
         time.sleep(2)
         cpu = (r.parties[0].h.cpu() - cpu) / 2
         used = [l.split("] ")[-1].strip() for l in open(os.path.join(folder, "p0.log"), errors="replace") if "encoding " in l or "failed" in l]
         print(json.dumps({"encoders": used, "cores": cpu, "case": case, "shown": len(at) / span, "whole": (w["pictures"] - was["pictures"]) / span,
                           "over100": sum(s > 0.1 for s in steps), "longest": max(steps, default=99) * 1000,
-                          "mbit": (r.net.sent[0] - sent) * 8 / span / 1e6, "delay": w["delay"], "held": w["held"],
+                          "mbit": sent * 8 / span / 1e6, "delay": w["delay"], "held": w["held"],
                           "direct_after": first_at, "way": w["way"], "size": "%dx%d %d" % (w["w"], w["h"], w["fps"])}))
     finally:
         r.close()
