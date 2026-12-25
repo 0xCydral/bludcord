@@ -1,0 +1,34 @@
+/// Asks the system's own checker of spelling, on a task of its own: the first question loads its dictionaries.
+namespace krew
+
+pub enum SpellAsk { Words(Vec<str>), Add(str) }
+
+pub fn spell_worker(home: Home, asks: std.sync.Channel<SpellAsk>, news: std.sync.Channel<News>) needs { std.sys.Fs, desk.Native } {
+    // A test has a list of its own, `wrogn=wrong,grown` a line, and never comes near the user's dictionary.
+    let made_up = if home.near && home.words != "" { (std.sys.Fs.read_text(home.words) catch { _ => "" }).split("\n") } else { [] }
+    if home.near && home.words == "" { return }
+    if home.near || !(desk.spell("a") is .NoChecker) { tell(news, .Speller) } else { return }
+    loop {
+        match asks.recv() catch { _ => return } {
+            .Words(all) => {
+                let out: Vec<Doubt> = []
+                for w in all {
+                    if home.near {
+                        let d = Doubt { word: w.clone(), wrong: false }
+                        for l in made_up { let two = l.split("="); if two.len() == 2 && two[0] == w { d = Doubt { word: w.clone(), wrong: true, meant: two[1].split(",") } } }
+                        out.push(d)
+                    } else { out.push(match desk.spell(w) { .Wrong(meant) => Doubt { word: w.clone(), wrong: true, meant }, _ => Doubt { word: w.clone(), wrong: false } }) }
+                }
+                tell(news, .Spelled(out))
+            }
+            .Add(w) => if home.near { std.sys.Fs.write_atomic("${home.words}.added", std.bytes.of_str(w)) catch { _ => {} } } else if !desk.spell_add(w) { tell(news, .Note { text: "The word could not be added", bad: true }) }
+        }
+    }
+}
+
+/// How dates are written here. A test says it itself, so that it does not depend on whose computer it runs on.
+pub fn home_dates(home: Home) -> Dates needs { desk.Native } {
+    if home.near { let two = home.formats.split("|"); return if two.len() == 2 { dates_of(two[0], two[1]) } else { Dates {} } }
+    let (day, hour) = desk.formats()
+    dates_of(day, hour)
+}

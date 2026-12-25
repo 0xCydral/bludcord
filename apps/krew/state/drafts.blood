@@ -45,6 +45,7 @@ pub struct KeptOutgoing {
     pub veils: Vec<str> = []
     pub sticker: Option<Sticker> = .None
     pub spoken: Option<KeptSpoken> = .None
+    pub tts: bool = false
 }
 
 @derive(std.Json)
@@ -82,7 +83,7 @@ pub fn App.drafts_json(a: App) -> str {
                 let why = match m.delivery { .Failed(w) => w.clone(), _ => UNSENT_WHY.clone() }
                 let note = Message { delivery: .Failed(why), ..m.to_owned() }
                 let spoken: Option<KeptSpoken> = if o.spoken is .Some(x) { .Some(KeptSpoken { path: x.0.clone(), secs: x.1, wave: x.2.clone() }) } else { .None }
-                sent.push(KeptUnsent { note, out: KeptOutgoing { channel: o.channel, wire: o.wire.clone(), reply: o.reply.clone(), files: o.files.clone(), ping: o.ping, veils: o.veils.clone(), sticker: o.sticker.clone(), spoken } })
+                sent.push(KeptUnsent { note, out: KeptOutgoing { channel: o.channel, wire: o.wire.clone(), reply: o.reply.clone(), files: o.files.clone(), ping: o.ping, veils: o.veils.clone(), sticker: o.sticker.clone(), spoken, tts: o.tts } })
             }
         }
     }
@@ -110,7 +111,7 @@ pub fn App.recall_drafts(mut a: App, text: str) -> bool {
         let why = match note.delivery { .Failed(w) => w.clone(), _ => UNSENT_WHY.clone() }
         let kept = Message { delivery: .Failed(why), nonce: if note.nonce == "" { "$id" } else { note.nonce.clone() }, ..note.clone() }
         let spoken: Option<(str, f32, str)> = if u.out.spoken is .Some(x) { .Some((x.path.clone(), x.secs, x.wave.clone())) } else { .None }
-        a.unsent.insert(id, Outgoing { channel: u.out.channel, wire: u.out.wire.clone(), reply: u.out.reply.clone(), files: u.out.files.clone(), ping: u.out.ping, veils: u.out.veils.clone(), sticker: u.out.sticker.clone(), spoken })
+        a.unsent.insert(id, Outgoing { channel: u.out.channel, wire: u.out.wire.clone(), reply: u.out.reply.clone(), files: u.out.files.clone(), ping: u.out.ping, veils: u.out.veils.clone(), sticker: u.out.sticker.clone(), spoken, tts: u.out.tts })
         a.store.pend(kept)
     }
     if a.open != 0 && a.editing == 0 { a.take_draft() }

@@ -73,6 +73,8 @@ pub fn lasting(url: str) -> str {
 }
 
 priv fn fetched(site: Site, cache: str, face: Face, named: str, w: u32, h: u32, cover: bool) -> Option<Film> needs { http.Client, std.sys.Clock, std.sys.Fs, desk.Native } {
+    let peep = named.find(PEEP) ?? named.len()
+    if peep < named.len() { return fetched(site, "", face, part(named, 0, peep), w, h, cover) }
     if named.ends_with(HAZE) { return hazed(fetched(site, cache, face, part(named, 0, named.len() - HAZE.len()), 64, 64, true), w, h) }
     let still = named.ends_with(STILL)
     let url = if still { part(named, 0, named.len() - STILL.len()) } else { named.clone() }
@@ -109,6 +111,9 @@ priv fn played(url: str, data: [u8], w: u32, h: u32, cover: bool, still: bool) -
     for p in f.frames { first.push(p.clone()); break }
     .Some(Film { frames: move first, waits: [0] })
 }
+
+/// Behind an address, with a number: a picture that is another one each time, and is not kept on this disk.
+pub const PEEP: str = "#peep"
 
 /// Behind an address: not the picture, but the light it would throw on a wall.
 pub const HAZE: str = "#haze"

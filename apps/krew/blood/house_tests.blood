@@ -29,6 +29,11 @@ test "it is there until everything is, and moves for as long as that takes" {
     let a = outside()
     a.signed = true
     for _ in 0u64..20 { pass(mut a, 1.0); assert a.sign.open && a.sign.slosh.moves }
+    // In another window nobody watches it: four pictures a second.
+    a.focused = false
+    assert a.sign_beat() == .Some(SLOW_HOP)
+    a.focused = true
+    assert a.sign_beat() == .Some(16_000_000)
     a.store.ready = true
     // Then only the small one is left, which goes on until it is still.
     let _ = a.sign_turn(-1.0, -1.0)

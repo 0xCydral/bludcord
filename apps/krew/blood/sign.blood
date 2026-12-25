@@ -390,7 +390,7 @@ pub fn App.sign_turn(mut a: App, x: f32, y: f32) -> bool {
 
 /// How long until it moves on, while it moves.
 pub fn App.sign_beat(a: App) -> Option<i64> {
-    if a.sign.open && a.signed && !a.store.ready && !a.prefs.calm { return .Some(16_000_000) }
+    if a.sign.open && a.signed && !a.store.ready && !a.prefs.calm { return .Some(if a.focused { 16_000_000 } else { SLOW_HOP }) }
     if !a.sign.slosh.moves || !(a.focused || a.signed) { return .None }
     .Some(if a.sign.open { 16_000_000 } else { 33_000_000 })
 }

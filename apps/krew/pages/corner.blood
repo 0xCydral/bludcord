@@ -1,5 +1,5 @@
 /// The call small in a corner, while one reads somewhere else: the screen that is watched or a camera, with what one needs of a
-/// call under it. It can be dragged to another corner, and put away until one was in the call again.
+/// call under it. It stays where it is dropped, is pulled larger or smaller at its own corners, and is put away until one was in the call again.
 namespace krew
 
 pub struct Corner {
@@ -9,6 +9,9 @@ pub struct Corner {
     pub from: Option<(f32, f32)> = .None
     pub dx: f32 = 0.0
     pub dy: f32 = 0.0
+    /// Where it stood then, and which of its corners the mouse took to make it larger: from the top left one, 1 is right of it, 2 below it, 3 both.
+    pub was: Option<(f32, f32, f32, f32)> = .None
+    pub grip: Option<u8> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -16,6 +19,10 @@ pub enum CornerDo {
     Take { x: f32, y: f32 }
     Pull { x: f32, y: f32 }
     Drop
+    /// The corner under the mouse makes it larger or smaller.
+    Grip { which: u8, x: f32, y: f32 }
+    /// As large as it comes, in a corner of the page again.
+    Even
     /// To the corner beside this one, or below or above it.
     Step { across: bool }
     Go
@@ -24,6 +31,10 @@ pub enum CornerDo {
 
 /// The part under the picture.
 const CORNER_FOOT: f32 = 40.0
+/// How small it can be, how near to a corner of the page it is taken for meant there, and how much of its own corners takes hold.
+const CORNER_LEAST: f32 = 240.0
+const CORNER_NEAR: f32 = 18.0
+const CORNER_GRIP: f32 = 16.0
 
 /// What is shown small: a screen that is watched, else the camera of who speaks, else any.
 pub fn App.corner_film(a: App) -> Option<(u64, bool)> {
@@ -42,16 +53,40 @@ pub fn App.corner_film(a: App) -> Option<(u64, bool)> {
 
 /// Where it stands: `(x, y, w, h)` in the window.
 pub fn App.corner_at(a: App) -> (f32, f32, f32, f32) {
-    let w: f32 = if a.w >= 1800.0 { 400.0 } else if a.log_w >= 620.0 { 320.0 } else { 240.0 }
+    let own: f32 = if a.prefs.corner_w > 0 { a.prefs.corner_w.to_f32() } else if a.w >= 1800.0 { 400.0 } else if a.log_w >= 620.0 { 320.0 } else { 240.0 }
+    if a.corner.from is .Some(_) {
+        let (x, y, w, h) = a.corner.was ?? (0.0, 0.0, CORNER_LEAST, CORNER_LEAST)
+        if a.corner.grip is .Some(g) {
+            let nw = a.corner_wide(w + if g % 2 == 1 { a.corner.dx } else { 0.0 - a.corner.dx })
+            let nh = a.corner_high(nw)
+            // The corner across stays where it is.
+            return a.corner_inside(if g % 2 == 1 { x } else { x + w - nw }, if g >= 2 { y } else { y + h - nh }, nw, nh)
+        }
+        return a.corner_inside(x + a.corner.dx, y + a.corner.dy, w, h)
+    }
+    let w = a.corner_wide(own)
+    let h = a.corner_high(w)
+    if a.prefs.corner_spot is .Some(p) {
+        let top = a.lip()
+        return a.corner_inside(p.0.to_f32() * (a.w - w) / 10_000.0, top + p.1.to_f32() * (a.h - top - h) / 10_000.0, w, h)
+    }
+    let (x, y) = a.corner_spot(a.prefs.corner, w, h)
+    a.corner_inside(x, y, w, h)
+}
+
+/// Never more than six tenths of the window, so that one sees where it is.
+priv fn App.corner_wide(a: App, w: f32) -> f32 { std.f32.floor(std.num.clamp(w, CORNER_LEAST, std.num.max(std.num.min(a.w * 0.6, (a.h * 0.75 - CORNER_FOOT) * 16.0 / 9.0), CORNER_LEAST))) }
+
+priv fn App.corner_high(a: App, w: f32) -> f32 {
     // As wide and high as the picture itself, so that it stands in no black.
     let shape: f32 = 16.0 / 9.0
     if a.corner_film() is .Some((user, screen)) { let f = a.frame_for(user, screen, w, w * 9.0 / 16.0); shape = std.num.clamp(f.rw / std.num.max(f.rh, 1.0), 1.3, 2.4) }
-    let h = std.f32.floor(w / shape) + CORNER_FOOT
-    let (x, y) = a.corner_spot(a.prefs.corner, w, h)
-    let pulled = a.corner.from is .Some(_)
-    let nx = std.num.clamp(x + if pulled { a.corner.dx } else { 0.0 }, 0.0, std.num.max(a.w - w, 0.0))
-    let ny = std.num.clamp(y + if pulled { a.corner.dy } else { 0.0 }, 0.0, std.num.max(a.h - h, 0.0))
-    (std.f32.floor(nx), std.f32.floor(ny), w, h)
+    std.f32.floor(w / shape) + CORNER_FOOT
+}
+
+/// All of it stays in the window, and below the window's own buttons.
+priv fn App.corner_inside(a: App, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    (std.f32.floor(std.num.clamp(x, 0.0, std.num.max(a.w - w, 0.0))), std.f32.floor(std.num.clamp(y, a.lip(), std.num.max(a.h - h, a.lip()))), w, h)
 }
 
 /// The corners are numbered from the top right: 1 is left of it, 2 below it, 3 both.
@@ -62,6 +97,9 @@ priv fn App.corner_spot(a: App, n: u8, w: f32, h: f32) -> (f32, f32) {
     (if n % 2 == 1 { a.main_x() + 16.0 } else { a.main_x() + a.log_w - w - 18.0 }, if n >= 2 { std.num.max(foot - h, top) } else { top })
 }
 
+/// How far into the room there is, in ten thousandths.
+priv fn part_of_room(at: f32, room: f32) -> u64 { if room <= 0.0 { 0 } else { std.num.min((at * 10_000.0 / room + 0.5).to_u64(), 10_000) } }
+
 pub fn App.arrange_corner(mut a: App) {
     // Whoever was in the call again, or in another one, sees it the next time.
     let away = !a.in_call(a.open) || a.chat_at() is .Over
@@ -71,23 +109,28 @@ pub fn App.arrange_corner(mut a: App) {
 
 pub fn App.corner_do(mut a: App, what: CornerDo) {
     match what {
-        .Take { x, y } => { a.corner.from = .Some((x, y)); a.corner.dx = 0.0; a.corner.dy = 0.0 }
+        .Take { x, y } => { let was = a.corner_at(); a.corner = Corner { from: .Some((x, y)), was: .Some(was) } }
+        .Grip { which, x, y } => { let was = a.corner_at(); a.corner = Corner { from: .Some((x, y)), was: .Some(was), grip: .Some(which) } }
         .Pull { x, y } => if a.corner.from is .Some(p) { a.corner.dx = x - p.0; a.corner.dy = y - p.1 }
         .Drop => {
             if a.corner.from is .None { return }
             let (bx, by) = (a.corner.dx, a.corner.dy)
             let (x, y, w, h) = a.corner_at()
-            a.corner.from = .None
-            a.corner.dx = 0.0; a.corner.dy = 0.0
-            if bx.abs() + by.abs() < 6.0 { a.corner_do(.Go); return }
-            // The nearest corner takes it.
-            let best: u8 = 0
-            let far: f32 = 1.0e9
-            for n in 0u8..4 { let (cx, cy) = a.corner_spot(n, w, h); let d = (cx - x).abs() + (cy - y).abs(); if d < far { far = d; best = n } }
-            a.prefs.corner = best
+            let grip = a.corner.grip
+            a.corner = Corner {}
+            if bx.abs() + by.abs() < 6.0 { if grip is .None { a.corner_do(.Go) }; return }
+            if grip is .Some(_) { a.prefs.corner_w = w.to_u64() }
+            // It stays where it was dropped. Only where it was all but in a corner of the page it stands straight in it.
+            let top = a.lip()
+            a.prefs.corner_spot = .Some((part_of_room(x, a.w - w), part_of_room(y - top, a.h - top - h)))
+            for n in 0u8..4 {
+                let (cx, cy) = a.corner_spot(n, w, h)
+                if (cx - x).abs() < CORNER_NEAR && (cy - y).abs() < CORNER_NEAR { a.prefs.corner = n; a.prefs.corner_spot = .None }
+            }
             a.wish(.Save)
         }
-        .Step { across } => { a.prefs.corner = if across { a.prefs.corner ^ 1 } else { a.prefs.corner ^ 2 }; a.wish(.Save) }
+        .Even => { a.corner = Corner {}; a.prefs.corner_w = 0; a.prefs.corner_spot = .None; a.wish(.Save) }
+        .Step { across } => { a.prefs.corner_spot = .None; a.prefs.corner = if across { a.prefs.corner ^ 1 } else { a.prefs.corner ^ 2 }; a.wish(.Save) }
         .Go => if a.chat_at() is .Over { a.chat.over = false } else { a.call_do(.Goto) }
         .Away => { a.corner = Corner { off: true }; a.wish(.FocusBox) }
     }
@@ -105,6 +148,17 @@ priv fn corner_reply(held: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
             .Up | .Down => .Send(.Corner(.Step { across: false }))
             _ => .Pass
         }
+        _ => .Pass
+    }
+}
+
+priv fn grip_reply(which: u8, held: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = ev.rect.x + ev.x
+    let y = ev.rect.y + ev.y
+    match ev.kind {
+        .Down { button, clicks } => if !(button is .Left) { thumb(button) } else if clicks >= 2 { .Send(.Corner(.Even)) } else { .Send(.Corner(.Grip { which, x, y })) }
+        .Move => if held { .Send(.Corner(.Pull { x, y })) } else { .Pass }
+        .Up { .. } | .Cancel => .Send(.Corner(.Drop))
         _ => .Pass
     }
 }
@@ -142,6 +196,11 @@ pub fn draw_corner(a: App, s: Skin, mut v: ui.View<Msg>) {
     v.end(move g)
     v.on_input({ move ev => corner_reply(held, move ev) })
     v.end(move hold)
+    // Its own corners make it larger or smaller.
+    for n in 0u64..4 {
+        let (gx, gy) = (if n % 2 == 1 { x + w - CORNER_GRIP } else { x }, if n >= 2 { y + h - CORNER_GRIP } else { y })
+        put_in(mut v, "grip", n, gx, gy, CORNER_GRIP, CORNER_GRIP, ui.Style { cursor: .Some(.ResizeEW) }, { move ev => grip_reply(n.to_u8(), held, move ev) }) { mut v => {} }
+    }
 }
 
 test "the call stands small in a corner while one reads elsewhere, and goes where it is dropped" {
@@ -165,7 +224,33 @@ test "the call stands small in a corner while one reads elsewhere, and goes wher
         a.corner_do(.Pull { x: 880.0, y: 500.0 })
         assert a.corner_at().1 > y + 300.0
         a.corner_do(.Drop)
-        assert a.prefs.corner == 2 && a.corner_at().0 == x && a.corner_at().1 > y + 200.0 && w == 320.0 && h == 220.0
+        // It stays where it was dropped, to a point.
+        assert (a.corner_at().0 - (x - 20.0)).abs() <= 1.0 && (a.corner_at().1 - (y + 400.0)).abs() <= 1.0 && w == 320.0 && h == 220.0
+        // It does so in the next run, and in a smaller window all of it is still seen.
+        let q = prefs_of(prefs_json(a.prefs))
+        assert q.corner_spot == a.prefs.corner_spot && q.corner_w == 0
+        a.w = 700.0; a.h = 500.0
+        assert a.corner_at().0 + 320.0 <= 700.0 && a.corner_at().1 + 220.0 <= 500.0
+        a.w = 1240.0; a.h = 800.0
+        // Pulled at its lower left corner it gets wider, and the upper right one stays.
+        let before = a.corner_at()
+        a.corner_do(.Grip { which: 2, x: 500.0, y: 500.0 })
+        a.corner_do(.Pull { x: 420.0, y: 520.0 })
+        assert a.corner_at().2 == 400.0 && a.corner_at().0 + 400.0 == before.0 + before.2 && a.corner_at().1 == before.1
+        a.corner_do(.Drop)
+        assert a.prefs.corner_w == 400 && (a.corner_at().0 + 400.0 - before.0 - before.2).abs() <= 1.0 && prefs_of(prefs_json(a.prefs)).corner_w == 400
+        // A touch of that corner is no click on the picture.
+        a.corner_do(.Grip { which: 2, x: 500.0, y: 500.0 })
+        a.corner_do(.Drop)
+        assert a.open == 5
+        // All but in a corner of the page it stands in it.
+        a.corner_do(.Even)
+        assert a.corner_at().0 == x && a.corner_at().1 == y && a.corner_at().2 == 320.0
+        a.corner_do(.Take { x: 900.0, y: 100.0 })
+        a.corner_do(.Pull { x: 890.0, y: 110.0 })
+        a.corner_do(.Drop)
+        assert a.prefs.corner_spot is .None && a.corner_at().0 == x && a.corner_at().1 == y
+        a.prefs.corner = 2
         a.corner_do(.Step { across: true })
         assert a.prefs.corner == 3
         a.corner_do(.Away)

@@ -834,6 +834,29 @@ ImageVOut image_vs(uint vid : SV_VertexID, uint inst_id : SV_InstanceID) {
     return outv;
 }
 
+// A moving picture that is enlarged keeps its edges: Catmull-Rom over 4x4 texels, in nine reads that the sampler blends.
+float4 enlarged(float2 uv) {
+    float2 size;
+    image_tex.GetDimensions(size.x, size.y);
+    float2 at = uv * size, mid = floor(at - 0.5) + 0.5, f = at - mid;
+    float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 w12 = w1 + w2;
+    float2 p0 = (mid - 1.0) / size, p12 = (mid + w2 / w12) / size, p3 = (mid + 2.0) / size;
+    float4 c = image_tex.SampleLevel(image_samp, float2(p12.x, p12.y), 0.0) * w12.x * w12.y
+        + image_tex.SampleLevel(image_samp, float2(p0.x, p12.y), 0.0) * w0.x * w12.y
+        + image_tex.SampleLevel(image_samp, float2(p3.x, p12.y), 0.0) * w3.x * w12.y
+        + image_tex.SampleLevel(image_samp, float2(p12.x, p0.y), 0.0) * w12.x * w0.y
+        + image_tex.SampleLevel(image_samp, float2(p12.x, p3.y), 0.0) * w12.x * w3.y
+        + image_tex.SampleLevel(image_samp, float2(p0.x, p0.y), 0.0) * w0.x * w0.y
+        + image_tex.SampleLevel(image_samp, float2(p3.x, p0.y), 0.0) * w3.x * w0.y
+        + image_tex.SampleLevel(image_samp, float2(p0.x, p3.y), 0.0) * w0.x * w3.y
+        + image_tex.SampleLevel(image_samp, float2(p3.x, p3.y), 0.0) * w3.x * w3.y;
+    return saturate(c);
+}
+
 float4 image_fs(ImageVOut inp) : SV_Target0 {
     ImageInst m = images[inp.iid];
     float clip_cov = 1.0;
@@ -845,7 +868,7 @@ float4 image_fs(ImageVOut inp) : SV_Target0 {
     } else if (clipped(m.clip, inp.pt)) {
         discard;
     }
-    float4 c = image_tex.SampleLevel(image_samp, inp.uv, 0.0);
+    float4 c = (image_flags & 2u) != 0u ? enlarged(inp.uv) : image_tex.SampleLevel(image_samp, inp.uv, 0.0);
     float4 premul = ((image_flags & 1u) != 0u) ? c : float4(c.rgb * c.a, c.a);
     float4 out_col = premul * unpack_f16x4(m.tint) * clip_cov;
     if (out_col.a <= 0.0005) { discard; }

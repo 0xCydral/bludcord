@@ -153,6 +153,50 @@ pub fn App.shot_at(a: App, x: f32, y: f32) -> Option<u64> {
     .None
 }
 
+/// The link of the open channel at a point of its list.
+pub fn App.link_at(a: App, x: f32, y: f32) -> str {
+    for r in a.rows {
+        if y < r.y || y >= r.y + r.h { continue }
+        if a.row_message(r) is .Some(m) { if a.laid.get_view(m.id) is .Some(k) { return a.link_in(k.sheet, m.id, x, y - r.y) } }
+    }
+    ""
+}
+
+/// The link at a point of a laid message, unless it is still hidden.
+pub fn App.link_in(a: App, k: Sheet, id: u64, x: f32, y: f32) -> str {
+    for p in k.spots {
+        if x < p.x || x >= p.x + p.w || y < p.y || y >= p.y + p.h || !a.revealed(id, p.veil) { continue }
+        if p.act is .Open(url) { return url.clone() }
+    }
+    ""
+}
+
+/// The links of a message: those it is written with, then those of its previews.
+pub fn links_of(m: Message) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in read_mark(m.text) { for sp in b.spans { if sp.bit is .Link { url, .. } { if !out.contains(url) { out.push(url.clone()) } } } }
+    // A preview is usually that of a link in the text, at times under a slightly other address.
+    if out.len() == 0 { for e in m.embeds { if is_web(e.url) && !out.contains(e.url) { out.push(e.url.clone()) } } }
+    out
+}
+
+/// What a message's menu offers for its links: the one under the mouse, or the only one; else it asks which.
+pub fn link_items(m: Message, on: str) -> Vec<Item> {
+    let all = links_of(m)
+    let one = if on != "" { on.clone() } else if all.len() == 1 { all[0].clone() } else { "" }
+    if one != "" { return [Item { label: "Copy link", icon: .Link, deed: .Copy(one) }] }
+    if all.len() == 0 { return [] }
+    [Item { label: "Copy link", icon: .Link, deed: .More([Item { label: short_link(all[i]), icon: .Link, deed: .Copy(all[i].clone()) } for i in 0..std.num.min(all.len(), 12)]) }]
+}
+
+/// A link without what every one begins with, short enough for a menu.
+priv fn short_link(url: str) -> str {
+    let t = url.strip_prefix("https://") ?? url.strip_prefix("http://") ?? url.clone()
+    let b = std.bytes.of_str(t)
+    if b.len() <= 24 { return t }
+    "${part(t, 0, back(b, 23))}…"
+}
+
 /// A picture's own address, and Discord's copy of it where that one may not be asked.
 pub fn App.sources(a: App, k: Still) -> Vec<str> {
     let out: Vec<str> = []

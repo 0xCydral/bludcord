@@ -210,6 +210,24 @@ left off, uploads and favourites.
 - A new version (`state/newer.blood`): `App.newer_due()` once in 24 hours, chore `.Newest` asks, `App.newer_word()` is what is told until
   `Msg.PutNewer`. `App.newer_h()` is the room it takes from the list.
 
+## 11. Discord's own /tts
+
+- `Prefs.tts`: 0 "In the channel I look at", 1 "In every channel", 2 "Never"; one entry on the page Notifications. `App.voice` says whether
+  this computer has a voice, else the entry's hint says so. `App.tts_offered()` asks for the right `SEND_TTS`; `App.tts_command(text)` is
+  true for `/tts` and its words in the main box, without files, and `App.send` then sends the words with `tts`. While it is, the box
+  shows `/tts` in the colour of links and, before the first word, what is to follow.
+- Hearing: only a message that just came (`Effect.Heard`, one's own as `Effect.Echoed`) is offered to `App.speech_hear`. `App.may_speak(channel,
+  who)` has all the reasons not to, and is asked again before each and, in `App.speech_check`, while one is read. `App.speech` has `now` and
+  at most five in `queue`. `Wish.Speak(SpeakJob)` starts one, `News.Spoken(id)` ends it, `Wish.SpeechStop(turn)` ends that turn and all before.
+- On the page: `Scene.reading` is the message being read, and part of what a laid out message is remembered by (`Laid.read`). Its speaker
+  stands in the gap left of the words, so nothing moves; where there is no gap (bubbles, tight, beside a call) the words make room.
+- The voice is in `pkg/desk` (`speech.blood`, `win.c`, `posix.c`), on the thread of `speech_worker`. In a test (`KREW_AV_TEST`,
+  `KREW_TEST_SERVER`, `KREW_TEST_SPEECH`) nothing is heard: the words go into the file `KREW_TEST_SPEECH` names, for as long as
+  `KREW_TEST_SPEECH_HOLD` says in milliseconds.
+
+- Saving: `OnDisk` in `errands/keep.blood` remembers for the settings, the drafts and the last messages what is on the disk, and waits
+  `KEEP_EVERY` (30 s) after a write that failed. Each says so once until it works again; drafts and last messages share the sentence.
+
 ## Trying it by script
 
 `do try filming` and `do try newer` show streamer mode and the word about a version in the made-up account. In a test
@@ -258,7 +276,54 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - Messages: `Msg.Chat(ChatDo)`. In a script: `pick Back to everyone`, `pick What passes`, `pick The edge`; in the demo `do tell there`,
   `do tell crowd`. `tools/calls.py EXE FOLDER beside` tries it with a real stream.
 
-## 13. The program's own sign
+## 13. Forums
+
+- `a.forum` (`state/forum.blood`) is the forum that was opened last and stays while one of its posts is read: search, place and marked post
+  are there on the way back. `App.arrange_forum` works out the bar (`forum.lay`) and the posts in order (`forum.list`) before each picture;
+  drawing (`draw_forum` in `pages/panels.blood`) and `App.forum_spot` only read them. All a user does is `Msg.Forum(ForumDo)`.
+- `forum.posts` is all that is known of it, `forum.found` what Discord found for the present question. A post is shown when its title holds every word
+  that is looked for (`forum_fits`) or Discord found it, and it has one of the marks chosen. `Post.at` is what it is ordered by: it is taken when Discord
+  answers or the forum is opened, so that nothing moves away while one looks.
+- Requests: `GET /channels/{id}/threads/search` with 25 at a time, 300 ms after typing, at once for marks and order, and for the next stretch 300 points before the
+  end of the list. Several marks go in one word with commas (`tag=1,2`), as Discord's page sends them. No `archived` in it: `true` would be the old ones alone, `false` the open ones. Each question has a number (`turn`); answers to older ones are dropped.
+- Discord sorts a server at the first search and answers 202: `Reply.Later` sets `forum.due`, and it is asked again by itself, eight times at most. What it refuses is one
+  sentence on the page (`forum.why`), never a toast.
+- How many messages of a post are new is known only when its messages are here (`App.post_new`); else it says "New".
+- `Store.lines` shows at most `POSTS_UNDER` followed posts under a forum, the last ones written in and always the open one; `a.unrolled` holds the forums with all.
+- In a script: `seen` writes what a forum and the list of channels show as JSON; `pick` knows posts, marks, "Last active", "Newest", "New post", "Empty the search",
+  "Show all posts", "Try again" and "Show all followed".
+
+## 14. The search
+
+- `over/find.blood`. `a.find` is what is written, `a.find_set` the filters that hold (each as it is written, `from:ana`), `a.find_here` whether only the open channel is
+  searched. `App.gather_filters` turns a finished filter into a chip; `App.filter_asks` is what one asks of Discord, or what is wrong with it.
+- Whatever changes the question after something was searched for (`a.find_asked`) asks anew at once: a filter dropped or taken, the other place.
+- `a.find_turn` numbers the questions. 202 is `Reply.Later` (`App.find_later`, asked again by itself eight times at most); a refusal is `a.find_why` in the panel, never a toast.
+- Threads that come with an answer are kept in the store, so that `App.found_in` can say "forum › post".
+- `App.enter` leaves the panel open when the channel is of the same server and the whole server was searched. In a forum `panel_now` knows only this one panel;
+  `a.forum.field` says which of the two fields the keyboard is meant for.
+- Ctrl+K (`gather_leads`): threads need a part of their name or all words in any order; people of the open server and lines of the settings (`Quest.Page`) stand below
+  channels and friends. 400 ms after typing at most four forums of the open server are asked for titles (`Tag.Titles`); what fails there says nothing.
+- In a script: `found` writes what the search and the list of Ctrl+K show as JSON; `pick` knows chips by their words, "In the server", "In this channel", "First found",
+  "Look in the whole server", "Try the search again" and, in a forum, "Search messages".
+
+## 15. Every day
+
+- `App.faces` are the private chats that wait, above the servers (`pages/faces.blood`); `rail_first()` counts them in. `without_muted` thins the list of a server
+  (`Prefs.thin`), `side_calls()` is how far a call out of sight is, `turn_side` keeps where each list stood.
+- `bond_items(user)` is what one can do about a person wherever they are met; what cannot be undone goes through `sure`. `Store.pals` are the user's own
+  names for friends, and `name_in(0, user)` answers with them.
+- `App.menu` folds a menu that is higher than the window (`folded_menu`).
+- `Over.About` shows a channel's topic, laid by `arrange_about`.
+- A label over a button is drawn outside of the button's group: nothing can be put above the top of its own (`box_tips`, `draw_bar`).
+- Pictures of shared screens: `talk/peeps.blood`. `peeps_seen()` says whose is in sight, `arrange_peeps` asks at most once a minute. Their addresses end
+  in `#peep` and a number, which the fetcher takes off; they are never written to the disk.
+- Dates: whatever writes one takes a `Local` (`App.local()`, `Scene.local()`): the zone and `Dates`, read from Windows when the window comes to the front.
+- Spelling: `text/spelling.blood` says what is a word, `state/spell.blood` when to ask and what to do, `errands/speller.blood` asks on a task of its
+  own. In a test `KREW_TEST_WORDS` names a file with lines `wrogn=wrong,grown`, and `KREW_TEST_FORMATS` is like `M/d/yyyy|h:mm tt`; without them a
+  test has no checker and dates as `24.12.2026 19:55`.
+
+## 16. The program's own sign
 
 - `blood/sign.blood` paints the glass bubble of `tools/icon.py`, in the same units (1024 for the whole icon): small at the top of the rail, large on
   the page for signing in, while everything is fetched and on the page About. `Cut` is what does not move, worked out once for each size;
@@ -270,3 +335,14 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   own icon has to stand there again; `desk.icon_show` puts them there, with the red dot. Asked of Windows only while it wants to move: `desk.animates`
   and `desk.screen_busy`.
 - `App.sign_turn` runs in every turn of the loop, `App.sign_beat` says when the next picture is due: nothing at all while it lies still.
+
+## 17. A post beside its forum
+
+- `pages/post.blood`. `a.open` is the post; the forum stands where a call does in `pages/beside.blood`: `chat_at()` is `.Beside` for both, and with it the edge, the least widths
+  and the rule that search, pins and people take the place of the messages. `Prefs.post_w` is its width, 0 for `App.post_even`: two posts in a row stay in the forum where they fit.
+- `App.is_forum()` asks whether the open channel is a forum, `App.forum_shows()` whether one is on the screen; `App.forum_home()` is that one and `App.forum_w()` its width.
+- `App.place_post` runs in `enter` before the channel changes: a post of the forum on the screen will stand beside it (`a.forum.aside`), from elsewhere it has the page. While what
+  was found in the whole server is open it has the page too, as there is no third place.
+- One post after another is one step in the trail (`App.trail_instead`). Closing it does not ask Discord and puts nothing in another order; `App.keep_sight` keeps what is in sight when
+  other posts stand in a row, and brings the list back to where it was.
+- In a script: `pick` knows "Close the post", "Open whole", "Pins of the post"; `seen` has `beside`, `open`, `w`, `slide` and `text`.

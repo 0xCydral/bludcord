@@ -91,7 +91,7 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "small") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -313,6 +313,47 @@ def voice():
         shot 5.png
     """, told).go(during)
     return r
+
+
+def falls():
+    """The helper ends twice before it says hello, and the call comes about all the same. Then it is killed in the middle of the call."""
+    first = os.path.join(work.name, "falls-helper")
+    open(first, "w").write(f"#!/bin/sh\necho x >> '{first}.starts'\n[ $(wc -l < '{first}.starts') -lt 3 ] && exit 1\nexec '{helper}' \"$@\"\n")
+    os.chmod(first, 0o755)
+
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        a = r.ana()
+        here = lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns
+        r.check("is in the call after two starts that failed", until(here, 14), open(f"{first}.starts").read())
+        r.check("is heard", good(lambda: av.hears(a, 440)) is True)
+        r.check("was started three times", len(open(f"{first}.starts").read().split()) == 3)
+        mine = subprocess.run(["pgrep", "-P", str(r.p.pid), "-f", helper], capture_output=True, text=True).stdout.split()
+        r.check("runs once", len(mine) == 1, mine)
+        for p in mine:
+            os.kill(int(p), 9)
+        r.check("leaves the call when it is killed", until(lambda: r.said(4)[-1]["channel_id"] is None, 5), r.said(4))
+
+    return Run("falls", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 1500
+        shot 1.png
+        wait 9000
+        shot 2.png
+        wait 2500
+        shot 3.png
+    """, told, extra_env={"KREW_AV": first}).go(during)
 
 
 def good(what):
@@ -631,9 +672,9 @@ def leave():
         pick Stop watching
         wait 1500
         pick Watch
-        wait 2500
+        wait 4500
         click 143 85
-        wait 1500
+        wait 2500
         shot 6.png
         click 927 CORNER
         wait 1500
@@ -862,6 +903,75 @@ def board():
     return r
 
 
+def small():
+    """The small picture of a call stays where it is put, and is as large as it is pulled."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        r.check("watches", until(lambda: ME in r.voice.rooms["900"].conns, 15))
+        # They go on sharing until everything was seen.
+        until(lambda: os.path.exists(os.path.join(shots, "small-4.png")), 40)
+
+    if os.path.exists(os.path.join(shots, "small-4.png")):
+        os.remove(os.path.join(shots, "small-4.png"))
+    r = Run("small", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 2500
+        pick Watch
+        wait 2500
+        click 142 86
+        wait 2500
+        shot 1.png
+        down 830 110
+        wait 100
+        move 740 250
+        wait 100
+        move 630 410
+        wait 100
+        up 630 410
+        wait 700
+        shot 2.png
+        down 515 383
+        wait 100
+        move 460 350
+        wait 100
+        move 395 303
+        wait 100
+        up 395 303
+        wait 1500
+        shot 3.png
+        click 145 120
+        wait 1500
+        shot 4.png
+    """, told).go(during)
+    see = lambda n, box: min(share(os.path.join(shots, f"small-{n}.png"), c, box) for c in (RED, BLUE))
+    first, put, large = (712, 80, 948, 212), (512, 380, 748, 512), (393, 313, 748, 512)
+    r.check("it begins in the corner", see(1, first) > 0.3 and see(1, put) < 0.02, (see(1, first), see(1, put)))
+    r.check("it stays where it was dropped", see(2, put) > 0.3 and see(2, first) < 0.02, (see(2, put), see(2, first)))
+    r.check("it is as large as it was pulled", see(3, large) > 0.3, see(3, large))
+    r.check("and stands there beside other messages too", see(4, large) > 0.3, see(4, large))
+    kept = json.load(open(os.path.join(r.home, "config", "krew", "prefs.json")))
+    r.check("place and size are kept", kept.get("corner_w", 0) > 340 and "corner_x" in kept, (kept.get("corner_w"), kept.get("corner_x"), kept.get("corner_y")))
+    return r
+
+
 def ring():
     """Someone calls; the call is taken from its card."""
     def told(r, op, d):
@@ -1022,7 +1132,9 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small}
+if not WINDOWS:
+    runs["falls"] = falls
 if WINDOWS:
     runs["push"] = push
 
