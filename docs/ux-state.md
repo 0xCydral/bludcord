@@ -257,3 +257,19 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - What is opened beside a large call (search, pins, people, a chain) stands in the place of the messages; their sign leads back.
 - Messages: `Msg.Chat(ChatDo)`. In a script: `pick Back to everyone`, `pick What passes`, `pick The edge`; in the demo `do tell there`,
   `do tell crowd`. `tools/calls.py EXE FOLDER beside` tries it with a real stream.
+
+## 13. Every day
+
+- `App.rail_talks` are the private chats that wait, above the servers; `rail_first()` counts them in. `without_muted` thins the list of a server
+  (`Prefs.thin`), `side_calls()` is how far a call out of sight is, `turn_side` keeps where each list stood.
+- `bond_items(user)` is what one can do about a person wherever they are met; what cannot be undone goes through `sure`. `Store.pals` are the user's own
+  names for friends, and `name_in(0, user)` answers with them.
+- `App.menu` folds a menu that is higher than the window (`folded_menu`).
+- `Over.About` shows a channel's topic, laid by `arrange_about`.
+- A label over a button is drawn outside of the button's group: nothing can be put above the top of its own (`box_tips`, `draw_bar`).
+- Pictures of shared screens: `talk/peeps.blood`. `peeps_seen()` says whose is in sight, `arrange_peeps` asks at most once a minute. Their addresses end
+  in `#peep` and a number, which the fetcher takes off; they are never written to the disk.
+- Dates: whatever writes one takes a `Local` (`App.local()`, `Scene.local()`): the zone and `Dates`, read from Windows when the window comes to the front.
+- Spelling: `text/spelling.blood` says what is a word, `state/spell.blood` when to ask and what to do, `errands/speller.blood` asks on a task of its
+  own. In a test `KREW_TEST_WORDS` names a file with lines `wrogn=wrong,grown`, and `KREW_TEST_FORMATS` is like `M/d/yyyy|h:mm tt`; without them a
+  test has no checker and dates as `24.12.2026 19:55`.
