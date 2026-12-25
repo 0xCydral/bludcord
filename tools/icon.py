@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draws the program's icon into assets/icon: a speech bubble of glass, half full of blood.
+"""Draws the program's icon into assets/icon: a speech bubble of glass, half full of blood. `krew-moving.svg` is the same with the blood
+in it moving, for the README; whoever asks for less motion sees it still.
 
     uv run --no-project --with resvg-py --with pillow tools/icon.py            # writes the .svg, .png, .ico and .icns
     uv run --no-project --with resvg-py --with pillow tools/icon.py SHEET.png  # and a picture with all sizes, to look at
@@ -35,23 +36,94 @@ SURFACE = "M120 462C262 366 380 380 512 456S770 558 904 440"
 BEHIND = "M120 436C300 506 424 372 574 388S780 470 904 404V900H120Z"
 
 
+# Light and dark in the blood, as if it still moved: a line, its colour, how wide it is and how much of it is there.
+FOLDS = (("M130 560C300 450 420 520 540 600S760 720 900 610", "#ff4a5e", 34, .75),
+         ("M130 640C300 540 420 610 520 690S740 800 900 700", "#5c0010", 62, .7),
+         ("M150 742C300 640 400 690 500 770", "#e8223c", 30, .6))
+
+
+def inside(behind, surface, folds, wet="wet"):
+    """The air, the blood behind and the blood in front, as lines or as what moves in them."""
+    lines = "".join(f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" opacity="{o}" filter="url(#soft)">{m}</path>' for (d, m), (_, c, w, o) in zip(folds, FOLDS))
+    return f'''<path d="{behind[0]}" fill="url(#behind)">{behind[1]}</path>
+<g clip-path="url(#{wet})"><rect width="1024" height="1024" fill="url(#blood)"/>{lines}</g><path d="{surface[0]}" fill="none" stroke="#ffa9b2" stroke-width="10" opacity=".95">{surface[1]}</path>'''
+
+
 def icon(margin):
     """`margin` is what stays free around the plate, of 1024."""
+    return whole(margin, f'<clipPath id="wet"><path d="{SURFACE}V900H120Z"/></clipPath>', inside((BEHIND, ""), (SURFACE, ""), [(f[0], "") for f in FOLDS]))
+
+
+def whole(margin, more, blood):
     k = (1024 - 2 * margin) / 1024
-    # Light and dark in the blood, as if it still moved.
-    folds = "".join(f'<path d="{d}" fill="none" stroke="{c}" stroke-width="{w}" stroke-linecap="round" opacity="{o}" filter="url(#soft)"/>' for d, c, w, o in (
-        ("M130 560C300 450 420 520 540 600S760 720 900 610", "#ff4a5e", 34, .75),
-        ("M130 640C300 540 420 610 520 690S740 800 900 700", "#5c0010", 62, .7),
-        ("M150 742C300 640 400 690 500 770", "#e8223c", 30, .6)))
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs>{DEFS}
-<clipPath id="plate"><path d="{plate(1024)}"/></clipPath><clipPath id="inside"><path d="{BUBBLE}"/></clipPath><clipPath id="wet"><path d="{SURFACE}V900H120Z"/></clipPath></defs>
+<clipPath id="plate"><path d="{plate(1024)}"/></clipPath><clipPath id="inside"><path d="{BUBBLE}"/></clipPath>{more}</defs>
 <g transform="translate({margin} {margin}) scale({k:.5f})"><g clip-path="url(#plate)"><rect width="1024" height="1024" fill="url(#ground)"/>
 <ellipse cx="512" cy="640" rx="330" ry="210" fill="#c50f28" opacity=".34" filter="url(#far)"/><path d="{BUBBLE}" transform="translate(0 26)" fill="#050001" opacity=".6" filter="url(#soft)"/>
-<g clip-path="url(#inside)"><rect width="1024" height="1024" fill="#1d0509"/><rect width="1024" height="1024" fill="url(#air)"/><path d="{BEHIND}" fill="url(#behind)"/>
-<g clip-path="url(#wet)"><rect width="1024" height="1024" fill="url(#blood)"/>{folds}</g><path d="{SURFACE}" fill="none" stroke="#ffa9b2" stroke-width="10" opacity=".95"/></g>
+<g clip-path="url(#inside)"><rect width="1024" height="1024" fill="#1d0509"/><rect width="1024" height="1024" fill="url(#air)"/>{blood}</g>
 <path d="M254 402V320A72 72 0 0 1 326 248H500" fill="none" stroke="url(#gleam)" stroke-width="26" stroke-linecap="round"/>
 <path d="{BUBBLE}" fill="none" stroke="url(#rim)" stroke-width="30" stroke-linejoin="round"/></g><path d="{plate(1024)}" fill="none" stroke="url(#edge)" stroke-width="8"/></g></svg>
 '''
+
+
+# ---- the blood moves ----
+
+# It sloshes as in a glass: a few waves that stand, each with its own time, so that crest and trough come and go. After `LOOP` seconds
+# each has gone up and down a whole number of times, so that the end is the beginning. How high, how often in that time, and from when.
+LOOP, POSES = 6, 48
+FRONT = ((50, 2, 0.0), (27, 3, 0.9), (13, 4, 2.1), (7, 5, 0.4))
+BACK = ((-38, 2, 0.5), (24, 3, 2.6), (-12, 4, 0.2))
+
+
+def heights(path):
+    """The height of a line of bends, for any place from left to right."""
+    import re
+    n = [float(x) for x in re.findall(r"-?[\d.]+", path.split("V")[0])]
+    p = list(zip(n[::2], n[1::2]))
+    parts = [p[:4]]
+    if len(p) > 4:
+        parts.append([p[3], (2 * p[3][0] - p[2][0], 2 * p[3][1] - p[2][1]), p[4], p[5]])
+    dots = []
+    for a, b, c, d in parts:
+        for i in range(101):
+            t = i / 100
+            dots.append(tuple((1 - t) ** 3 * a[j] + 3 * (1 - t) ** 2 * t * b[j] + 3 * (1 - t) * t * t * c[j] + t ** 3 * d[j] for j in (0, 1)))
+
+    def at(x):
+        for (x0, y0), (x1, y1) in zip(dots, dots[1:]):
+            if x <= x1:
+                return y0 + (y1 - y0) * (x - x0) / max(x1 - x0, 1e-6)
+        return dots[-1][1]
+    return at
+
+
+def pose(path, waves, much, t, x0=120, x1=904, n=8):
+    """The line as it stands at `t` from 0 to 1, in `n` bends."""
+    rest = heights(path)
+
+    def at(x):
+        u = min(max((x - 182) / 660, -.1), 1.1)
+        h = sum(a * math.cos(2 * math.pi * (often * t) + from_) * math.cos((i + 1) * math.pi * u) for i, (a, often, from_) in enumerate(waves))
+        # Crests are narrow and troughs are wide.
+        return rest(x) - much * (h + h * h * .0042)
+    step = (x1 - x0) / n
+    xs = [x0 + step * i for i in range(n + 1)]
+    slopes = [(at(x + 4) - at(x - 4)) / 8 for x in xs]
+    out = f"M{xs[0]:.0f} {at(xs[0]):.0f}C"
+    return out + " ".join(f"{a + step / 3:.0f} {at(a) + p * step / 3:.0f} {b - step / 3:.0f} {at(b) - q * step / 3:.0f} {b:.0f} {at(b):.0f}" for a, b, p, q in zip(xs, xs[1:], slopes, slopes[1:]))
+
+
+def moving(margin):
+    """The icon with its blood moving, without a seam; still for whoever wants that."""
+    def turn(path, waves, much, poses=POSES, tail="", **more):
+        all_ = [pose(path, waves, much, i / poses, **more) + tail for i in range(poses + 1)]
+        return all_[0], f'<animate attributeName="d" dur="{LOOP}s" repeatCount="indefinite" values="{";".join(all_)}"/>'
+    front = turn(SURFACE, FRONT, 1, tail="V900H120Z")
+    folds = [turn(FOLDS[0][0], FRONT, .8, 24, x0=130, x1=900, n=6), turn(FOLDS[1][0], FRONT, .6, 24, x0=130, x1=900, n=6), turn(FOLDS[2][0], FRONT, .45, 24, x0=150, x1=500, n=3)]
+    still = inside((BEHIND, ""), (SURFACE, ""), [(f[0], "") for f in FOLDS])
+    more = f'''<clipPath id="wet"><path d="{SURFACE}V900H120Z"/></clipPath><clipPath id="wave"><path d="{front[0]}">{front[1]}</path></clipPath>
+<style>.still{{display:none}}@media (prefers-reduced-motion:reduce){{.still{{display:inline}}.moving{{display:none}}}}</style>'''
+    return whole(margin, more, f'<g class="still">{still}</g><g class="moving">{inside(turn(BEHIND, BACK, 1, tail="V900H120Z"), front, folds, "wave")}</g>')
 
 
 # For each size: the bubble's left, top, right and bottom, its corner, its rim, and where the tail starts, ends and how far down it goes.
@@ -87,6 +159,8 @@ def main():
     os.makedirs(to, exist_ok=True)
     with open(f"{to}/krew.svg", "w", encoding="utf-8", newline="\n") as f:
         f.write(icon(40))
+    with open(f"{to}/krew-moving.svg", "w", encoding="utf-8", newline="\n") as f:
+        f.write(moving(40))
     drawn(icon(40), 512).save(f"{to}/krew.png", optimize=True)
     # Windows shows it edge to edge.
     sizes = [256, 128, 64, 48, 40, 32, 24, 20, 16]
