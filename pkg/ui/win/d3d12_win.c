@@ -1324,14 +1324,23 @@ static void draw_simple(
     ID3D12GraphicsCommandList_DrawInstanced(cmd, 6u, count, 0u, first);
 }
 
+// 2 when this is a moving picture that is drawn larger than it is: the shader then keeps its edges. Small ones, as the glow of a wall, stay soft.
+static uint32_t enlarged_flag(const UiGpu *g, const ImageInst *m) {
+    if ((m->image & UI_IMAGE_EXTERNAL) != 0u || m->image == 0u || m->image > MAX_IMAGES) return 0u;
+    const TexSlot *s = &g->images[m->image - 1u];
+    if (!s->tex || !s->up_buf[0] || s->w < 160u || s->h < 90u) return 0u;
+    return m->rect[2] * g->scale > fabsf(m->uv[2] - m->uv[0]) * (float)s->w * 1.02f ? 2u : 0u;
+}
+
 static void draw_images(UiGpu *g, ID3D12GraphicsCommandList *cmd, uint32_t first, uint32_t count, uint32_t clip_cnt) {
     if (count == 0u) return;
     ID3D12GraphicsCommandList_SetPipelineState(cmd, g->shared->image_pso);
     uint32_t i = first, end = first + count;
     while (i < end) {
         uint32_t raw = g->imgs[i].image;
+        uint32_t large = enlarged_flag(g, &g->imgs[i]);
         uint32_t j = i + 1u;
-        while (j < end && g->imgs[j].image == raw) j++;
+        while (j < end && g->imgs[j].image == raw && enlarged_flag(g, &g->imgs[j]) == large) j++;
         uint32_t srv_slot = UINT32_MAX;
         uint32_t img_flags = 0u;
         if ((raw & UI_IMAGE_EXTERNAL) != 0u) {
@@ -1345,7 +1354,7 @@ static void draw_images(UiGpu *g, ID3D12GraphicsCommandList *cmd, uint32_t first
         }
         if (srv_slot != UINT32_MAX) {
             ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(cmd, 4u, srv_gpu(g, srv_slot));
-            set_draw_cb(cmd, i, clip_cnt, img_flags);
+            set_draw_cb(cmd, i, clip_cnt, img_flags | large);
             ID3D12GraphicsCommandList_DrawInstanced(cmd, 6u, j - i, 0u, i);
         }
         i = j;

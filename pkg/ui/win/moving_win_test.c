@@ -185,6 +185,37 @@ static void lost(bool warp) {
     ui_gpu_destroy(g);
 }
 
+// Drawn at twice its size a moving picture keeps its edges: a bright line of two pixels stays brighter in its middle than a blend of
+// its neighbours, and flat parts stay exactly as they are. One that was given once is drawn as before.
+static void enlarged(bool warp) {
+    enum { W = 640, H = 360 };
+    UiGpu *g = make(W, H, warp);
+    CHECK(g != NULL);
+    if (!g) return;
+    uint8_t *px = malloc(320 * 180 * 4), *a = malloc(W * H * 4), *b = malloc(W * H * 4);
+    for (uint32_t i = 0; i < 320 * 180; i++) {
+        uint8_t v = i % 320 % 40 == 20 ? 220 : 60;
+        px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = v;
+        px[i * 4 + 3] = 255;
+    }
+    uint32_t id = ui_gpu_upload_image(g, 0, px, 320 * 180 * 4, 320, 180);
+    ImageInst m = inst(id, 0, 0, W, H);
+    draw(g, &m, 1);
+    CHECK(ui_gpu_read_pixels(g, a, W * H * 4) != 0);
+    CHECK(ui_gpu_upload_image(g, id, px, 320 * 180 * 4, 320, 180) == id);
+    draw(g, &m, 1);
+    CHECK(ui_gpu_read_pixels(g, b, W * H * 4) != 0);
+    const uint8_t *p = a + 180 * W * 4, *q = b + 180 * W * 4;
+    CHECK(q[41 * 4] > p[41 * 4] + 4 && q[40 * 4] > p[40 * 4] + 4);  // the line
+    CHECK(q[43 * 4] < p[43 * 4] || q[38 * 4] < p[38 * 4]);          // and what is beside it
+    CHECK(q[60 * 4] == 60 && p[60 * 4] == 60 && q[0] == 60 && q[(W - 1) * 4] == 60);
+    free(px);
+    free(a);
+    free(b);
+    CHECK(ui_gpu_debug_error_count(g) == 0);
+    ui_gpu_destroy(g);
+}
+
 static int by_size(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;
     return x < y ? -1 : x > y;
@@ -249,6 +280,7 @@ int main(int argc, char **argv) {
         moving(warp);
         several(warp);
         lost(warp);
+        enlarged(warp);
         printf(failed ? "%d failed\n" : "all passed\n", failed);
     }
     return failed ? 1 : 0;
