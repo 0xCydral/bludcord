@@ -1682,7 +1682,8 @@ def main():
                      "screen_and_its_sound": "needs Linux's desktop (portal, PipeWire and PipeWire-Pulse)",
                      "sound_choices": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)",
-                     "asks": "needs Linux's desktop (the portal asks)"})
+                     "asks": "needs Linux's desktop (the portal asks)",
+                     "screen_not_chosen": "needs Linux's desktop (the portal asks)"})
         tests["screen_refused"] = screen_refused_windows
         tests["window_silent"] = window_silent
         tests["window_share"] = window_share
@@ -1706,6 +1707,10 @@ def main():
         os.makedirs(MEDIA, exist_ok=True)
         make(MEDIA)
     tools()
+    if WINDOWS:
+        from window import capture_refused
+        why = capture_refused()
+        if why: skip.update(dict.fromkeys(("screen_share", "comes_back", "window_silent", "window_share", "window_change", "window_still", "window_encoders", "window_codecs", "window_auto"), why))
     explicit = bool(sys.argv[3:])
     names = sys.argv[3:] or list(tests)
     default_jobs = min(4, max(2, (os.cpu_count() or 4) // 4)) if WINDOWS else 10
