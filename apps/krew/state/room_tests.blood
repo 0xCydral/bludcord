@@ -1,0 +1,295 @@
+/// Two lists of messages: what is done or arrives goes to the one it belongs to, whichever is worked in.
+namespace krew
+
+const HALL: u64 = 201
+const STRAND: u64 = 900
+
+priv fn told_in(id: u64, channel: u64, who: u64, text: str) -> Message { Message { id, channel, guild: 100, author: User { id: who, name: "u$who" }, text: text.clone(), at: UX_NOW - 60_000 + id.to_i64() } }
+priv fn lay_both(mut a: App) { provide { Meter.Fixed } { a.arrange() } }
+priv fn press_in(mut a: App, right: bool, move m: Msg) { provide { Meter.Fixed } { let _ = a.update(.Here { right, what: [move m] }); a.arrange() } }
+priv fn ev_in(move kind: ui.InputKind) -> ui.InputEvent { ui.InputEvent { kind: move kind, x: 4.0, y: 4.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 60.0), mods: ui.Mods {}, time_ns: 0 } }
+priv fn types_in(mut a: App, right: bool, text: str) { press_in(mut a, right, .Box(ev_in(.Text { text: text.clone() }))) }
+/// The paths of what was asked of Discord since the last look, and what was sent with it.
+priv fn asked_for(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { match w { .Mail(j) | .Ask(j) => out.push("${j.path} ${j.body}"), _ => {} } }
+    a.wishes.clear()
+    out
+}
+priv fn one_with(all: Vec<str>, start: str, word: str) -> bool { let n: u64 = 0; for x in all { if x.starts_with(start) && x.contains(word) { n += 1 } }; n == 1 }
+priv fn any_with(all: Vec<str>, word: str) -> bool { for x in all { if x.contains(word) { return true } }; false }
+
+/// "general" at the left and its thread "strand" at the right, each with something else in it and all of it read.
+priv fn both_open() -> App {
+    let a = ux_app()
+    a.store.guilds.modify(100) { mut g => g.roles[0].perms = g.roles[0].perms | SEND_THREADS | REACT }
+    a.w = 1_920.0
+    a.h = 1_080.0
+    a.focused = true
+    a.seen = true
+    a.store.channels.insert(STRAND, Channel { id: STRAND, guild: 100, kind: .Thread, name: "strand", parent: HALL, last: 6_005, count: 2, joined: true })
+    a.store.inside.push_entry(100, STRAND)
+    a.store.reads.insert(STRAND, Read { last: 6_005 })
+    a.store.reads.insert(HALL, Read { last: 5_005 })
+    a.store.fill(HALL, .Latest, [told_in(5_001, HALL, 1, "mine in the hall"), told_in(5_005, HALL, 2, "hers in the hall")], 50)
+    a.store.fill(STRAND, .Latest, [told_in(6_001, STRAND, 1, "mine in the strand"), told_in(6_005, STRAND, 2, "hers in the strand")], 50)
+    a.enter(HALL)
+    lay_both(mut a)
+    a.enter(STRAND)
+    lay_both(mut a)
+    a.wishes.clear()
+    a
+}
+
+test "a thread stands beside its channel, each list with its own width and place" {
+    for (w, h) in [(1_366.0f32, 768.0f32), (1_920.0f32, 1_080.0f32), (2_560.0f32, 1_440.0f32)] {
+        let a = both_open()
+        a.w = w
+        a.h = h
+        lay_both(mut a)
+        assert a.two() && a.turned && a.page_open() == HALL && a.aside_open() == STRAND
+        assert a.log_x() == a.main_x() + a.stage_w() && a.log_w > 330.0 && a.rows.len() == 3
+        a.turn_to(false)
+        assert a.log_x() == a.main_x() && a.log_w == a.stage_w() && a.log_w >= 560.0 && a.rows.len() == 3
+        // Nothing hides behind the other: what the left list and the right one take is the page.
+        assert a.stage_w() + a.chat_w() == a.main_w()
+    }
+}
+
+test "deleting takes the message from the list it was asked in" {
+    for right in [false, true] {
+        let a = both_open()
+        let (id, channel, other) = if right { (6_001u64, STRAND, HALL) } else { (5_001u64, HALL, STRAND) }
+        press_in(mut a, right, .Do(.Erase { id }))
+        assert a.over is .Ask { .. }
+        // Confirmed in the window that lies over both, which knows of no list.
+        provide { Meter.Fixed } { let _ = a.update(.Do(.EraseNow { id })) }
+        let all = asked_for(mut a)
+        assert one_with(all, "/channels/$channel/messages/$id", "") && !any_with(all, "/channels/$other/")
+        assert a.store.message(channel, id) is .None && a.store.logs.get_view(other) is .Some(l) && l.msgs.len() == 2
+    }
+}
+
+test "an answer and a change go to the list they were begun in" {
+    let a = both_open()
+    press_in(mut a, false, .Do(.Reply { id: 5_005 }))
+    press_in(mut a, true, .Do(.Edit { id: 6_001 }))
+    // Each box has its own, at the same time.
+    assert a.turned && a.editing == 6_001 && a.edit.text == "mine in the strand" && a.reply_to == 0 && a.rest.reply_to == 5_005 && a.rest.editing == 0
+    types_in(mut a, true, "!")
+    types_in(mut a, false, "yes")
+    press_in(mut a, false, .Send)
+    let all = asked_for(mut a)
+    assert one_with(all, "/channels/$HALL/messages", "\"message_id\":\"5005\"") && !any_with(all, "/channels/$STRAND/")
+    press_in(mut a, true, .Send)
+    let all = asked_for(mut a)
+    assert one_with(all, "/channels/$STRAND/messages/6001", "mine in the strand!") && !any_with(all, "/channels/$HALL/")
+}
+
+test "a reaction goes to the message under the mouse, in its list" {
+    for (right, id, channel) in [(false, 5_005u64, HALL), (true, 6_005u64, STRAND)] {
+        let a = both_open()
+        press_in(mut a, right, .Act { id, act: .React(Emoji { name: "👍" }) })
+        assert one_with(asked_for(mut a), "/channels/$channel/messages/$id/reactions/", "")
+        // Chosen from all of them, in the window that is over the page.
+        press_in(mut a, right, .Act { id, act: .MoreReact })
+        assert a.over is .Emoji { aim: .React { channel: c, message: m } } && c == channel && m == id
+    }
+}
+
+test "files wait in the box they were put in and go up to its channel" {
+    let a = both_open()
+    press_in(mut a, false, .Unreply)
+    a.hear(.Dropped { paths: ["/tmp/hall.png"] })
+    press_in(mut a, true, .Unreply)
+    a.hear(.Picked { paths: ["/tmp/strand.png"] })
+    assert a.files == ["/tmp/strand.png"] && a.rest.files == ["/tmp/hall.png"]
+    press_in(mut a, false, .Send)
+    a.uploads.for_each { _, u => assert u.channel == HALL }
+    assert a.uploads.len() == 1 && a.files.len() == 0 && a.rest.files == ["/tmp/strand.png"]
+    press_in(mut a, true, .Send)
+    let strand: u64 = 0
+    a.uploads.for_each { _, u => if u.channel == STRAND { strand += 1 } }
+    assert a.uploads.len() == 2 && strand == 1
+}
+
+test "a file that cannot be sent is sent again to its own channel, whichever list one works in" {
+    let a = both_open()
+    press_in(mut a, true, .Unreply)
+    a.hear(.Picked { paths: ["/tmp/strand.png"] })
+    press_in(mut a, true, .Send)
+    let id: u64 = 0
+    a.uploads.for_each { k, _ => id = k }
+    press_in(mut a, false, .Unreply)
+    a.hear(.Reply(.Failed { tag: .Send { channel: STRAND, id }, why: "no line", status: 0 }))
+    assert !a.turned && a.store.message(STRAND, id) is .Some(m) && m.delivery is .Failed(_)
+    press_in(mut a, true, .Act { id, act: .Retry })
+    let where: Vec<u64> = []
+    a.uploads.for_each { _, u => where.push(u.channel) }
+    assert where == [STRAND]
+}
+
+test "each list keeps its draft, also when the thread closes and when the program ends" {
+    let a = both_open()
+    types_in(mut a, false, "for the hall")
+    types_in(mut a, true, "for the strand")
+    assert a.edit.text == "for the strand" && a.rest.edit.text == "for the hall"
+    let kept = [(p.0, p.1.text.clone()) for p in a.all_drafts()]
+    assert kept == [(HALL, "for the hall"), (STRAND, "for the strand")]
+    assert a.close_post()
+    lay_both(mut a)
+    assert !a.two() && !a.turned && a.open == HALL && a.edit.text == "for the hall"
+    a.enter(STRAND)
+    assert a.two() && a.edit.text == "for the strand" && a.rest.edit.text == "for the hall"
+    // Another channel closes both and takes neither draft along.
+    a.enter(202)
+    lay_both(mut a)
+    assert !a.two() && a.open == 202 && a.edit.text == ""
+    assert [p.0 for p in a.all_drafts()] == [HALL, STRAND]
+}
+
+test "what arrives is read where it is seen, and counted where it is not" {
+    let a = both_open()
+    // Longer than the window, so that there is something above.
+    a.store.fill(HALL, .Before(5_001), [told_in(4_000 + i, HALL, 2, "before") for i in 0u64..45], 45)
+    a.store.fill(STRAND, .Before(6_001), [told_in(5_500 + i, STRAND, 2, "before") for i in 0u64..45], 45)
+    press_in(mut a, true, .Unreply)
+    a.wishes.clear()
+    // At the end of both lists: each is read as its message comes, also the one that is not worked in.
+    a.hear(.Event(said(7_001, HALL, 2, "to the hall", "")))
+    lay_both(mut a)
+    assert !a.store.unread(HALL) && any_with(asked_for(mut a), "/channels/$HALL/messages/7001/ack") && a.turned && a.open == STRAND
+    a.hear(.Event(said(7_002, STRAND, 2, "to the strand", "")))
+    lay_both(mut a)
+    let all = asked_for(mut a)
+    assert !a.store.unread(STRAND) && any_with(all, "/channels/$STRAND/messages/7002/ack") && !any_with(all, "/channels/$HALL/")
+    // Scrolled up in the hall it stays unread there, with its own count of what came; the strand has none.
+    a.holds.insert(HALL, Hold { stick: false, id: 4_005 })
+    a.hear(.Event(said(7_003, HALL, 2, "later", "")))
+    assert a.store.unread(HALL) && a.rest.came == 1 && a.came == 0 && !a.store.unread(STRAND)
+    // Marked as read, it is that list and no other.
+    a.holds.insert(STRAND, Hold { stick: false, id: 5_505 })
+    a.hear(.Event(said(7_004, STRAND, 2, "later too", "")))
+    a.wishes.clear()
+    press_in(mut a, false, .MarkRead)
+    let all = asked_for(mut a)
+    assert !a.store.unread(HALL) && a.store.unread(STRAND) && any_with(all, "/channels/$HALL/messages/7003/ack") && !any_with(all, "/messages/7004/ack")
+}
+
+test "each list has its own line above what is new" {
+    let a = both_open()
+    let _ = a.close_post()
+    a.enter(202)
+    a.hear(.Event(said(7_010, HALL, 2, "new in the hall", "")))
+    a.hear(.Event(said(7_011, STRAND, 2, "new in the strand", "")))
+    a.enter(HALL)
+    a.enter(STRAND)
+    assert a.two() && a.mark == 6_005 && a.rest.mark == 5_005 && a.left.channel == STRAND && a.rest.left.channel == HALL
+    lay_both(mut a)
+    a.wishes.clear()
+    press_in(mut a, false, .JumpNewest)
+    assert a.open == HALL && a.rest.mark == 6_005
+}
+
+test "news of the other list does not touch the one that is worked in" {
+    let a = both_open()
+    types_in(mut a, true, "half a sentence")
+    a.hear(.Event(.Unsaid { channel: HALL, ids: [5_005] }))
+    a.hear(.Event(.Reacted { channel: HALL, message: 5_001, user: 2, emoji: Emoji { name: "👍" }, add: true }))
+    a.hear(.Reply(.Page { channel: HALL, page: .Before(5_001), asked: 50, messages: [told_in(4_000, HALL, 2, "long ago")] }))
+    lay_both(mut a)
+    assert a.turned && a.open == STRAND && a.edit.text == "half a sentence" && a.rows.len() == 3 && a.rest.rows.len() == 3
+    let .Some(l) = a.store.logs.get_view(HALL) else { assert false; return }
+    assert l.msgs.len() == 2 && l.msgs[0].id == 4_000 && l.msgs[1].reacts.len() == 1
+}
+
+test "the thread closes first, and the way back leads to the channel" {
+    let a = both_open()
+    let at = a.trail.at
+    a.close_top()
+    lay_both(mut a)
+    assert !a.two() && a.open == HALL && a.trail.at + 1 == at
+    // Forward it is there again, beside its channel.
+    assert a.forward()
+    assert a.two() && a.aside_open() == STRAND && a.prefs.last.get_cloned(100) == .Some(HALL)
+    // Escape in the box first ends what is done in it.
+    press_in(mut a, false, .Do(.Reply { id: 5_005 }))
+    a.close_top()
+    assert a.two() && a.reply_to == 0
+    a.close_top()
+    assert !a.two()
+}
+
+test "one thread after another is one step back, and the whole page leaves the way as it was" {
+    let a = both_open()
+    a.store.channels.insert(901, Channel { id: 901, guild: 100, kind: .Thread, name: "another", parent: HALL, last: 0 })
+    let steps = a.trail.places.len()
+    a.enter(901)
+    assert a.two() && a.aside_open() == 901 && a.trail.places.len() == steps
+    a.post_whole()
+    lay_both(mut a)
+    assert !a.two() && a.open == 901 && a.log_x() == a.main_x()
+    assert a.back() && a.open == HALL && !a.two()
+}
+
+test "without room the thread has the page, and is beside its channel again once there is some" {
+    let a = both_open()
+    types_in(mut a, true, "goes along")
+    a.w = 1_000.0
+    lay_both(mut a)
+    assert !a.two() && a.open == STRAND && a.edit.text == "goes along" && a.log_w == a.main_w()
+    a.w = 1_920.0
+    lay_both(mut a)
+    assert a.two() && a.turned && a.page_open() == HALL && a.edit.text == "goes along"
+}
+
+test "a channel that is gone takes its thread along, a thread that is gone leaves the channel" {
+    let a = both_open()
+    a.hear(.Event(.ChannelGone { id: STRAND }))
+    assert !a.two() && a.open == HALL
+    let a = both_open()
+    a.hear(.Event(.ChannelGone { id: HALL }))
+    assert !a.two() && a.open != STRAND && a.open != HALL
+}
+
+test "what is opened beside the messages acts in the list it was asked in" {
+    let a = both_open()
+    press_in(mut a, false, .Panel(.Pins))
+    assert one_with(asked_for(mut a), "/channels/$HALL/pins", "") && a.panel_of == HALL && !a.log_seen() == false
+    // The same sign over the thread asks for the thread's.
+    press_in(mut a, true, .Panel(.Pins))
+    assert one_with(asked_for(mut a), "/channels/$STRAND/pins", "") && a.panel is .Pins && !a.log_seen()
+    a.hear(.Reply(.Pins { channel: STRAND, messages: [told_in(6_001, STRAND, 1, "pinned")] }))
+    assert a.hits.len() == 1
+    // Behind it nothing is read.
+    a.hear(.Event(said(7_020, STRAND, 2, "unseen", "")))
+    lay_both(mut a)
+    assert a.store.unread(STRAND)
+    press_in(mut a, true, .Panel(.Pins))
+    assert a.panel is .People && a.log_seen() && !a.store.unread(STRAND)
+    // A conversation from the hall sends to the hall, although the strand is worked in.
+    press_in(mut a, false, .Do(.Chain { id: 5_005 }))
+    a.turn_to(true)
+    let was = a.turn_to_panel()
+    assert was && !a.turned && a.open == HALL
+}
+
+test "a press goes to the list it was in and stays there, what passes over a list does not" {
+    let a = both_open()
+    a.reply_to = 6_005
+    a.rest.reply_to = 5_005
+    press_in(mut a, false, .Unreply)
+    assert !a.turned && a.open == HALL && a.reply_to == 0 && a.rest.reply_to == 6_005
+    press_in(mut a, true, .Box(ev_in(.Blur)))
+    assert !a.turned
+    // Nothing is done elsewhere for a list that is gone.
+    a.let_go(true)
+    a.reply_to = 11
+    press_in(mut a, true, .Unreply)
+    assert a.reply_to == 11
+}
+
+test "with one list a message is as it was" {
+    assert sited(0, .Unreply) is .Unreply && sited(PLACE_CARDS, .Unreply) is .Unreply
+    assert sited(PLACE_LEFT, .Unreply) is .Here { right: false, .. } && sited(PLACE_RIGHT, .Unreply) is .Here { right: true, .. }
+}

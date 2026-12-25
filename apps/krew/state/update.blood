@@ -40,12 +40,15 @@ pub fn App.hear(mut a: App, move n: News) {
             a.cards_hear(e)
             if e is .Members { .. } | .Seen { .. } | .MemberSet { .. } | .MemberGone { .. } | .Arrive(_) { a.roll_old = true }
             let named = e is .Members { .. }
-            for x in move what { a.effect(move x) }
-            if a.at_bottom() { a.store.shorten(a.open) } else {
-                let near = a.near()
-                a.store.bound(a.open, near, true)
-                a.store.bound(a.open, near, false)
+            for x in move what {
+                let was = a.turned
+                if x is .Heard { message, .. } { a.turn_for(message.channel) }
+                if x is .Echoed(message) { a.turn_for(message.channel) }
+                a.effect(move x)
+                a.turn_to(was)
             }
+            if a.two() { a.turn(); a.keep_short(); a.turn() }
+            a.keep_short()
             // A part of the member list that Discord stopped telling about is asked for again when it is in sight.
             if e is .Seats { moves, .. } {
                 let lost = false
@@ -54,7 +57,12 @@ pub fn App.hear(mut a: App, move n: News) {
             }
             if named { a.suggest_again() }
         }
-        .Reply(r) => a.answer(move r)
+        .Reply(r) => {
+            // An answer about the other list is heard there.
+            let was = a.turned
+            a.turn_for(asked_in(r))
+            if a.turned == was { a.answer(move r) } else { a.answer(move r); a.turn_to(was) }
+        }
         .Image { key, film } => { let _ = key; let _ = film }
         .Door(d) => match d {
             // What comes for a code nobody waits for any more is dropped.
@@ -79,6 +87,8 @@ pub fn App.hear(mut a: App, move n: News) {
             if a.open == 0 || !a.store.can_send(a.open) { a.fail("Nothing can be sent here"); return }
             a.over = .None
             a.under = false
+            // Over a forum they begin a post.
+            if a.is_forum() { a.forum_do(.New); a.form_files(paths, 0); return }
             let left: u64 = 10 - std.num.min(a.files.len(), 10)
             let aside = a.go_beside()
             for p in paths { if a.files.len() < 10 && !a.files.contains(p) { a.files.push(p.clone()) } }
@@ -145,6 +155,7 @@ pub fn App.sign_in(mut a: App, token: str, keep: bool) {
 pub fn App.measure_anew(mut a: App) {
     a.widths = Widths {}
     a.laid.clear()
+    a.rest.laid.clear()
     a.hit_sheets.clear()
 }
 
@@ -155,6 +166,10 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.speech_stop()
     a.wish(.Leave { forget })
     a.store = Store.new()
+    a.rest = Room {}
+    a.turned = false
+    a.panel_of = 0
+    a.aside_was = 0
     a.laid.clear()
     a.holds.clear()
     a.drafts.clear()
@@ -228,7 +243,6 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.mark = 0
     a.seek = 0
     a.hover = 0
-    a.posting = false
     a.hits_busy = false
     a.grab = .None
     a.left = LeftOff {}
@@ -267,6 +281,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
         .Fresh => {
             a.link = .Up
             a.laid.clear()
+            a.rest.laid.clear()
             a.roll_old = true
             if !a.store.bot { a.load_favorites() }
             let cold = std.mem.replace(mut a.cold, false)
@@ -274,7 +289,9 @@ priv fn App.effect(mut a: App, move x: Effect) {
                 a.place = if a.prefs.place == 0 || a.store.guilds.contains(a.prefs.place) { a.prefs.place } else { 0 }
                 let last = a.prefs.last.get_cloned(a.place) ?? 0
                 if last != 0 && a.store.channels.contains(last) { a.enter(last) } else { let p = a.place; a.place = 0; if p != 0 { a.go(p) } }
-            } else if !a.store.channels.contains(a.open) { a.enter(0) } else {
+            } else if !a.store.channels.contains(a.page_open()) { a.enter(0) } else {
+                if a.two() && !a.store.channels.contains(a.aside_open()) { let _ = a.close_post() }
+                if a.two() { a.turn(); a.load(a.open, .Latest); a.turn() }
                 // What came since the window was last open is marked off, as on entering.
                 if cold && a.store.unread(a.open) {
                     if a.store.reads.get_view(a.open) is .Some(r) { a.mark = r.last }
@@ -290,12 +307,12 @@ priv fn App.effect(mut a: App, move x: Effect) {
             a.speech_hear(message.clone())
             if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
             a.chat_heard(message)
-            if message.channel == a.open && a.focused && a.at_bottom() && a.chat_shown() {
+            if message.channel == a.open && a.focused && a.at_bottom() && a.log_seen() {
                 if a.store.mark_read(a.open) { a.left_on = false; a.ack(a.open, message.id) }
                 return
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
-            let here = message.channel == a.open && a.focused && a.chat_shown()
+            let here = message.channel == a.open && a.focused && a.log_seen()
             // The blood in the program's own sign sways once, harder for what is meant for the user.
             if loud { a.stir_sign(if ping { 78.0 } else { 46.0 }) }
             if ping {
@@ -312,7 +329,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
             // Over a window in front nothing is put: the count and the inbox say it there.
             if loud && !a.focused { a.tell(message, ping) }
         }
-        .ChannelLost { id } => { a.trim_trail(); if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
+        .ChannelLost { id } => { a.trim_trail(); if a.two() && id == a.aside_open() { a.enter(a.page_open()) } else if id == a.page_open() { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
         .GuildLost { id } => { a.trim_trail(); if id == a.place { a.place = 0; a.open = 0; a.enter(0) } }
     }
 }
@@ -368,18 +385,13 @@ priv fn App.answer(mut a: App, move r: Reply) {
         }
         .Reactors { message, emoji, people } => a.take_reactors(message, emoji, people)
         .Chain { channel, from, messages } => a.chain_came(channel, from, messages)
-        .Pins { channel, messages } => if channel == a.open && a.panel is .Pins { a.hits = messages.clone(); a.hit_sheets.clear(); a.hits_busy = false }
+        .Pins { channel, messages } => if channel == a.panel_of && a.panel is .Pins { a.hits = messages.clone(); a.hit_sheets.clear(); a.hits_busy = false }
         .Found { turn, messages, rooms, total } => a.found(turn, messages, rooms, total)
         .Titles { turn, threads } => a.titles_came(turn, threads)
         .Later { tag, seconds } => match tag { .Threads { channel, offset, turn } => a.forum_later(channel, offset, turn, seconds), .Find { turn } => a.find_later(turn, seconds), _ => {} }
         .Threads { channel, offset, turn, threads, firsts, total, more } => a.forum_got(channel, offset, turn, threads, firsts, total, more)
         .Talk { channel, people } => {
             let _ = a.store.apply(.ChannelSet { channel: channel.clone(), people: people.clone() }, a.now)
-            if a.posting && channel.parent != 0 {
-                a.posting = false
-                let _ = a.drafts.remove(channel.parent)
-                if a.open == channel.parent { a.empty_box() }
-            }
             a.enter(channel.id)
         }
         .Profile { user, person, profile, people } => {
@@ -415,7 +427,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
             .Fix { what, fix } => if status != 404 || !(fix is .Keep { .. }) { a.mend(fix); a.fail("$what: $why") }
             .Reactors { message, emoji } => a.reactors.insert(react_key(message, emoji), Reactors { why: why.clone() })
             .ProtoSave { which } => a.proto_refused(which, why)
-            .Talk => { a.posting = false; a.fail(why) }
+            .Talk => a.fail(why)
             .Form { turn } => if a.over is .Form && a.form.turn == turn { a.form.busy = false; a.form.wrong = why.clone() } else { a.fail(why) }
             .Stock { turn, .. } => { if a.over is .Shelf && a.shelf.turn == turn { a.shelf.busy = false; a.shelf.wrong = why.clone() }; a.fail(why) }
             .Call(e) => { a.fail("${e.what}: $why"); if a.over is .Shelf { a.shelf.busy = false } }
@@ -504,8 +516,8 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused && !a.hidden
             a.out_w = i.w * a.sized.to_f32() / 100.0
             a.out_h = i.h * a.sized.to_f32() / 100.0
-            if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
-            if a.focused && !was { a.read_here() }
+            if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.rest.laid.clear(); a.hit_sheets.clear() }
+            if a.focused && !was { a.read_here(); if a.two() { a.turn(); a.read_here(); a.turn() } }
             if a.focused { a.flashing = false }
             if a.focused != was { a.ring_cards(); a.cards_turn() }
             if was && !a.focused { a.left_at = a.now }
@@ -520,6 +532,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.find_tick()
             if a.titles_due != 0 && now >= a.titles_due { a.ask_titles() }
             if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
+            if a.two() && a.rest.react_due != 0 && now >= a.rest.react_due { a.turn(); a.ask_reactors(); a.turn() }
             if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
             a.call_tick()
             let (pane, by) = a.carry_pull()
@@ -527,7 +540,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.lens_turn()
             a.show_turn()
             a.cards_turn()
-            a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
+            a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open, a.rest.open)
         }
         .Home => a.go(0)
         .Guild { id } => a.go(id)
@@ -548,7 +561,12 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Upload(what) => a.upload_do(what)
         .Fav(what) => a.fav_do(what)
         .MovePerson { user, channel } => { let _ = a.move_to_call(user, channel) }
-        .Forum(what) => a.forum_do(what)
+        .Forum(what) => {
+            // The keyboard comes back to the search from the signs beside it.
+            let beside = what is .Tag(_) | .Order(_) | .Wide | .Again
+            a.forum_do(what)
+            if beside && a.is_forum() && !(a.panel_now() is .Find) { a.wish(.FocusBox) }
+        }
         .Unroll { forum } => if a.unrolled.contains(forum) { a.unrolled.retain { x => x != forum } } else { a.unrolled.push(forum) }
         .Shut { id } => a.shut_group(id)
         .Log(ev) => a.log_input(ev)
@@ -684,6 +702,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             if desk.closes_to_tray(a.prefs.keep, std.os.target(), a.tray) { a.hide_to_tray() } else { quit = true }
         }
         .Quit => quit = true
+        .Here { right, what } => quit = a.do_here(right, move what)
     }
     // What stood before the picture over the whole window is gone: it is there again.
     if a.lens.wide && a.over is .None { a.over = .Wide }
@@ -740,17 +759,20 @@ pub fn App.to_bottom(mut a: App) {
 }
 
 pub fn App.toggle_panel(mut a: App, p: Panel) {
+    // The same sign over the other list asks for its own.
+    let other = a.two() && a.panel_of != a.open && !(a.panel_now() is .None)
+    a.panel_of = a.open
     if a.panel is .Chain {
         a.close_chain()
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
     }
     if p is .People {
-        if a.panel is .People && (a.stage_large() || a.chat_at() is .Over) { a.stage_people = !a.stage_people; return }
+        if a.panel is .People && (a.two() || a.stage_large() || a.chat_at() is .Over) { a.stage_people = !a.stage_people; return }
         if a.panel is .People { a.prefs.people = !a.prefs.people } else { a.panel = .People; a.prefs.people = true }
         a.wish(.Save)
         return
     }
-    if a.panel == p { a.panel = .People; a.wish(.FocusBox); return }
+    if a.panel == p && !other { a.panel = .People; a.wish(.FocusBox); return }
     a.panel = p
     a.find_rest()
     a.slides[Pane.Side2.ix()] = 0.0
@@ -1090,7 +1112,7 @@ pub fn App.step_channel(mut a: App, by: i64, news: bool) {
     let n = all.len().to_i64()
     if n == 0 { return }
     let at: i64 = if by > 0 { -1 } else { n }
-    for i in 0..all.len() { if all[i] == a.open { at = i.to_i64() } }
+    for i in 0..all.len() { if all[i] == a.page_open() { at = i.to_i64() } }
     for k in 1..(n + 1) {
         let i = ((at + by * k) % n + n) % n
         let id = all[i.to_u64()]
@@ -1163,7 +1185,7 @@ priv fn App.typed(mut a: App, text: str) {
     a.suggest()
     if a.edit.text == "" || a.editing != 0 || a.open == 0 { return }
     // Told at most every eight seconds, as Discord's own clients do.
-    if a.now - a.typed_at > 8_000 && !a.edit.text.starts_with("/") && !a.is_forum() {
+    if a.now - a.typed_at > 8_000 && !a.edit.text.starts_with("/") {
         a.typed_at = a.now
         a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/channels/${a.open}/typing" }))
     }
@@ -1184,17 +1206,6 @@ priv fn App.box_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool needs { Meter }
         }
     }
     if a.global_key(k, m) { return false }
-    // With nothing written the arrows go through the posts of a forum.
-    if a.is_forum() && a.edit.text == "" && a.files.len() == 0 && !m.shift && !m.cmd && !m.opt {
-        match k {
-            .Up => { a.forum_do(.Move { dx: 0, dy: -1 }); return false }
-            .Down => { a.forum_do(.Move { dx: 0, dy: 1 }); return false }
-            .Left => { a.forum_do(.Move { dx: -1, dy: 0 }); return false }
-            .Right => { a.forum_do(.Move { dx: 1, dy: 0 }); return false }
-            .Enter => { a.forum_do(.Go); return false }
-            _ => {}
-        }
-    }
     match k {
         .Enter => if m.shift || m.opt { a.typed("\n") } else { a.send() }
         .Backspace => { a.edit.erase(false, m.cmd); a.suggest() }
@@ -1278,7 +1289,6 @@ pub fn App.send(mut a: App) {
     if a.files_too_big(a.open) is .Some(why) { a.fail(why); return }
     let wire = a.wired(text)
     if wire.len() > 2_000 && char_count(wire) > 2_000 { a.fail("Too long by ${char_count(wire) - 2_000} characters: Discord takes 2000"); return }
-    if a.is_forum() { a.start_post(wire); return }
     let reply: Option<Quote> = if a.reply_to != 0 { let m = a.find_message(a.reply_to); .Some(Quote { id: m.id, author: m.author.clone(), text: m.text.clone() }) } else { .None }
     let files = a.files.clone()
     a.files.clear()
@@ -1299,31 +1309,15 @@ pub fn App.send(mut a: App) {
 /// Lets go of what is in the box: it has been sent.
 pub fn App.empty_box(mut a: App) { a.edit = Edit {}; a.stands.clear(); a.files.clear(); a.veils.clear(); a.reply_to = 0 }
 
-/// A forum's post: the first line names it, the rest is its first message.
-priv fn App.start_post(mut a: App, wire: str) {
-    if a.posting { return }
-    let end = wire.find("\n") ?? wire.len()
-    let title = std.text.trim(part(wire, 0, end))
-    let rest = std.text.trim(part(wire, end, wire.len()))
-    if title == "" { a.fail("A post needs a title: the first line"); return }
-    if char_count(title) > 100 { a.fail("The first line is the title, and it takes 100 characters"); return }
-    // Where a post needs a mark the form asks for it, with what is written here already in it.
-    if (if a.store.channels.get_view(a.open) is .Some(c) { c.wants_mark() } else { false }) {
-        let own = std.text.trim(a.edit.text)
-        let cut_at = own.find("\n") ?? own.len()
-        a.open_form(.NewPost { channel: a.open })
-        a.write_field(0, std.text.trim(part(own, 0, cut_at)))
-        a.form.entries[1].edit = Edit.of(std.text.trim(part(own, cut_at, own.len())))
-        a.form_files(a.files.clone(), 0)
-        a.post_from_box = true
-        a.form.wrong = "Posts here need a mark: choose one"
-        return
-    }
-    if rest == "" && a.files.len() == 0 { rest = title.clone() }
-    a.posting = true
-    let names = [a.sent_file_name(p, a.veils) for p in a.files]
-    a.slow_note(a.open)
-    a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/channels/${a.open}/threads", body: post_json(title, [], rest, a.attachments_json(a.files, a.veils)), files: a.files.clone(), veils: a.veils.clone(), names }))
+/// What was begun in the box that stood under a forum in earlier versions goes into the form for a new post: the first line is the title.
+pub fn App.take_begun(mut a: App, channel: u64) {
+    if a.open != channel || a.edit.text == "" && a.files.len() == 0 { return }
+    let own = std.text.trim(a.edit.text)
+    let end = own.find("\n") ?? own.len()
+    a.write_field(0, std.text.trim(part(own, 0, end)))
+    a.form.entries[1].edit = Edit.of(std.text.trim(part(own, end, own.len())))
+    a.form_files(a.files.clone(), 0)
+    a.post_from_box = true
 }
 
 /// Text that comes out as it is where Markdown is read.
@@ -1549,7 +1543,7 @@ priv fn App.menu_plus(mut a: App) {
     let here = a.open
     let g = a.guild()
     let all: Vec<Item> = []
-    if !a.is_forum() && a.editing == 0 {
+    if a.editing == 0 {
         // What has no room beside the box.
         let tools = a.tools()
         if !a.store.bot && !tools.contains(.Gifs) { all.push(Item { label: "GIF", icon: .Gif, deed: .Tray(.Gifs) }) }
@@ -1565,7 +1559,7 @@ priv fn App.menu_plus(mut a: App) {
     if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
     if all.len() == 1 { a.deed(all[0].deed); return }
     let tall = menu_h(all)
-    a.menu(a.log_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
+    a.menu(a.log_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 4.0, all)
     a.plus = files
 }
 

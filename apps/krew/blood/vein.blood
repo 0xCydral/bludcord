@@ -47,12 +47,12 @@ pub fn App.chosen_line(a: App) -> Option<ui.Rect> {
     if a.place == 0 {
         if a.open == 0 { return .Some(ui.Rect.new(8.0, FRIENDS_AT, w, 42.0)) }
         let y = a.talks_from()
-        for id in a.store.talks() { if id == a.open { return .Some(ui.Rect.new(8.0, y, w, a.talk_h() - 2.0)) }; y += a.talk_h() }
+        for id in a.store.talks() { if id == a.page_open() { return .Some(ui.Rect.new(8.0, y, w, a.talk_h() - 2.0)) }; y += a.talk_h() }
         return .None
     }
     let y = SIDE_TOP
     for l in a.list {
-        if l is .Item { id, .. } { if id == a.open { return .Some(ui.Rect.new(8.0, y, w, 34.0)) } }
+        if l is .Item { id, .. } { if id == a.page_open() { return .Some(ui.Rect.new(8.0, y, w, 34.0)) } }
         y += a.line_h(l)
     }
     .None
@@ -145,7 +145,7 @@ priv fn paint_vein(g: Gem, r: Reach2, w: f32, mut out: Sheen) {
 pub fn App.vein_turn(mut a: App) -> bool {
     let line = if a.prefs.folded { Option<ui.Rect>.None } else { a.chosen_line() }
     let secs = (a.tick - std.num.min(a.vein.since, a.tick)).to_f32() / 1.0e9
-    let other = a.vein.place != a.place || a.vein.open != a.open
+    let other = a.vein.place != a.place || a.vein.open != a.page_open()
     let _ = a.settle_gem()
     let fresh = a.vein.now.w == 0 || a.gem.other(a.vein.now)
     if other {
@@ -155,7 +155,7 @@ pub fn App.vein_turn(mut a: App) -> bool {
         let mid = a.vein.reach(secs)
         let back = a.vein.moves() && mid.new.wide < mid.old.wide
         a.vein.place = a.place
-        a.vein.open = a.open
+        a.vein.open = a.page_open()
         a.vein.line = line
         a.vein.how = .Rest
         let .Some(r) = line else { a.vein.now.w = 0; return true }
