@@ -6,7 +6,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.over is .None { return }
     // Everything behind goes darker for what wants all attention, and a click beside it closes it.
     let seen = a.looking()
-    let heavy = a.under || seen is .Some(_) || a.over is .Quick | .Film | .View { .. } | .Settings | .Screens | .Ask { .. } | .Form || (a.over is .Shelf && a.tray_now() is .None)
+    let heavy = a.under || seen is .Some(_) || a.over is .Quick | .Film | .View { .. } | .Settings | .Screens | .Ask { .. } | .About { .. } | .Form || (a.over is .Shelf && a.tray_now() is .None)
     let deep: f32 = if seen is .Some(_) || a.over is .Film { 0.88 } else { 0.55 }
     let veil = v.style(ui.Style { overlay: true, bg: .Some(if heavy { if s.office && deep < 0.8 { fade(hue(0x000000), if a.over is .Quick { 0.0 } else { 0.4 }) } else { s.fade(hue(if s.blood { 0x050303 } else { 0x08070d }), if s.blood { std.num.max(deep, 0.66) } else { deep }) } } else { ui.Color.clear() }), fade_enter: heavy })
     v.stack("over", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: veil }) { mut v =>
@@ -29,6 +29,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
             .Screens => draw_screens(a, s, mut v)
             .Settings => draw_settings(a, s, mut v)
             .Inbox => draw_inbox(a, s, mut v)
+            .About { channel } => draw_about(a, s, mut v, channel)
             .Ask { title, text, yes, then } => draw_ask(a, s, mut v, title, text, yes, then)
             .Form => draw_form(a, s, mut v)
             .Shelf => draw_shelf(a, s, mut v)
@@ -153,7 +154,7 @@ priv fn draw_menu(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, items: V
             let c = if full { s.on_wet } else if k.hot { if s.blood { s.rose } else { s.love } } else { s.text }
             tap(mut v, "item", i, 6.0, top, w - 12.0, 34.0, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if k.hot && s.blood { s.love } else { s.fade(if k.hot { s.love } else { s.iris }, if k.hot { 0.3 } else { 0.13 }) }) }, .Do(k.deed.clone())) { mut v =>
                 icon(mut v, "i", 0, k.icon, 9.0, 8.5, 17.0, if k.hot { c } else { s.dim })
-                let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, w - 78.0)
+                let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, w - if k.tick is .Some(_) || k.deed is .More(_) { 78.0 } else { 54.0 })
                 tell_line(mut v, a, label, 38.0, 0.0, w - 55.0, 34.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: c })
                 if k.deed is .More(_) { icon(mut v, "more", 0, .Right, w - 34.0, 10.0, 14.0, s.faint) }
                 if k.tick is .Some(yes) {
@@ -192,7 +193,9 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     let common = info.guilds.len() + info.friends.len()
     let note = if mine { a.own_status.clone() } else { a.notes.get_cloned(user) ?? "" }
     let extra = (if common > 0 && !mine { 26.0 } else { 0.0 }) + if note != "" { 26.0 } else { 0.0 } + if mine { 44.0 } else { 0.0 }
-    let h = 222.0 + extra + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
+    // Who shows their screen: a small picture of it, where the window has the room.
+    let live = a.is_live(user) && a.h > 640.0
+    let h = 222.0 + extra + (if live { 178.0 } else { 0.0 }) + (if g != 0 { if a.store.member(g, user) is .Some(m) { if m.joined != 0 { 17.0 } else { 0.0 } } else { 0.0 } } else { 0.0 }) + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
     floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), CARD_W, h, 17.0, { move ev => still(move ev) }) { mut v =>
         // The light of their own picture, unless they chose a colour.
         plate(mut v, 0.0, 0.0, CARD_W, 92.0, 0.0, mix(s.card, tint, if s.blood { 0.42 } else { 0.55 }))
@@ -208,9 +211,39 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
         let c = a.store.color_in(g, user)
         tell_line(mut v, a, name, 18.0, cy, 296.0, 27.0, Pen { size: 19.0, face: ui.FACE_BOLD, color: if c != 0 { s.named(c) } else { s.text } })
         let called = cut(mut v, "${if a.account(u.name) == "" { "account hidden" } else { u.name }}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 13.5, 0, 296.0)
-        tell_line(mut v, a, called, 18.0, cy + 26.0, 296.0, 18.0, Pen { size: 13.5, color: s.dim })
-        say(mut v, "since ${date_of(made_at(user), a.zone)}", 18.0, cy + 45.0, 270.0, 17.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint })
+        // A click takes the name of the account along, as it is what others need to add them.
+        let account = a.account(u.name)
+        let near = account != "" && on(mut v, "called", 0)
+        if account == "" { tell_line(mut v, a, called, 18.0, cy + 26.0, 296.0, 18.0, Pen { size: 13.5, color: s.dim }) }
+        else {
+            let cw = width_of(mut v, called, 13.5, 0)
+            tap(mut v, "called", 0, 18.0, cy + 25.0, cw + 22.0, 20.0, ui.Style {}, .Do(.Copy(account))) { mut v =>
+                tell_line(mut v, a, called, 0.0, 1.0, cw + 4.0, 18.0, Pen { size: 13.5, color: if near { s.text } else { s.dim } })
+                if near { icon(mut v, "i", 0, .Copy, cw + 7.0, 3.5, 13.0, s.dim) }
+            }
+        }
+        let here = if a.store.member(g, user) is .Some(m) { m.joined } else { 0 }
+        let since = "On Discord since ${date_of(made_at(user), a.local())}"
+        say(mut v, since, 18.0, cy + 45.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint })
+        if here != 0 { say(mut v, "In this server since ${date_of(here, a.local())}", 18.0, cy + 62.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint }); cy += 17.0 }
         cy += 72.0
+        if live {
+            let at = a.store.voices.get_cloned(user) ?? Voice { user }
+            let here = a.in_call(at.channel) && a.call.state is .Up
+            let near = on(mut v, "live", 0)
+            tap(mut v, "live", 0, 18.0, cy, 296.0, 166.0, ui.Style { radius: 10.0, clip_children: true }, if here { .InCall(.Watch(user)) } else { .Do(.Enter { channel: at.channel }) }) { mut v =>
+                peep_or_word(a, s, mut v, user, 0.0, 0.0, 296.0, 166.0)
+                glass(mut v, s, 296.0, 166.0, 10.0, 0.0, 0.10)
+                let _ = sign_word(mut v, "Live", 288.0, 18.0, s.love, s.on_wet)
+                if near {
+                    let word = if here { "Watch" } else { "To the call" }
+                    let ww = width_of(mut v, word, 13.5, ui.FACE_SEMIBOLD) + 24.0
+                    plate(mut v, 148.0 - ww * 0.5, 126.0, ww, 30.0, 9.0, fade(hue(0x0c090a), 0.94))
+                    say(mut v, word, 148.0 - ww * 0.5, 126.0, ww, 30.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: hue(0xf7f4ee), mid: true })
+                }
+            }
+            cy += 178.0
+        }
         if p.doing != "" { let t = cut(mut v, p.doing, 14.0, ui.FACE_MEDIUM, 296.0); tell_line(mut v, a, t, 18.0, cy, 296.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.foam }); cy += 24.0 }
         if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 300.0, 21.0, Pen { size: 14.5, color: s.text }); cy += 21.0 }; cy += 12.0 }
         if role_rows > 0.0 { let _ = place_roles(mut v, a, s, roles, shown_roles, cy); cy += role_rows + 12.0 }
@@ -305,9 +338,16 @@ priv fn draw_view(a: App, s: Skin, mut v: ui.View<Msg>, shots: Vec<Still>, at: u
         round_knob(mut v, s, "next", .Right, a.w - 74.0, a.h * 0.5 - 24.0, .Turn { by: 1 })
     }
     round_knob(mut v, s, "shut", .Cross, a.w - 74.0, 26.0, .Close)
-    round_knob(mut v, s, "keep", .Download, a.w - 130.0, 26.0, .Act { id: 0, act: .Copy(k.web.clone()) })
+    // What one wants of a picture, without the right mouse button.
+    let web = if k.web != "" { k.web.clone() } else { k.url.clone() }
+    round_knob(mut v, s, "keep", .Download, a.w - 130.0, 26.0, .Do(.SavePicture(k.clone())))
+    round_knob(mut v, s, "copy", .Copy, a.w - 186.0, 26.0, .Do(.CopyPicture(k.clone())))
+    round_knob(mut v, s, "web", .Expand, a.w - 242.0, 26.0, .Do(.Web(web)))
     if a.over is .Menu { .. } { return }
-    if on(mut v, "keep", 0) { tip(mut v, s, "Copy the address", a.w - 106.0, 80.0) }
+    if on(mut v, "shut", 0) { tip(mut v, s, "Close  Esc", a.w - 56.0, 80.0) }
+    if on(mut v, "keep", 0) { tip(mut v, s, if k.film != "" { "Save the GIF" } else { "Save" }, a.w - 106.0, 80.0) }
+    if on(mut v, "copy", 0) { tip(mut v, s, "Copy", a.w - 162.0, 80.0) }
+    if on(mut v, "web", 0) { tip(mut v, s, "Open in the browser", a.w - 218.0, 80.0) }
     if on(mut v, "shot", 0) { tip(mut v, s, "Open in the browser", a.w * 0.5, y + 14.0) }
 }
 
@@ -315,6 +355,26 @@ pub fn round_knob(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, x: f32, y: f3
     let white = hue(0xf2f0fa)
     let _ = s
     tap(mut v, key, 0, x, y, 48.0, 48.0, ui.Style { radius: 24.0, bg: .Some(s.fade(white, 0.1)), hover_bg: .Some(s.fade(white, 0.22)) }, move msg) { mut v => icon(mut v, "i", 0, i, 12.0, 12.0, 24.0, white) }
+}
+
+/// All of what a channel is about, with its links.
+priv fn draw_about(a: App, s: Skin, mut v: ui.View<Msg>, channel: u64) {
+    let w = std.num.min(ABOUT_W, a.w - 40.0)
+    let room = a.about_room()
+    let h = room + 72.0
+    floating(mut v, s, "about", std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.4), w, h, 18.0, { move ev => wheel(.Form, move ev) }) { mut v =>
+        icon(mut v, "i", 0, channel_icon(a, channel), 22.0, 23.0, 20.0, s.dim)
+        let name = cut(mut v, a.store.title(channel), s.title(24.0), ui.FACE_BOLD, w - 110.0)
+        tell_line(mut v, a, name, 50.0, 17.0, w - 100.0, 32.0, Pen { size: s.title(24.0), face: ui.FACE_BOLD, color: s.text })
+        knob(mut v, s, "shut", .Cross, w - 46.0, 15.0, 34.0, false, "Close  Esc", .Close)
+        let clip = v.style(ui.Style { clip_children: true })
+        let hold = v.open_stack_at("words", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: 62.0 } })
+        v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
+            roll(a, mut v, .Form, w, room) { mut v => draw_sheet(a, s, mut v, a.about, 0, false) }
+            slider(a, s, mut v, .Form, w, 4.0, room - 8.0)
+        }
+        v.end(move hold)
+    }
 }
 
 priv fn draw_ask(a: App, s: Skin, mut v: ui.View<Msg>, title: str, text: str, yes: str, then: Vec<Deed>) {
@@ -326,7 +386,7 @@ priv fn draw_ask(a: App, s: Skin, mut v: ui.View<Msg>, title: str, text: str, ye
         let head = cut(mut v, title.clone(), s.title(27.0), ui.FACE_BOLD, 352.0)
         tell_line(mut v, a, head, 24.0, 22.0, 352.0, 28.0, Pen { size: s.title(27.0), face: ui.FACE_BOLD, color: s.text })
         for i in 0..lines.len() { tell_line(mut v, a, lines[i], 24.0, 58.0 + i.to_f32() * 23.0, 356.0, 23.0, Pen { size: 15.0, color: s.dim }) }
-        word_button(mut v, a, s, "no", 0, "Keep", 168.0, h - 52.0, 96.0, 38.0, s.raise, s.text, .Close)
+        word_button(mut v, a, s, "no", 0, "Never mind", 160.0, h - 52.0, 104.0, 38.0, s.raise, s.text, .Close)
         word_button(mut v, a, s, "yes", 0, yes, 272.0, h - 52.0, 104.0, 38.0, s.love, s.back, .All([d.clone() for d in then]))
     }
 }

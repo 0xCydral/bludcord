@@ -352,7 +352,7 @@ pub fn draw_screens(a: App, s: Skin, mut v: ui.View<Msg>) {
     floating(mut v, s, "screens", std.f32.floor((a.w - w) * 0.5), std.f32.floor((a.h - h) * 0.5), w, h, 0.0, { move ev => wheel(.Settings, move ev) }) { mut v =>
         let right = w - SHOW_PAD - 26.0
         say(mut v, if live { "You are live" } else { "Share your screen" }, SHOW_PAD, 18.0, right - 200.0, 34.0, Pen { size: s.title(28.0), face: ui.FACE_BOLD, color: s.text })
-        knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "", .Close)
+        knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "Close  Esc", .Close)
         let space = w - SHOW_PAD * 2.0 - if live { 170.0 } else { 0.0 }
         let short = if a.show.live is .Some(k) {
             let after = if a.show.asks { "." } else { ". Choose something else to change that." }

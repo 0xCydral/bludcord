@@ -54,7 +54,7 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
                 let posts = demo_posts(id, TIDE, now)
                 for i in 0..22 { rooms.push(posts[i].0.clone()); reads.push((posts[i].0.id, Read { last: if i % 5 == 1 { posts[i].0.id } else { posts[i].0.last } })) }
             }
-            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, slow: if what == "recipes" { 30 } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else { "" }, ..made })
+            rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, slow: if what == "recipes" { 30 } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else if what == "mods" { "Mods that run in **our** version, and only those.\n\n- the list: https://example.com/low-tide/mods\n- say which version yours is from\n- broke something? <#8300110> first, then @Okto" } else { "" }, limit: if what == "quiet room" { 8 } else { 0 }, ..made })
             if state > 0 { reads.push((id, Read { last: 1, pings: if state == 3 { 2 } else { 0 } })) }
             if what == "maps" { rooms.push(Channel { count: 7, ..room(8_300_090, TIDE, .Thread, "north is wrong", 0, id) }) }
         }
@@ -179,7 +179,7 @@ pub fn tide_picture(url: str, w: u32, h: u32) -> Option<Film> needs { desk.Nativ
     let face = url.find("/tide-") ?? url.len()
     let sheet = face < url.len()
     if !sheet && !url.starts_with("demo:tide/") { return .None }
-    let name = if sheet { "faces" } else { part(url, 10, url.len()) }
+    let name = if sheet { "faces" } else { part(url, 10, url.find(PEEP) ?? url.len()) }
     let data: Vec<u8> = std.sys.Fs.read("${desk.program_dir()}/demo/$name.jpg") catch { _ => return .None }
     let img = image.decode(data, image.Caps { max_pixels: 4_000_000 }) catch { _ => return .None }
     if !sheet { return match move sized(img, w, h, true) { .Some(p) => .Some(Film { frames: [move p], waits: [0] }), .None => .None } }

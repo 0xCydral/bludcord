@@ -9,18 +9,27 @@ pub fn draw_panel(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     let top = a.head()
     let h = top + a.beside_h()
     let _ = w
+    let named: (str, f32) = ("", 0.0)
     put_in(mut v, "panel", 0, a.beside_x(), top, pw, h - top, if s.office { ui.Style { bg: .Some(mix(s.ground, s.back, 0.45)), clip_children: true } } else { ui.Style { clip_children: true, ..s.make(.People) } }, { move ev => wheel(.Side2, move ev) }) { mut v =>
         if s.office { plate(mut v, 0.0, 0.0, 1.0, h, 0.0, s.line) }
         coat(mut v, s, .People, pw, h - top)
         match k {
-            .People => { roll(a, mut v, .Side2, pw, h - top) { mut v => draw_people(a, s, mut v, pw, h - top) }; slider(a, s, mut v, .Side2, pw, 4.0, h - top - 8.0) }
+            .People => { roll(a, mut v, .Side2, pw, h - top) { mut v => named = draw_people(a, s, mut v, pw, h - top) }; slider(a, s, mut v, .Side2, pw, 4.0, h - top - 8.0) }
             .Chain => draw_chain(a, s, mut v, pw, h - top)
             _ => draw_hits(a, s, mut v, pw, h - top, k is .Find)
         }
     }
+    // What was cut under the mouse, whole, to the left of the list.
+    if named.0 != "" && a.over is .None {
+        let all = cut(mut v, named.0, 14.0, ui.FACE_SEMIBOLD, 480.0)
+        let tw = width_of(mut v, all, 14.0, ui.FACE_SEMIBOLD) + 24.0
+        tip_at(a, s, mut v, all, a.beside_x() - tw - 6.0, top + named.1 - a.slides[Pane.Side2.ix()] + 6.0, tw)
+    }
 }
 
-priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
+/// Answers with who is under the mouse and did not fit, and how far down they are.
+priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) -> (str, f32) {
+    let named: (str, f32) = ("", 0.0)
     let up = a.slides[Pane.Side2.ix()]
     let y: f32 = if s.office { 8.0 } else { 0.0 }
     let g = a.guild()
@@ -30,13 +39,13 @@ priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
         if a.store.channels.get_view(a.open) is .Some(c) { for p in c.people { who.push(p) } }
         if s.office { say(mut v, "People (${who.len()})", 18.0, y + 8.0, w, 24.0, Pen { size: 13.0, color: s.faint }) } else { group_head(a, s, mut v, "People", who.len(), y + 16.0, w) }
         y += a.seat_h(.Head { role: 0, count: 0 })
-        for id in who { person(a, s, mut v, id, y, w); y += a.seat_h(.One { user: 0 }) }
-        return
+        for id in who { let whole = person(a, s, mut v, id, y, w); if whole != "" { named = (whole, y) }; y += a.seat_h(.One { user: 0 }) }
+        return named
     }
     let rows = a.store.roll.seats
     if rows.len() == 0 {
         say(mut v, if a.store.bot { "No one to show. The bot needs the “Server Members” intent for this list." } else { "Fetching people…" }, 14.0, 20.0, w - 28.0, 60.0, Pen { size: 12.5, color: s.faint, mid: true })
-        return
+        return named
     }
     for i in 0..rows.len() {
         let r = rows[i].clone()
@@ -48,7 +57,7 @@ priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
                     if s.office { let shown = cut(mut v, name, 13.0, 0, w - 80.0); tell_line(mut v, a, "$shown ($count)", 16.0, y + 10.0, w, 24.0, Pen { size: 13.0, color: s.faint }); y += k; continue }
                     group_head(a, s, mut v, name, count, y + 16.0, w)
                 }
-                .One { user } => person(a, s, mut v, user, y, w)
+                .One { user } => { let whole = person(a, s, mut v, user, y, w); if whole != "" { named = (whole, y) } }
                 .Gap => {
                     plate(mut v, 16.0, y + 5.0, 32.0, 32.0, 16.0, s.fade(s.raise, 0.7))
                     plate(mut v, 60.0, y + 15.0, 70.0 + ((i * 41) % 60).to_f32(), 11.0, 5.5, s.fade(s.raise, 0.5))
@@ -57,6 +66,7 @@ priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         y += k
     }
+    named
 }
 
 /// The name over some of the people, and behind it how many they are.
@@ -69,8 +79,9 @@ priv fn group_head(a: App, s: Skin, mut v: ui.View<Msg>, name: str, count: u64, 
     if count > 0 { say(mut v, "$count", 16.0 + nw + 7.0, y, 60.0, 24.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: ink }) }
 }
 
-priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
-    if s.office { office_person(a, s, mut v, id, y, w); return }
+/// Answers with their name and what they do, if the mouse is on them and one of both did not fit.
+priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) -> str {
+    if s.office { office_person(a, s, mut v, id, y, w); return "" }
     let g = a.guild()
     let p = a.store.presence(id)
     let mine = id == a.store.me.id
@@ -79,6 +90,7 @@ priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
     let gone = !mine && p.status is .Offline | .Hidden
     let over = on(mut v, "person", id)
     let base = s.make(.People).bg ?? s.back
+    let shown = ""
     tap_in(mut v, "person", id, 8.0, y, w - 16.0, 42.0, soft(s, 0.0), .Card { user: id, x: a.w - w - 320.0, y: y + a.head() }, { move ev => menu_reply(a, .Side2, .User(id), move ev) }) { mut v =>
         let u = a.store.user(id)
         face(mut v, a, s, "f", 0, u, 8.0, 5.0, 32.0, AVATAR)
@@ -91,6 +103,7 @@ priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
         let room = w - 16.0 - left - 6.0 - tagged - if u.bot { bot + 6.0 } else { 0.0 }
         let heavy: u8 = if gone { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }
         let name = cut(mut v, a.store.name_in(g, id), 15.5, heavy, room)
+        shown = name.clone()
         let ink = if gone { if over { s.text } else { mix(s.faint, s.dim, 0.7) } } else if c != 0 { s.named(c) } else { s.hi }
         let two = p.doing != "" && !gone
         let ny: f32 = if two { 1.5 } else { 0.0 }
@@ -103,8 +116,10 @@ priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
             plate(mut v, bx, ny + nh * 0.5 - 8.0, bot, 16.0, 5.0, mix(s.raise, s.text, 0.06))
             say(mut v, "bot", bx, ny + nh * 0.5 - 8.0, bot, 16.0, Pen { size: 13.0, face: FACE_NOTE, color: s.dim, mid: true })
         }
-        if two { let t = cut(mut v, p.doing, 13.0, 0, w - 16.0 - left - 6.0); tell_line(mut v, a, t, left, 22.0, w - 16.0 - left, 18.0, Pen { size: 13.0, color: s.faint }) }
+        if two { let t = cut(mut v, p.doing, 13.0, 0, w - 16.0 - left - 6.0); if t != p.doing { shown = "" }; tell_line(mut v, a, t, left, 22.0, w - 16.0 - left, 18.0, Pen { size: 13.0, color: s.faint }) }
     }
+    let name = a.store.name_in(g, id)
+    if !over || shown == name { "" } else if p.doing != "" && !gone { "$name  ·  ${p.doing}" } else { name }
 }
 
 priv fn office_person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
@@ -151,6 +166,7 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
         if finding && a.hits.len() == 0 { draw_find_empty(a, s, mut v, w); return }
         if a.hits_busy && a.hits.len() == 0 { say(mut v, "Looking…", 0.0, 24.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true }); return }
         if a.hits.len() == 0 {
+            if a.store.can(a.open, MANAGE_MESSAGES) || a.guild() == 0 { say(mut v, "Pin is in the menu of a message", 0.0, 50.0, w, 22.0, Pen { size: 13.0, color: s.faint, mid: true }) }
             say(mut v, "Nothing is pinned here", 0.0, 24.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true })
             return
         }
@@ -194,18 +210,26 @@ pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     for i in 0..4 {
         let (t, name) = tabs[i]
         let lit = a.tab == t
-        let k = width_of(mut v, name, 14.5, ui.FACE_SEMIBOLD) + if w < 520.0 { 14.0 } else { 24.0 }
+        // How many there are, where there is room to say it.
+        let count = if w < 620.0 { 0 } else { a.tab_count(t) }
+        let nw = width_of(mut v, name, 14.5, ui.FACE_SEMIBOLD)
+        let k = nw + (if w < 520.0 { 14.0 } else { 24.0 }) + if count > 0 { width_of(mut v, "$count", 13.0, ui.FACE_MEDIUM) + 6.0 } else { 0.0 }
         tap(mut v, "tab", i, x, if s.office { 11.0 } else { 12.0 }, k, if s.office { 30.0 } else { 32.0 }, s.tab(lit), .Tab(t)) { mut v =>
             s.tab_on(mut v, lit, k, 32.0, 28.0)
-            say(mut v, name, 0.0, 0.0, k, if s.office { 28.0 } else { 32.0 }, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
+            let th: f32 = if s.office { 28.0 } else { 32.0 }
+            let ink = if lit { s.text } else { s.dim }
+            if count == 0 { say(mut v, name, 0.0, 0.0, k, th, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: ink, mid: true }) }
+            else { say(mut v, name, 12.0, 0.0, nw + 6.0, th, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: ink }); say(mut v, "$count", 18.0 + nw, 0.5, k, th, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.faint }) }
         }
         x += k + if w < 520.0 { 1.0 } else { 6.0 }
     }
-    line_field(mut v, s, "add", .Plus, "Add a friend by their username", a.friend_name, 18.0, a.head() + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
+    line_field(mut v, s, "add", .Search, "Find a friend, or add one by their username", a.friend_name, 18.0, a.head() + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
     word_button(mut v, a, s, "ask", 0, "Ask", w - 102.0, a.head() + 16.0, 84.0, 42.0, if a.friend_name == "" { s.card } else { s.iris }, if a.friend_name == "" { s.faint } else { s.back }, .FriendGo)
     let top = a.head() + 76.0
     let who = a.friends()
-    if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => "None of your friends are here right now", .All => "No friends added yet", .Waiting => "No requests are waiting", .Blocked => "No one is blocked" }, ""); return }
+    let sought = std.text.trim(a.friend_name)
+    if who.len() == 0 && sought != "" { nothing(a, s, mut v, w, h, "Nobody here is called that", "Ask sends a request to the account with that username"); return }
+    if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => "None of your friends are here right now", .All => "No friends added yet", .Waiting => "No requests are waiting", .Blocked => "No one is blocked" }, match a.tab { .Online => if a.tab_count(.All) > 0 { "All shows the others too" } else { "" }, .All => "Write a username above, and ask", _ => "" }); return }
     let clip = v.style(ui.Style { clip_children: true })
     let hold = v.open_stack_at("friendhold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
     v.stack("list", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h - top }, style: clip }) { mut v =>
@@ -228,7 +252,7 @@ priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
         let u = a.store.user(id)
         face(mut v, a, s, "f", 0, u, 10.0, 9.0, 38.0, AVATAR)
         if bond is .Friend && !(p.status is .Offline | .Hidden) { status_dot(mut v, s, "dot", 0, p.status, 34.0, 33.0, 16.0, if over { mix(s.ground, s.text, 0.08) } else { s.ground }) }
-        let name = cut(mut v, u.shown(), 15.5, ui.FACE_SEMIBOLD, w - 200.0 - tag_room(mut v, u.tag))
+        let name = cut(mut v, a.store.name_in(0, id), 15.5, ui.FACE_SEMIBOLD, w - 200.0 - tag_room(mut v, u.tag))
         tell_line(mut v, a, name, 62.0, 8.0, w - 200.0, 22.0, Pen { size: 15.5, face: ui.FACE_SEMIBOLD, color: s.text })
         let after = 62.0 + width_of(mut v, name, 15.5, ui.FACE_SEMIBOLD)
         draw_tag(a, s, mut v, u.tag, after, 9.0, 21.0)
@@ -240,9 +264,9 @@ priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
     let cy = y + 10.0
     let r = v.open_stack_at("tools", id, ui.Box { w: .Hug, h: .Hug })
     match bond {
-        .Asking => { knob(mut v, s, "yes", .Check, right - 40.0, cy, 36.0, true, "", .Accept { user: id }); knob(mut v, s, "no", .Cross, right, cy, 36.0, false, "", .Do(.Unfriend { user: id })) }
-        .Friend => knob(mut v, s, "talk", .Chat, right, cy, 36.0, false, "", .Do(.Talk { user: id }))
-        _ => knob(mut v, s, "undo", .Cross, right, cy, 36.0, false, "", .Do(.Unfriend { user: id }))
+        .Asking => { knob(mut v, s, "yes", .Check, right - 40.0, cy, 36.0, true, "Accept", .Accept { user: id }); knob(mut v, s, "no", .Cross, right, cy, 36.0, false, "Refuse", .Do(.Unfriend { user: id })) }
+        .Friend => knob(mut v, s, "talk", .Chat, right, cy, 36.0, false, "Message", .Do(.Talk { user: id }))
+        _ => knob(mut v, s, "undo", .Cross, right, cy, 36.0, false, if bond is .Blocked { "Unblock" } else { "Take it back" }, .Do(.Unfriend { user: id }))
     }
     v.end(move r)
 }

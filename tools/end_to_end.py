@@ -6,7 +6,7 @@
 Its settings, cache and saved files go to a temporary folder. SLOW=2 gives it twice the time for everything, for
 machines without a graphics card.
 """
-import base64, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 here = os.path.dirname(os.path.abspath(__file__))
 WINDOWS = os.name == "nt"
@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name in ("forum", "found") else [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name in ("forum", "found") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -248,6 +248,8 @@ class Run:
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
                     env.update(XDG_RUNTIME_DIR=run_dir, KREW_AV_TEST="1")
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
+            if name == "spells":
+                env.update(KREW_TEST_WORDS=os.path.join(self.home, "words"), KREW_TEST_FORMATS="M/d/yyyy|h:mm tt")
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
@@ -841,6 +843,8 @@ def main():
             key ctrl+,
             wait 400
             click 300 702
+            wait 400
+            key enter
             wait 700
             shot 4.png
         """)
@@ -1302,7 +1306,134 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    def daily():
+        # A private chat that waits stands above the servers; its menu names a friend anew and blocks only after a question; one key reads a server.
+        out["daily"] = Run("daily", """
+            wait 1500
+            shot 0.png
+            wait 700
+            move 700 300
+            wait 200
+            shot 1.png
+            move 36 95
+            wait 400
+            shot 2.png
+            click 36 95
+            wait 900
+            shot 3.png
+            click 36 34
+            wait 500
+            click 160 88
+            wait 500
+            right 170 170
+            wait 400
+            pick What you call
+            wait 400
+            key ctrl+a
+            type Sprout
+            wait 100
+            pick Save
+            wait 900
+            shot 4.png
+            click 700 102
+            wait 200
+            type sprou
+            wait 400
+            shot 5.png
+            key enter
+            wait 700
+            click 36 34
+            wait 500
+            right 170 170
+            wait 400
+            pick Block
+            wait 400
+            shot 6.png
+            key esc
+            wait 300
+            right 170 170
+            wait 400
+            pick Block
+            wait 300
+            key enter
+            wait 700
+            click 40 105
+            wait 900
+            key ctrl+k
+            wait 200
+            type pict
+            wait 200
+            key enter
+            wait 900
+            key shift+esc
+            wait 700
+            key ctrl+alt+up
+            wait 500
+            shot 7.png
+        """, token="test-token", controls=[(1.8, {"say": "psst, look", "in": "3001"}), (14.5, {"say": "to all"})])
+
+    def peeps():
+        # Two show their screens in a call one is not in: the mouse on them asks for a small picture, of one there is none.
+        seat = lambda who: {"event": "VOICE_STATE_UPDATE", "d": {"guild_id": "2000", "channel_id": "2004", "user_id": who, "session_id": "s" + who, "self_stream": True, "self_mute": False, "self_deaf": False}}
+        out["peeps"] = Run("peeps", """
+            wait 1500
+            click 40 105
+            wait 1800
+            shot 1.png
+            move 220 219
+            wait 100
+            move 222 221
+            wait 1200
+            shot 2.png
+            move 220 251
+            wait 100
+            move 222 253
+            wait 900
+            shot 3.png
+            move 700 500
+            wait 500
+            shot 4.png
+        """, token="test-token", controls=[(2.0, seat("1000002")), (2.4, seat("1000003"))])
+
+    def spells():
+        # A checker made up for the test marks two words; one is put right, one learnt. Dates as in the United States.
+        def before(home):
+            with open(os.path.join(home, "words"), "w") as f:
+                f.write("wrogn=wrong,grown\nteh=the\nAna=Anna\n")
+        out["spells"] = Run("spells", """
+            wait 1500
+            click 40 105
+            wait 1200
+            shot 0.png
+            type hola wrogn teh Ana jajaja
+            key space
+            wait 60
+            shot 1.png
+            wait 700
+            shot 2.png
+            right 474 745
+            wait 400
+            shot 3.png
+            pick wrong
+            wait 300
+            right 510 745
+            wait 400
+            pick Add to
+            wait 700
+            shot 4.png
+            key enter
+            wait 700
+            key shift+up
+            wait 200
+            key shift+up
+            wait 300
+            shot 5.png
+            type so it is
+            key enter
+            wait 700
+        """, token="test-token", before=before)
+
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1570,7 +1701,7 @@ def main():
         check("bot: signs in, asking for less when refused", len(first) == 2 and first[1]["intents"] & 258 == 0 and first[1]["intents"] & 32768 and first[1]["token"] == "test-token", first)
         check("bot: reads and writes", len(b.rest("GET", "/channels/2001/messages")) >= 1 and [l["body"]["content"] for l in b.rest("POST", "/channels/2001/messages")] == ["hello from a bot"], b.lines[-8:])
         bots = [l for l in b.lines if "rest" in l]
-        check("bot: says it is a bot", bots and all(l["agents"][0].startswith("DiscordBot (krew") and l["props"] is None and l["cookie"] is None for l in bots) and all(l["call"][0].startswith("DiscordBot") for l in b.lines if "call" in l), bots[:1])
+        check("bot: says it is a bot", bots and all(l["agents"][0].startswith("DiscordBot (Krew") and l["props"] is None and l["cookie"] is None for l in bots) and all(l["call"][0].startswith("DiscordBot") for l in b.lines if "call" in l), bots[:1])
         check("bot: asks for nothing that bots may not", 14 not in [l.get("gateway") for l in b.lines] and not [l for l in b.lines if l.get("path", "").endswith(("/ack", "/settings", "/profile", "/search"))], [l.get("path") for l in b.lines])
         check("bot: has no inbox and no favourites to ask for", not [l for l in b.lines if "settings-proto" in l.get("path", "") or "/mentions" in l.get("path", "")], [l.get("path") for l in b.lines if "settings-proto" in l.get("path", "") or "mentions" in l.get("path", "")])
 
@@ -1664,6 +1795,45 @@ def main():
         check("unread: opening far behind asks after the read mark", len([q for q in after if q.startswith("after=")]) == 1, after)
         check("unread: the first unread is loaded around, when one wants to go there", len(around) == 1, around)
         check("unread: opening it marks it read", len(acks) >= 1, [l.get("path") for l in c.lines if "ack" in l.get("path", "")])
+
+    if "daily" in out:
+        c = out["daily"]
+        rail, tip = "60x56+6+70", "140x34+72+78"
+        check("daily: who writes in private comes up above the servers", differ("daily", "0", "1", rail) > 0.05, differ("daily", "0", "1", rail))
+        check("daily: the mouse on it says who that is", differ("daily", "1", "2", tip) > 0.1, differ("daily", "1", "2", tip))
+        check("daily: a click opens the chat, and it leaves the rail", any("/channels/3001/messages" in l["path"] for l in c.lines if l.get("rest") == "GET") and differ("daily", "0", "3", rail) < 0.12, differ("daily", "0", "3", rail))
+        named = [l["body"] for l in c.rest("PATCH", "/relationships/1000002")]
+        check("daily: a friend is called what one likes", named == [{"nickname": "Sprout"}], named)
+        check("daily: and is found by that name", differ("daily", "4", "5", "500x40+400+140") < 0.02 and not c.rest("POST", "/users/@me/relationships"), differ("daily", "4", "5", "500x40+400+140"))
+        blocks = [l["body"] for l in c.rest("PUT", "/relationships/1000002")]
+        check("daily: blocking asks, and does it once that is answered", blocks == [{"type": 2}] and differ("daily", "4", "6", "400x160+420+300") > 0.02, blocks)
+        bulk = [i["channel_id"] for l in c.rest("POST", "/read-states/ack-bulk") for i in l["body"]["read_states"]]
+        check("daily: one key marks a server as read", bulk == ["2001"], bulk)
+
+    if "peeps" in out:
+        c = out["peeps"]
+        asked = [l["path"].split("/streams/")[1] for l in c.lines if l.get("rest") == "GET" and "/streams/" in l["path"]]
+        got = [l for l in c.lines if l.get("cdn") == "/cdn/peeps/ana.png"]
+        spot = "300x160+370+140"
+        check("peeps: asks for each screen once, while the mouse is on it", asked == ["guild:2000:2004:1000002/preview", "guild:2000:2004:1000003/preview"], asked)
+        check("peeps: the picture is fetched and shown beside them", len(got) == 1 and differ("peeps", "1", "2", spot) > 0.1, (len(got), differ("peeps", "1", "2", spot)))
+        check("peeps: where there is none its place says so", differ("peeps", "2", "3", spot) > 0.1 and differ("peeps", "1", "3", spot) > 0.02, differ("peeps", "2", "3", spot))
+        check("peeps: gone with the mouse", differ("peeps", "1", "4", spot) < 0.02, differ("peeps", "1", "4", spot))
+        check("peeps: no stream is opened for it", not any(l.get("gateway") == 20 for l in c.lines))
+        kept = [f for d, _, fs in os.walk(os.path.join(c.home, "cache")) for f in fs]
+        check("peeps: and it is not kept on the disk", not [f for f in kept if f == hashlib.sha256(f"http://127.0.0.1:{c.port}/cdn/peeps/ana.png".encode()).hexdigest()[:32]], kept)
+
+    if "spells" in out:
+        c = out["spells"]
+        under = "300x5+410+749"
+        check("spells: a line comes under wrong words once typing rests", differ("spells", "1", "2", under) > 0.05, differ("spells", "1", "2", under))
+        check("spells: put right and learnt, the lines are gone", differ("spells", "2", "4", under) > 0.05, differ("spells", "2", "4", under))
+        sent = c.rest("POST", "/channels/2001/messages")
+        check("spells: the word is changed in what is sent", [l["body"]["content"] for l in sent] == ["hola wrong teh Ana jajaja", "so it is"], [l["body"] for l in sent])
+        added = os.path.join(c.home, "words.added")
+        check("spells: the other is the user's own word now", os.path.exists(added) and open(added).read() == "teh", os.path.exists(added))
+        told = [l for l in c.lines if l.get("said")]
+        check("spells: Shift+Up twice replies to the message above the last", len(sent) == 2 and sent[1]["body"].get("message_reference", {}).get("message_id") not in (None, told[0].get("id") if told else ""), sent[1:] and sent[1]["body"])
 
     if "drafts" in out:
         c = out["drafts"]

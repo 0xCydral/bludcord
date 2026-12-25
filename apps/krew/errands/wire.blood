@@ -62,6 +62,9 @@ pub enum News {
     Renewed { old: str, new: str }
     /// Whether a program for streaming runs, and the newest release there is.
     Films(bool)
+    /// There is a checker of spelling; and what it says of some words.
+    Speller
+    Spelled(Vec<Doubt>)
     Newest(str)
     /// One of the system's own notices was clicked.
     Noticed { channel: u64, message: u64 }

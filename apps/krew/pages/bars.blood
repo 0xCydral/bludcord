@@ -40,15 +40,15 @@ pub fn App.arrange_bars(mut a: App) {
 }
 
 /// `since 14:03`, `since Yesterday 14:03`, `since 12 December 2026`.
-priv fn since_when(ms: i64, now: i64, zone: i64) -> str {
+priv fn since_when(ms: i64, now: i64, l: Local) -> str {
     if ms == 0 { return "" }
-    let ago = day_of(now, zone).number - day_of(ms, zone).number
-    if ago == 0 { " since ${clock_of(ms, zone)}" } else if ago == 1 { " since yesterday ${clock_of(ms, zone)}" } else { " since ${date_of(ms, zone)}" }
+    let ago = day_of(now, l.zone).number - day_of(ms, l.zone).number
+    if ago == 0 { " since ${clock_of(ms, l)}" } else if ago == 1 { " since yesterday ${clock_of(ms, l)}" } else { " since ${date_of(ms, l)}" }
 }
 
 pub fn draw_bars(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.new_bar() is .Some(l) {
-        let text = "${l.title()}${since_when(l.since, a.now, a.zone)}"
+        let text = "${l.title()}${since_when(l.since, a.now, a.local())}"
         bar(a, s, mut v, "newbar", 0.0, text, .Up, .JumpUnread, "Mark as read", .Check, .MarkRead)
     }
     if a.foot_bar() {

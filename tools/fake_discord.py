@@ -884,6 +884,9 @@ class Handler(BaseHTTPRequestHandler):
             offset = int(qq.get("offset", ["0"])[0])
             page = hits[offset:offset + 25]
             return self.answer(200, {"total_results": len(hits), "messages": [[{**m, "hit": True}] for m in page], "threads": [t for t in threads if any(m["channel_id"] == t["id"] for m in page)], "members": []})
+        if p[0] == "streams" and p[-1] == "preview":
+            # A picture of one's screen, always at the same address; of Ben's there is none.
+            return self.answer(200, {"url": f"{BASE}/cdn/peeps/ana.png?ex=1&is=1&hm=1"}) if p[1].endswith(":" + ANA["id"]) else self.answer(404, {"message": "Unknown Stream", "code": 10049})
         if p[-1] == "typing":
             return self.answer(204)
         if p[-1] == "profile":

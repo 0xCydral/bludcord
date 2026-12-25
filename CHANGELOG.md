@@ -41,6 +41,42 @@ What people who use Krew will notice, newest first.
 - **Drafts keep everything.** What you were writing stays in its channel, with its files, their names, marks and descriptions, and the
   message it answered; it comes back after a restart too. A file that went away meanwhile is left out and one line says so. Signing
   out lets go of them.
+- **Every sign says what it does** when the mouse rests on it: those on a message, beside a friend, in the box for writing and the
+  crosses that close something. The label stands beside its sign and no longer covers it.
+- The mouse on the time of a message shows its day and date.
+- A name that is cut in the list of channels, among your conversations or beside the messages is shown whole under the mouse, as is
+  that of the server.
+- A right click on the server's name opens its menu, as a click does.
+- **People**, wherever you meet them, have one menu: profile, note, what is in common, adding or removing them as a friend, blocking,
+  and the name of their account to copy. The menu of a private chat has it too; before, it could only mark as read, mute and close.
+- **Call a friend what you like** ("What you call them"). The name stands in private chats and in the list of friends, and only you see it.
+- Removing a friend and blocking someone ask first.
+- The field on the page of friends finds a friend by any of their names, also those who are away, and Enter opens the chat with them. The
+  tabs say how many people they have.
+- The card of a person says since when they are on Discord and in this server, and a click on the name of their account copies it.
+- A menu that is higher than a small window puts what does not fit behind "More".
+- **Private chats in which something waits stand above the servers**, with who writes and how much, until they are read.
+- What a channel is about opens whole with a click, with its lines and links; it is in the menu of the channel too.
+- A right click on the sign at the top left marks everything as read, in all servers and private chats. Shift+Esc does it for the open server.
+- The menu of a server can leave its muted channels out of the list; one that calls you is there all the same. That of a category folds
+  every category or opens them, and marks what is in it as read.
+- What is muted says until when. In the menu of a channel "Delete" stands at the end, away from what one uses every day.
+- A voice channel with room for only so many says how full it is.
+- Ctrl+Alt+Up and Ctrl+Alt+Down go from server to server, and Ctrl+P opens what is pinned. The keys for the next channel and for a page
+  up or down work where there is no box to write in too.
+- A picture that is looked at has buttons to save it, to copy it and to open it in the browser, and stays open meanwhile.
+- The list of channels of each server comes up where you left it. A channel out of sight that calls you is told of at the edge of the list, and
+  a click goes there.
+- Signing out asks first.
+- **A small picture of a shared screen before you watch it**: in its place in the call, on the card of whoever shows it, and beside
+  them in the list of channels while the mouse rests there. Discord renews it about once a minute; it is fetched only while you see its
+  place, and starts no stream.
+- **Words that are spelled wrong get a fine line** on Windows, by its own checker, in the languages it is set up for and always in Spanish and
+  English at once: a word is wrong only when none of them knows it. Names, links, code, commands and laughter are left alone. A right click has
+  what may have been meant, "Add to dictionary" and "Ignore". A switch is under Habits; nothing you write leaves the computer for it.
+- A right click in the box for writing cuts, copies and pastes.
+- **Dates and hours are written as Windows is set to**: which comes first, the signs between, and 12 or 24 hours.
+- Shift+Up in an empty box replies to the last message, and once more to the one above it.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.

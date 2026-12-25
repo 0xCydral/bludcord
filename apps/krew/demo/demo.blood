@@ -365,6 +365,7 @@ pub fn demo_answer(j: Job, me: User, now: i64) -> Vec<News> {
             [.Reply(.Reactors { message, emoji: emoji.clone(), people: [u[1 + (from + i) % 8].clone() for i in 0..5] })]
         }
         .Do(_) | .Fix { .. } | .Hush => []
+        .Peep { user } => [.Reply(.Peep { user, url: "demo:tide/game" })]
         .BoardSounds { guild, defaults } => {
             let sounds: Vec<BoardSound> = if defaults { [BoardSound { id: 3, name: "ba-dum", emoji: Emoji { name: "🥁" } }] } else { [BoardSound { id: 1, name: "quack", emoji: Emoji { name: "🦆" } }, BoardSound { id: 2, name: "airhorn", emoji: Emoji { name: "🔊" } }] }
             [.Reply(.BoardSounds { guild, defaults, sounds })]
