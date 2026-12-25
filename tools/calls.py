@@ -631,9 +631,9 @@ def leave():
         pick Stop watching
         wait 1500
         pick Watch
-        wait 2500
+        wait 4500
         click 143 85
-        wait 1500
+        wait 2500
         shot 6.png
         click 927 CORNER
         wait 1500
