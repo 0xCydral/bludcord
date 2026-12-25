@@ -93,7 +93,9 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole", "straight", "straight-1") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole") else None
+        # As wide as the picture of Linux' made-up screen, so that all stands in the same place, and always moving.
+        if WINDOWS and name.startswith("straight"): self.window = TestWindow(width=640, height=360, busy=True)
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None

@@ -2325,7 +2325,8 @@ def main():
                      "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)",
                      "direct_sound": "needs Linux's desktop (PipeWire and its portal)",
                      "asks": "needs Linux's desktop (the portal asks)",
-                     "screen_not_chosen": "needs Linux's desktop (the portal asks)"})
+                     "screen_not_chosen": "needs Linux's desktop (the portal asks)",
+                     "try_mic_desk": "needs Linux's desktop (PulseAudio)"})
         tests["screen_refused"] = screen_refused_windows
         tests["window_silent"] = window_silent
         tests["window_share"] = window_share
