@@ -13,6 +13,7 @@
 
 #include "congestion.hpp"
 #include "dave.hpp"
+#include "direct.hpp"
 #include "json.hpp"
 #include "os.hpp"
 #include "rtp.hpp"
@@ -348,6 +349,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     void pacer_loop();
     void set_share_active(bool on);
     void apply_rate();
+    void direct_tick();
 
     const std::string id_;
     const bool stream_, own_;
@@ -420,12 +422,16 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
 
     std::unique_ptr<Share> share_;
     int mirror_w_ = 0, mirror_h_ = 0;
+    std::shared_ptr<direct::Direct> direct_;
     uint64_t share_number_ = 0;
     std::atomic<bool> sound_stop_{true};
     std::thread sound_thread_;
     int want_quality_ = 100;
     double want_pixels_ = 0;
 };
+
+// Only the main thread touches these.
+std::map<std::string, std::shared_ptr<Call>> all, leaving;
 
 void Call::state(const char* what, const std::string& why, int code)
 {
@@ -447,6 +453,10 @@ void Call::run()
     state("joining");
     if (!stream_) sound::add_talker(shared_from_this());
     if (!own_) sound::add(voices_);
+    if (stream_) {
+        direct_ = std::make_shared<direct::Direct>(id_, own_, server_.channel, server_.user, server_.server, direct::Sink{});
+        direct_->start();
+    }
     std::string why;
     int code = 0;
     while (!quit_) {
@@ -510,8 +520,37 @@ void Call::run()
     forget_server();
     looks_.clear();
     ws_.reset();
+    direct_.reset();
     state("ended", quit_ ? "" : why, quit_ ? 0 : code);
     ended_ = true;
+}
+
+// What the direct side needs to know, once a turn.
+void Call::direct_tick()
+{
+    if (!direct_) return;
+    direct::View v;
+    v.up = step_ == Step::Up && dave_ && dave_->secure();
+    if (v.up) {
+        std::array<uint8_t, 32> k{};
+        if (dave_->epoch_authenticator(k.data())) v.keys.push_back(k);
+    }
+    if (share_) {
+        Share::Plan p = share_->plan();
+        v.sharing = true;
+        v.what = p.what;
+        v.device = p.device;
+        v.source = p.source;
+        v.w = p.w;
+        v.h = p.h;
+        v.fps = p.fps;
+        v.sound = p.sound;
+    }
+    for (auto& [user, k] : looks_)
+        if (k.watcher && k.w > 0 && k.h > 0) v.looks[user] = {k.w, k.h};
+    for (auto& [id, c] : all)
+        if (id != id_ && c->server_.channel == server_.channel) v.voice = true;
+    direct_->set(std::move(v));
 }
 
 void Call::turn(int most)
@@ -563,6 +602,7 @@ void Call::turn(int most)
         }
     }
     timers();
+    direct_tick();
 }
 
 void Call::text(int op, const std::string& d)
@@ -1666,9 +1706,6 @@ void Call::timers()
     }
 }
 
-// Only the main thread touches these.
-std::map<std::string, std::shared_ptr<Call>> all, leaving;
-
 std::shared_ptr<Call> find(const std::string& id)
 {
     std::erase_if(all, [](auto& c) { return c.second->ended(); });
@@ -1686,6 +1723,7 @@ void join(const Json& c)
     Server s{c.str("endpoint"), c.str("server"), c.str("channel"), c.str("user"), c.str("session"), c.str("token"),
              strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10)};
     if (id.empty() || s.endpoint.empty() || s.user.empty()) return;
+    if (c.has("direct_known")) direct::seed_known(c["direct_known"]);
     if (auto old = find(id)) return old->move(std::move(s));
     auto call = std::make_shared<Call>(id, c.str("kind") == "stream", c.flag("own"), std::move(s));
     all[id] = call;

@@ -226,6 +226,52 @@ SocketId open_udp_socket(const std::string& ip, int port, int sndbuf)
     return SocketId(s);
 }
 
+SocketId open_udp_bound(const std::string& ip, int port, int sndbuf)
+{
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(uint16_t(port));
+    if (inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) return kNoSocket;
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s == INVALID_SOCKET) return kNoSocket;
+    u_long on = 1;
+    ioctlsocket(s, FIONBIO, &on);
+    BOOL off = FALSE;
+    DWORD used = 0;
+    WSAIoctl(s, SIO_UDP_CONNRESET, &off, sizeof off, nullptr, 0, &used, nullptr, nullptr);
+    int rcv = 1 << 20, tos = IPTOS_DSCP_EF;
+    setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcv), sizeof rcv);
+    setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sndbuf), sizeof sndbuf);
+    setsockopt(s, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof tos);
+    if (bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+        closesocket(s);
+        return kNoSocket;
+    }
+    return SocketId(s);
+}
+
+bool send_to(SocketId s, const std::string& ip, int port, const void* data, size_t size)
+{
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(uint16_t(port));
+    if (inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) return false;
+    return sendto(SOCKET(s), static_cast<const char*>(data), int(size), 0, reinterpret_cast<const sockaddr*>(&a), sizeof a) == int(size);
+}
+
+long recv_from(SocketId s, void* data, size_t size, std::string& ip, int& port)
+{
+    sockaddr_in a{};
+    int len = sizeof a;
+    int n = recvfrom(SOCKET(s), static_cast<char*>(data), int(size), 0, reinterpret_cast<sockaddr*>(&a), &len);
+    if (n < 0) return -1;
+    char b[INET_ADDRSTRLEN] = {};
+    if (!inet_ntop(AF_INET, &a.sin_addr, b, sizeof b)) b[0] = 0;
+    ip = b;
+    port = ntohs(a.sin_port);
+    return long(n);
+}
+
 void close_socket(SocketId s)
 {
     if (s != kNoSocket) closesocket(SOCKET(s));

@@ -13,7 +13,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 
 | `do` | fields | |
 |---|---|---|
-| `call` | `id`, `kind` (`voice`/`stream`), `endpoint`, `server`, `channel`, `user`, `session`, `token`, `group`, `own` | Joins. `id` is ours to choose. `group` is the number of the encryption group (the channel, or for a stream its `rtc_server_id` less one). `own` is true for the user's own stream. `endpoint` may carry `ws://` in tests; otherwise it is a host for `wss://`. The same `id` again moves the call to the new server. |
+| `call` | `id`, `kind` (`voice`/`stream`), `endpoint`, `server`, `channel`, `user`, `session`, `token`, `group`, `own`, `direct_known` | Joins. `id` is ours to choose. `group` is the number of the encryption group (the channel, or for a stream its `rtc_server_id` less one). `own` is true for the user's own stream. `endpoint` may carry `ws://` in tests; otherwise it is a host for `wss://`. The same `id` again moves the call to the new server. `direct_known` (optional) is what the program remembered about who is who: `[{member, user, ok}]`, Overlan member number and Discord user id. |
 | `hang` | `id` | Leaves. |
 | `mute` / `deaf` | `on` | The microphone / everything heard. |
 | `volume` | `user`, `stream`, `to` | 0 to 200 percent, for one person: their voice, or with `stream` true the sound of the screen they show. |
@@ -35,6 +35,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `sound` | `url`, `gain` | Plays a short sound once (soundboard). |
 | `chime` | `what` (`join`, `leave`, `mute`, `unmute`, `ring`, `off`, `message`, `live`) | Made up on the spot, no files. `ring` goes on until `off`. `message` is for something meant for the user, `live` for somebody showing their screen in the call. |
 | `seen` | `key` | The last picture of `key` has been taken; the next may be told. |
+| `direct_who` | `id`, `member`, `user`, `ok` | The answer to `direct_ask` for that stream call: is that Overlan member really that Discord user? Remembered for this helper's life; the program keeps it across starts and passes it in `direct_known`. |
 
 ## Events
 
@@ -57,6 +58,8 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `recorded` | `path`, `secs`, `wave` | `wave`: base64 of up to 256 bytes of loudness, as Discord wants it. |
 | `devices` | `inputs`, `outputs`, `cameras` | Each a list of `{id, name}`. |
 | `trouble` | `text` | Something to tell the user. |
+| `direct` | `id`, `overlan`, `secure`, `sharing`, `peers` | A stream call's direct side, whenever it changes. `overlan`: the Overlan service answered with our address. `secure`: the call is up with its end-to-end key. `peers` is who was heard over Overlan in this call: `{member, name, user, ok, path, rtt, loss}`, `ok` when the user said that Overlan member is that Discord user. |
+| `direct_ask` | `id`, `member`, `overlan`, `user` | Once for each Overlan member and Discord user: "AkiraRub in Overlan says to be NAME. Is that right?" Ask the user and answer with `direct_who`. |
 
 ## Pictures
 

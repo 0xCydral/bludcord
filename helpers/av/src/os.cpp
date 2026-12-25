@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <time.h>
 
+#include <arpa/inet.h>
 #include <curl/curl.h>
 #include <dirent.h>
 #include <fcntl.h>
@@ -60,6 +61,47 @@ SocketId open_udp_socket(const std::string& ip, int port, int sndbuf)
     setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof sndbuf);
     setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos);
     return fd;
+}
+
+SocketId open_udp_bound(const std::string& ip, int port, int sndbuf)
+{
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(uint16_t(port));
+    if (inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) return kNoSocket;
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) return kNoSocket;
+    int rcv = 1 << 20, tos = IPTOS_DSCP_EF;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcv, sizeof rcv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof sndbuf);
+    setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, sizeof tos);
+    if (bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+        close(fd);
+        return kNoSocket;
+    }
+    return fd;
+}
+
+bool send_to(SocketId s, const std::string& ip, int port, const void* data, size_t size)
+{
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(uint16_t(port));
+    if (inet_pton(AF_INET, ip.c_str(), &a.sin_addr) != 1) return false;
+    return sendto(s, data, size, MSG_DONTWAIT | MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&a), sizeof a) == ssize_t(size);
+}
+
+long recv_from(SocketId s, void* data, size_t size, std::string& ip, int& port)
+{
+    sockaddr_in a{};
+    socklen_t len = sizeof a;
+    ssize_t n = recvfrom(s, data, size, MSG_DONTWAIT, reinterpret_cast<sockaddr*>(&a), &len);
+    if (n < 0) return -1;
+    char b[INET_ADDRSTRLEN] = {};
+    if (!inet_ntop(AF_INET, &a.sin_addr, b, sizeof b)) b[0] = 0;
+    ip = b;
+    port = ntohs(a.sin_port);
+    return long(n);
 }
 
 void close_socket(SocketId s)

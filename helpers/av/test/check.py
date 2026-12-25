@@ -1562,6 +1562,86 @@ def overlan_pipe():
         except Exception: pass
 
 
+@test
+def direct_hello():
+    """Two helpers in one stream call find each other over Overlan; who is who is asked once."""
+    import socket
+    from directkit import StreamRoom, loopback
+    folder = os.path.join(FOLDER, "dhello")
+    os.makedirs(folder, exist_ok=True)
+    r = StreamRoom(BINARY, folder, count=2, group=1)
+    spy = None
+    try:
+        a, b = r.parties
+        ask_a = a.h.wait(on="direct_ask", id="mine", timeout=8)
+        ask_b = b.h.wait(on="direct_ask", id="theirs", timeout=8)
+        ok((ask_a["member"], ask_a["overlan"], ask_a["user"]) == (2, "Friend2", "2"), ask_a)
+        ok((ask_b["member"], ask_b["overlan"], ask_b["user"]) == (1, "Friend1", "1"), ask_b)
+        r.wait_peer(a, "2", ok=False)
+        r.answer(a, 2, "2", True)
+        r.answer(b, 1, "1", True)
+        e = r.wait_peer(a, "2", ok=True)
+        p = [x for x in e["peers"] if x["user"] == "2"][0]
+        ok((p["member"], p["name"], p["path"], p["rtt"], p["loss"]) == (2, "Friend2", "direct", 40, 0), p)
+        r.wait_peer(b, "1", ok=True)
+        ok(len(a.h.all(on="direct_ask")) == 1 and len(b.h.all(on="direct_ask")) == 1, "asked more than once")
+
+        # A member of the network who is not in the call hears only that this PC runs Krew.
+        spy_addr = loopback(9, group=1)[-1]
+        spy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        spy.bind((spy_addr, 47800))
+        spy.settimeout(0.3)
+        a.set_members(a.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
+        got = []
+        end = time.monotonic() + 2.6
+        while time.monotonic() < end and not got:
+            try: got.append(spy.recvfrom(4096)[0])
+            except socket.timeout: pass
+        ok(got, "the member not in the call got no hello")
+        hello = got[0]
+        ok(hello[:4] == b"KD\x01\x01" and len(hello) == 71, hello[:8], len(hello))
+        ok(b"Friend1" not in hello[4:] and b"900" not in hello[4:], "readable hello")
+
+        # Another call on the same network has another key: neither reads the other's hello.
+        folder2 = os.path.join(folder, "other")
+        os.makedirs(folder2, exist_ok=True)
+        r2 = StreamRoom(BINARY, folder2, count=1, group=2, server_id="901", channel="88", names=["c"], overlan_names=["Other"],
+                        users=["3"], env=None)
+        try:
+            c = r2.parties[0]
+            c.set_members([{"id": 1, "name": "Friend1", "address": a.address, "online": True, "path": "direct", "rtt": 40, "loss": 0},
+                           {"id": 2, "name": "Friend2", "address": b.address, "online": True, "path": "direct", "rtt": 40, "loss": 0}])
+            a.set_members(a.members + [{"id": 3, "name": "Other", "address": c.address, "online": True, "path": "direct", "rtt": 40, "loss": 0}])
+            time.sleep(1.6)
+            e = r.wait_direct(a, timeout=1)
+            ok(not any(p["member"] == 3 for p in e["peers"]), "read a hello from another call", e)
+            ce = r2.wait_direct(c, timeout=1)
+            ok(not ce["peers"], "another call read our hello", ce)
+            ok(not c.h.all(on="direct_ask"), "asked about another call")
+        finally:
+            r2.close()
+    finally:
+        if spy is not None: spy.close()
+        r.close()
+
+
+@test
+def direct_known():
+    """What the program remembered is used without asking again."""
+    from directkit import StreamRoom
+    folder = os.path.join(FOLDER, "dknown")
+    os.makedirs(folder, exist_ok=True)
+    known = {0: [{"member": 2, "user": "2", "ok": True}], 1: [{"member": 1, "user": "1", "ok": True}]}
+    r = StreamRoom(BINARY, folder, count=2, group=3, direct_known=known)
+    try:
+        a, b = r.parties
+        r.wait_peer(a, "2", ok=True)
+        r.wait_peer(b, "1", ok=True)
+        time.sleep(0.3)
+        ok(not a.h.all(on="direct_ask") and not b.h.all(on="direct_ask"), "asked although it was known")
+    finally:
+        r.close()
+
 # ---- running them
 
 def run_one(name):

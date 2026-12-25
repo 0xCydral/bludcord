@@ -1,0 +1,104 @@
+"""Sets up helpers, made-up Overlan services and calls for the direct-stream checks."""
+import os, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from helper import Fail, Helper
+from overlan import OverlanFake, make_state
+from server import Server
+
+
+def loopback(n, group=1):
+    """n addresses on this machine's loopback range, different for each test process."""
+    oct2 = 20 + (os.getpid() % 200)
+    return ["127.%d.%d.%d" % (oct2, group, i) for i in range(1, n + 1)]
+
+
+class Party:
+    """One helper with its own made-up Overlan service."""
+    def __init__(self, binary, folder, name, address, node_id, overlan_name, members, env=None, mic="quiet:"):
+        self.address, self.node_id, self.overlan_name, self.name = address, node_id, overlan_name, name
+        self.members = members          # list of dicts: id, name, address, online, path, rtt, loss, jitter
+        self.fake = OverlanFake(folder, state=make_state((node_id, overlan_name, address), members))
+        e = dict(env or {})
+        e["KREW_AV_TEST_OVERLAN"] = self.fake.path
+        e["KREW_AV_TEST_OVERLAN_EVERY_MS"] = os.environ.get("KREW_AV_TEST_OVERLAN_EVERY_MS", "100")
+        self.h = Helper(binary, folder, name=name, env=e, mic=mic)
+
+    def set_members(self, members):
+        self.members = members
+        self.fake.set_members(members)
+
+    def close(self):
+        try: self.h.close()
+        except Exception: pass
+        try: self.fake.close()
+        except Exception: pass
+
+
+def members_of(parties, exclude_id, **changes):
+    out = []
+    for p in parties:
+        if p.node_id == exclude_id:
+            continue
+        m = {"id": p.node_id, "name": p.overlan_name, "address": p.address, "online": True, "path": "direct", "rtt": 40, "loss": 0, "jitter": 1}
+        m.update(changes.get(p.node_id, {}))
+        out.append(m)
+    return out
+
+
+class StreamRoom:
+    """A made-up Discord with a stream call; `party` with own=True shares, the others watch."""
+    def __init__(self, binary, folder, count=2, group=1, dave=1, names=None, overlan_names=None, server_id="900", channel="77",
+                 users=None, join_voice=False, env=None, direct_known=None, mic="quiet:"):
+        self.folder = folder
+        self.addresses = loopback(count, group)
+        names = names or ["p%d" % i for i in range(count)]
+        overlan_names = overlan_names or ["Friend%d" % (i + 1) for i in range(count)]
+        users = users or [str(i + 1) for i in range(count)]
+        self.users = users
+        self.s = Server(dave=dave)
+        self.s.groups[server_id] = int(server_id) - 1
+        self.parties = []
+        # Every snapshot lists everyone else first; helpers start after the fakes.
+        for i in range(count):
+            members = [{"id": j + 1, "name": overlan_names[j], "address": self.addresses[j], "online": True, "path": "direct", "rtt": 40,
+                        "loss": 0, "jitter": 1} for j in range(count) if j != i]
+            p = Party(binary, folder, names[i], self.addresses[i], i + 1, overlan_names[i], members, env=env, mic=mic)
+            self.parties.append(p)
+        self.server_id, self.channel = server_id, channel
+        if join_voice:
+            for i, p in enumerate(self.parties):
+                p.h.do("call", id="v", kind="voice", endpoint=self.s.endpoint, server="500", channel=channel, user=users[i],
+                       session="sv" + users[i], token="tok-" + users[i], group=channel, own=False)
+            for p in self.parties:
+                p.h.wait(on="call", id="v", state="up", timeout=8)
+        for i, p in enumerate(self.parties):
+            own = i == 0
+            cid = "mine" if own else "theirs"
+            extra = {}
+            if direct_known and i in direct_known:
+                extra["direct_known"] = direct_known[i]
+            p.call_id = cid
+            p.h.do("call", id=cid, kind="stream", endpoint=self.s.endpoint, server=server_id, channel=channel, user=users[i],
+                   session="ss" + users[i], token="tok-" + users[i], group=str(int(server_id) - 1), own=own, **extra)
+        for p in self.parties:
+            p.h.wait(on="call", id=p.call_id, state="up", timeout=8)
+
+    def wait_direct(self, party, timeout=8, **want):
+        """Waits for a `direct` status line of this party that has `want` fields (peers checked by `peer_ok`)."""
+        return party.h.wait(on="direct", id=party.call_id, timeout=timeout, **want)
+
+    def wait_peer(self, party, user, ok=True, timeout=8):
+        end = time.monotonic() + timeout
+        while True:
+            e = party.h.wait(on="direct", id=party.call_id, timeout=max(0.1, end - time.monotonic()),
+                             peers=lambda ps: any(p.get("user") == user and bool(p.get("ok")) == ok for p in ps))
+            return e
+
+    def answer(self, party, member, user, ok=True):
+        party.h.do("direct_who", id=party.call_id, member=member, user=user, ok=ok)
+
+    def close(self):
+        for p in self.parties:
+            p.close()
+        try: self.s.close()
+        except Exception: pass

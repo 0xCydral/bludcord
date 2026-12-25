@@ -38,6 +38,9 @@ class Dave {
 
     // Nothing leaves in the clear: until there is a key, nothing is sent at all.
     bool secure() const { return version_ > 0; }
+    // The authenticator of the last MLS epoch: the same for everybody in this call's group, and only
+    // for them. False when there is no key yet or the library gave none.
+    bool epoch_authenticator(uint8_t out[32]) const;
     int version() const { return version_; }
 
     void codec(uint32_t ssrc, Codec codec);
