@@ -47,7 +47,8 @@ pub fn draw_log(a: App, s: Skin, mut v: ui.View<Msg>) {
         slider(a, s, mut v, .Log, a.log_w, 4.0, a.log_h - 8.0)
         draw_bars(a, s, mut v)
     }
-    v.on_input({ move ev => log_reply(a, move ev) })
+    let place = v.place
+    v.on_input({ move ev => sited_reply(place, log_reply(a, move ev)) })
     v.end(move hold)
 }
 
@@ -295,7 +296,7 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
         }
         return
     }
-    if a.rec.on || a.rec.path != "" { draw_recorder(a, s, mut v, y, w); return }
+    if (a.rec.on || a.rec.path != "") && (!a.two() || a.rec.channel == a.open) { draw_recorder(a, s, mut v, y, w); return }
     if a.hints.len() > 0 && !a.hint_side { draw_hints(a, s, mut v, a.box_x(), y, w) }
     let extra = a.compose_more()
     draw_writing(a, s, mut v, c, y, w, extra)
@@ -319,7 +320,7 @@ priv fn draw_writing(a: App, s: Skin, mut v: ui.View<Msg>, c: Channel, y: f32, w
             plate(mut v, w - 49.0, low + 8.0, 1.0, 20.0, 0.0, hue(0xd1d1d1))
             if a.box_on { plate(mut v, 0.0, a.box_h + extra - 2.0, w, 2.0, 0.0, s.iris) }
         }
-        let hint = if c.kind is .Forum { if a.posting { "Posting…" } else { "New post: its title, then Shift+Enter and the rest" } } else if s.office { "Type a message" } else if a.guild() == 0 || c.kind is .Thread { "Message ${a.store.title(a.open)}" } else { let voice = c.kind is .Voice | .Stage; "Message ${if voice { "" } else { "#" }}${a.store.title(a.open)}" }
+        let hint = if s.office { "Type a message" } else if a.guild() == 0 || c.kind is .Thread { "Message ${a.store.title(a.open)}" } else { let voice = c.kind is .Voice | .Stage; "Message ${if voice { "" } else { "#" }}${a.store.title(a.open)}" }
         draw_box(a, s, mut v, a.edit, a.lines, a.stands, a.box_on, false, a.box_in(), top, a.box_w() + 8.0, a.box_h, hint)
         draw_tools(a, s, mut v, w, low)
         let ready = std.text.trim(a.edit.text) != "" || a.files.len() > 0
@@ -416,7 +417,8 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
             }
         }
     }
-    v.on_input({ move ev => box_reply(a, side, move ev) })
+    let place = v.place
+    v.on_input({ move ev => sited_reply(place, box_reply(a, side, move ev)) })
     v.end(move hold)
 }
 

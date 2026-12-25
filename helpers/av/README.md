@@ -35,6 +35,8 @@ portal or systemd.
 | `src/` | |
 |---|---|
 | `main`, `os` | reads commands, keeps time, ends when its input or its parent does; what differs in sockets, files and waiting |
+| `doubled` | finds out whether a watched stream carries the call's voices too |
+| `congestion` | how fast a share may send, and sending evenly |
 | `call`, `rtp`, `voice`, `dave` | a call: gateway, packets, one person's voice, end-to-end encryption |
 | `encoder`, `card`, `scale` | what turns pictures into what goes over the line; pictures that stay on the graphics card; one good scaling on the processor |
 | `video`, `camera`, `screen`, `pattern`, `screens` | decoding what is watched, encoding what is shown; the made-up camera is shared; `screens` lists what can be shared and keeps the panel's small live pictures |
@@ -51,6 +53,11 @@ portal or systemd.
 | `screens.cpp` | the list of screens and windows and their small pictures; minimised windows are left out |
 | `sandbox.cpp` | the Windows sandbox |
 | `os.cpp`, `win.hpp` | UTF-8 and UTF-16, COM, sockets, waiting, files and the other shared parts |
+
+A share leaves the line free (`congestion`): it goes by how long packets wait on the way, told by the quickest one of each tenth of
+a second, because a full line makes all packets late and a busy computer only some. Pictures leave evenly, voice before them, and the
+encoder leaves pictures out when too much waits. `test/line_sim.cpp` tries this in made-up time; `test/line_check.py BINARY FOLDER`
+measures the whole helper on a made-up narrow line, also with a busy processor (`--cases busy5,pause5,...`).
 
 FFmpeg opens nothing by itself: no files, no playlists, no other addresses. Calls are only made to
 `wss://`, and to `ws://` on this machine.
@@ -143,13 +150,13 @@ plays from `http://` too.
   left out of the list; windows are named by their version resource's FileDescription when they have one.
 - With sound on Windows, a shared window sends the sound of its program and the programs it started. A
   shared screen sends the sound of programs playing on the output Krew uses or the default console
-  and multimedia outputs; never Krew itself, the programs that started it, or official Discord
-  (`Discord.exe`, `DiscordPTB.exe`, `DiscordCanary.exe`). A program that plays on a heard output and on
+  and multimedia outputs; never Krew itself, the programs that started it, or a program
+  that plays calls (Discord in all versions, Vesktop, Legcord, ArmCord, WebCord, another copy of Krew). A program that plays on a heard output and on
   a virtual cable at once is sent whole, because process loopback cannot tell its outputs apart. A
   program tree that holds a program playing only on an output the person does not listen with is not
   taken whole: the clean smaller trees of its players are taken instead, and what cannot be separated
   is left out. On Linux only streams on the chosen output or the default sink are taken (a virtual
-  sink chosen as the output counts), official Discord's streams are left out too, and there is no
+  sink chosen as the output counts), those of the same programs are left out too, and there is no
   window source.
 - A priority speaker does not make the others softer. One camera or screen for each call at a time.
 - libdave 1.3.0 crashes on some empty fields inside encryption messages. Empty messages are kept

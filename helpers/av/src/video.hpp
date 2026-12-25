@@ -196,6 +196,7 @@ class Share {
     std::shared_ptr<Feed> to_;
     int source_fps_ = 0;
     std::unique_ptr<Encoder> enc_;
+    std::string told_encoder_;
     int enc_rate_ = 0;
     std::atomic<Codec> want_codec_{Codec::H264}, codec_{Codec::H264}, bad_codec_{Codec::None};
     Codec opened_for_ = Codec::H264;

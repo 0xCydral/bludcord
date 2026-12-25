@@ -210,7 +210,7 @@ left off, uploads and favourites.
 - A new version (`state/newer.blood`): `App.newer_due()` once in 24 hours, chore `.Newest` asks, `App.newer_word()` is what is told until
   `Msg.PutNewer`. `App.newer_h()` is the room it takes from the list.
 
-## 11. Discord's own /tts
+## 13. Discord's own /tts
 
 - `Prefs.tts`: 0 "In the channel I look at", 1 "In every channel", 2 "Never"; one entry on the page Notifications. `App.voice` says whether
   this computer has a voice, else the entry's hint says so. `App.tts_offered()` asks for the right `SEND_TTS`; `App.tts_command(text)` is
@@ -289,6 +289,7 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - Discord sorts a server at the first search and answers 202: `Reply.Later` sets `forum.due`, and it is asked again by itself, eight times at most. What it refuses is one
   sentence on the page (`forum.why`), never a toast.
 - How many messages of a post are new is known only when its messages are here (`App.post_new`); else it says "New".
+- A forum has no box for writing. The wish `.FocusBox` goes to the search there (`take_focus`). What an earlier version kept as its draft is put into the form for a new post (`App.take_begun`).
 - `Store.lines` shows at most `POSTS_UNDER` followed posts under a forum, the last ones written in and always the open one; `a.unrolled` holds the forums with all.
 - In a script: `seen` writes what a forum and the list of channels show as JSON; `pick` knows posts, marks, "Last active", "Newest", "New post", "Empty the search",
   "Show all posts", "Try again" and "Show all followed".
@@ -330,6 +331,10 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   `Cut.paint` lays the blood in between. Light looks have it on the icon's dark plate.
 - `Slosh` is the liquid: four standing waves, each with its own time and loss, for the surface in front and for the one behind, which goes the other way.
   They add to the wave the icon has, so that at rest it is the icon. `Slosh.push(high, from)` stirs it: the mouse beside it, a message (`App.stir_sign`).
+- `blood/sign_small.blood` paints the same for the icon beside the clock and the taskbar button, as `small()` in `tools/icon.py` draws it: for 2 s after a
+  message that is told (`App.tell`), and while `a.ringing` is not empty. `App.tray_step` says when a picture is due (88 ms apart) and when the program's
+  own icon has to stand there again; `desk.icon_show` puts them there, with the red dot. Asked of Windows only while it wants to move: `desk.animates`
+  and `desk.screen_busy`.
 - `App.sign_turn` runs in every turn of the loop, `App.sign_beat` says when the next picture is due: nothing at all while it lies still.
 
 ## 17. A post beside its forum
@@ -342,3 +347,18 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - One post after another is one step in the trail (`App.trail_instead`). Closing it does not ask Discord and puts nothing in another order; `App.keep_sight` keeps what is in sight when
   other posts stand in a row, and brings the list back to where it was.
 - In a script: `pick` knows "Close the post", "Open whole", "Pins of the post"; `seen` has `beside`, `open`, `w`, `slide` and `text`.
+
+## 18. Two lists of messages: a thread beside its channel
+
+- `state/room.blood`. `App` holds one list of messages itself, the one that is worked in (`open`, `rows`, `edit`, `left`, …); where a second one is open it waits in `a.rest: Room`,
+  which has the same fields. `App.turn()` exchanges the two, whole. `a.turned` says that the right one is worked in. **A new field that belongs to a list goes into `Room` and into `turn`.**
+- So code that answers a click or news asks for `a.open` as ever and is right, as long as its list is turned to. That is done in few places: `App.do_here` (presses), `App.hear` with
+  `turn_for` and `asked_in` (news and answers of Discord), `App.arrange`, `draw_two`, and the loop in `run.blood` (what is under the mouse, the line above what is new).
+- A press says itself where it was: while a list is drawn `v.place` is `PLACE_LEFT` or `PLACE_RIGHT`, and `tap`, `tap_in`, `put_in` wrap their message in `Msg.Here`. A handler set directly with
+  `v.on_click` or `v.on_input` inside a list has to go through `sited` or `sited_reply`. A press leaves its list worked in; what only passes (`msg_passes`) does not. Keys go to the one that is worked in.
+- `App.page_open()` is the channel that has the page, `App.aside_open()` the thread beside it, `App.two()` whether there is one. What lights a line in the list of channels, `prefs.last`, the way the
+  list is watched and what is kept for the next start go by the page.
+- `App.seat` runs in `enter`: a thread of the channel on the page opens beside it (`open_aside`), anything else closes what stands there (`let_go`), and each keeps its draft. The place, the edge, the
+  width (`Prefs.post_w`), the head with its cross and arrows, `close_post` and `post_whole` are those of a post beside its forum. `fit_lists` gives the thread the page where there is no room.
+- What is opened in the panel belongs to the list it was asked in (`a.panel_of`, `turn_to_panel`); it covers the thread, and what is covered is not marked as read (`log_seen`).
+- In a script: `seen` has `page` and `other` (what is written in the box that is not worked in); `pick` finds words in both lists, those of the one that is worked in first.

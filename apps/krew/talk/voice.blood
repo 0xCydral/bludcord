@@ -60,6 +60,8 @@ pub struct Share {
     pub endpoint: str = ""
     pub token: str = ""
     pub up: bool = false
+    /// The helper has begun with it. What it said before that was about the one before, which has the same name.
+    pub begun: bool = false
 }
 
 /// How the user wants to hear and be heard.
@@ -173,6 +175,8 @@ pub enum AvNews {
     /// How loud each of the others is, from 0 to 1.
     Voices(Vec<(u64, f32)>)
     Sharing { id: str, what: str, is: bool, why: str }
+    /// The sound of someone's stream carries the call's voices a second time.
+    Echo { id: str, user: u64 }
     Film { key: str, path: str }
     Frame { key: str, w: u32, h: u32 }
     Dark(str)
@@ -226,6 +230,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
             .Some(.Voices(all))
         }
         "sharing" => .Some(.Sharing { id, what: jstr(n, "what"), is: jbool(n, "is"), why: jstr(n, "why") })
+        "echo" => .Some(.Echo { id, user: jid(n, "user") })
         "film" => .Some(.Film { key: jstr(n, "key"), path: jstr(n, "path") })
         "frame" => .Some(.Frame { key: jstr(n, "key"), w: jnum(n, "w").to_u32(), h: jnum(n, "h").to_u32() })
         "dark" => .Some(.Dark(jstr(n, "key")))
@@ -905,6 +910,12 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             } else if !is && id.starts_with("s") { a.drop_share(a.store.me.id, true) }
             true
         }
+        .Echo { id, user } => {
+            if user == 0 || id != "s$user" { return false }
+            a.toasts.retain { t => t.twice != user }
+            a.toasts.push(Toast { text: "You hear the call twice: ${a.store.name_in(a.call.guild, user)}’s stream has it too", bad: true, until: a.now + 20_000, twice: user })
+            true
+        }
         .Time { id, at, of, held } => {
             if is_clip(id) { return false }
             if id == a.tune.id { a.tune.at = at; a.tune.of = of; a.tune.held = held }
@@ -946,6 +957,8 @@ priv fn App.call_said(mut a: App, id: str, state: str, secure: bool, why: str, c
         for i in 0..a.shares.len() {
             if id != "s${a.shares[i].user}" { continue }
             let own = a.shares[i].own
+            if state == "joining" { a.shares[i].begun = true }
+            if state == "ended" && !a.shares[i].begun && !a.shares[i].up { return }
             if state == "up" {
                 let first = !a.shares[i].up
                 a.shares[i].up = true

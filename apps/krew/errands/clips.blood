@@ -48,6 +48,19 @@ pub fn App.film_in_view(a: App, k: Still) -> str {
     a.film_of(Shown { x: 0.0, y: 0.0, w: CLIP_ROOM, h: CLIP_ROOM, what: .Pic(view_pic(a, k)), moves: true })
 }
 
+/// The moving pictures of one list that are in sight.
+priv fn App.clips_in_sight(a: App, mut want: Vec<Clip>, held: bool) {
+    for r in a.rows {
+        let .Some(m) = a.row_message(r) else { continue }
+        let .Some(k) = a.laid.get_view(m.id) else { continue }
+        for p in k.sheet.pics {
+            if !p.moves && p.film == "" || r.y + p.y + p.h < 0.0 || r.y + p.y > a.log_h || !a.revealed(m.id, p.veil) { continue }
+            let film = a.film_of(p)
+            if film != "" { want.push(Clip { url: film, w: step_up(p.w * a.scale), h: step_up(p.h * a.scale), held }) }
+        }
+    }
+}
+
 /// Starts what came into sight and ends what left it.
 pub fn App.run_clips(mut a: App) {
     let want: Vec<Clip> = []
@@ -61,15 +74,10 @@ pub fn App.run_clips(mut a: App) {
             let (w, h) = view_size(a, k)
             if film != "" { want.push(Clip { url: film, large: true, w: step_up(w * a.scale), h: step_up(h * a.scale), held: !a.focused }) }
         }
-        if !a.prefs.calm { for r in a.rows {
-            let .Some(m) = a.row_message(r) else { continue }
-            let .Some(k) = a.laid.get_view(m.id) else { continue }
-            for p in k.sheet.pics {
-                if !p.moves && p.film == "" || r.y + p.y + p.h < 0.0 || r.y + p.y > a.log_h || !a.revealed(m.id, p.veil) { continue }
-                let film = a.film_of(p)
-                if film != "" { want.push(Clip { url: film, w: step_up(p.w * a.scale), h: step_up(p.h * a.scale), held }) }
-            }
-        } }
+        if !a.prefs.calm {
+            a.clips_in_sight(mut want, held)
+            if a.two() { a.turn(); a.clips_in_sight(mut want, held); a.turn() }
+        }
     }
     let keep: Vec<Clip> = []
     let gone: Vec<str> = []

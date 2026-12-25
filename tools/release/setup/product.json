@@ -1,0 +1,51 @@
+{
+  "id": "krew",
+  "name": "Krew",
+  "version": "0.0.0",
+  "publisher": "Krew",
+  "tagline": "A small, fast client for Discord. Krew is not made by Discord.",
+  "exe": "krew.exe",
+  "dir": "%LOCALAPPDATA%\\Programs\\Krew",
+  "licence": "LICENSE.txt",
+  "startup": {
+    "kind": "run_value", "value": "krew", "args": "--hidden", "default": false, "owned_by_app": true,
+    "text": "Krew waits beside the clock and tells you when somebody writes"
+  },
+  "desktop": { "offer": true, "default": false },
+  "stop": [["krew.exe", "--quit"]],
+  "stop_wait": 8,
+  "requires": { "avx2": true, "windows_build": 18362 },
+  "steps": [
+    { "id": "app", "text": "Installing Krew...", "files": ["krew.exe", "krew-sticker.exe"] },
+    { "id": "calls", "text": "Installing calls and screen sharing...", "files": ["krew-av.exe", "libdave.dll"] },
+    { "id": "rest", "text": "Installing letters and licences...", "files": ["fonts/**", "licenses/**"] }
+  ],
+  "cleanup": ["*.old-*"],
+  "done_hint": "Closing the window leaves Krew beside the clock. To quit, right-click it there.",
+  "settings": ["%APPDATA%\\krew"],
+  "always_remove": ["%LOCALAPPDATA%\\krew", "%LOCALAPPDATA%\\bludcord"],
+  "credentials": ["krew", "bludcord"],
+  "replaces": [
+    {
+      "inno_appid": "krew",
+      "dir": "%LOCALAPPDATA%\\Programs\\Krew",
+      "program": "krew.exe",
+      "text": "Krew is here already. Your sign-in and your settings stay.",
+      "stop": [["krew.exe", "--quit"]],
+      "files": ["krew-av.exe", "krew-sticker.exe", "libdave.dll", "fonts/**", "licenses/**"],
+      "shortcuts": ["Krew"],
+      "move_settings": null
+    },
+    {
+      "inno_appid": "bludcord",
+      "dir": "%LOCALAPPDATA%\\Programs\\bludcord",
+      "program": "bludcord.exe",
+      "text": "bludcord is called Krew now. Your sign-in and your settings come along.",
+      "stop": [],
+      "files": ["bludcord-av.exe", "bludcord-sticker.exe", "libdave.dll", "fonts/**", "licenses/**"],
+      "shortcuts": ["bludcord"],
+      "run_value": { "from": "bludcord", "to": "krew" },
+      "move_settings": null
+    }
+  ]
+}

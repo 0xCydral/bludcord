@@ -65,7 +65,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
     void let_go(const std::string& user, bool fault);
     // The decoder could not go on with what came directly.
     void need_key(const std::string& user);
-    void voice_spike(double excess_ms);
+    void voice_late();
     // The sound of our screen, 20 ms at a time, for those who watch directly: bits a second for its
     // encoder, 0 while there is nobody. `at_us` is when it began.
     int sound_bps() const { return sound_bps_; }
@@ -97,7 +97,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         uint8_t codecs = 1;  // what they decode
         bool wants = false;
         int stage = 0;  // which of the two encoders
-        int64_t heard_at = 0, wants_at = 0, thin_at = 0, other_at = 0;
+        int64_t heard_at = 0, wants_at = 0, thin_at = 0, other_at = 0, back_after = 20000000;
     };
     enum class Step { Resting, Joining, Trying, On };
     struct Watching {
@@ -114,6 +114,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         int rtt = 80;
         double loss = 0;
         int w = 0, h = 0, fps = 0, kbit = 0;
+        bool full = true;
         int64_t since = 0, joined_at = 0, heard_at = 0, rest_until = 0, wants_at = 0;
         int64_t ping_at = 0, arrivals_at = 0, ask_at = 0, calm_at = 0;
         int freezes = 0;
@@ -145,7 +146,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         int refused = 0;                         // times somebody asked for a key picture lately
         int64_t refused_at = 0;
         int64_t since = 0, idle_at = 0, low_at = 0, high_at = 0;
-        int size = 0;  // which of the sizes
+        std::atomic<int> size{0};  // which of the sizes
         std::mutex m;
         std::deque<std::shared_ptr<const Picture>> fresh;
     };
@@ -153,7 +154,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
     void sort_viewers(const overlan::Snapshot& snap, const Send& send);
     int64_t play(int which, const Send& send);
     int64_t serve(const overlan::Snapshot& snap, const Send& send);
-    void size_up(Stage& s, int bps);
+    void size_up(Stage& s, int bps, bool full);
     int64_t watch(const std::string& user, Watching& w, const overlan::Snapshot& snap, const Send& send);
     void fall(const std::string& user, Watching& w, const char* why, bool fault, int64_t rest_ms, const Send& send);
     void go(const std::string& user, Watching& w, Way way);

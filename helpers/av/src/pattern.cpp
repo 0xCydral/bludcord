@@ -14,7 +14,12 @@ class Pattern : public Camera {
         thread_ = std::thread([=, this] {
             name_thread("av-pattern");
             int64_t next = now_us();
+            const bool still = getenv("KREW_AV_TEST_STILL");  // after a moment nothing moves and no picture comes
             for (int count = 0; !stop_; ++count) {
+                if (still && count >= 3) {
+                    sleep_us(20000);
+                    continue;
+                }
                 auto f = av_frame_alloc();
                 f->format = AV_PIX_FMT_BGR0;
                 f->width = w;

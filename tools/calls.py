@@ -93,7 +93,7 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "small", "straight", "straight-1") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "straight", "straight-1") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -166,7 +166,8 @@ class Run:
                 os.makedirs(self.home)
             folder = os.path.join(self.home, f"ana{len(self.others)}")
             os.makedirs(folder)
-            h = Helper(helper, folder, name="ana", mic="tone:1000", env=({"KREW_AV_TEST_WINDOW": str(self.window.hwnd)} if self.window else None))
+            h = Helper(helper, folder, name="ana", mic="tone:1000",
+                       env=({"KREW_AV_TEST_WINDOW": str(self.window.hwnd)} if self.window else {"KREW_AV_TEST_STILL": "1"} if self.name == "again" else None))
             self.others.append(h)
         h.do("call", id=id, kind=kind, endpoint=self.voice.endpoint, server=room, channel=channel, user=ANA, session="s" + ANA, token="tok-" + ANA, group=group or channel, own=own)
         h.wait(on="call", id=id, state="up")
@@ -778,6 +779,47 @@ def leave():
     return r
 
 
+def again():
+    """A stream in which nothing moves is left and watched again, many times: its picture is there every time."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        r.voice.pauses, r.voice.deaf_keys = True, 1   # nobody watches: nothing is sent; and the first key picture is lost
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        r.check("left every time", until(lambda: len(r.said(19)) >= TIMES, 90), len(r.said(19)))
+
+    TIMES = 15
+    rounds = "".join(f"""
+        pick Watch
+        wait 1700
+        shot {n}.png
+        click BESIDE
+        wait {(300, 700, 1200)[n % 3]}""" for n in range(1, TIMES + 1))
+    r = Run("again", ("""
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 2500""" + rounds + """
+        wait 800""").replace("BESIDE", BESIDE), told).go(during)
+    seen = {n: share(os.path.join(shots, f"again-{n}.png"), RED, (486, 84, 841, 282)) for n in range(1, TIMES + 1)}
+    r.check("the picture is there within 1.7 s each time", min(seen.values()) > 0.25, {n: round(v, 2) for n, v in seen.items() if v <= 0.25})
+    return r
+
+
 def beside():
     """The messages of a call stand beside a large stream, are closed and opened, and the stream is seen all the way."""
     steps = 9
@@ -1222,7 +1264,7 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small,
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small,
         "straight": straight, "straight-1": lambda: straight(1)}
 if not WINDOWS:
     runs["falls"] = falls

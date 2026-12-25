@@ -170,7 +170,7 @@ On a Mac it is Cmd instead of Ctrl.
     ./build.sh            # makes build/krew and what belongs beside it
     ./build.sh --install  # and, on Linux, links it into ~/.local/bin and adds it to the menu
 
-It takes Blood 0.0.19 and `clang` 19 or newer (`BLOOD_CC=clang-20` where it has a number); on Linux also the headers of
+It takes Blood 0.0.23 and `clang` 19 or newer (`BLOOD_CC=clang-20` where it has a number); on Linux also the headers of
 Wayland, xkbcommon, xcb, FreeType, HarfBuzz and fontconfig. At run time a browser signs you in. On Linux `zenity` chooses
 files, `wl-paste` pastes pictures and `wl-copy` (`xclip` under X11) copies them, `notify-send` notifies.
 
@@ -190,8 +190,8 @@ Windows.Graphics.Capture, so no PulseAudio, PipeWire, portal or systemd is neede
 fetches (checking its sum) and builds with `meson` and `ninja`. It is started for one sticker and gone 0.02 seconds later,
 so what comes from the network is not read inside Krew. Without it those stickers stay blank.
 
-There is no Blood for Windows yet. Linux writes LLVM's code for it, and `tools/release/windows.py` compiles and links that on
-Windows. The Windows download has `krew-av.exe` and `libdave.dll` beside `krew.exe`. Without `krew-av.exe`,
+For Windows, Blood writes LLVM's code, and `tools/release/windows.py` compiles and links it, on Windows with Visual Studio or on Linux with
+clang, lld and llvm and the headers and libraries that `tools/release/windows_sdk.py` packs once on a Windows. The Windows download has `krew-av.exe` and `libdave.dll` beside `krew.exe`. Without `krew-av.exe`,
 Krew still runs and does everything but calls, films and voice messages: films and sounds open in the browser.
 
 ### Releases
@@ -210,7 +210,7 @@ The Linux build is made on Ubuntu 24.04 with everything linked in that a desktop
 |---|---|
 | `apps/krew/` | the program: Discord's data (`discord`), signing in (`door`), what is fetched and sent (`errands`), what it knows (`state`), the window (`pages`, `over`, `talk`, `text`, `look`), the drop and the blood (`blood`), the made-up account (`demo`) |
 | `pkg/desk/` | what the desktop does for it, on each system: other programs, moving pictures shared with the helper, notifications, files, secrets, emoji |
-| `pkg/ui`, `pkg/http` | changed copies of Blood's packages; [pkg/README.md](pkg/README.md) says why |
+| `pkg/ui` | a changed copy of Blood's package; [pkg/README.md](pkg/README.md) says why |
 | `helpers/` | `krew-av` and `krew-sticker` |
 | `assets/` | letters and the icon |
 | `tools/` | tests, the made-up Discord, and what makes a release |

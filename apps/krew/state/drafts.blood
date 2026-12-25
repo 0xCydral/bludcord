@@ -59,11 +59,15 @@ pub fn App.all_drafts(a: App) -> Vec<(u64, Draft)> {
     let out: Vec<(u64, Draft)> = []
     a.drafts.for_each { channel, d =>
         // While a message is edited the box holds that message, and the channel's draft is the one put away.
-        if channel != a.open || a.editing != 0 { out.push((channel, d.clone())) }
+        if (channel != a.open || a.editing != 0) && (channel != a.rest.open || a.rest.editing != 0) { out.push((channel, d.clone())) }
     }
     if a.open != 0 && a.editing == 0 {
         let d = a.open_draft()
         if !d.empty() { out.push((a.open, d)) }
+    }
+    if a.two() && a.rest.editing == 0 {
+        let d = a.rest.draft()
+        if !d.empty() { out.push((a.rest.open, d)) }
     }
     out.sort_by_key { p => p.0 }
     out

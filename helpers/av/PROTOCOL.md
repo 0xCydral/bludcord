@@ -56,6 +56,8 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `end` | `id`, `why` | A player is done; `why` is empty unless it failed. |
 | `level` | `to` | The microphone's loudness 0–100, ten times a second, while recording or in a call. |
 | `voices` | `id`, `all` | `all` is `{"<user>": 0..100, ...}`, how loud each of the others in that call is right now as heard before the person's own loudness for them: smoothed (fast up, slower down), ten times a second while somebody in that call speaks, then once with every value 0 when it is quiet, and nothing at all while quiet. Normal speech is about 40 to 70. Voice calls only, not a stream (`kind` `stream`). |
+| `encoder` | `name`, `card` | What turns a share's pictures into H264, H265 or AV1 now, as `h264_nvenc` or `openh264`; `card` when it is the graphics card. Said at the start of a share and when it changes. |
+| `echo` | `id`, `user` | The sound of the stream `id`, shown by `user`, carries the call's voices a second time (others' or the person's own). Said at most once for each stream watched, some seconds after somebody spoke. Nothing is changed in the sound. |
 | `recorded` | `path`, `secs`, `wave` | `wave`: base64 of up to 256 bytes of loudness, as Discord wants it. |
 | `devices` | `inputs`, `outputs`, `cameras` | Each a list of `{id, name}`. |
 | `trouble` | `text` | Something to tell the user. |

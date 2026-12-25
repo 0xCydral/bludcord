@@ -172,7 +172,7 @@ pub fn Trial.answer(t: Trial, j: Job, now: i64, zone: i64) -> Option<Vec<News>> 
         _ => {}
     } }
     let .Page { channel, page, asked } = j.tag else { return .None }
-    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if !(page is .Latest) { [] } else if channel == ENGINE { tide_talk(now, zone) } else { tide_post(channel, now) } })]) }
+    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if !(page is .Latest) { [] } else if channel == ENGINE { tide_talk(now, zone) } else if channel == MAPS || channel == NORTH { tide_maps(channel, now) } else { tide_post(channel, now) } })]) }
     if t is .Empty { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
     if t is .Busy && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: busy_page(now) })]) }
     if t is .Hard && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: hard_page(now) })]) }

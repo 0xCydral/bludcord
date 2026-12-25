@@ -60,8 +60,9 @@ is sealed (ChaCha20-Poly1305) with a counter, and taken once.
   asked for up to three times. Pictures come evenly, at the time they were taken plus that.
 - After more than 12 lost pictures in a row, or 700 ms past a picture's time, a key picture is asked for.
 - Through Overlan's server: at most 8 Mbit/s for each and 20 together, unless `direct_limits` says otherwise.
-- Several viewers: one encoder for all, at the rate of the thinnest line. Who has little more than half of the
-  best for three seconds goes to a second, smaller one, so that they cost the others nothing. When a line
+- Several viewers: one encoder for all, at the rate of the thinnest line. Whose line has been full for one
+  and a half seconds while another has room to spare goes to a second, smaller one, so that they cost the others nothing,
+  and comes back when theirs has had room for twenty (longer each time that was too early). When a line
   stays under 2 Mbit/s for five seconds its viewer goes to Discord's stream, the worst line first and one at
   a time, for what they had may be enough for the rest.
 

@@ -1,4 +1,5 @@
 #include "video.hpp"
+#include "json.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -377,6 +378,7 @@ bool Share::open_encoder(int w, int h, int fps, int most, const AVFrame* like)
     opened_for_ = wanted;
     if (codec_.exchange(p.codec) != p.codec && coded_) coded_(p.codec);
     if (enc_) say("encoding %dx%d at %d kbit with %s", w, h, p.rate / 1000, enc_->name());
+    if (enc_ && told_encoder_ != enc_->name()) emit(Obj().s("on", "encoder").s("name", told_encoder_ = enc_->name()).b("card", enc_card_).done());
     return enc_ != nullptr;
 }
 
@@ -654,11 +656,19 @@ void Share::run()
             cost.scale += at - before;
             cost.scale_most = std::max(cost.scale_most, at - before);
             size_t size = 0;
+            bool gave_key = false;
             bool good = enc_->encode(give, key, (at - began) / 1000, [&](const uint8_t* p, size_t n, bool is_key) {
                 size += n;
+                gave_key |= is_key;
                 send_(p, n, is_key, at);
                 if (std::exchange(tell_renewed, false) && renewed_) renewed_(std::string());
             });
+            // An encoder leaves pictures out to keep its rate, this one too. When nothing moves no other would follow, and who
+            // waits for it would see nothing.
+            if (key && !gave_key) {
+                key_ = true;
+                last_key = 0;
+            }
             ++cost.n;
             cost.encode += now_us() - at;
             cost.encode_most = std::max(cost.encode_most, now_us() - at);

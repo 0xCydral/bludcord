@@ -117,10 +117,10 @@ constexpr size_t kHelloBody = 1 + 1 + 4 + 4 + 1 + kUserRoom;
 constexpr size_t kHandshakeBody = 4 + 4 + 4 + 32;
 
 // Adds filler to a picture up to the encoder's rate, so that a test with small pictures fills a line.
-void fill(Bytes& b, int bps, bool key)
+void fill(Bytes& b, int bps, int fps, bool key)
 {
     static const bool on = testing() && getenv("KREW_AV_TEST_DIRECT_FILL");
-    size_t size = size_t(bps / 8 / 60 * (key ? 4 : 1));
+    size_t size = size_t(bps / 8 / fps * (key ? 4 : 1));
     if (!on || b.size() + 8 >= size) return;
     static const uint8_t head[] = {0, 0, 0, 1, 12};
     b.insert(b.end(), head, head + sizeof head);
@@ -185,6 +185,7 @@ class Engine {
     void loop()
     {
         name_thread("av-direct");
+        quick_thread();
         auto send = [this](const std::string& ip, int port, const void* data, size_t size) {
             return sock_ != kNoSocket && send_to(sock_, ip, port, data, size);
         };
@@ -302,10 +303,10 @@ void Direct::need_key(const std::string& user)
     if (auto it = watching_.find(user); it != watching_.end() && it->second.in) it->second.in->need_key();
 }
 
-void Direct::voice_spike(double excess)
+void Direct::voice_late()
 {
     std::lock_guard lock(m_);
-    for (auto& [member, v] : viewers_) v->out.voice_spike(excess, now_us());
+    for (auto& [member, v] : viewers_) v->out.voice_late(now_us());
 }
 
 void Direct::sound(const uint8_t* opus, size_t size, int64_t at)
@@ -523,7 +524,7 @@ void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
         v.wants = p[8];
         Bytes pong(b.begin(), b.begin() + 5);
         pong[0] = kPong;
-        pong.resize(15);
+        pong.resize(16);
         pong[14] = view_.sound;
         int w = 0, h = 0;
         if (view_.feed) view_.feed->size(w, h);
@@ -533,6 +534,7 @@ void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
         put16(&pong[7], uint16_t(h));
         pong[9] = uint8_t(s.fps);
         put32(&pong[10], uint32_t(v.out.encoder_bps() / 1000));
+        pong[15] = v.out.full();
         say_to(v, pong, send);
         break;
     }
@@ -549,7 +551,7 @@ void Direct::encoded(Stage& s, const uint8_t* data, size_t size, bool key, int64
     p->at_us = at;
     p->key = key;
     p->codec = s.codec;
-    if (p->codec == Codec::H264) fill(p->data, s.rate.load(), key);
+    if (p->codec == Codec::H264) fill(p->data, s.rate.load(), kSizes[s.size].fps, key);
     {
         std::lock_guard lock(s.m);
         if (s.fresh.size() < 120) s.fresh.push_back(std::move(p));
@@ -557,22 +559,24 @@ void Direct::encoded(Stage& s, const uint8_t* data, size_t size, bool key, int64
     Engine::get().wake();
 }
 
-// Smaller when the line has too little for this size for two seconds, larger again after eight good
+// Smaller when the line has too little for this size for three seconds, larger again after eight good
 // ones: a change is a key picture, and going up and down is seen more than a size is.
-void Direct::size_up(Stage& s, int bps)
+void Direct::size_up(Stage& s, int bps, bool full)
 {
     int w = 0, h = 0;
     view_.feed->size(w, h);
     int first = h > 0 && h <= 1080 && w <= 1920 ? 1 : 0;
-    int want = std::max(s.size, first);
+    int want = std::max(s.size.load(), first);
+    if (!s.share && &s != stages_)
+        while (want + 1 < kSizeCount && bps < kSizes[want].least * 0.8) ++want;  // the thin ones begin with what fits
     if (s.share && now_ - s.since > 6 * kSecond) {
-        bool low = want + 1 < kSizeCount && bps < kSizes[want].least * 0.8;
-        bool high = want > first && bps > kSizes[want - 1].least * 1.2;
+        bool low = full && want + 1 < kSizeCount && bps < kSizes[want].least * 0.8;
+        bool high = want > first && (!full || bps > kSizes[want - 1].least * 1.2);
         if (!low) s.low_at = 0;
         else if (!s.low_at) s.low_at = now_;
         if (!high) s.high_at = 0;
         else if (!s.high_at) s.high_at = now_;
-        if (s.low_at && now_ - s.low_at > 2 * kSecond) ++want;
+        if (s.low_at && now_ - s.low_at > 3 * kSecond) ++want;
         else if (s.high_at && now_ - s.high_at > 8 * kSecond) --want;
     }
     if (want == s.size && s.share) return;
@@ -629,25 +633,27 @@ void Direct::sort_viewers(const overlan::Snapshot& snap, const Send& send)
         v.out.set_ceiling(most);
         return false;
     });
-    // The best line leads. Who has little more than half of it for three seconds goes to the second
-    // encoder, and comes back when the two have been alike for ten.
+    // Whose line has been full for a second and a half while that of another has room to spare goes to the second encoder, so that
+    // the others need not wait for them. When it has room there for a while they come back, and stay away longer each time
+    // that was too early.
     int best = 0;
     for (auto& [member, v] : viewers_)
-        if (v->wants && now_ - v->wants_at > 6 * kSecond) best = std::max(best, v->out.encoder_bps());
+        if (v->wants && !v->stage && !v->out.full() && now_ - v->wants_at > 6 * kSecond) best = std::max(best, v->out.encoder_bps());
     Viewer* worst = nullptr;
     for (auto& [member, x] : viewers_) {
         auto& v = *x;
         if (!v.wants || now_ - v.wants_at < 8 * kSecond) continue;
         int bps = v.out.encoder_bps();
-        bool other = v.stage ? bps > best * 0.8 : bps < best * 0.55;
+        bool full = v.out.full(), other = v.stage ? !full : full && bps * 1.2 < best;
         if (!other) v.other_at = 0;
         else if (!v.other_at) v.other_at = now_;
-        if (v.other_at && now_ - v.other_at > (v.stage ? 10 : 3) * kSecond) {
+        if (v.other_at && now_ - v.other_at > (v.stage ? v.back_after : 3 * kSecond / 2)) {
             v.stage = !v.stage;
+            if (!v.stage) v.back_after = std::min(v.back_after * 2, 300 * kSecond);
             v.other_at = 0;
             v.out.new_source();
         }
-        if (bps >= kLeastBps) v.thin_at = 0;
+        if (!full || bps >= kLeastBps) v.thin_at = 0;
         else if (!v.thin_at) v.thin_at = now_;
         if (v.thin_at && now_ - v.thin_at > 5 * kSecond && (!worst || bps < worst->out.encoder_bps())) worst = &v;
     }
@@ -665,10 +671,12 @@ int64_t Direct::play(int which, const Send& send)
     auto& s = stages_[which];
     if (s.share && s.feed != view_.feed) s.share.reset();  // that screen is no longer shared
     int bps = 0;
+    bool full = false;
     for (auto& [member, v] : viewers_) {
         if (!v->wants || v->stage != which) continue;
         int b = v->out.encoder_bps();
         bps = bps ? std::min(bps, b) : b;
+        full |= v->out.full();
     }
     if (!bps) {
         // Nobody watches: the encoder goes, a few seconds later in case somebody comes back.
@@ -696,7 +704,7 @@ int64_t Direct::play(int which, const Send& send)
         s.asked = best;
         if (s.share) s.share->set_codec(best);
     }
-    size_up(s, bps);
+    size_up(s, bps, full);
     s.rate = std::min(bps, s.asked == Codec::H264 ? kSizes[s.size].most : kSizes[s.size].most * 16 / 25);
     s.share->set_rate(s.rate);
     std::deque<std::shared_ptr<const Picture>> fresh;
@@ -787,7 +795,7 @@ void Direct::from_sharer(const std::string& user, Watching& w, const Bytes& b, u
     w.arrivals.packet(uint16_t(number), now_);
     if (b[0] == kPicture && w.in) w.in->piece(b.data(), b.size(), now_);
     else if (b[0] == kSound && w.in) w.in->sound(b.data(), b.size(), now_);
-    else if (b[0] == kPong && b.size() >= 15) {
+    else if (b[0] == kPong && b.size() >= 16) {
         if (bool loud = b[14] && w.step == Step::On; loud != w.loud) {
             w.loud = loud;
             if (sink_.loud) sink_.loud(user, loud);
@@ -797,6 +805,7 @@ void Direct::from_sharer(const std::string& user, Watching& w, const Bytes& b, u
         w.w = be16(&b[5]);
         w.h = be16(&b[7]);
         w.fps = b[9];
+        w.full = b[15];
         w.kbit = int(std::min<uint32_t>(be32(&b[10]), 1000000));
     }
     else if (b[0] == kBye) {
@@ -934,7 +943,7 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
             w.calm_at = now_;
         }
         bool whole = told.pictures > 5 && now_ - std::max(w.calm_at, w.wants_at) > kSecond;
-        if (whole && (w.kbit >= kWellKbit || tried > 6 * kSecond)) {
+        if (whole && (w.kbit >= kWellKbit || (!w.full && tried > 2 * kSecond) || tried > 6 * kSecond)) {
             w.ready = true;
             say_to(w, {kKey, 0}, send);
             w.ask_at = now_ + kSecond;

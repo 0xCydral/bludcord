@@ -74,7 +74,7 @@ pub fn draw_cards(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
         let hold = v.open_stack_at("card", i, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: std.num.max(x, 0.0), top: y + 10.0 } })
         let st = v.style(cornered(v.look, ui.Style { opacity: if pulled != 0.0 { 0.8 } else { 1.0 }, ..s.card_on() }))
         let g = v.open_stack("in", ui.Box { w: .Fixed { pt: SLAB }, h: .Fixed { pt: SLAB_H }, style: st })
-        v.on_click(.Do(.Fill(.File { n: i })))
+        v.on_click(sited(v.place, .Do(.Fill(.File { n: i }))))
         let shown = if a.card_pic(path) is .Some(p) { picture(mut v, a, "p", 0, p, 1.0, 1.0, SLAB - 2.0, 74.0, 0.0) } else { false }
         if !shown { icon(mut v, "f", 0, .File, SLAB * 0.5 - 13.0, 39.0, 26.0, s.faint) }
         if veiled { plate(mut v, 1.0, 1.0, SLAB - 2.0, 74.0, 0.0, fade(hue(0x0a0a0a), 0.8)); say(mut v, "Spoiler", 0.0, 28.0, SLAB, 22.0, Pen { size: 13.0, face: FACE_SIGN, color: hue(0xf7f4ee), mid: true }) }
@@ -94,7 +94,8 @@ pub fn draw_cards(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
         let under = if much { "$size, over ${limit / UPLOAD_MB} MB" } else if meta.about != "" { "$size · described" } else { size }
         say(mut v, under, 9.0, 95.0, SLAB - 12.0, 17.0, Pen { size: 12.0, face: FACE_NOTE, color: if much { s.gold } else { s.dim } })
         v.end(move g)
-        v.on_input({ move ev => file_reply(a, i, move ev) })
+        let place = v.place
+        v.on_input({ move ev => sited_reply(place, file_reply(a, i, move ev)) })
         v.end(move hold)
     }
     if held is .Some(h) { if a.carry is .Some(c) {
@@ -148,8 +149,8 @@ pub fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
     let x = if form { a.form_left() } else { a.log_x() + if side { a.log_w } else { 0.0 } }
     let w = if form { FORM_W } else if side { a.panel_w() } else { a.log_w }
     put(mut v, "drag", 0, 0.0, 0.0, a.w, a.h, ui.Style { bg: .Some(s.fade(s.back, 0.8)), overlay: true, fade_enter: true }) { mut v =>
-        let title = if form { "Into this form" } else if !yes { "Nothing can be sent here" } else if side { "To the chain beside" } else if a.guild() == 0 { "To ${a.store.title(a.open)}" } else { "To #${a.store.title(a.open)}" }
-        let note = if form { "The first of them is taken" } else if yes { "They wait in the box until you send. Up to ${a.upload_limit(a.open) / UPLOAD_MB} MB each, ten at most." } else { "Open a channel in which you may write" }
+        let title = if form { "Into this form" } else if !yes { "Nothing can be sent here" } else if side { "To the chain beside" } else if a.is_forum() { "Into a new post" } else if a.guild() == 0 { "To ${a.store.title(a.open)}" } else { "To #${a.store.title(a.open)}" }
+        let note = if form { "The first of them is taken" } else if yes && a.is_forum() { "Its form opens with them. Up to ${a.upload_limit(a.open) / UPLOAD_MB} MB each, ten at most." } else if yes { "They wait in the box until you send. Up to ${a.upload_limit(a.open) / UPLOAD_MB} MB each, ten at most." } else { "Open a channel in which you may write" }
         let k = std.num.min(w - 32.0, 460.0)
         let cx = x + (w - k) * 0.5
         let y = std.f32.floor(a.h * 0.42) - 70.0
@@ -161,7 +162,7 @@ pub fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
             let lines = wrap_plain(mut v, note, 13.5, k - 40.0, 2)
             for i in 0..lines.len() { say(mut v, lines[i], 0.0, 98.0 + i.to_f32() * 19.0, k, 19.0, Pen { size: 13.5, color: s.dim, mid: true }) }
         }
-        if yes && !form && !side { let by = a.lip() + a.log_top() + a.log_h; let bw = a.log_w - a.box_x() * 2.0; let bh = a.box_h + a.compose_more(); put(mut v, "box", 0, a.log_x() + a.box_x(), by, bw, bh, ui.Style {}) { mut v => outline_round(mut v, 0.0, 0.0, bw, bh, if s.office { 4.0 } else { 14.0 }, 2.0, s.hi) } }
+        if yes && !form && !side && !a.is_forum() { let by = a.lip() + a.log_top() + a.log_h; let bw = a.log_w - a.box_x() * 2.0; let bh = a.box_h + a.compose_more(); put(mut v, "box", 0, a.log_x() + a.box_x(), by, bw, bh, ui.Style {}) { mut v => outline_round(mut v, 0.0, 0.0, bw, bh, if s.office { 4.0 } else { 14.0 }, 2.0, s.hi) } }
     }
 }
 

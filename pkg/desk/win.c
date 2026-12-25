@@ -482,6 +482,7 @@ static struct {
     HICON   icon;
     bool    icon_owned;
     HICON   icon_dot;
+    HICON   frame;
     bool    dot;
     bool    added;
     UINT    taskbar;
@@ -495,6 +496,7 @@ static volatile LONG tray_pending;
 
 /// The icon beside the clock as it looks now: with the small red dot when something is unread.
 static HICON tray_icon_now(void) {
+    if (tray.frame) return tray.frame;
     if (tray.dot && !tray.icon_dot && tray.icon) {
         int cx = 16, cy = 16;
         icon_size(&cx, &cy);
@@ -730,6 +732,8 @@ uint64_t desk_tray_stop(void) {
     }
     if (tray.icon_owned && tray.icon) DestroyIcon(tray.icon);
     if (tray.icon_dot) DestroyIcon(tray.icon_dot);
+    if (tray.frame) DestroyIcon(tray.frame);
+    tray.frame = NULL;
     tray.icon = NULL;
     tray.icon_dot = NULL;
     tray.icon_owned = false;
@@ -758,6 +762,44 @@ uint64_t desk_one_start(void) {
     }
     // The handle stays open for as long as the program, which is the name's life.
     return 1;
+}
+
+/// Whether a window of that program can be seen: else it is beside the clock.
+typedef struct { DWORD id; bool open; } OpenSearch;
+
+static BOOL CALLBACK open_seen(HWND w, LPARAM arg) {
+    OpenSearch *s = (OpenSearch *)arg;
+    DWORD       id = 0;
+    GetWindowThreadProcessId(w, &id);
+    if (id != s->id || !IsWindowVisible(w)) return TRUE;
+    s->open = true;
+    return FALSE;
+}
+
+/// Asks the copy that runs from this very file to quit, as its menu beside the clock does, and waits `ms`; after that it is ended by
+/// force. 0 when none ran, 1 when it still runs, 10 when it was beside the clock, 11 when its window was open. A copy from another folder,
+/// say one that is being tried, is left alone.
+uint64_t desk_quit_running(uint64_t ms) {
+    wchar_t own[1024], path[1024];
+    if (!GetModuleFileNameW(NULL, own, 1024)) return 0;
+    uint64_t said = 0;
+    for (HWND w = NULL, next = FindWindowExW(NULL, NULL, TRAY_CLASS, NULL); (w = next) != NULL;) {
+        next = FindWindowExW(NULL, w, TRAY_CLASS, NULL);
+        OpenSearch s = { 0 };
+        GetWindowThreadProcessId(w, &s.id);
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, s.id);
+        DWORD  n = 1024;
+        if (!p) continue;
+        if (QueryFullProcessImageNameW(p, 0, path, &n) && _wcsicmp(path, own) == 0) {
+            EnumWindows(open_seen, (LPARAM)&s);
+            PostMessageW(w, WM_COMMAND, 4, 0);
+            bool gone = WaitForSingleObject(p, (DWORD)ms) == WAIT_OBJECT_0;
+            if (!gone && TerminateProcess(p, 1)) gone = WaitForSingleObject(p, 2000) == WAIT_OBJECT_0;
+            said = !gone ? 1 : s.open ? 11 : 10;
+        }
+        CloseHandle(p);
+    }
+    return said;
 }
 
 // ---- emoji ----
@@ -1212,7 +1254,7 @@ uint64_t desk_chime(const uint8_t *what, uint64_t len) {
 
 static const GUID taskbar_clsid = { 0x56fdf344, 0xfd6d, 0x11d0, { 0x95, 0x8a, 0x00, 0x60, 0x97, 0xc9, 0xa0, 0x90 } };
 static const GUID taskbar_iid = { 0xea1afb91, 0x9e28, 0x4b86, { 0x90, 0xe9, 0x9e, 0x9f, 0x8a, 0x5e, 0xef, 0xaf } };
-#define TB_CALL(p, place, back, ...) ((back(STDMETHODCALLTYPE *)(void *, __VA_ARGS__))(*(void ***)(p))[place])
+#define TB_CALL(p, place, back, ...) ((back(STDMETHODCALLTYPE *)(void * __VA_OPT__(,) __VA_ARGS__))(*(void ***)(p))[place])
 
 static void *taskbar_list;
 static HICON  overlay_icon;
@@ -1228,18 +1270,68 @@ static void release_taskbar(void) {
     }
 }
 
+/// The real taskbar. Programs that look after icons beside the clock have windows by the same name, and those come first.
+static HWND taskbar_window(void) {
+    HWND w = NULL;
+    while ((w = FindWindowExW(NULL, w, L"Shell_TrayWnd", NULL)) != NULL) if (GetPropW(w, L"TaskbandHWND")) return w;
+    return FindWindowW(L"Shell_TrayWnd", NULL);
+}
+
+// For the tests: with KREW_TEST_TASKBAR=N the first N tries fail, and after them a made-up taskbar takes everything.
+static ULONG   STDMETHODCALLTYPE made_count(void *it) { (void)it; return 1; }
+static HRESULT STDMETHODCALLTYPE made_takes(void *it) { (void)it; return S_OK; }
+static void *made_places[21];
+static void *made_taskbar = made_places;
+
+static int taskbar_door(void) {
+    static int left = -2;
+    if (left == -2) {
+        wchar_t     say[16];
+        const DWORD n = GetEnvironmentVariableW(L"KREW_TEST_TASKBAR", say, 16);
+        left = n > 0 && n < 16 ? _wtoi(say) : -1;
+        for (int i = 0; i < 21; i++) made_places[i] = i == 1 || i == 2 ? (void *)made_count : (void *)made_takes;
+    }
+    if (left > 0) return left--;
+    return left;
+}
+
+static void taskbar_refused(const char *step, HRESULT hr) {
+    char    line[400], who[260] = "";
+    HWND    first = FindWindowW(L"Shell_TrayWnd", NULL);
+    // Windows asks the first window by that name, whoever has it, and refuses when it is not the taskbar.
+    if (first && first != taskbar_window()) {
+        DWORD   id = 0, n = 260;
+        wchar_t path[260] = L"";
+        GetWindowThreadProcessId(first, &id);
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (p) {
+            if (QueryFullProcessImageNameW(p, 0, path, &n)) {
+                const wchar_t *name = wcsrchr(path, L'\\');
+                WideCharToMultiByte(CP_UTF8, 0, name ? name + 1 : path, -1, who, sizeof who - 1, NULL, NULL);
+            }
+            CloseHandle(p);
+        }
+    }
+    snprintf(line, sizeof line, "taskbar %s hr=%08lx%s%s", step, (unsigned long)hr, who[0] ? " in its place: " : "", who);
+    ui_log(line);
+}
+
 static void *get_taskbar(void) {
     if (taskbar_list) return taskbar_list;
-    if (!ui_ensure_attached()) return NULL;
+    if (!ui_ensure_attached()) { taskbar_refused("window", E_FAIL); return NULL; }
+    const int door = taskbar_door();
+    if (door > 0) { taskbar_refused("door", E_FAIL); return NULL; }
+    if (door == 0) return taskbar_list = &made_taskbar;
     void   *list = NULL;
     HRESULT hr = CoCreateInstance(&taskbar_clsid, NULL, CLSCTX_INPROC_SERVER, &taskbar_iid, &list);
     if (hr == CO_E_NOTINITIALIZED) {
         CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
         hr = CoCreateInstance(&taskbar_clsid, NULL, CLSCTX_INPROC_SERVER, &taskbar_iid, &list);
     }
-    if (FAILED(hr) || !list) return NULL;
+    if (FAILED(hr) || !list) { taskbar_refused("create", hr); return NULL; }
     hr = TB_CALL(list, 3, HRESULT)(list);
     if (FAILED(hr)) {
+        taskbar_refused("init", hr);
         IUnknown_Release((IUnknown *)list);
         return NULL;
     }
@@ -1370,6 +1462,37 @@ static HICON badge_icon(int cx, int cy, const wchar_t *label) {
     return icon;
 }
 
+static void apply_overlay(void);
+
+/// The badge is wanted and not there: it is tried again, soon at first. One try takes less than a millisecond.
+static UINT_PTR overlay_timer;
+static unsigned overlay_tries;
+
+static void CALLBACK overlay_due(HWND w, UINT msg, UINT_PTR id, DWORD at) {
+    (void)w; (void)msg; (void)at;
+    KillTimer(NULL, id);
+    overlay_timer = 0;
+    if (overlay_have) apply_overlay();
+}
+
+static void overlay_again(bool missing) {
+    static const UINT waits[] = { 500, 1000, 2000, 5000, 15000 };
+    if (!missing) {
+        if (overlay_timer) KillTimer(NULL, overlay_timer);
+        overlay_timer = 0;
+        overlay_tries = 0;
+        return;
+    }
+    // A badge that changes meanwhile was tried just now, and the next time stays as it is.
+    if (overlay_timer) return;
+    const UINT wait = waits[overlay_tries < 5 ? overlay_tries : 4];
+    overlay_timer = SetTimer(NULL, 0, wait, overlay_due);
+    if (overlay_tries < 5) overlay_tries++;
+    char line[64];
+    snprintf(line, sizeof line, "overlay again in %u", wait);
+    ui_log(line);
+}
+
 static void apply_overlay(void) {
     const bool want = overlay_have != 0;
     void *list = want ? get_taskbar() : taskbar_list;
@@ -1404,6 +1527,9 @@ static void apply_overlay(void) {
     if (!want) snprintf(line, sizeof line, "overlay none");
     else snprintf(line, sizeof line, "overlay %ls %dx%d red=%d white=%d hr=%08lx", desc ? desc : L"", cx, cy, overlay_red, overlay_white, (unsigned long)hr);
     ui_log(line);
+    // What does not take the icon is not asked again: the next try fetches it anew.
+    if (want && FAILED(hr)) release_taskbar();
+    overlay_again(want && FAILED(hr));
 }
 
 /// The icon on the taskbar button: 0 nothing, 1 the small red dot, 2 the number in `text` ("9+" above nine).
@@ -1446,6 +1572,7 @@ uint64_t desk_task_flash(uint64_t on) {
 /// Explorer or the taskbar button began anew: the old taskbar object and icon went with it.
 static void taskbar_again(void) {
     release_taskbar();
+    overlay_again(false);
     if (overlay_have) apply_overlay();
     if (flash_wanted && ui_window) flash_send(true);
 }
@@ -1460,7 +1587,61 @@ uint64_t desk_tray_dot(uint64_t on) {
     return 1;
 }
 
-/// The same small red dot, put on a copy of the icon: bottom right, smoothed at twice its size.
+/// An icon of so many pixels, each blue, green, red and how much of it is there.
+static HICON icon_of(const uint8_t *px, int cx, int cy) {
+    BITMAPINFO out;
+    memset(&out, 0, sizeof out);
+    out.bmiHeader.biSize = sizeof out.bmiHeader;
+    out.bmiHeader.biWidth = cx;
+    out.bmiHeader.biHeight = -cy;
+    out.bmiHeader.biPlanes = 1;
+    out.bmiHeader.biBitCount = 32;
+    out.bmiHeader.biCompression = BI_RGB;
+    void   *bits = NULL;
+    HDC     screen = GetDC(NULL);
+    HBITMAP color = screen ? CreateDIBSection(screen, &out, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    if (screen) ReleaseDC(NULL, screen);
+    HICON icon = NULL;
+    if (color && bits) {
+        memcpy(bits, px, (size_t)cx * cy * 4);
+        HBITMAP mask = CreateBitmap(cx, cy, 1, 1, NULL);
+        ICONINFO ii;
+        memset(&ii, 0, sizeof ii);
+        ii.fIcon = TRUE;
+        ii.hbmMask = mask;
+        ii.hbmColor = color;
+        if (mask) icon = CreateIconIndirect(&ii);
+        if (mask) DeleteObject(mask);
+    }
+    if (color) DeleteObject(color);
+    return icon;
+}
+
+/// The small red dot at the bottom right of such a picture.
+static void put_dot(uint8_t *px, int cx, int cy) {
+    const double radius = (cx < cy ? cx : cy) * 0.30;
+    const double ox = cx - radius - 0.5, oy = cy - radius - 0.5;
+    for (int y = 0; y < cy; y++) {
+        for (int x = 0; x < cx; x++) {
+            const double dx = x + 0.5 - ox, dy = y + 0.5 - oy;
+            double       sa = radius + 0.5 - sqrt(dx * dx + dy * dy);
+            if (sa <= 0.0) continue;
+            if (sa > 1.0) sa = 1.0;
+            uint8_t *p = px + ((size_t)y * cx + x) * 4;
+            const double da = p[3] / 255.0;
+            const double oa = sa + da * (1.0 - sa);
+            if (oa <= 0.0) continue;
+            const double sr = 237.0, sg = 66.0, sb = 69.0;
+            const double dr = p[2], dg = p[1], db = p[0];
+            p[0] = (uint8_t)((sb * sa + db * da * (1.0 - sa)) / oa + 0.5);
+            p[1] = (uint8_t)((sg * sa + dg * da * (1.0 - sa)) / oa + 0.5);
+            p[2] = (uint8_t)((sr * sa + dr * da * (1.0 - sa)) / oa + 0.5);
+            p[3] = (uint8_t)(oa * 255.0 + 0.5);
+        }
+    }
+}
+
+/// The same small red dot, put on a copy of the icon.
 static HICON dotted_icon(HICON base, int cx, int cy) {
     ICONINFO info;
     memset(&info, 0, sizeof info);
@@ -1484,54 +1665,73 @@ static HICON dotted_icon(HICON base, int cx, int cy) {
     DeleteObject(info.hbmMask);
     DeleteObject(info.hbmColor);
     if (!px || lines != cy) { free(px); return NULL; }
-    const double radius = (cx < cy ? cx : cy) * 0.30;
-    const double ox = cx - radius - 0.5, oy = cy - radius - 0.5;
-    for (int y = 0; y < cy; y++) {
-        for (int x = 0; x < cx; x++) {
-            const double dx = x + 0.5 - ox, dy = y + 0.5 - oy;
-            double       sa = radius + 0.5 - sqrt(dx * dx + dy * dy);
-            if (sa <= 0.0) continue;
-            if (sa > 1.0) sa = 1.0;
-            uint8_t *p = px + ((size_t)y * cx + x) * 4;
-            const double da = p[3] / 255.0;
-            const double oa = sa + da * (1.0 - sa);
-            if (oa <= 0.0) continue;
-            const double sr = 237.0, sg = 66.0, sb = 69.0;
-            const double dr = p[2], dg = p[1], db = p[0];
-            p[0] = (uint8_t)((sb * sa + db * da * (1.0 - sa)) / oa + 0.5);
-            p[1] = (uint8_t)((sg * sa + dg * da * (1.0 - sa)) / oa + 0.5);
-            p[2] = (uint8_t)((sr * sa + dr * da * (1.0 - sa)) / oa + 0.5);
-            p[3] = (uint8_t)(oa * 255.0 + 0.5);
-        }
-    }
-    BITMAPINFO out;
-    memset(&out, 0, sizeof out);
-    out.bmiHeader.biSize = sizeof out.bmiHeader;
-    out.bmiHeader.biWidth = cx;
-    out.bmiHeader.biHeight = -cy;
-    out.bmiHeader.biPlanes = 1;
-    out.bmiHeader.biBitCount = 32;
-    out.bmiHeader.biCompression = BI_RGB;
-    void *bits = NULL;
-    screen = GetDC(NULL);
-    HBITMAP color = screen ? CreateDIBSection(screen, &out, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
-    if (screen) ReleaseDC(NULL, screen);
-    HICON icon = NULL;
-    if (color && bits) {
-        memcpy(bits, px, (size_t)cx * cy * 4);
-        HBITMAP mask = CreateBitmap(cx, cy, 1, 1, NULL);
-        ICONINFO ii;
-        memset(&ii, 0, sizeof ii);
-        ii.fIcon = TRUE;
-        ii.hbmMask = mask;
-        ii.hbmColor = color;
-        if (mask) icon = CreateIconIndirect(&ii);
-        if (mask) DeleteObject(mask);
-    }
-    if (color) DeleteObject(color);
+    put_dot(px, cx, cy);
+    HICON icon = icon_of(px, cx, cy);
     free(px);
     ui_log(icon ? "traydot icon ok" : "traydot icon failed");
     return icon;
+}
+
+// ---- the icon while the blood in it moves ----
+
+static HICON    task_frame, task_still;
+static unsigned moved_times;
+
+/// How large the icon beside the clock is, and that of the taskbar button (in the upper half).
+uint64_t desk_icon_sizes(void) {
+    int cx = 16, cy = 16;
+    icon_size(&cx, &cy);
+    UINT dpi = ui_window ? GetDpiForWindow(ui_window) : 0;
+    if (dpi < 48) dpi = 96;
+    return (uint64_t)cx | (uint64_t)GetSystemMetricsForDpi(SM_CXICON, dpi) << 32;
+}
+
+/// Whether Windows itself lets things move.
+uint64_t desk_animates(void) {
+    BOOL on = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) && !on ? 0 : 1;
+}
+
+static HICON frame_of(const uint8_t *rgba, uint64_t len, bool dot) {
+    int side = 0;
+    while ((uint64_t)side * side * 4 < len) side++;
+    if (side < 4 || side > 256 || (uint64_t)side * side * 4 != len) return NULL;
+    uint8_t *px = malloc(len);
+    if (!px) return NULL;
+    for (uint64_t i = 0; i < len; i += 4) { px[i] = rgba[i + 2]; px[i + 1] = rgba[i + 1]; px[i + 2] = rgba[i]; px[i + 3] = rgba[i + 3]; }
+    if (dot) put_dot(px, side, side);
+    HICON icon = icon_of(px, side, side);
+    free(px);
+    return icon;
+}
+
+/// Another picture beside the clock and on the taskbar button; with nothing the program's own icon stands there again.
+uint64_t desk_icon_show(const uint8_t *near_clock, uint64_t near_len, const uint8_t *on_bar, uint64_t bar_len) {
+    const bool still = near_len == 0 && bar_len == 0;
+    if (tray.hwnd) {
+        HICON was = tray.frame;
+        tray.frame = still ? NULL : frame_of(near_clock, near_len, tray.dot);
+        if (was || tray.frame) tray_refresh_icon();
+        if (was) DestroyIcon(was);
+    }
+    if (!ui_window) ui_ensure_attached();
+    if (ui_window) {
+        HICON next = still ? NULL : frame_of(on_bar, bar_len, false);
+        HICON had = (HICON)SendMessageW(ui_window, WM_GETICON, ICON_BIG, 0);
+        // The window's own may have become another one meanwhile, for another screen.
+        if (had != task_frame) task_still = had;
+        if (next) SendMessageW(ui_window, WM_SETICON, ICON_BIG, (LPARAM)next);
+        else if (task_frame && had == task_frame) SendMessageW(ui_window, WM_SETICON, ICON_BIG, (LPARAM)task_still);
+        if (task_frame) DestroyIcon(task_frame);
+        task_frame = next;
+    }
+    if (still) {
+        char line[64];
+        snprintf(line, sizeof line, "icon still after %u", moved_times);
+        ui_log(line);
+        moved_times = 0;
+    } else if (moved_times++ == 0) ui_log("icon moves");
+    return 1;
 }
 
 // ---- starting with Windows ----
@@ -1719,7 +1919,7 @@ uint64_t desk_screen_busy(void) {
 
 uint64_t desk_clock_room(uint8_t *out, uint64_t cap) {
     if (cap < 20) return 0;
-    HWND        bar = FindWindowW(L"Shell_TrayWnd", NULL);
+    HWND        bar = taskbar_window();
     const POINT zero = { 0, 0 };
     HMONITOR    on = bar ? MonitorFromWindow(bar, MONITOR_DEFAULTTOPRIMARY) : MonitorFromPoint(zero, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi = { .cbSize = sizeof mi };

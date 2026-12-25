@@ -50,13 +50,14 @@ priv fn Lines.enter(k: Lines, home: Home, token: str, status: str) needs { std.s
     let _ = k.orders.try_send(.Start { token: token.clone(), status: status.clone(), face: face.clone() })
 }
 
-pub fn log_id() -> ui.Id { ui.key("all").child("main").index(0).child("in").child("talk").index(0).child("loghold").index(0) }
+/// The messages, of the thread beside them with `n` 1.
+pub fn log_id(n: u64 = 0) -> ui.Id { ui.key("all").child("main").index(0).child("in").child("talk").index(n).child("loghold").index(0) }
 
 /// The way back from one stream to everybody.
 priv fn everyone_id() -> ui.Id { ui.key("all").child("main").index(0).child("in").child("stage").index(0).child("in").child("everyone").index(0).child("in") }
 
-pub fn box_id() -> ui.Id {
-    ui.key("all").child("main").index(0).child("in").child("talk").index(0).child("compose").index(0).child("in").child("boxhold").index(0).child("box")
+pub fn box_id(n: u64 = 0) -> ui.Id {
+    ui.key("all").child("main").index(0).child("in").child("talk").index(n).child("compose").index(0).child("in").child("boxhold").index(0).child("box")
 }
 
 /// Whether this run has an icon beside the clock: on Windows, and never for the demo, a script, or
@@ -164,6 +165,12 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
     }
 }
 
+/// Settings, drafts and the last messages, as they are at the end.
+priv fn keep_all(home: Home, a: App) needs { std.sys.Fs } {
+    let _ = save_prefs(home, a.prefs)
+    if a.keeps_past() { let _ = save_past(home, a.recap_json()); let _ = save_drafts(home, a.drafts_json()) }
+}
+
 /// Writes the settings when they are others than those on the disk, and says once when that does not work.
 priv fn save_now(home: Home, mut a: App, mut saved: OnDisk) needs { std.sys.Fs } {
     let now = prefs_json(a.prefs)
@@ -175,13 +182,18 @@ priv fn save_now(home: Home, mut a: App, mut saved: OnDisk) needs { std.sys.Fs }
 }
 
 /// How long until the window has something new to show by itself.
-pub fn App.beat(a: App) -> i64 {
+pub fn App.beat(a: App) -> i64 { std.num.min(a.beat_seen(), if a.has_icon { a.tray_beat() ?? 10_000_000_000 } else { 10_000_000_000 }) }
+
+priv fn App.beat_seen(a: App) -> i64 {
     let next = std.num.min(a.beat_of(), if a.hidden || !a.seen { 10_000_000_000 } else { a.sign_beat() ?? 10_000_000_000 })
     // The helper is tried again then, also beside the clock.
     if a.av_again != 0 { next = std.num.min(next, std.num.max(a.av_again - a.now, 0) * 1_000_000 + 1_000_000) }
     if a.hidden || !a.seen { return next }
     std.num.min(next, std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
 }
+
+/// Whether the line above what is new still moves in one of the lists.
+priv fn App.lines_move(a: App) -> bool { a.newline.moves() || a.rest.newline.moves() }
 
 priv fn App.beat_of(a: App) -> i64 {
     // The microphone closes when the time after the talk key is over: before all else, and also beside the clock.
@@ -194,14 +206,15 @@ priv fn App.beat_of(a: App) -> i64 {
     // Typing has paused for a moment: then the words are looked up.
     if a.spell.due != 0 { return std.num.max(a.spell.due - a.now, 0) * 1_000_000 + 1_000_000 }
     if a.carry_pull().1 != 0.0 { return FRAME }
-    if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
+    if a.lines_move() || a.now < std.num.max(a.flash_until, a.rest.flash_until) || a.wants_box || a.box_waits > 0 || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return a.swell_step().to_i64() }
     // Three marks that go on by a step.
     if a.store.typists(a.open, a.now).len() > 0 && a.focused { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
-    if a.moving && a.focused && !a.prefs.calm { return FRAME * 2 }
+    if a.two() && a.focused && a.store.typists(a.rest.open, a.now).len() > 0 { return if a.office() { FRAME * 2 } else if a.prefs.calm { 1_000_000_000 } else { 130_000_000 } }
+    if (a.moving || a.rest.moving) && a.focused && !a.prefs.calm { return FRAME * 2 }
     if a.show_waits() { return 500_000_000 }
     if a.lens_beat() is .Some(ns) { return std.num.min(ns, 500_000_000) }
-    if a.react_due != 0 { return 60_000_000 }
+    if a.react_due != 0 || a.rest.react_due != 0 { return 60_000_000 }
     if (a.box_on || a.chain.desk.on) && a.focused && a.caret_blinks() { return 265_000_000 }
     // Something is asked for as soon as the typing pauses.
     if a.form_due != 0 || (a.over is .Shelf && a.shelf.due != 0) { return 90_000_000 }
@@ -276,6 +289,10 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let last_badge: (u64, str) = (0, "")
     let last_flash = false
     let last_dot = false
+    // Whether the icon may move now, and when that is asked again.
+    let icon_may = false
+    let icon_asked: u64 = 0
+    a.has_icon = windows && !hid
     let was_settings = false
     // Whose colours the sleeping drop has and how fine it is.
     let napped: (u64, f32) = (99, 0.0)
@@ -320,7 +337,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if a.cards_beat() is .Some(ns) { sh.every_own("cards", std.time.Duration { ns }, .Told(.Beat)) }
             } else if a.cards_beat() is .Some(ns) { sh.every("cards", std.time.Duration { ns }, .Told(.Beat)) }
         },
-        { id, a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; draw(a, mut v) } },
+        { id, mut a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; draw(mut a, mut v) } },
         { mut a, move m, mut cmds =>
             a.tell_time()
             let handle = known
@@ -331,7 +348,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 return
             }
             if !(m is .Tick) { a.stirred = true }
-            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.newline.moves() || a.swells_move() || a.sign.slosh.moves) && !a.glides() && a.now >= a.flash_until
+            let wetly = m is .Tick && a.tick < a.arranged + 250_000_000 && (a.vein.moves() || a.lines_move() || a.swells_move() || a.sign.slosh.moves) && !a.glides() && a.now >= std.num.max(a.flash_until, a.rest.flash_until)
             provide { Meter.Host(handle, a.look_no()) } { if a.update(move m) { cmds.quit() } }
             // Nothing can be measured before there is a window; and it is measured in the letters of the look it has now.
             // Where nothing but blood moves, everything else stays where it is.
@@ -394,10 +411,15 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         // Its shape is only known when what was done has been drawn: one more turn for that.
         if a.stirred { a.stirred = false; let _ = desk.Native.wake() }
         // What lies on the messages takes the mouse without a word to them.
-        if r.hovers_within(FAR, log_id()) {
-            let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
-            if a.log_over(px - a.log_x(), py - a.lip() - a.log_top()) { fresh = true }
-        } else if a.log_left() { fresh = true }
+        for n in 0u64..(if a.two() { 2 } else { 1 }) {
+            let was = a.turned
+            a.turn_to(n == 1)
+            if r.hovers_within(FAR, log_id(n)) {
+                let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
+                if a.log_over(px - a.log_x(), py - a.lip() - a.log_top()) { fresh = true }
+            } else if a.log_left() { fresh = true }
+            a.turn_to(was)
+        }
         if known != 0 && !a.hidden {
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
             if a.words_turn(px, py, r.hovers_within(FAR, everyone_id()), r.keyed(FAR) == everyone_id()) { fresh = true }
@@ -431,12 +453,16 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             if a.signed && !a.office() && a.seen {
                 if a.vein_turn() { wet = true }
                 if a.fresh_turn() { wet = true }
+                if a.two() { a.turn(); if a.fresh_turn() { wet = true }; a.turn() }
                 if a.swell_turn() { wet = true }
                 let _ = r.with_window(FAR) { mut win =>
                     if a.vein.now.fresh { a.vein.now.fresh = false; a.vein.now.image = win.replace_image(a.vein.now.image, a.vein.now.rgba, a.vein.now.w, a.vein.now.h) }
                     if a.newline.thread.fresh { a.newline.thread.fresh = false; a.newline.thread.image = win.replace_image(a.newline.thread.image, a.newline.thread.rgba, a.newline.thread.w, a.newline.thread.h) }
                     if a.newline.drops.fresh { a.newline.drops.fresh = false; a.newline.drops.image = win.replace_image(a.newline.drops.image, a.newline.drops.rgba, a.newline.drops.w, a.newline.drops.h) }
                     if a.newline.tip.fresh { a.newline.tip.fresh = false; a.newline.tip.image = win.replace_image(a.newline.tip.image, a.newline.tip.rgba, a.newline.tip.w, a.newline.tip.h) }
+                    if a.rest.newline.thread.fresh { a.rest.newline.thread.fresh = false; a.rest.newline.thread.image = win.replace_image(a.rest.newline.thread.image, a.rest.newline.thread.rgba, a.rest.newline.thread.w, a.rest.newline.thread.h) }
+                    if a.rest.newline.drops.fresh { a.rest.newline.drops.fresh = false; a.rest.newline.drops.image = win.replace_image(a.rest.newline.drops.image, a.rest.newline.drops.rgba, a.rest.newline.drops.w, a.rest.newline.drops.h) }
+                    if a.rest.newline.tip.fresh { a.rest.newline.tip.fresh = false; a.rest.newline.tip.image = win.replace_image(a.rest.newline.tip.image, a.rest.newline.tip.rgba, a.rest.newline.tip.w, a.rest.newline.tip.h) }
                     for i in 0..a.swells.len() { if a.swells[i].on.fresh { a.swells[i].on.fresh = false; a.swells[i].on.image = win.replace_image(a.swells[i].on.image, a.swells[i].on.rgba, a.swells[i].on.w, a.swells[i].on.h) } }
                 }
             }
@@ -730,6 +756,15 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if dot != last_dot { last_dot = dot; let _ = desk.tray_dot(dot) }
             }
         }
+        // The blood in the icon beside the clock and on the taskbar, while a message is told or somebody calls.
+        if a.has_icon && known != 0 && a.tray_wants() {
+            if a.tick >= icon_asked { icon_asked = a.tick + 500_000_000; icon_may = desk.animates() && (tested || desk.screen_busy() == 0) }
+            match a.tray_step(icon_may) {
+                .Moves => if desk.icon_sizes() is .Some((small, big)) { desk.icon_show(a.tray_picture(small), a.tray_picture(big)) }
+                .Rests => desk.icon_show([], [])
+                .Stays => {}
+            }
+        }
         if a.cards.here {
             if a.cards.all.len() == 0 {
                 if a.cards.up { a.cards_gone(); a.cards.pane_w = 0.0; slip = (0, 0, 0, 0); slip_part = (0, 0); trim_at = a.tick + 1_000_000_000 }
@@ -794,17 +829,18 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 a.paint_nap()
                 let _ = r.with_window(FAR) { mut win => a.nap.image = win.replace_image(a.nap.image, a.nap.rgba, a.nap.w, a.nap.h) }
             }
-            if a.caret_spot != told {
+            let caret = if a.caret_spot is .Some(_) { a.caret_spot } else { a.rest.caret_spot }
+            if caret != told {
                 // The toolkit looks after its own fields; this box is ours.
-                let spot = if a.caret_spot is .Some(at) { ui.ImeCursor.at(ui.Rect { x: at.0, y: at.1 + a.barred, w: 2.0, h: LINE }, 0, 0) } else { ui.ImeCursor.inactive() }
-                if a.caret_spot is .Some(_) || a.wants_field == 0 { let _ = r.with_window(FAR) { mut win => let _ = win.set_ime_cursor(spot) } }
-                told = a.caret_spot
+                let spot = if caret is .Some(at) { ui.ImeCursor.at(ui.Rect { x: at.0, y: at.1 + a.barred, w: 2.0, h: LINE }, 0, 0) } else { ui.ImeCursor.inactive() }
+                if caret is .Some(_) || a.wants_field == 0 { let _ = r.with_window(FAR) { mut win => let _ = win.set_ime_cursor(spot) } }
+                told = caret
             }
             // Focus can only be moved from inside a turn.
-            if a.wants_box || a.wants_field > 0 || a.wishes.len() > 0 { let _ = desk.Native.wake() }
+            if a.wants_box || a.box_waits > 0 || a.wants_field > 0 || a.wishes.len() > 0 { let _ = desk.Native.wake() }
             if a.seen { r.invalidate(FAR) }
         // While it moves the next beat draws it; only its last step is drawn by itself.
-        } else if (framed || wet && !(a.vein.moves() || a.newline.moves() || a.swells_move())) && !a.hidden && a.seen { r.invalidate(FAR) }
+        } else if (framed || wet && !(a.vein.moves() || a.lines_move() || a.swells_move())) && !a.hidden && a.seen { r.invalidate(FAR) }
         if hid {
             match play.next(a, drawn) {
                 .None => {}
@@ -823,10 +859,16 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
         }
     }
-    // The window is gone at once. A short text on its way gets two seconds to arrive; uploads are not waited for.
-    if !demo { desk.speech_stop(a.speech.turn) }
+    // All is kept before anything else, for whoever is in a hurry may end the program by force. What is still on its way counts as not sent.
+    desk.stamp("quit asked")
+    if !demo { desk.speech_stop(a.speech.turn); keep_all(home, a) }
+    desk.stamp("all is kept")
+    // The window is gone at once, also when the graphics card takes its time to let go of it.
+    let _ = r.with_window(FAR) { mut win => let _ = win.set_visible(false) }
     r.close()
-    if !demo {
+    desk.stamp("the window is closed")
+    // A short text on its way gets two seconds to arrive; uploads are not waited for.
+    if !demo && a.waiting_text() {
         let by = std.sys.Clock.now() + 2_000_000_000
         while a.waiting_text() && std.sys.Clock.now() < by {
             while true {
@@ -838,8 +880,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             }
             if a.waiting_text() { std.sys.Clock.sleep(std.time.millis(10)) }
         }
-        let _ = save_prefs(home, a.prefs)
-        if a.keeps_past() { let _ = save_past(home, a.recap_json()); let _ = save_drafts(home, a.drafts_json()) }
+        keep_all(home, a)
+        desk.stamp("what was on its way is seen to")
     }
     if amiss { 3 } else { 0 }
 }
@@ -884,16 +926,18 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
     let box = a.wants_box
     let field = a.wants_field > 0
     a.wants_box = false
+    if a.box_waits > 0 { a.box_waits -= 1; box = true }
     if field { a.wants_field -= 1 }
     // A field that opens in this turn is only there in the next, so its wish waits.
     for w in a.wishes { if w is .FocusBox { box = true } }
     a.wishes.retain { w => !(w is .FocusBox) }
     let all = ui.key("all")
+    let posts = all.child("main").index(0).child("in").child("forum").index(0).child("in").child("query").index(0).child("in").child("room").child("text")
+    // A forum has no box for writing: what one types there is looked for.
+    if box && !field && a.over is .None && a.is_forum() { return .Some(posts) }
     if field {
         // The search over a forum's posts stands over them always.
-        if a.over is .None && a.forum_takes() {
-            return .Some(all.child("main").index(0).child("in").child("forum").index(0).child("in").child("query").index(0).child("in").child("room").child("text"))
-        }
+        if a.over is .None && a.forum_takes() { return .Some(posts) }
         let home = match a.over {
             .Quick => all.child("over").child("quick").index(0).child("in").child("query")
             .Emoji { .. } => all.child("over").child("emoji").index(0).child("in").child("query")
@@ -911,7 +955,7 @@ priv fn App.take_focus(mut a: App) -> Option<ui.Id> {
         }
         return .Some(home.index(0).child("in").child("room").child("text"))
     }
-    if box && a.over is .None { .Some(if a.beside() { side_box_id() } else { box_id() }) } else { .None }
+    if box && a.over is .None { .Some(if a.beside() { side_box_id() } else { box_id(if a.two() && a.turned { 1 } else { 0 }) }) } else { .None }
 }
 
 // ---- acting by itself, for tests and pictures ----
@@ -1063,8 +1107,21 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
             let .Some(m) = a.row_message(r) else { continue }
             let .Some(k) = a.laid.get_view(m.id) else { continue }
             for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.log_x() + w.x + 5.0, a.lip() + a.log_top() + r.y + w.y + w.h * 0.5)) } }
-        } }
+        }
+        if a.two() { return a.other_words(name) } }
         _ => {}
+    }
+    .None
+}
+
+/// Words in the list that is not worked in.
+priv fn App.other_words(a: App, name: str) -> Option<(f32, f32)> {
+    let .Some(l) = a.store.logs.get_view(a.rest.open) else { return .None }
+    let left = a.main_x() + if a.turned { 0.0 } else { a.stage_w() }
+    for r in a.rest.rows {
+        if r.ix == 0 || r.ix - 1 >= l.msgs.len() { continue }
+        let .Some(k) = a.rest.laid.get_view(l.msgs[r.ix - 1].id) else { continue }
+        for w in k.sheet.words { if w.text.starts_with(name) { return .Some((left + w.x + 5.0, a.lip() + a.head() + r.y + w.y + w.h * 0.5)) } }
     }
     .None
 }

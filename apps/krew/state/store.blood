@@ -503,9 +503,9 @@ pub fn Store.fill(mut s: Store, channel: u64, page: Page, move got: Vec<Message>
 }
 
 /// Lets go of history in channels nobody looks at.
-pub fn Store.tidy(mut s: Store, open: u64) {
+pub fn Store.tidy(mut s: Store, open: u64, also: u64 = 0) {
     s.logs.for_each_mut { id, mut l =>
-        if id == open || l.msgs.len() <= KEEP { return }
+        if id == open || id == also || l.msgs.len() <= KEEP { return }
         if !l.tail { l.msgs.clear(); l.late.clear(); l.top = false; return }
         l.msgs.drop_front(l.msgs.len() - KEEP)
         l.top = false

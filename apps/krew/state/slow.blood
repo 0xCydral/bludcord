@@ -44,7 +44,7 @@ pub fn App.slow_hold(mut a: App, channel: u64) -> bool {
 /// Whether the window needs a tick every second for the countdown: only while the user is
 /// looking at the channel that is in slow mode.
 pub fn App.slow_shown(a: App) -> bool {
-    !a.hidden && a.focused && a.open != 0 && a.slow_left(a.open) > 0
+    !a.hidden && a.focused && a.open != 0 && (a.slow_left(a.open) > 0 || a.two() && a.slow_left(a.rest.open) > 0)
 }
 
 /// A short line about the wait in a channel, empty when there is none.

@@ -99,15 +99,18 @@ void Outlet::set_ceiling(int bps)
 
 double Outlet::share_parity() const { return loss_slow_ > 0.02 ? std::clamp(loss_slow_ * 2.5, 0.05, 0.20) : 0; }
 
-int Outlet::queue_ms() const { return int(double(queued_) * 8e3 / std::max(cc_.pacing_bps(), 250000)); }
+int Outlet::queue_ms() const { return int(Pacer::backlog_ms(queued_, cc_.pace_bps())); }
 
 int Outlet::encoder_bps() const
 {
     double heads = double(kPiece) / double(kMtu + 28);
-    double sound = paced_at_ - sound_at_ < 2000000 && sound_at_ ? 450000 : 0;
-    double left = std::max(200000.0, cc_.target_bps() * heads - sound) / (1 + share_parity() + loss_slow_);
+    double sound = taken_at_ - sound_at_ < 2000000 && sound_at_ ? 450000 : 0;
+    // The pace stays near what the line has carried lately; much more than it takes would only stand here and come late.
+    // While nothing stands here a little more is asked for, or the pace would never find out that there is room.
     int waits = queue_ms();
-    if (waits > 100) left *= waits > 250 ? 0.6 : 0.85;
+    double line = std::min<double>(cc_.target_bps(), cc_.pace_bps() * (waits < 20 ? 1.25 : 1.0));
+    double left = std::max(200000.0, line * heads - sound) / (1 + share_parity() + loss_slow_);
+    if (waits > 40) left *= waits > 150 ? 0.5 : waits > 80 ? 0.7 : 0.85;
     return int(left);
 }
 
@@ -211,20 +214,19 @@ Bytes Outlet::write(const Item& i)
 
 bool Outlet::take(Bytes& plain, int64_t now)
 {
-    double bps = cc_.pacing_bps();
-    if (queue_ms() > 100) bps *= 1.15;
-    double most = std::clamp(bps * 0.002 / 8, 2600.0, 9000.0);
-    if (paced_at_) {
-        double got = bps * double(std::clamp<int64_t>(now - paced_at_, 0, 10000)) / 8e6;
-        budget_ = std::min(std::max(most, got), budget_ + got);
-    }
-    paced_at_ = now;
+    taken_at_ = now;
     if (!urgent_.empty()) {
         plain = std::move(urgent_.front());
         urgent_.pop_front();
         return true;
     }
-    if (budget_ < 0 || (queue_.empty() && again_.empty())) return false;
+    if (queue_.empty() && again_.empty()) {
+        sending_ = false;
+        return false;
+    }
+    if (!std::exchange(sending_, true)) pacer_.begin(now);
+    if (int64_t late = pacer_.tick(now, cc_.pace_bps()); late > 10000) cc_.on_own_delay(now, late);
+    if (!pacer_.may(kMtu + 28)) return false;
     bool first = !again_.empty();
     Item i = std::move(first ? again_.front() : queue_.front());
     if (first) {
@@ -242,14 +244,21 @@ bool Outlet::take(Bytes& plain, int64_t now)
 void Outlet::sent(uint16_t number, size_t payload, int64_t now)
 {
     cc_.on_sent(number, now, payload + 28);
-    budget_ -= double(payload + 28);
+    pacer_.spend(payload + 28);
+    gone_ += double(payload + 28);
+    if (!gone_since_) gone_since_ = now;
+    if (double us = double(now - gone_since_); us > 500000) {
+        gone_bps_ = gone_ * 8e6 / us;
+        gone_ = 0;
+        gone_since_ = now;
+    }
 }
 
-int64_t Outlet::wait_us() const
+int64_t Outlet::wait_us()
 {
     if (!urgent_.empty()) return 0;
     if (queue_.empty() && again_.empty()) return 1000000;
-    return budget_ >= 0 ? 0 : int64_t(-budget_ * 8e6 / std::max(cc_.pacing_bps(), 250000)) + 100;
+    return pacer_.may(kMtu + 28) ? 0 : pacer_.wait_us(kMtu + 28);
 }
 
 void Outlet::arrivals(const uint8_t* p, size_t n, int64_t now)

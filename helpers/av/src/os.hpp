@@ -65,6 +65,8 @@ Wake& main_wake();
 bool write_stdout(const char* data, size_t size);
 void write_stderr(const char* data, size_t size);
 void name_thread(const char* name);
+// For the few threads that do little and must do it on time, also while a game takes the whole processor.
+void quick_thread();
 
 // Commands, one JSON object per line. On Windows a thread reads standard input, for a pipe cannot be
 // polled with sockets; on Linux the main loop polls input_fd() itself.

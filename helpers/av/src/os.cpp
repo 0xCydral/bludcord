@@ -17,6 +17,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/eventfd.h>
 #include <sys/time.h>
@@ -157,6 +158,9 @@ void write_stderr(const char* data, size_t size)
 }
 
 void name_thread(const char* name) { pthread_setname_np(pthread_self(), name); }
+
+// Only where the person's limits allow it; without that it stays as it is.
+void quick_thread() { setpriority(PRIO_PROCESS, id_t(gettid()), -10); }
 
 namespace {
 bool input_over = false;

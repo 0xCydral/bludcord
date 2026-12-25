@@ -67,11 +67,11 @@ class Outlet {
     // The next packet that may go now; false when there is none or it is too soon.
     bool take(Bytes& plain, int64_t now_us);
     void sent(uint16_t number, size_t payload, int64_t now_us);
-    int64_t wait_us() const;                             // until take() may have something again
+    int64_t wait_us();                                   // until take() may have something again
     void arrivals(const uint8_t* p, size_t n, int64_t now_us);
     void again(const uint8_t* p, size_t n, int64_t now_us);
     void line(int rtt_ms, double loss, int64_t now_us);  // as the viewer measured it, a few times a second
-    void voice_spike(double excess_ms, int64_t now_us) { cc_.on_voice_spike(excess_ms, now_us); }
+    void voice_late(int64_t now_us) { cc_.on_voice_late(now_us); }
     void key_wanted(bool waiting, int64_t now_us);  // `waiting`: nothing else is of use to the viewer
     bool take_wants_key() { return std::exchange(wants_key_, false); }
 
@@ -79,6 +79,9 @@ class Outlet {
     void new_source();
     int encoder_bps() const;  // what is left for the pictures themselves
     int target_bps() const { return cc_.target_bps(); }
+    // Nearly all goes out that may: then the line is what holds the pictures back. Otherwise there is not more to show, or
+    // nobody asked for more yet, and a small number says nothing of the line.
+    bool full() const { return gone_bps_ > cc_.target_bps() * 0.75; }
     int rtt_ms() const { return rtt_ms_; }
     double loss() const { return loss_slow_; }
     int queue_ms() const;
@@ -113,8 +116,11 @@ class Outlet {
     std::map<uint32_t, Kept> kept_;
     std::deque<Item> queue_, again_;
     size_t queued_ = 0;
-    double budget_ = 0;
-    int64_t paced_at_ = 0, key_at_ = 0;
+    Pacer pacer_;
+    bool sending_ = false;  // something waits; after a pause the pacer begins anew
+    int64_t taken_at_ = 0, key_at_ = 0;
+    double gone_ = 0, gone_bps_ = 0;  // bytes in this half second, and the rate of the last
+    int64_t gone_since_ = 0;
     bool starved_ = true, wants_key_ = true;  // nothing is of use before a key picture
     int rtt_ms_ = 80;
     double loss_slow_ = 0;

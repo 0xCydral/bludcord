@@ -4,6 +4,9 @@ const HELP: str = "Krew — a Discord client
 
   krew            open the window
   krew --hidden   start beside the clock, without showing the window
+  krew --quit     end the Krew that runs from this folder and wait for it (Windows); ends with 0 when none ran,
+                  1 when it still runs, 10 when it was beside the clock, 11 when its window was open
+  krew --forget   take the sign-in, drafts and last messages from this computer; the settings stay
   krew --demo     open it with a made-up account; nothing leaves this computer
   krew --version  print the version
 
@@ -22,6 +25,8 @@ pub fn main() -> u8 {
             match args[i] {
                 "--demo" => demo = true
                 "--hidden" => hidden = true
+                "--quit" => return desk.Native.quit_running(5_000).to_u8()
+                "--forget" => return if forget_all(Home.find()) { 0 } else { 1 }
                 "--version" => { tell_out("Krew ${VERSION}\n"); return 0 }
                 "--help" | "-h" => { tell_out("$HELP\n"); return 0 }
                 "--play" => if i + 1 < args.len() { script = std.sys.Fs.read_text(args[i + 1]) catch { _ => "" } }

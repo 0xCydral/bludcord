@@ -551,6 +551,34 @@ def echo_removal():
     ok(got[False] > 0.003, "no echo to remove", got)     # how loud depends on where in the words we listened
     ok(got[True] < got[False] / 10, "echo stays", got)
 
+@test
+def doubled_voices():
+    """A stream that carries the call's voices as well is told of, once; one with only its own sound is not."""
+    mics = speech()
+    if not mics: return print("no speech on this computer to try with")
+    said = array.array("f"); said.frombytes(open(mics[0][5:], "rb").read())
+    game = [0.12 * math.sin(i * .0144) * math.sin(i * .00003) + 0.08 * math.sin(i * .0431) for i in range(len(said))]
+    array.array("f", game).tofile(open(FOLDER + "/game.f32", "wb"))
+    array.array("f", [0.5 * x + y for x, y in zip(said, game)]).tofile(open(FOLDER + "/both.f32", "wb"))
+    def watch(own, stream):
+        s = server(dave=0)
+        a, b, c = person("1"), person("2"), person("3")
+        join(a, s, room="501", id="v"); join(c, s, room="501"); join(b, s); join(a, s, kind="stream", id="s2")
+        time.sleep(1.2)                   # the microphones are open now, so what they hear changes at once
+        for who, wave in ((a if own else c, mics[0]), (b, "wave:" + FOLDER + stream)):
+            who.do("input", device=wave, gain=100, gate=1, clean=False, echo=False, hold=False)
+            time.sleep(0.4)
+        return a, b, c
+    # The helpers are named after the people, so one after the other.
+    for own in (False, True):
+        who = watch(own, "/both.f32")
+        who[0].wait(on="echo", id="s2", user="2", timeout=20)
+        if not own: who[0].none(3, on="echo")
+        [x.close() for x in who]
+    who = watch(False, "/game.f32")
+    who[0].none(10, on="echo")
+    [x.close() for x in who]
+
 # ---- pictures in calls
 
 def sees(h, key, red=(.1, .9), blue=(.9, .9)):
@@ -689,7 +717,57 @@ def screen_share():
     finally:
         if win: win.close()
 
+@test
+def comes_back():
+    """Who leaves a stream in which nothing moves and comes back sees it again soon: every time, and when the first key picture is lost."""
+    slow = []
+    def round(keys, times, pauses):
+        win = desk = None
+        s = server(); s.groups["900"] = 899; s.deaf_keys = keys; s.pauses = pauses
+        if WINDOWS:
+            from window import TestWindow
+            win = TestWindow(title="krew-av still")
+            env, source = {"KREW_AV_TEST_WINDOW": str(win.hwnd)}, {"source": f"w:{win.hwnd}", "w": 400, "h": 300}
+        else:
+            from desk import Desk
+            desk = Desk(portal=["env", "PORTAL_STILL=1", tool("portal"), "yes"]); desk.env["KREW_AV_TEST_PORTAL"] = "1"
+            env, source = None, {"w": 1280, "h": 720}
+        a = b = None
+        try:
+            a, b = person("1", env=env, desk=desk), person("2")
+            join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
+            a.do("screen", id="mine", on=True, fps=30, sound=False, **source)
+            ok(a.wait(on="sharing", what="screen", id="mine")["is"])
+            for n in range(times):
+                b.mark(); start = time.monotonic()
+                b.do("call", id="s1", kind="stream", endpoint=s.endpoint, server="900", channel="77", user="2", session=f"n{n}", token="tok-2", group="899", own=False)
+                b.do("look", id="s1", user="1", on=True, w=480, h=270)
+                try: b.wait(on="frame", key="call:s1:1", timeout=10); took = time.monotonic() - start
+                except Fail: took = 99
+                if took > 1.5 * SLOW: slow.append((f"{keys} lost", n, took if took == 99 else int(took * 1000)))
+                time.sleep((n * 7 % 10) / 10)          # at every moment of what goes on in there
+                b.do("hang", id="s1")
+                time.sleep((n * 3 % 5) / 10)
+        finally:
+            for x in (a, b):
+                if x: x.close()
+            s.close()
+            if win: win.close()
+            if desk: desk.close()
+    round(0, 20, True); round(1, 20, True)
+    ok(not slow, "came late, in ms:", slow)
+
 # ---- the desktop
+
+@test
+def line_control():
+    """The control of the line in made-up time (line_sim.cpp)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.join(FOLDER, "line_sim" + (".exe" if WINDOWS else ""))
+    subprocess.run(["c++", "-std=c++20", "-O2", "-I", os.path.join(here, "../src"), os.path.join(here, "line_sim.cpp"),
+                    os.path.join(here, "../src/congestion.cpp"), "-o", out], check=True)
+    r = subprocess.run([out], capture_output=True, text=True)
+    ok(r.returncode == 0, r.stdout)
 
 def tools():
     """The small C programs the tests need, built beside the results."""
@@ -1051,10 +1129,12 @@ def sound_choices():
         time.sleep(0.3)
         a.do("output", device="speakers", gain=100)
         hears(b, 700, seconds=1.0, pure=0.95, tries=8)
-        p1900 = tone_to("s1900", "speakers", 1900, ("--property=application.process.binary=Discord",))
-        time.sleep(0.8)
-        got = sounding(b, 0.8)
-        ok(tone(got, 1900)[0] < 0.03 and tone(got, 700)[0] > 0.9, "Discord was taken", tone(got, 1900), tone(got, 700))
+        for program in ("Discord", "vesktop.bin", "krew-av"):    # and so are other programs with the call's voices
+            p1900 = tone_to("s1900", "speakers", 1900, ("--property=application.process.binary=" + program,))
+            time.sleep(0.8)
+            got = sounding(b, 0.8)
+            ok(tone(got, 1900)[0] < 0.03 and tone(got, 700)[0] > 0.9, program, "was taken", tone(got, 1900), tone(got, 700))
+            p1900.terminate(); p1900.wait()
         a.do("screen", id="c", on=False); a.wait(on="sharing", **{"is": False})
         a.close(); b.close()
     finally:
@@ -2062,6 +2142,7 @@ def main():
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
         if not all(OUTPUTS): skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
+    if not shutil.which("c++"): skip["line_control"] = "no c++ here; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
