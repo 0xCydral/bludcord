@@ -1567,7 +1567,7 @@ void Call::look_at_encoder(int64_t now)
         // All pictures made and still less: there is not more to show.
         double most = pictures > share_->plan().fps * secs * 0.8 ? 1.0 : 1.5;
         double part = gave / may;  // there is room for all but the headers, which is about 0.95
-        ask_more_ = std::clamp(ask_more_ * (part < 0.85 ? 1.15 : part > 0.92 ? 0.92 : 1), 0.7, most);
+        ask_more_ = std::clamp(ask_more_ * (part < 0.85 ? 1.15 : part > 1 ? 0.8 : part > 0.92 ? 0.92 : 1), 0.7, most);
     }
     apply_rate();
 }

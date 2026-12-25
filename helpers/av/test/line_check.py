@@ -70,7 +70,9 @@ def _stop_cpu_load(procs):
 
 
 def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_to_mbps=None, step_at=6.0,
-              w=2560, h=1440, fps=60, queue_s=0.300, delay_s=0.015, busy_cpu=False, random_pauses=False):
+              w=2560, h=1440, fps=60, queue_s=0.300, delay_s=0.015, busy_cpu=False, random_pauses=False,
+              share=None, busy_at=None):
+    """`share`: the size and pace it is sent in, when not the window's own. `busy_at`: from then on every core is busy for 20 s."""
     case_dir = os.path.join(folder, f"line-{name}")
     if os.path.exists(case_dir):
         shutil.rmtree(case_dir, ignore_errors=True)
@@ -103,7 +105,8 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
              user="2", session="ss2", token="tok-2", group="899", own=False)
         b.wait(on="call", id="theirs", state="up", timeout=8)
 
-        args = {"id": "mine", "on": True, "w": w, "h": h, "fps": fps, "sound": False}
+        sw, sh_, sfps = share or (w, h, fps)
+        args = {"id": "mine", "on": True, "w": sw, "h": sh_, "fps": sfps, "sound": False}
         if source:
             args["source"] = source
         t_start = time.monotonic()
@@ -131,6 +134,7 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
         drawn = getattr(win, "drawn", 0)
         shown = s.call(lambda: sum(x["frames"] for k, x in s.conn("900", "1").stats.items()))
         while time.monotonic() - t_start < duration:
+            if busy_at and not stress and time.monotonic() - t_start > busy_at: stress = _start_cpu_load(20)
             time.sleep(0.05)
         t_end = time.monotonic()
 
@@ -195,6 +199,7 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
             "video_mbps": round(st["video_bps"] / 1e6, 2),
             "util_pct": round(st["rate_bps"] / (rate_mbps * 1e6) * 100.0, 1),
             "min_1s_mbps": round(min_1s_mbps, 2),
+            "encoder": next((e["name"] for e in reversed(a.events) if e["on"] == "encoder"), "?"),
             "fps": round(shown / (duration - settle), 1),
             "drawn": round((getattr(win, "drawn", 0) - drawn) / (duration - settle), 1),
             "loss_pct": round(st["loss"] * 100.0, 2),
@@ -268,6 +273,8 @@ def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=Fal
                 r = _run_drawn(binary, folder, "pause5m", 5.0, duration=16.0, settle=5.0, random_pauses=True)
             elif c == "pause10":
                 r = _run_drawn(binary, folder, "pause10m", 10.0, duration=16.0, settle=5.0, random_pauses=True)
+            elif c in ("hd30", "hd60"):    # a game in 1440p, sent as 720p, for a minute; the computer is busy in the middle of it
+                r = _run_drawn(binary, folder, c, 25.0, duration=60.0, settle=5.0, share=(1280, 720, int(c[2:])), busy_at=20.0)
             else:
                 raise ValueError(f"unknown case {c}")
             r["run"] = run_i + 1
@@ -277,7 +284,7 @@ def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=Fal
                 f"{tag:11s} line={r['line_mbps']:4.1f}M  q(med/p95/max)={r['q_med_ms']:5.1f}/{r['q_p95_ms']:5.1f}/{r['q_max_ms']:5.1f} ms  "
                 f"rate={r['rate_mbps']:5.2f}M ({r['util_pct']:5.1f}% min1s={r['min_1s_mbps']:4.2f}M)  loss={r['loss_pct']:5.2f}%  "
                 f"voice_q(p95/max)={r['voice_q_p95_ms']:5.1f}/{r['voice_q_max_ms']:5.1f} ms  "
-                f"voice_pure={r['voice_pure']:.2f}  fps={r['fps']} of {r['drawn']}"
+                f"voice_pure={r['voice_pure']:.2f}  fps={r['fps']} of {r['drawn']} by {r['encoder']}"
                 + (f"  recover={r['recover_s']}s" if r['step_to_mbps'] is not None else "")
                 + (f"  ramp={r['ramp_to_ceiling_s']}s peak={r['peak_1s_mbps']}M" if c == "free" else ""),
                 flush=True,
