@@ -1448,6 +1448,7 @@ def main():
     if WINDOWS:
         skip.update({"sound_server": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "screen_and_its_sound": "needs Linux's desktop (portal, PipeWire and PipeWire-Pulse)",
+                     "screen_not_chosen": "needs Linux's desktop (the portal asks)",
                      "sound_choices": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)",
                      "asks": "needs Linux's desktop (the portal asks)"})

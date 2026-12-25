@@ -72,8 +72,8 @@ On Windows:
 
     python helpers/av/test/check.py bludcord-av.exe build/av-test
 
-The checks that need Linux's own desktop (`sound_server`, `screen_and_its_sound`, `real_cameras`) are
-left out there. The others use made-up sound devices; screen sharing and the panel's list use windows
+The checks that need Linux's own desktop (`sound_server`, `sound_choices`, `screen_and_its_sound`,
+`screen_not_chosen`, `asks`, `real_cameras`) are left out there. The others use made-up sound devices; screen sharing and the panel's list use windows
 of the test's own (`test/window.py`, through `BLUDCORD_AV_TEST_WINDOW`), never the desktop's. As `test/README.md` says,
 they need Python 3.13, `ffmpeg` and `ffprobe` on the path, and `libdave.dll` beside `bludcord-av.exe`;
 the voice checks need ffmpeg's `flite` filter, and pass with a word about it without them. The
