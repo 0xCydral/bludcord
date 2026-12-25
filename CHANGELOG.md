@@ -2,7 +2,11 @@
 
 What people who use Krew will notice, newest first.
 
-## Unreleased
+## 0.3.0
+
+**bludcord is called Krew now.** Krew is the Polish word for blood, and sounds like the people you call. It goes its own way from here: a name, a
+look and releases of its own. Your sign-in, settings and last messages come along at the first start, and the setup removes the program with the
+old name. Krew comes from [bludcord](https://github.com/binoverfl0w/bludcord) by binoverfl0w and keeps its licence.
 
 - **Stop watching** leaves someone's screen while the call goes on. It stands beside the buttons of the call, over a screen that has
   the whole window, on the small call in the corner and in the person's menu; before, only a cross on the picture did it, and only

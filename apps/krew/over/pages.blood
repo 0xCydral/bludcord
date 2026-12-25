@@ -110,7 +110,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
         }
         .About => {
             if a.prefs.newer && newer_than(p.newer_is, VERSION) { f.entries.push(way("Version ${p.newer_is.replace("v", "")} is out", "What is new in it, and how to get it", "Look", .Web(RELEASES))) }
-            f.entries.push(Entry { label: "Krew ${VERSION}, a client for Discord written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account.", kind: .Note })
+            f.entries.push(Entry { label: "Krew ${VERSION}, a client for Discord written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
             f.entries.push(way("Its source and what is new", "Opens in your browser", "Open", .Web(HOME_PAGE)))
             f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub once a day, and says nothing of you", p.newer))
         }
@@ -118,7 +118,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
     f
 }
 
-pub const HOME_PAGE: str = "https://github.com/binoverfl0w/bludcord"
+pub const HOME_PAGE: str = "https://github.com/0xCydral/krew"
 
 /// Every key, in groups; a line without words begins one.
 const KEYS: [(str, str, str); 39] = [

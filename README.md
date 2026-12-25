@@ -30,7 +30,10 @@ On Windows, closing the window leaves Krew running beside the clock with the red
 with a click, and a right click opens the window, mutes or unmutes, leaves a call or quits. **Keep running when closed** in
 the settings turns that off, and starting `krew.exe` again shows the running window instead of a second one.
 
-The [releases](https://github.com/binoverfl0w/bludcord/releases) have a build for each, and say how to start it.
+The [releases](https://github.com/0xCydral/krew/releases) have a setup for Windows.
+
+Krew grew out of [bludcord](https://github.com/binoverfl0w/bludcord) by binoverfl0w: the gateway, the toolkit and the calls on Linux are
+from there. The look, the calls on Windows and much of what one does every day are Krew's own. Both are under the MIT licence.
 
 ## Before you sign in
 

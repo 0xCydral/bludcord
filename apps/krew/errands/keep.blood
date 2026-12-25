@@ -126,11 +126,16 @@ fn before_of(dir: str) -> str { if dir.ends_with("/$VAULT") { "${part(dir, 0, di
 /// Takes over the settings, the browser's description and the last messages of the name before, unless there are settings already.
 pub fn move_in(home: Home) needs { std.sys.Fs } {
     let old = before_of(home.config)
-    if old == "" || std.sys.Fs.exists("${home.config}/prefs.json") catch { _ => true } { return }
+    if old == "" { return }
+    let there = std.sys.Fs.exists("${home.config}/prefs.json") catch { _ => true }
+    if there { return }
     let text = std.sys.Fs.read_text("$old/prefs.json") catch { _ => return }
-    for name in ["guise.json", "token"] { if std.sys.Fs.read_text("$old/$name") is .Ok(x) { let _ = write_own(home.config, name, x) } }
-    let cache = before_of(home.cache)
-    if cache != "" { if std.sys.Fs.read_text("$cache/$PAST_FILE") is .Ok(x) { let _ = write_own(home.cache, PAST_FILE, x) } }
+    for name in ["guise.json", "token"] {
+        let x = std.sys.Fs.read_text("$old/$name") catch { _ => continue }
+        let _ = write_own(home.config, name, x)
+    }
+    let past = load_past(Home { cache: before_of(home.cache) })
+    if past != "" { let _ = write_own(home.cache, PAST_FILE, past) }
     // Last, for it says that all is here.
     let _ = write_own(home.config, "prefs.json", text)
 }
