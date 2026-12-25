@@ -98,9 +98,10 @@ class Share {
     // `began` is called with the first picture of the source, whether or not anybody looks; `ended`
     // at most once, when the source stops of itself or never started. `renewed` is called after the
     // first picture of a changed source has been sent (why empty), or when a change could not be
-    // made (why says why; the old source keeps running).
+    // made (why says why; the old source keeps running). No picture is encoded while `room` says that
+    // too much waits to go out: leaving one out is better than throwing it away when others build on it.
     Share(Plan plan, Send send, std::function<void()> began, std::function<void(std::string)> ended,
-          std::function<void(std::string)> renewed);
+          std::function<void(std::string)> renewed, std::function<bool()> room);
     ~Share();
     Plan plan() const
     {
@@ -128,6 +129,7 @@ class Share {
     std::function<void()> began_;
     std::function<void(std::string)> ended_;
     std::function<void(std::string)> renewed_;
+    std::function<bool()> room_;
     mutable std::mutex m_;
     std::condition_variable wake_;
     bool stop_ = false, change_pending_ = false;

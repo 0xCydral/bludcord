@@ -35,6 +35,7 @@ portal or systemd.
 | `src/` | |
 |---|---|
 | `main`, `os` | reads commands, keeps time, ends when its input or its parent does; what differs in sockets, files and waiting |
+| `congestion` | how fast a share may send, and sending evenly |
 | `call`, `rtp`, `voice`, `dave` | a call: gateway, packets, one person's voice, end-to-end encryption |
 | `video`, `camera`, `screen`, `pattern`, `screens` | decoding what is watched, encoding what is shown; the made-up camera is shared; `screens` lists what can be shared and keeps the panel's small live pictures |
 | `play`, `web`, `film` | the player; all its reading goes through libcurl; pictures handed to `krew` in a file on Linux and named shared memory on Windows |
@@ -49,6 +50,11 @@ portal or systemd.
 | `screens.cpp` | the list of screens and windows and their small pictures; minimised windows are left out |
 | `sandbox.cpp` | the Windows sandbox |
 | `os.cpp`, `win.hpp` | UTF-8 and UTF-16, COM, sockets, waiting, files and the other shared parts |
+
+A share leaves the line free (`congestion`): it goes by how long packets wait on the way, told by the quickest one of each tenth of
+a second, because a full line makes all packets late and a busy computer only some. Pictures leave evenly, voice before them, and the
+encoder leaves pictures out when too much waits. `test/line_sim.cpp` tries this in made-up time; `test/line_check.py BINARY FOLDER`
+measures the whole helper on a made-up narrow line, also with a busy processor (`--cases busy5,pause5,...`).
 
 FFmpeg opens nothing by itself: no files, no playlists, no other addresses. Calls are only made to
 `wss://`, and to `ws://` on this machine.
@@ -87,7 +93,6 @@ plays from `http://` too.
 
 - Never run against the real Discord; what it does there is from the documentation only.
 - Sends H264 alone, encoded by the processor, in one size. Receives H264, H265, VP8, VP9 and AV1.
-- The bitrate follows losses and the server's word, not growing delay.
 - On Linux, screens that a compositor offers only as GPU memory (dmabuf) cannot be shared.
 - On Windows, the helper lists screens and windows itself; the tests capture only windows they make,
   and nobody has yet shared a desktop or a window against Discord in a real call. The helper's tests use

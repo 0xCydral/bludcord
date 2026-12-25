@@ -691,6 +691,16 @@ def screen_share():
 
 # ---- the desktop
 
+@test
+def line_control():
+    """The control of the line in made-up time (line_sim.cpp)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.join(FOLDER, "line_sim" + (".exe" if WINDOWS else ""))
+    subprocess.run(["c++", "-std=c++20", "-O2", "-I", os.path.join(here, "../src"), os.path.join(here, "line_sim.cpp"),
+                    os.path.join(here, "../src/congestion.cpp"), "-o", out], check=True)
+    r = subprocess.run([out], capture_output=True, text=True)
+    ok(r.returncode == 0, r.stdout)
+
 def tools():
     """The small C programs the tests need, built beside the results."""
     here, out = os.path.dirname(os.path.abspath(__file__)), os.path.dirname(MEDIA)
@@ -1501,6 +1511,7 @@ def main():
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
         if not all(OUTPUTS): skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
+    if not shutil.which("c++"): skip["line_control"] = "no c++ here; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)

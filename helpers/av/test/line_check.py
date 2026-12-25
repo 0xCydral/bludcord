@@ -3,7 +3,7 @@
 Usage:
     python helpers/av/test/line_check.py BINARY FOLDER [--check] [--cases 10,5,2,step,free]
 """
-import argparse, json, os, shutil, subprocess, sys, time
+import argparse, json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helper import Fail, Helper, tone
 from server import Line, Server
@@ -126,10 +126,15 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
             t_step = time.monotonic()
             s.call(lambda: line.set_rate(step_to_mbps * 1_000_000))
 
+        while time.monotonic() - t_start < settle:
+            time.sleep(0.02)
+        drawn = getattr(win, "drawn", 0)
+        shown = s.call(lambda: sum(x["frames"] for k, x in s.conn("900", "1").stats.items()))
         while time.monotonic() - t_start < duration:
             time.sleep(0.05)
         t_end = time.monotonic()
 
+        shown = s.call(lambda: sum(x["frames"] for k, x in s.conn("900", "1").stats.items())) - shown
         # Steady-state window stats (after `settle` seconds, or whole run if step/free).
         st = line.stats(since=t_start + settle, until=t_end)
         st_all = line.stats(since=t_start + 0.5, until=t_end)
@@ -190,6 +195,8 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
             "video_mbps": round(st["video_bps"] / 1e6, 2),
             "util_pct": round(st["rate_bps"] / (rate_mbps * 1e6) * 100.0, 1),
             "min_1s_mbps": round(min_1s_mbps, 2),
+            "fps": round(shown / (duration - settle), 1),
+            "drawn": round((getattr(win, "drawn", 0) - drawn) / (duration - settle), 1),
             "loss_pct": round(st["loss"] * 100.0, 2),
             "voice_q_med_ms": round(st["voice_q_med_ms"], 1),
             "voice_q_p95_ms": round(st["voice_q_p95_ms"], 1),
@@ -210,11 +217,32 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
                 try: h_.close()
                 except Exception: pass
         s.close()
+        shutil.copyfile(os.path.join(case_dir, "sender.log"), os.path.join(folder, f"line-{name}.log"))
+        if os.environ.get("TRACE"):
+            print(*[l for l in open(os.path.join(case_dir, "sender.log"), errors="replace") if "line:" in l or os.environ["TRACE"] == "all"], sep="")
         if win is not None:
             win.close()
         if desk is not None:
             desk.close()
         shutil.rmtree(case_dir, ignore_errors=True)
+
+
+def _not_drawn(folder, name):
+    """Whether Windows gave the helper no new pictures of the test window for two seconds or more. It draws on all the same,
+    but what lies outside of the screens is not always put together, for example beside a game over the whole screen. Then
+    there is nothing to send, and the run says nothing about the line."""
+    with open(os.path.join(folder, f"line-{name}.log"), errors="replace") as f:
+        pictures = [int(n) for n in re.findall(r"wait in it, (\d+) pictures", f.read())]
+    # The first seconds have few pictures anyway.
+    return any(max(pictures[i:i + 2]) <= 1 for i in range(4, len(pictures) - 1))
+
+
+def _run_drawn(binary, folder, name, *a, **k):
+    for again in range(4):
+        r = _run_case(binary, folder, name, *a, **k)
+        if not WINDOWS or not _not_drawn(folder, name): return r
+        print(f"{name}: Windows gave no pictures of the test window for a while ({r['rate_mbps']}M, window drew {r['drawn']}/s); once more", flush=True)
+    raise Fail(f"{name}: Windows gives no pictures of the test window")
 
 
 def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=False, runs=1):
@@ -223,23 +251,23 @@ def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=Fal
     for run_i in range(runs):
         for c in cases:
             if c == "10":
-                r = _run_case(binary, folder, "10m", 10.0, duration=14.0, settle=5.0)
+                r = _run_drawn(binary, folder, "10m", 10.0, duration=14.0, settle=5.0)
             elif c == "5":
-                r = _run_case(binary, folder, "5m", 5.0, duration=14.0, settle=5.0)
+                r = _run_drawn(binary, folder, "5m", 5.0, duration=14.0, settle=5.0)
             elif c == "2":
-                r = _run_case(binary, folder, "2m", 2.0, duration=14.0, settle=5.0)
+                r = _run_drawn(binary, folder, "2m", 2.0, duration=14.0, settle=5.0)
             elif c == "step":
-                r = _run_case(binary, folder, "10to3m", 10.0, duration=14.0, settle=8.0, step_to_mbps=3.0, step_at=6.0)
+                r = _run_drawn(binary, folder, "10to3m", 10.0, duration=14.0, settle=8.0, step_to_mbps=3.0, step_at=6.0)
             elif c == "free":
-                r = _run_case(binary, folder, "free25m", 25.0, duration=12.0, settle=8.0)
+                r = _run_drawn(binary, folder, "free25m", 25.0, duration=12.0, settle=8.0)
             elif c == "busy5":
-                r = _run_case(binary, folder, "busy5m", 5.0, duration=18.0, settle=5.0, busy_cpu=True)
+                r = _run_drawn(binary, folder, "busy5m", 5.0, duration=18.0, settle=5.0, busy_cpu=True)
             elif c == "busy10":
-                r = _run_case(binary, folder, "busy10m", 10.0, duration=18.0, settle=5.0, busy_cpu=True)
+                r = _run_drawn(binary, folder, "busy10m", 10.0, duration=18.0, settle=5.0, busy_cpu=True)
             elif c == "pause5":
-                r = _run_case(binary, folder, "pause5m", 5.0, duration=16.0, settle=5.0, random_pauses=True)
+                r = _run_drawn(binary, folder, "pause5m", 5.0, duration=16.0, settle=5.0, random_pauses=True)
             elif c == "pause10":
-                r = _run_case(binary, folder, "pause10m", 10.0, duration=16.0, settle=5.0, random_pauses=True)
+                r = _run_drawn(binary, folder, "pause10m", 10.0, duration=16.0, settle=5.0, random_pauses=True)
             else:
                 raise ValueError(f"unknown case {c}")
             r["run"] = run_i + 1
@@ -249,7 +277,7 @@ def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=Fal
                 f"{tag:11s} line={r['line_mbps']:4.1f}M  q(med/p95/max)={r['q_med_ms']:5.1f}/{r['q_p95_ms']:5.1f}/{r['q_max_ms']:5.1f} ms  "
                 f"rate={r['rate_mbps']:5.2f}M ({r['util_pct']:5.1f}% min1s={r['min_1s_mbps']:4.2f}M)  loss={r['loss_pct']:5.2f}%  "
                 f"voice_q(p95/max)={r['voice_q_p95_ms']:5.1f}/{r['voice_q_max_ms']:5.1f} ms  "
-                f"voice_pure={r['voice_pure']:.2f}"
+                f"voice_pure={r['voice_pure']:.2f}  fps={r['fps']} of {r['drawn']}"
                 + (f"  recover={r['recover_s']}s" if r['step_to_mbps'] is not None else "")
                 + (f"  ramp={r['ramp_to_ceiling_s']}s peak={r['peak_1s_mbps']}M" if c == "free" else ""),
                 flush=True,

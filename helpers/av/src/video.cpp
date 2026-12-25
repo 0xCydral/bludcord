@@ -193,9 +193,9 @@ int share_top_rate(int w, int h, int fps)
 }
 
 Share::Share(Plan plan, Send send, std::function<void()> began, std::function<void(std::string)> ended,
-             std::function<void(std::string)> renewed)
+             std::function<void(std::string)> renewed, std::function<bool()> room)
   : plan_(std::move(plan)), send_(std::move(send)), began_(std::move(began)), ended_(std::move(ended)),
-    renewed_(std::move(renewed)), newest_(av_frame_alloc())
+    renewed_(std::move(renewed)), room_(std::move(room)), newest_(av_frame_alloc())
 {
     normalize(plan_);
     next_plan_ = plan_;
@@ -594,6 +594,10 @@ void Share::run()
         if (now < next) {
             wake_.wait_for(lock, std::chrono::microseconds(next - now),
                            [&] { return stop_ || over || mirror_poked_ || change_pending_; });
+            continue;
+        }
+        if (!room_()) {
+            wake_.wait_for(lock, std::chrono::milliseconds(4), [&] { return stop_ || over || mirror_poked_ || change_pending_; });
             continue;
         }
         next = std::max(next + step, now - step);

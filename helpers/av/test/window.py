@@ -180,11 +180,11 @@ class TestWindow:
         winmm.timeBeginPeriod(1)
         step = 1.0 / max(1, self.fps)
         nxt = time.monotonic()
-        frame = 0
+        frame = self.drawn = 0
         try:
             while not self._stop.is_set():
                 if self.busy or self.animate:
-                    frame += 1
+                    self.drawn = frame = frame + 1
                     sx = (frame * 5) % pad
                     sy = (frame * 3) % pad
                     gdi32.BitBlt(dst_dc, 0, 0, W, H, src_dc, sx, sy, SRCCOPY)
