@@ -346,6 +346,7 @@ typedef struct WinShell {
     bool              in_fullscreen_toggle;
     bool              screen_share_private;
     bool              mouse_tracked;
+    LPARAM            moved_to;   // where the mouse was last, in the window's pixels
     bool              focused;
     bool              has_origin;
     bool              theme_light;
@@ -1430,6 +1431,10 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             return 0;
 
         case WM_MOUSEMOVE: {
+            // Windows says it again whenever a window anywhere came, went or changed, also where the mouse lies still.
+            const bool inside = s->mouse_tracked;
+            if (inside && lp == s->moved_to) return 0;
+            s->moved_to = lp;
             track_mouse_leave(s, hwnd);
             float es = effective_scale(s);
             double x_pt = (double)win_lparam_x(lp) / (double)es;
