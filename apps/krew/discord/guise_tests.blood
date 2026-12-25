@@ -1,0 +1,78 @@
+namespace krew
+
+priv fn heads(text: str) -> Option<Guise> {
+    let doc = std.json.Doc.parse(text) catch { _ => return .None }
+    guise_of(doc.root())
+}
+
+priv fn sup_of(f: Face) -> str {
+    let raw: Vec<u8> = std.enc.base64_decode_vec(std.bytes.of_str(f.sup), .Standard) catch { _ => [] }
+    std.text.from_utf8_lossy(raw)
+}
+
+test "the browser's own description is taken from the page, and only a whole one" {
+    let props = std.enc.base64_str(std.bytes.of_str("{\"os\":\"Linux\",\"browser\":\"Chrome\",\"client_build_number\":123456,\"client_launch_id\":\"old\"}"), .Standard)
+    let g = heads("{\"User-Agent\":\"Mozilla/5.0 Test\",\"X-Super-Properties\":\"$props\",\"X-Discord-Locale\":\"en-GB\",\"x-discord-timezone\":\"Europe/Tirane\",\"sec-ch-ua-platform\":\"\\\"Linux\\\"\"}")
+    assert g is .Some(_)
+    let .Some(got) = g else { return }
+    assert got.agent == "Mozilla/5.0 Test" && got.locale == "en-GB" && got.zone == "Europe/Tirane" && got.platform == "\"Linux\""
+    assert guise_from(guise_json(got)) == got
+    let no_build = std.enc.base64_str(std.bytes.of_str("{\"os\":\"Linux\"}"), .Standard)
+    assert heads("{\"User-Agent\":\"x\",\"X-Super-Properties\":\"$no_build\"}") is .None
+    assert heads("{\"X-Super-Properties\":\"$props\"}") is .None
+    assert guise_from("broken") == Guise {}
+}
+
+test "each run looks like a page that has just been opened" {
+    let a = face_for(Guise {}, Vec.filled(48, 0xffu8))
+    let b = face_for(Guise {}, Vec.filled(48, 0x11u8))
+    let sa = sup_of(a)
+    assert sa.contains("\"client_build_number\":700444") && sa.contains("\"client_app_state\":\"focused\"") && sa.contains("\"has_client_mods\":false")
+    assert sa != sup_of(b)
+    // The gateway is told less than a request carries.
+    assert a.props.contains("\"client_launch_id\"") && !a.props.contains("launch_signature") && !a.props.contains("client_app_state") && a.props.contains("\"is_fast_connect\":true")
+    let doc = std.json.Doc.parse(sa) catch { _ => return }
+    if std.os.target() is .Linux { assert jstr(doc.root(), "os") == "Linux" }
+    // A launch signature with every bit set still says no client mod was found.
+    assert jstr(doc.root(), "launch_signature") == "ff7fefef-f7ef-47ff-9f7e-ffbffefff7ff"
+    assert jstr(doc.root(), "client_launch_id") == "ffffffff-ffff-4fff-bfff-ffffffffffff"
+}
+
+test "requests carry what the page's carry" {
+    let f = face_for(Guise { zone: "Europe/Tirane" }, Vec.filled(48, 3u8))
+    let got = f.asking("tok", .Get)
+    let names = [h.0.clone() for h in got]
+    assert names.contains("Authorization") && names.contains("X-Super-Properties") && names.contains("User-Agent") && names.contains("X-Discord-Timezone")
+    assert !names.contains("Origin")
+    assert [h.0.clone() for h in f.asking("tok", .Post)].contains("Origin")
+    assert ![h.0.clone() for h in f.asking("", .Post)].contains("Authorization")
+    assert languages("en-US") == "en-US,en;q=0.9"
+    assert identify("tok", "online", 0, f).contains("\"capabilities\":4605")
+}
+
+test "the first message in two halves, and users listed once" {
+    let ready = "{\"user\":{\"id\":\"9\",\"username\":\"me\"},\"users\":[{\"id\":\"5\",\"username\":\"ana\"}],\"guilds\":[{\"id\":\"1\",\"name\":\"A\",\"channels\":[],\"roles\":[]},{\"id\":\"2\",\"name\":\"B\",\"channels\":[],\"roles\":[]}],\"merged_members\":[[{\"user_id\":\"9\",\"roles\":[\"7\"]}],[]],\"relationships\":[{\"id\":\"5\",\"type\":1,\"user_id\":\"5\"}],\"private_channels\":[{\"id\":\"3\",\"type\":1,\"recipient_ids\":[\"5\"]}],\"read_state\":{\"entries\":[{\"id\":\"4\",\"last_message_id\":\"8\"}],\"partial\":false,\"version\":1}}"
+    let doc = std.json.Doc.parse(ready) catch { _ => return }
+    let s = start_of(doc.root())
+    assert s.guilds.len() == 2 && s.guilds[0].members.len() == 1 && s.guilds[0].members[0].user == 9 && s.guilds[1].members.len() == 0
+    assert s.people.len() >= 1 && s.direct.len() == 1 && s.direct[0].people == [5u64] && s.reads.len() == 1 && s.bonds.len() == 1
+    let later = "{\"guilds\":[{\"id\":\"1\",\"voice_states\":[{\"user_id\":\"5\",\"channel_id\":\"6\"}]},{\"id\":\"2\"}],\"merged_presences\":{\"friends\":[{\"user_id\":\"5\",\"status\":\"online\"}],\"guilds\":[[{\"user_id\":\"5\",\"status\":\"dnd\"}],[]]},\"merged_members\":[[{\"user_id\":\"5\",\"roles\":[]}],[]]}"
+    let d2 = std.json.Doc.parse(later) catch { _ => return }
+    let es = later_of(d2.root())
+    assert es.len() == 3
+    assert es[0] is .Voiced(_) && es[1] is .Seen { .. }
+    assert es[2] is .Members { guild, members, seen, .. } && guild == 1 && members.len() == 1 && seen.len() == 1
+}
+
+test "where a cookie belongs" {
+    assert cookie_place("https://discord.com/api/v9/channels/1/messages?limit=50") == ("discord.com", "/api/v9/channels/1/messages", true)
+    assert cookie_place("http://127.0.0.1:8080/api/v9/x") == ("127.0.0.1", "/api/v9/x", false)
+}
+
+test "it is spoken of the system that it runs on" {
+    for (os, name, agent) in [(std.os.Os.Linux, "Linux", "X11; Linux"), (.MacOs, "Mac OS X", "Macintosh"), (.Windows, "Windows", "Windows NT 10.0")] {
+        let doc = std.json.Doc.parse(plain_props(os)) catch { _ => { assert false; return } }
+        assert jstr(doc.root(), "os") == name && plain_agent(os).contains(agent)
+        assert jstr(doc.root(), "browser_user_agent") == plain_agent(os) && jnum(doc.root(), "client_build_number") > 0
+    }
+}

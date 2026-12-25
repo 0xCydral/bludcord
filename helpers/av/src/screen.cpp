@@ -41,7 +41,7 @@ class Portal {
         begin(&m, "CreateSession");
         sd_bus_message_open_container(m, 'a', "{sv}");
         token(m);
-        std::string name = "bludcord" + std::to_string(getpid()) + "_" + std::to_string(now_us());
+        std::string name = "krew" + std::to_string(getpid()) + "_" + std::to_string(now_us());
         sd_bus_message_append(m, "{sv}", "session_handle_token", "s", name.c_str());
         sd_bus_message_close_container(m);
         if (!call(m)) return false;
@@ -105,7 +105,7 @@ class Portal {
     void token(sd_bus_message* m)
     {
         static std::atomic<int> count{0};
-        token_ = "bludcord" + std::to_string(getpid()) + "r" + std::to_string(++count);
+        token_ = "krew" + std::to_string(getpid()) + "r" + std::to_string(++count);
         sd_bus_message_append(m, "{sv}", "handle_token", "s", token_.c_str());
     }
 
@@ -254,7 +254,7 @@ class Cast : public Camera {
             e.process = [](void* self) { static_cast<Cast*>(self)->process(); };
             return e;
         }();
-        stream_ = pw_stream_new(core_, "bludcord screen", pw_properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture",
+        stream_ = pw_stream_new(core_, "Krew screen", pw_properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture",
                                                                          PW_KEY_MEDIA_ROLE, "Screen", nullptr));
         if (!stream_) return false;
         pw_stream_add_listener(stream_, &listener_, &events, this);
@@ -369,7 +369,7 @@ std::unique_ptr<Camera> open_screen(const std::string&, int fps, Camera::Got got
                                     std::function<bool()> stopped)
 {
     // Tests get a made-up screen and never the person's; only a portal on a bus of their own is asked.
-    if (testing() && !getenv("BLUDCORD_AV_TEST_PORTAL")) return open_pattern(1280, 720, fps, std::move(got), std::move(gone));
+    if (testing() && !getenv("KREW_AV_TEST_PORTAL")) return open_pattern(1280, 720, fps, std::move(got), std::move(gone));
     auto portal = std::make_unique<Portal>();
     int fd = -1;
     uint32_t node = 0;

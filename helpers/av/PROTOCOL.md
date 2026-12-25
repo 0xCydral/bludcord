@@ -1,11 +1,11 @@
-# bludcord-av
+# krew-av
 
-`bludcord-av` (on Windows `bludcord-av.exe`) is the program beside `bludcord` that handles sound and
+`krew-av` (on Windows `krew-av.exe`) is the program beside `krew` that handles sound and
 moving pictures: calls, screen shares, and the videos and sounds in messages. It is separate so that
-`bludcord` stays small, gets its memory back when a call ends, and does not fall over a broken video a
+`krew` stays small, gets its memory back when a call ends, and does not fall over a broken video a
 stranger sent.
 
-`bludcord` starts it when it is first needed, writes one JSON object per line to its standard input and
+`krew` starts it when it is first needed, writes one JSON object per line to its standard input and
 reads one per line from its standard output. It ends when its input closes, after leaving every call.
 Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 
@@ -30,7 +30,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `seek` | `id`, `to` | Seconds. |
 | `loud` | `id`, `to` | 0–100. |
 | `stop` | `id` | |
-| `record` | `path` | Records the microphone into an Ogg Opus file. `path` must be under `$XDG_RUNTIME_DIR`, `/tmp` or `~/.cache/bludcord` on Linux, or under the system's temporary folder (`%TEMP%`, `%TMP%` or `%SystemRoot%\Temp`) on Windows: the helper can write nowhere else. |
+| `record` | `path` | Records the microphone into an Ogg Opus file. `path` must be under `$XDG_RUNTIME_DIR`, `/tmp` or `~/.cache/krew` on Linux, or under the system's temporary folder (`%TEMP%`, `%TMP%` or `%SystemRoot%\Temp`) on Windows: the helper can write nowhere else. |
 | `recorded` | `keep` | Ends that. |
 | `sound` | `url`, `gain` | Plays a short sound once (soundboard). |
 | `chime` | `what` (`join`, `leave`, `mute`, `unmute`, `ring`, `off`, `message`, `live`) | Made up on the spot, no files. `ring` goes on until `off`. `message` is for something meant for the user, `live` for somebody showing their screen in the call. |
@@ -62,9 +62,9 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 
 On Linux and macOS, `path` is a file under `$XDG_RUNTIME_DIR` (0600, removed at the end) to be mapped. On
 Windows it is the name of a named shared memory object,
-`Local\bludcord-av-<pid>-<n>-<16 random hex digits>`, made with `CreateFileMappingW(INVALID_HANDLE_VALUE,
+`Local\krew-av-<pid>-<n>-<16 random hex digits>`, made with `CreateFileMappingW(INVALID_HANDLE_VALUE,
 <only this user>, PAGE_READWRITE, ...)`; an existing name is an error and the helper keeps the mapping
-for as long as it keeps a file on Linux. In JSON the two backslashes are written as `\\`. `bludcord` opens
+for as long as it keeps a file on Linux. In JSON the two backslashes are written as `\\`. `krew` opens
 the name with `OpenFileMappingW(FILE_MAP_READ)`, maps it, and takes its size from `VirtualQuery`. What is
 inside is the same everywhere, little-endian:
 
@@ -77,7 +77,7 @@ inside is the same everywhere, little-endian:
 | 64… | RGBA, 8 bits each, opaque, rows without gaps |
 
 The helper only writes the picture that is not the newest, and only after `seen` (or before the first
-`frame`), so what `bludcord` reads never changes under it. A `film` event with a new `path` follows when
+`frame`), so what `krew` reads never changes under it. A `film` event with a new `path` follows when
 a picture outgrows the file or memory. Pictures are scaled down to what `look`/`play` asked for, never up,
 with an even width and height and the shape kept. A source of `screens` is a film with the key
 `pick:<id>`, not larger than the `w` x `h` of the last `screens` command and renewed every two seconds;
@@ -85,5 +85,5 @@ its picture and its mapping go away with `dark` when the source leaves the list,
 false, or when the helper ends. Titles and pictures of windows are never written to a log or a file
 except the small pictures in shared memory for the panel.
 
-With `BLUDCORD_AV_TEST=1`, `screens` lists only the window of `BLUDCORD_AV_TEST_WINDOW` (and more of
+With `KREW_AV_TEST=1`, `screens` lists only the window of `KREW_AV_TEST_WINDOW` (and more of
 them, comma separated), and never a screen or another window; without it, the list is empty.

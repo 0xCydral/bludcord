@@ -25,13 +25,13 @@ static bool env(const char* name)
 
 bool logging()
 {
-    static const bool on = env("BLUDCORD_AV_LOG");
+    static const bool on = env("KREW_AV_LOG");
     return on;
 }
 
 bool testing()
 {
-    static const bool on = env("BLUDCORD_AV_TEST");
+    static const bool on = env("KREW_AV_TEST");
     return on;
 }
 

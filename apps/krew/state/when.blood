@@ -1,0 +1,97 @@
+/// Moments as people say them. All take milliseconds since 1970 and the zone's distance from UTC in
+/// seconds.
+namespace krew
+
+@derive(Copy, Eq, Show)
+pub struct Day { pub year: i64, pub month: i64, pub day: i64, pub week: i64, pub hour: i64, pub minute: i64, pub number: i64 }
+
+priv fn div_down(a: i64, b: i64) -> i64 { let q = a / b; if a % b < 0 { q - 1 } else { q } }
+
+/// The calendar's answer for a moment. `week` is 0 on Sunday.
+pub fn day_of(ms: i64, zone: i64) -> Day {
+    let secs = div_down(ms, 1000) + zone
+    let number = std.num.min(std.num.max(div_down(secs, 86_400), std.time.CIVIL_MIN_DAY), std.time.CIVIL_MAX_DAY)
+    let rest = secs - div_down(secs, 86_400) * 86_400
+    let d = std.time.civil_from_days(number)
+    let week = (number + 4) % 7
+    Day { year: d.year.to_i64(), month: d.month.to_i64(), day: d.day.to_i64(), week: if week < 0 { week + 7 } else { week }, hour: rest / 3600, minute: rest / 60 % 60, number }
+}
+
+const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const WEEK: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+pub fn clock_of(ms: i64, zone: i64) -> str { let d = day_of(ms, zone); "${two(d.hour)}:${two(d.minute)}" }
+
+/// `23 December 2026`.
+pub fn date_of(ms: i64, zone: i64) -> str { let d = day_of(ms, zone); "${d.day} ${MONTHS[(d.month - 1).to_u64()]} ${d.year}" }
+
+/// For the line between two days of a conversation.
+pub fn day_name(ms: i64, now: i64, zone: i64) -> str {
+    let d = day_of(ms, zone)
+    let ago = day_of(now, zone).number - d.number
+    if ago == 0 { "Today" } else if ago == 1 { "Yesterday" } else if ago > 0 && ago < 7 { WEEK[d.week.to_u64()].clone() } else { date_of(ms, zone) }
+}
+
+/// For the top of a message: the hour, with the day when it is not today.
+pub fn stamp_of(ms: i64, now: i64, zone: i64) -> str {
+    let d = day_of(ms, zone)
+    let ago = day_of(now, zone).number - d.number
+    if ago == 0 { clock_of(ms, zone) } else if ago == 1 { "Yesterday ${clock_of(ms, zone)}" } else { "${two(d.day)}.${two(d.month)}.${d.year} ${clock_of(ms, zone)}" }
+}
+
+/// The same as Discord says it on a page.
+pub fn said_at(ms: i64, now: i64, zone: i64) -> str {
+    let ago = day_of(now, zone).number - day_of(ms, zone).number
+    if ago == 0 { "Today at ${clock_of(ms, zone)}" } else if ago == 1 { "Yesterday at ${clock_of(ms, zone)}" } else { stamp_of(ms, now, zone) }
+}
+
+/// `5 minutes ago`, `in 2 days`.
+pub fn relative(ms: i64, now: i64) -> str {
+    let gap = (now - ms) / 1000
+    let s = if gap < 0 { -gap } else { gap }
+    let (n, unit) = if s < 60 { (s, "second") } else if s < 3600 { (s / 60, "minute") } else if s < 86_400 { (s / 3600, "hour") } else if s < 2_592_000 { (s / 86_400, "day") } else if s < 31_536_000 { (s / 2_592_000, "month") } else { (s / 31_536_000, "year") }
+    let words = "$n $unit${if n == 1 { "" } else { "s" }}"
+    if gap < 0 { "in $words" } else { "$words ago" }
+}
+
+/// How a `<t:…>` in a message is written; the letter is Discord's.
+pub fn told(ms: i64, style: str, now: i64, zone: i64) -> str {
+    let d = day_of(ms, zone)
+    match style {
+        "t" | "T" => clock_of(ms, zone)
+        "d" => "${two(d.day)}.${two(d.month)}.${d.year}"
+        "D" => date_of(ms, zone)
+        "F" => "${WEEK[d.week.to_u64()]}, ${date_of(ms, zone)} ${clock_of(ms, zone)}"
+        "R" => relative(ms, now)
+        _ => "${date_of(ms, zone)} ${clock_of(ms, zone)}"
+    }
+}
+
+/// `3.4 MB`.
+pub fn size_of(bytes: u64) -> str {
+    let b = bytes.to_f64()
+    if bytes < 1000 { "$bytes B" } else if b < 1_000_000.0 { "${std.text.fmt_f64_fixed(b / 1000.0, 0)} KB" } else if b < 1_000_000_000.0 { "${std.text.fmt_f64_fixed(b / 1_000_000.0, 1)} MB" } else { "${std.text.fmt_f64_fixed(b / 1_000_000_000.0, 1)} GB" }
+}
+
+test "days of the calendar" {
+    assert day_of(0, 0) == Day { year: 1970, month: 1, day: 1, week: 4, hour: 0, minute: 0, number: 0 }
+    let d = day_of(1767323045678, 3600)
+    assert (d.year, d.month, d.day) == (2026, 1, 2)
+    assert (d.hour, d.minute, d.week) == (4, 4, 5)
+    let leap = day_of(1709164800000, 0)
+    assert (leap.year, leap.month, leap.day) == (2024, 2, 29)
+    assert day_of(-1000, 0).day == 31
+}
+
+test "moments in words" {
+    let now = 1767323045678
+    assert day_name(now, now, 0) == "Today"
+    assert day_name(now - DAY, now, 0) == "Yesterday"
+    assert day_name(now - 3 * DAY, now, 0) == "Tuesday"
+    assert day_name(now - 30 * DAY, now, 0) == "3 December 2025"
+    assert relative(now - 60_000, now) == "1 minute ago"
+    assert relative(now + 2 * DAY, now) == "in 2 days"
+    assert size_of(3_400_000) == "3.4 MB"
+}

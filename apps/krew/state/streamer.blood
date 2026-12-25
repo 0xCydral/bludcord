@@ -1,0 +1,79 @@
+/// Streamer mode: while others see the screen, the names of accounts, invitations and what notifications say are kept off it.
+namespace krew
+
+/// How often it is looked whether a program for streaming runs, in nanoseconds.
+const FILM_EVERY: u64 = 15_000_000_000
+
+/// The name of someone's account, or what stands in its place.
+pub fn App.account(a: App, name: str) -> str { if a.prefs.stream && a.prefs.hide_names { "" } else { name.clone() } }
+pub fn App.hides_codes(a: App) -> bool { a.prefs.stream && a.prefs.hide_codes }
+
+/// Whether what is told must not say from whom.
+pub fn Prefs.shows_plain(p: Prefs) -> bool { p.stream && p.hide_told }
+
+/// A notification as it may be seen by everybody.
+pub fn App.told_plainly(a: App, title: str, body: str) -> (str, str) {
+    if a.prefs.stream && a.prefs.hide_told { ("Krew", if body == "is calling" { "Someone is calling" } else { "A new message" }) } else { (title.clone(), body.clone()) }
+}
+
+/// Whether it is time to look for such a program: only when the setting asks for it, and never with the made-up account.
+pub fn App.film_due(mut a: App) -> bool {
+    if a.demo || !a.signed || !a.prefs.stream_auto || a.tick < a.film_at { return false }
+    a.film_at = a.tick + FILM_EVERY
+    true
+}
+
+/// A program for streaming runs, or none does. The mode goes with it, unless the user set it otherwise.
+pub fn App.filmed_by(mut a: App, on: bool) {
+    if !a.prefs.stream_auto { return }
+    if on && !a.filmed && !a.prefs.stream {
+        a.prefs.stream = true
+        a.prefs.stream_self = true
+        a.say("Streamer mode is on, as a program for streaming runs", false)
+        a.wish(.Save)
+    } else if !on && a.prefs.stream_self {
+        a.prefs.stream = false
+        a.prefs.stream_self = false
+        a.say("Streamer mode is off again", false)
+        a.wish(.Save)
+    }
+    a.filmed = on
+    a.show_page_anew(.Stream)
+}
+
+/// The user turned it on or off: from then on it is theirs.
+pub fn App.stream_set(mut a: App, on: bool) { a.prefs.stream = on; a.prefs.stream_self = false }
+
+/// Shows what holds now on a page of the settings that is open.
+pub fn App.show_page_anew(mut a: App, page: Leaf) {
+    if !(a.over is .Settings) || a.page != page { return }
+    let f = a.page_form(page)
+    for i in 0..std.num.min(f.entries.len(), a.form.entries.len()) { if f.entries[i].kind is .Flag { a.form.entries[i].on = f.entries[i].on } }
+}
+
+test "it goes with the program for streaming, but what the user sets stays" {
+    let a = App { signed: true, tick: 100 }
+    assert a.film_due() && !a.film_due()
+    a.filmed_by(true)
+    assert a.prefs.stream && a.account("ana") == "" && a.told_plainly("Ana", "psst") == ("Krew", "A new message") && a.hides_codes()
+    a.filmed_by(false)
+    assert !a.prefs.stream && a.account("ana") == "ana" && a.told_plainly("Ana", "psst").1 == "psst"
+    // Turned off beside the program, it stays off as long as that runs.
+    a.filmed_by(true)
+    a.stream_set(false)
+    a.filmed_by(true)
+    assert !a.prefs.stream
+    // Turned on by hand, it stays on after the program.
+    a.stream_set(true)
+    a.filmed_by(false)
+    assert a.prefs.stream
+    // What it came on by itself for may be over when the program starts the next time.
+    let b = App { signed: true, prefs: Prefs { stream: true, stream_self: true } }
+    b.filmed_by(false)
+    assert !b.prefs.stream
+    b.prefs.stream_auto = false
+    b.tick = 1_000_000_000_000
+    assert !b.film_due()
+    b.filmed_by(true)
+    assert !b.prefs.stream
+}

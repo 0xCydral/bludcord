@@ -24,7 +24,7 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
 - a timer can belong to one window (`Shell.every_own`): its message goes there, and the others are not drawn anew for it. On Windows several
   windows wait as one does; the original looks every 16 ms as soon as there are two
 - a view also says which window it is in (`View.place`), since each window has pictures of its own
-- a view carries a number for the program (`View.look`), by which bludcord tells its themes apart where it draws, and how wide
+- a view carries a number for the program (`View.look`), by which Krew tells its themes apart where it draws, and how wide
   the thinnest line is (`View.hair`)
 - `ui` lets files be dragged into the window, on every system (`ui.FileDrops` and `ui.dropped_files` in `drops.blood`,
   `ui_drops.c`); the original takes no drops

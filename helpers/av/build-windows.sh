@@ -1,6 +1,6 @@
 #!/bin/sh
-# Cross-builds bludcord-av for Windows: ./build-windows.sh OUTDIR
-# Leaves OUTDIR/bludcord-av.exe and OUTDIR/libdave.dll, which belong side by side.
+# Cross-builds krew-av for Windows: ./build-windows.sh OUTDIR
+# Leaves OUTDIR/krew-av.exe and OUTDIR/libdave.dll, which belong side by side.
 # Needs llvm-mingw in LLVM_MINGW, the static libraries in AV_LIBS and libdave in AV_DAVE.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,9 +15,9 @@ DAVE=${AV_DAVE:-$top/.libs/windows/libdave}
 CXX="$LLVM_MINGW/bin/x86_64-w64-mingw32-clang++"
 WRC="$LLVM_MINGW/bin/x86_64-w64-mingw32-windres"
 OBJDUMP="$LLVM_MINGW/bin/x86_64-w64-mingw32-objdump"
-[ -x "$CXX" ] || { echo "bludcord-av needs llvm-mingw in LLVM_MINGW (now $LLVM_MINGW)" >&2; exit 1; }
+[ -x "$CXX" ] || { echo "krew-av needs llvm-mingw in LLVM_MINGW (now $LLVM_MINGW)" >&2; exit 1; }
 for f in "$LIBS/whole" "$DAVE/include/dave/dave.h" "$DAVE/lib/libdave.lib" "$DAVE/bin/libdave.dll"; do
-    [ -e "$f" ] || { echo "bludcord-av for Windows needs $f (AV_LIBS, AV_DAVE)" >&2; exit 1; }
+    [ -e "$f" ] || { echo "krew-av for Windows needs $f (AV_LIBS, AV_DAVE)" >&2; exit 1; }
 done
 
 export PKG_CONFIG_PATH="$LIBS/lib/pkgconfig" PKG_CONFIG_LIBDIR="$LIBS/lib/pkgconfig"
@@ -25,7 +25,7 @@ need="opus libavformat libavcodec libswscale libswresample libavutil libsodium l
 missing=
 for p in $need; do pkg-config --exists "$p" 2>/dev/null || missing="$missing $p"; done
 if [ -n "$missing" ]; then
-    echo "bludcord-av for Windows needs these libraries in $LIBS:$missing" >&2
+    echo "krew-av for Windows needs these libraries in $LIBS:$missing" >&2
     exit 1
 fi
 
@@ -44,8 +44,8 @@ anew=
 [ "$(cat "$obj/flags" 2>/dev/null)" = "$stamp" ] || { anew=1; echo "$stamp" > "$obj/flags"; }
 
 # Version resource, from the program's one version.
-version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"/\1/p' "$top/apps/bludcord/errands/wire.blood")
-[ -n "$version" ] || { echo "bludcord-av: no version in apps/bludcord/errands/wire.blood" >&2; exit 1; }
+version=$(sed -n 's/^pub const VERSION: str = "\(.*\)"/\1/p' "$top/apps/krew/errands/wire.blood")
+[ -n "$version" ] || { echo "krew-av: no version in apps/krew/errands/wire.blood" >&2; exit 1; }
 v1=$(printf '%s' "$version" | cut -d. -f1); v2=$(printf '%s' "$version" | cut -d. -f2); v3=$(printf '%s' "$version" | cut -d. -f3 | sed 's/[^0-9].*//')
 v1=${v1:-0}; v2=${v2:-0}; v3=${v3:-0}
 rc_new=$obj/version.rc.new
@@ -64,12 +64,12 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "bludcord"
-            VALUE "FileDescription", "bludcord-av"
+            VALUE "CompanyName", "Krew"
+            VALUE "FileDescription", "krew-av"
             VALUE "FileVersion", "$version"
-            VALUE "InternalName", "bludcord-av"
-            VALUE "OriginalFilename", "bludcord-av.exe"
-            VALUE "ProductName", "bludcord"
+            VALUE "InternalName", "krew-av"
+            VALUE "OriginalFilename", "krew-av.exe"
+            VALUE "ProductName", "Krew"
             VALUE "ProductVersion", "$version"
         END
     END
@@ -111,7 +111,7 @@ bad=0
 for p in $pids; do wait "$p" || bad=1; done
 if [ $bad != 0 ]; then echo again > "$obj/flags"; exit 1; fi
 
-exe=$out/bludcord-av.exe.$$
+exe=$out/krew-av.exe.$$
 $CXX $link $objects "$res" -o "$exe" "$DAVE/lib/libdave.lib" $libs $winlibs || { rm -f "$exe"; exit 1; }
 
 # Only Windows' own DLLs and libdave.dll may be asked for beside the program.
@@ -119,11 +119,11 @@ allowed='^(libdave\.dll|(api|ext)-ms-win-[a-z0-9.-]+\.dll|(advapi32|avrt|bcrypt|
 bad=$("$OBJDUMP" -p "$exe" | sed -n 's/^[[:space:]]*DLL Name: //p' | grep -ivE "$allowed" || true)
 if [ -n "$bad" ]; then
     rm -f "$exe"
-    echo "bludcord-av.exe would need DLLs that are neither Windows' own nor libdave.dll:" >&2
+    echo "krew-av.exe would need DLLs that are neither Windows' own nor libdave.dll:" >&2
     echo "$bad" >&2
     exit 1
 fi
 
 cp -f "$DAVE/bin/libdave.dll" "$out/libdave.dll.$$"
 mv -f "$out/libdave.dll.$$" "$out/libdave.dll"
-mv -f "$exe" "$out/bludcord-av.exe"
+mv -f "$exe" "$out/krew-av.exe"

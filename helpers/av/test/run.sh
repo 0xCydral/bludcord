@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds bludcord-av and checks it from end to end: run.sh [asan] [name of a check]...
+# Builds krew-av and checks it from end to end: run.sh [asan] [name of a check]...
 # With asan: built with the address and undefined behaviour sanitizers, and fuzzed for a while too
 # (run.sh asan fuzz: only that).
 # No Discord, no sound card, no camera and no screen of this computer is touched.
@@ -7,7 +7,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 kind=plain
 [ "${1:-}" != asan ] || { kind=asan; shift; }
-out=${BLUDCORD_AV_OUT:-$here/../.build/test}/$kind
+out=${KREW_AV_OUT:-$here/../.build/test}/$kind
 mkdir -p "$out"
 "$here/../build.sh" "$out/bin" $kind
 fuzzers=
@@ -26,7 +26,7 @@ if [ $kind = asan ]; then
     fi
 fi
 bad=0
-[ "${1:-}" = fuzz ] || python3 "$here/check.py" "$out/bin/bludcord-av" "$out" "$@" || bad=1
+[ "${1:-}" = fuzz ] || python3 "$here/check.py" "$out/bin/krew-av" "$out" "$@" || bad=1
 set -- ${SEEDS:-1 2 3 4}
 for p in $fuzzers; do
     n=$1

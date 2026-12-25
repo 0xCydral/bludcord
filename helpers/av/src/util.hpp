@@ -14,7 +14,7 @@ using Bytes = std::vector<uint8_t>;
 int64_t now_us();
 inline int64_t now_ms() { return now_us() / 1000; }
 
-// To stderr, only with BLUDCORD_AV_LOG=1. Never pass tokens, keys or whole payloads.
+// To stderr, only with KREW_AV_LOG=1. Never pass tokens, keys or whole payloads.
 bool logging();
 void say(const char* format, ...) AV_FORMAT(1, 2);
 

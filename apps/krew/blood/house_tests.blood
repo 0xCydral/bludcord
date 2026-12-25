@@ -1,0 +1,60 @@
+/// The drop on the page for signing in and while everything is fetched, and that it is gone afterwards.
+namespace krew
+
+priv fn outside() -> App { App { now: NOW, tick: 1, w: 1240.0, h: 800.0, link: .Up } }
+
+priv fn pass(mut a: App, seconds: f32) { let n = (seconds * 60.0).to_u64(); for _ in 0..n { a.tick += 16_666_667; let _ = a.pet_turn(-1.0, -1.0) } }
+
+test "it is there until everything is, and leaves nothing" {
+    let a = outside()
+    pass(mut a, 0.5)
+    assert a.pet.here && !a.pet.waits && a.pet.lively()
+    // While everything is fetched it hops, for as long as that takes.
+    a.signed = true
+    let top: f32 = 9_999.0
+    let air = false
+    for _ in 0..1_800 { pass(mut a, 0.0167); air = air || !a.pet.stuck; top = std.num.min(top, a.pet.d.y) }
+    assert a.pet.here && a.pet.waits && a.pet.lively() && air && top > 200.0
+    // Then it goes at once, and nothing falls anywhere.
+    a.store.ready = true
+    // Told once that it has to be drawn anew, and then never again.
+    assert a.pet_turn(-1.0, -1.0) && !a.pet_turn(-1.0, -1.0)
+    assert !a.pet.here && !a.pet.lively() && a.pet.coat.u.len() == 0
+    pass(mut a, 1.0)
+    assert !a.pet.here
+    // Signed out it comes back.
+    a.signed = false
+    pass(mut a, 0.1)
+    assert a.pet.here
+}
+
+test "it sleeps where there is nothing else" {
+    let a = outside()
+    a.paint_nap()
+    // It has a picture of its own, and the other one stays away.
+    assert a.nap.rgba.len() > 0 && a.nap.at.w >= 160.0 && !a.pet.here && a.drop.rgba.len() == 0
+}
+
+test "calm means still" {
+    let a = outside()
+    a.prefs.calm = true
+    pass(mut a, 0.05)
+    let x = a.pet.d.x
+    let y = a.pet.d.y
+    pass(mut a, 2.0)
+    assert a.pet.here && a.pet.d.x == x && a.pet.d.y == y && !a.pet.lively()
+    // Poked it still gives way, and then stands as before.
+    a.pet.touch(.Down { x, y: y + 60.0 })
+    a.pet.touch(.Up)
+    pass(mut a, 0.1)
+    assert a.pet.lively() && a.pet.d.bend.abs() > 0.03
+    pass(mut a, 7.0)
+    assert !a.pet.lively() && (a.pet.d.x - x).abs() < 2.0
+    // Nor does it hop while everything is fetched, until it may.
+    a.signed = true
+    for _ in 0..180 { pass(mut a, 0.0167); assert a.pet.waits && a.pet.stuck && !a.pet.lively() }
+    a.prefs.calm = false
+    let air = false
+    for _ in 0..180 { pass(mut a, 0.0167); air = air || !a.pet.stuck }
+    assert air
+}

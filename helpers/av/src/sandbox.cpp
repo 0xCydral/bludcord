@@ -42,7 +42,7 @@ void sandbox()
     auto env = [](const char* name) { return std::string(getenv(name) ? getenv(name) : ""); };
     std::string home = env("HOME"), run = env("XDG_RUNTIME_DIR"), cache = env("XDG_CACHE_HOME");
     // Pictures, and recordings of the microphone, go here.
-    for (auto& p : {std::string("/tmp"), std::string("/dev/shm"), run, (cache.empty() ? home + "/.cache" : cache) + "/bludcord"})
+    for (auto& p : {std::string("/tmp"), std::string("/dev/shm"), run, (cache.empty() ? home + "/.cache" : cache) + "/krew"})
         if (!p.empty()) allow(p, read | write);
     for (auto p : {"/.config/pulse", "/.pulse", "/.config/pipewire", "/.config/openssl"}) allow(home + p, read);
     if (syscall(SYS_landlock_restrict_self, fd, 0) < 0) say("sandbox: not in force");

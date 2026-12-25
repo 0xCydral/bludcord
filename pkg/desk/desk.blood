@@ -137,22 +137,22 @@ pub fn bare(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").
 pub fn closes_to_tray(keep: bool, os: std.os.Os, tray: bool) -> bool { tray && keep && os is .Windows }
 
 /// Whether this run has an icon in the notification area: on Windows, and never for the demo, a
-/// script, or a test server, unless `BLUDCORD_TEST_TRAY` gives the test a tray of its own.
+/// script, or a test server, unless `KREW_TEST_TRAY` gives the test a tray of its own.
 pub fn tray_mode(os: std.os.Os, demo: bool, script: bool, near: bool, named: bool) -> bool {
     os is .Windows && !demo && !script && (!near || named)
 }
 
 /// What the tip beside the clock says: the name, and the number of mentions when there are any.
-pub fn tray_tip(mentions: u64) -> str { if mentions == 0 { "bludcord" } else { "bludcord ($mentions)" } }
+pub fn tray_tip(mentions: u64) -> str { if mentions == 0 { "Krew" } else { "Krew ($mentions)" } }
 
 /// The lines of the menu beside the clock, by what the program is doing.
 pub fn tray_menu(in_call: bool, muted: bool) -> Vec<str> {
-    let out: Vec<str> = ["Open bludcord"]
+    let out: Vec<str> = ["Open Krew"]
     if in_call {
         out.push(if muted { "Unmute" } else { "Mute" })
         out.push("Leave the call")
     }
-    out.push("Quit bludcord")
+    out.push("Quit Krew")
     out
 }
 

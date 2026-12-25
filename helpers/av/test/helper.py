@@ -1,4 +1,4 @@
-"""Drives one bludcord-av: writes commands, collects events, looks at pictures and sound."""
+"""Drives one krew-av: writes commands, collects events, looks at pictures and sound."""
 import array, json, math, mmap, os, struct, subprocess, sys, threading, time
 
 WINDOWS = os.name == "nt"
@@ -40,10 +40,10 @@ class Helper:
         self.name = name
         self.sound = os.path.join(folder, name + ".f32")
         open(self.sound, "wb").close()
-        e = dict(os.environ, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1")
+        e = dict(os.environ, KREW_AV_TEST="1", KREW_AV_LOG="1", ASAN_OPTIONS="detect_leaks=0:abort_on_error=1")
         # Out of reach of the real sound server, portal and window, always
-        for k in ("DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_WINDOW", "BLUDCORD_AV_TEST_SOUND",
-                  "BLUDCORD_AV_TEST_SOUND_SOURCE", "BLUDCORD_AV_SOUND_COUNT", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK"): e.pop(k, None)
+        for k in ("DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "KREW_AV_TEST_WINDOW", "KREW_AV_TEST_SOUND",
+                  "KREW_AV_TEST_SOUND_SOURCE", "KREW_AV_SOUND_COUNT", "KREW_AV_TEST_PORTAL", "KREW_AV_TEST_SINK"): e.pop(k, None)
         if desk: e.update(desk.env)
         elif not WINDOWS: e.update(XDG_RUNTIME_DIR=folder, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent")
         if env: e.update(env)
@@ -223,7 +223,7 @@ if WINDOWS:
             e.dwSize = ctypes.sizeof(e)
             more = _k32.Process32FirstW(snap, ctypes.byref(e))
             while more:
-                if (pid is not None and e.th32ProcessID == pid) or (parent is not None and e.th32ParentProcessID == parent and e.szExeFile == "bludcord-av.exe"):
+                if (pid is not None and e.th32ProcessID == pid) or (parent is not None and e.th32ParentProcessID == parent and e.szExeFile == "krew-av.exe"):
                     out = (e.th32ProcessID, e.th32ParentProcessID, e.szExeFile)
                     break
                 more = _k32.Process32NextW(snap, ctypes.byref(e))
@@ -232,7 +232,7 @@ if WINDOWS:
         return out
 
     def helper_pid(cmd_pid):
-        """The bludcord-av.exe that runs under the cmd.exe a Helper with decoy started."""
+        """The krew-av.exe that runs under the cmd.exe a Helper with decoy started."""
         e = _proc_entry(parent=cmd_pid)
         return e[0] if e else None
 

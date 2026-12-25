@@ -1,0 +1,932 @@
+/// Calls: joining them, who is heard, and what the helper program is told. `krew-av` does the sound
+/// and the moving pictures; `av/PROTOCOL.md` says how the two talk.
+namespace krew
+
+/// Whether this system has a helper to start.
+pub fn has_helper(os: std.os.Os) -> bool { !(os is .MacOs) }
+
+/// Why something can not be had without the helper, on `os`.
+pub fn no_av(os: std.os.Os, what: str) -> str {
+    match os {
+        .Linux => "$what need krew-av, which is missing beside Krew or does not start"
+        .Windows => "$what need krew-av.exe, which is missing beside Krew or does not start"
+        _ => "$what work only on Linux and Windows so far"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Standing { Off, Asking, Joining, Up, Again }
+
+/// The call the user is in.
+pub struct Call {
+    pub state: Standing = .Off
+    pub channel: u64 = 0
+    pub guild: u64 = 0
+    pub session: str = ""
+    pub token: str = ""
+    pub endpoint: str = ""
+    /// When the state last changed.
+    pub since: i64 = 0
+    pub secure: bool = false
+    pub ms: i64 = 0
+    /// Whether the others are to be rung once it stands.
+    pub rings: bool = false
+    pub camera: bool = false
+    /// In a stage as someone who listens, not one who speaks.
+    pub listening: bool = false
+    pub talking: Vec<u64> = []
+    /// How loud those are of whom that is known, from 0 to 1.
+    pub louds: Vec<(u64, f32)> = []
+    /// When it first stood.
+    pub began: i64 = 0
+    /// Who was in it when last looked.
+    pub with: Vec<u64> = []
+    /// Who in the call was showing their screen when last looked, for the sound of one who starts.
+    pub live: Vec<u64> = []
+}
+
+pub fn Call.be_loud(mut c: Call, user: u64, to: f32) {
+    c.louds.retain { l => l.0 != user }
+    c.louds.push((user, to))
+}
+
+/// Someone's screen, the user's own or one that is watched.
+pub struct Share {
+    pub key: str = ""
+    pub user: u64 = 0
+    pub own: bool = false
+    pub server: u64 = 0
+    pub channel: u64 = 0
+    pub endpoint: str = ""
+    pub token: str = ""
+    pub up: bool = false
+}
+
+/// How the user wants to hear and be heard.
+pub struct Ears {
+    pub input: str = ""
+    pub output: str = ""
+    pub camera: str = ""
+    pub in_gain: u64 = 100
+    pub out_gain: u64 = 100
+    pub gate: u64 = 0
+    pub clean: bool = true
+    pub echo: bool = true
+    /// How the user's screen is shown: so many lines at most (0 for all there are), so many pictures a second, and with the sound.
+    pub fine: u64 = 1080
+    pub smooth: u64 = 30
+    /// The second of these was chosen last, so it is kept where both do not go together.
+    pub swift: bool = false
+    pub along: bool = true
+    pub muted: bool = false
+    pub deaf: bool = false
+    /// The microphone opens only while the talk key is held (Windows alone).
+    pub push: bool = false
+    /// The keys of talk, mute and deafen, as `desk.key_code` makes them; 0 for none.
+    pub push_key: u64 = 0
+    pub mute_key: u64 = 0
+    pub deaf_key: u64 = 0
+    /// How long the microphone stays open after the talk key is let go, in milliseconds.
+    pub push_tail: u64 = 200
+    /// Those who are louder or quieter than they would be, in percent.
+    pub loud: Map<u64, u64> = Map.new()
+    /// The same for the sound of the screens they show.
+    pub shown: Map<u64, u64> = Map.new()
+    /// Those whose voice is silent here, however loud it is otherwise.
+    pub hushed: Vec<u64> = []
+}
+
+pub struct Devices { pub inputs: Vec<Choice> = [], pub outputs: Vec<Choice> = [], pub cameras: Vec<Choice> = [] }
+
+/// A sound that plays in a message.
+pub struct Tune { pub id: str = "", pub message: u64 = 0, pub n: u64 = 0, pub at: f32 = 0.0, pub of: f32 = 0.0, pub held: bool = false }
+
+/// A film that plays over the window.
+pub struct Reel { pub id: str = "", pub name: str = "", pub url: str = "", pub w: u32 = 0, pub h: u32 = 0, pub at: f32 = 0.0, pub of: f32 = 0.0, pub held: bool = false, pub over: bool = false, pub loud: f32 = 100.0, pub wrong: str = "" }
+
+/// A voice message being spoken.
+pub struct Recorder { pub on: bool = false, pub channel: u64 = 0, pub since: i64 = 0, pub path: str = "", pub send: bool = false, pub loud: Vec<f32> = [] }
+
+/// A moving picture from the helper, as it is on the graphics card.
+pub struct Canvas { pub key: str, pub slot: u64, pub image: ui.ImageId = ui.ImageId.none(), pub w: u32 = 0, pub h: u32 = 0 }
+
+/// What the buttons of a call do.
+@derive(Copy, Eq, Show)
+pub enum CallDo {
+    Join(u64)
+    Hang
+    Mic
+    Ears
+    Camera
+    Screen
+    /// The call takes the whole page, or not.
+    Big
+    Watch(u64)
+    Unwatch(u64)
+    Refuse(u64)
+    /// Asks for the word on a stage, or takes it.
+    Hand
+    Goto
+    /// Whether noise is taken out of the user's voice.
+    Clean
+}
+
+/// What the helper says.
+pub enum AvNews {
+    Hello
+    Gone
+    Call { id: str, state: str, secure: bool, why: str, code: i64 }
+    Ping { ms: i64 }
+    /// `to` is how loud, from 0 to 1, where the helper says so.
+    Talk { user: u64, is: bool, to: Option<f32> }
+    /// How loud each of the others is, from 0 to 1.
+    Voices(Vec<(u64, f32)>)
+    Sharing { id: str, what: str, is: bool, why: str }
+    Film { key: str, path: str }
+    Frame { key: str, w: u32, h: u32 }
+    Dark(str)
+    /// What there is to show, or that the system asks for it itself.
+    Sights { asks: bool, all: Vec<Sight> }
+    /// How large what somebody shows is sent, or that they stopped.
+    Sent { id: str, user: u64, is: bool, w: u32, h: u32 }
+    Time { id: str, at: f32, of: f32, held: bool }
+    End { id: str, why: str }
+    Level(f32)
+    Recorded { path: str, secs: f32, wave: str }
+    Devices(Devices)
+    Trouble(str)
+}
+
+pub const VOICE_MESSAGES: u64 = 70368744177664
+/// How long Discord gets to answer when a call is to be joined.
+const LET_IN: i64 = 15_000
+/// A call that nobody takes.
+const RINGS: i64 = 60_000
+/// The helper is let go of when it had nothing to do for so long.
+const AV_REST: i64 = 20_000
+
+priv fn jreal(n: std.json.DocNode, key: str) -> f32 { if jget(n, key) is .Some(v) { (v.as_f64() ?? 0.0).to_f32() } else { 0.0 } }
+
+priv fn listed_devices(n: std.json.DocNode, key: str) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    jeach(n, key) { d => out.push(Choice { label: jstr(d, "name"), value: jstr(d, "id") }) }
+    out
+}
+
+/// A line from the helper.
+pub fn av_news(line: str) -> Option<AvNews> {
+    let doc = std.json.Doc.parse(line) catch { _ => return .None }
+    let n = doc.root()
+    let id = jstr(n, "id")
+    match jstr(n, "on") {
+        "hello" => .Some(.Hello)
+        "call" => .Some(.Call { id, state: jstr(n, "state"), secure: jbool(n, "secure"), why: jstr(n, "why"), code: jnum(n, "code").to_i64() })
+        "ping" => if id == "voice" { .Some(.Ping { ms: jnum(n, "ms").to_i64() }) } else { .None }
+        "talk" => .Some(.Talk { user: jid(n, "user"), is: jbool(n, "is"), to: if jget(n, "to") is .Some(_) { .Some(ui.clamp01(jreal(n, "to") / 100.0)) } else { .None } })
+        "voices" => {
+            let all: Vec<(u64, f32)> = []
+            if id == "voice" && jget(n, "all") is .Some(o) {
+                let it = o.fields()
+                while it.next(o) is .Some(f) { let user = std.num.parse_u64(std.text.from_utf8_lossy(f.key())) ?? 0; if user != 0 { all.push((user, ui.clamp01((f.value.as_f64() ?? 0.0).to_f32() / 100.0))) } }
+            }
+            .Some(.Voices(all))
+        }
+        "sharing" => .Some(.Sharing { id, what: jstr(n, "what"), is: jbool(n, "is"), why: jstr(n, "why") })
+        "film" => .Some(.Film { key: jstr(n, "key"), path: jstr(n, "path") })
+        "frame" => .Some(.Frame { key: jstr(n, "key"), w: jnum(n, "w").to_u32(), h: jnum(n, "h").to_u32() })
+        "dark" => .Some(.Dark(jstr(n, "key")))
+        "screens" => {
+            let all: Vec<Sight> = []
+            jeach(n, "items") { k => all.push(Sight { id: jstr(k, "id"), window: jstr(k, "kind") == "window", name: jstr(k, "name"), app: jstr(k, "app"), w: jnum(k, "w").to_u32(), h: jnum(k, "h").to_u32() }) }
+            .Some(.Sights { asks: jbool(n, "asks"), all })
+        }
+        "video" => .Some(.Sent { id, user: jid(n, "user"), is: jbool(n, "is"), w: jnum(n, "w").to_u32(), h: jnum(n, "h").to_u32() })
+        "time" => .Some(.Time { id, at: jreal(n, "at"), of: jreal(n, "of"), held: jbool(n, "held") })
+        "end" => .Some(.End { id, why: jstr(n, "why") })
+        "level" => .Some(.Level(jreal(n, "to")))
+        "recorded" => .Some(.Recorded { path: jstr(n, "path"), secs: jreal(n, "secs"), wave: jstr(n, "wave") })
+        "devices" => .Some(.Devices(Devices { inputs: listed_devices(n, "inputs"), outputs: listed_devices(n, "outputs"), cameras: listed_devices(n, "cameras") }))
+        "trouble" => .Some(.Trouble(jstr(n, "text")))
+        _ => .None
+    }
+}
+
+// ---- telling the helper ----
+
+/// An order: `what` and more fields, as JSON writes them.
+pub fn App.av(mut a: App, what: str, more: str) {
+    if a.helper is .Missing { return }
+    if !a.helper.runs() {
+        a.helper = .Starting
+        a.av_gear()
+    }
+    a.av_busy = a.now
+    a.wish(.Av("{\"do\":\"$what\"${if more == "" { "" } else { ",$more" }}}"))
+}
+
+/// The devices, and how loud everyone is.
+priv fn App.av_gear(mut a: App) {
+    let e = a.prefs.ears
+    let hold = holds_talking(e, std.os.target())
+    let lines: Vec<str> = [
+        "{\"do\":\"input\",\"device\":${quoted(e.input)},\"gain\":${e.in_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"hold\":$hold}"
+        "{\"do\":\"output\",\"device\":${quoted(e.output)},\"gain\":${e.out_gain}}"
+        "{\"do\":\"mute\",\"on\":${e.muted || e.deaf}}"
+        "{\"do\":\"deaf\",\"on\":${e.deaf}}"
+        "{\"do\":\"talk\",\"on\":${hold && a.talk_on}}"
+    ]
+    e.loud.for_each { user, to => if !e.hushed.contains(user) { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") } }
+    for user in e.hushed { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":0}") }
+    e.shown.for_each { user, to => lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"stream\":true,\"to\":$to}") }
+    for l in lines { a.wish(.Av(l.clone())) }
+}
+
+/// Other devices or other loudness were chosen.
+pub fn App.gear_changed(mut a: App) {
+    if !holds_talking(a.prefs.ears, std.os.target()) { a.stop_talk() }
+    if a.helper.runs() { a.av_gear() }
+}
+
+/// Lets go of the helper when nothing needs it.
+pub fn App.av_rest(mut a: App) {
+    if !a.helper.runs() { return }
+    if !(a.call.state is .Off) || a.tune.id != "" || a.reel.id != "" || a.rec.on || a.rec.path != "" || a.ringing.len() > 0 || a.clips.len() > 0 { a.av_busy = a.now; return }
+    if a.now - a.av_busy > AV_REST { a.helper = .Off; a.wish(.AvOff) }
+}
+
+// ---- joining and leaving ----
+
+pub fn App.in_call(a: App, channel: u64) -> bool { !(a.call.state is .Off) && a.call.channel == channel }
+pub fn App.can_join(a: App, channel: u64) -> bool {
+    let .Some(c) = a.store.channels.get_view(channel) else { return false }
+    match c.kind { .Voice | .Stage => a.store.can(channel, CONNECT), .Dm | .Group => true, _ => false }
+}
+
+/// Why the user cannot join a call in `channel`, or empty when they can. Private calls are a
+/// button of their own and do not go through here.
+pub fn App.why_not_join(a: App, channel: u64) -> str {
+    if a.in_call(channel) { return "" }
+    if a.store.bot { return "Krew joins calls only for people" }
+    let .Some(c) = a.store.channels.get_view(channel) else { return "You may not join that call" }
+    let open = c.guild != 0 && (c.kind is .Voice | .Stage)
+    // Private and group calls are joined by their own button.
+    let private = c.guild == 0 && (c.kind is .Dm | .Group)
+    if !open && !private { return "You may not join that call" }
+    if !a.can_join(channel) { return "You may not join that call" }
+    // Someone who may move others can also join a call that is full.
+    if open && c.limit > 0 && a.callers(channel).len() >= c.limit && !a.store.can(channel, MOVE_OTHERS) { return "That call is full" }
+    if a.helper is .Missing { return no_av(std.os.target(), "Calls") }
+    ""
+}
+
+/// A click on a channel. A voice or stage channel of a server joins it, as in Discord: one not in
+/// a call joins, one in another call changes over, one already in it only opens the page. Without
+/// the right to join, or when the call is full, it opens and says why. A stage is joined as a
+/// listener. Private calls stay a button; nothing else joins a call.
+pub fn App.click_channel(mut a: App, channel: u64) {
+    let .Some(c) = a.store.channels.get_cloned(channel) else { a.enter(channel); return }
+    a.enter(channel)
+    if c.guild == 0 || !(c.kind is .Voice | .Stage) { return }
+    if a.in_call(channel) { return }
+    let why = a.why_not_join(channel)
+    if why != "" { a.fail(why); return }
+    a.join(channel)
+}
+
+/// Where the user is, for Discord. Channel 0 is nowhere.
+priv fn App.tell_place(mut a: App, guild: u64, channel: u64) {
+    let e = a.prefs.ears
+    let listen = a.call.listening && a.call.channel == channel
+    a.wish(.Say("{\"op\":4,\"d\":{\"guild_id\":${or_null(guild)},\"channel_id\":${or_null(channel)},\"self_mute\":${e.muted || e.deaf || listen},\"self_deaf\":${e.deaf},\"self_video\":${a.call.camera && channel != 0},\"flags\":2}}"))
+}
+pub fn or_null(id: u64) -> str { if id == 0 { "null" } else { "\"$id\"" } }
+
+pub fn App.join(mut a: App, channel: u64) {
+    if a.in_call(channel) { return }
+    let why = a.why_not_join(channel)
+    if why != "" { a.fail(why); return }
+    let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    let stage = if a.store.channels.get_view(channel) is .Some(c) { c.kind is .Stage } else { false }
+    let there = a.callers(channel).len()
+    a.end_shares()
+    let had = !(a.call.state is .Off)
+    if had { a.av("hang", "\"id\":\"voice\"") }
+    a.call = Call { state: .Asking, channel, guild, since: a.now, rings: guild == 0 && there == 0, listening: stage, with: a.callers(channel) }
+    a.hush_ring(channel)
+    a.tell_place(guild, channel)
+}
+
+/// Those in the call of a channel, the longest known first.
+pub fn App.callers(a: App, channel: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    a.store.voices.for_each { user, v => if v.channel == channel { out.push(user) } }
+    out.sort_by_key { u => u }
+    out
+}
+
+/// Leaves. `tell` is false when Discord already knows.
+pub fn App.hang_up(mut a: App, tell: bool) {
+    if a.call.state is .Off { return }
+    a.stop_talk()
+    a.end_shares()
+    a.av("hang", "\"id\":\"voice\"")
+    a.av("chime", "\"what\":\"leave\"")
+    if tell { a.tell_place(0, 0) }
+    a.call = Call {}
+    a.looks.clear()
+    a.sent.clear()
+    a.trues.clear()
+    a.lens = Lens {}
+    a.show_over()
+    if a.over is .Wide | .Screens { a.over = .None }
+    a.stage_big = false
+}
+
+/// Ends all that is heard and seen: the call, what rings, what is played and what is recorded.
+pub fn App.hush_all(mut a: App) {
+    a.hang_up(true)
+    for (id, _) in a.ringing.clone() { a.hush_ring(id) }
+    a.hush_tune()
+    a.end_reel()
+    a.end_record(false)
+    a.drop_clips()
+}
+
+/// Discord names the user's session and the call's server apart from each other, in either order.
+priv fn App.connect(mut a: App) {
+    if a.call.state is .Off || a.call.session == "" || a.call.endpoint == "" || a.call.token == "" { return }
+    let c = Call { channel: a.call.channel, guild: a.call.guild, session: a.call.session.clone(), token: a.call.token.clone(), endpoint: a.call.endpoint.clone() }
+    let server = if c.guild != 0 { c.guild } else { c.channel }
+    a.call.state = .Joining
+    a.call.since = a.now
+    a.looks.clear()
+    a.av("call", "\"id\":\"voice\",\"kind\":\"voice\",\"endpoint\":${quoted(c.endpoint)},\"server\":\"$server\",\"channel\":\"${c.channel}\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(c.session)},\"token\":${quoted(c.token)},\"group\":\"${c.channel}\",\"own\":false")
+}
+
+// ---- what Discord says about calls ----
+
+pub fn App.call_news(mut a: App, e: Event) {
+    match e {
+        .Seated { session, guild, channel } => {
+            let _ = guild
+            if a.call.state is .Off { return }
+            if channel == 0 {
+                // The answer to leaving one call for another comes in between.
+                if a.call.state is .Asking { return }
+                a.say("The call is over for you", false)
+                a.hang_up(false)
+                return
+            }
+            if a.call.session != "" && session != a.call.session && !(a.call.state is .Asking) {
+                a.say("Another of your devices took over the call", false)
+                a.hang_up(false)
+                return
+            }
+            if channel != a.call.channel {
+                // Somebody moved the user; the server of the new call is named next.
+                a.call.channel = channel
+                a.call.endpoint = ""
+                a.call.listening = if a.store.channels.get_view(channel) is .Some(c) { c.kind is .Stage } else { false }
+                a.call.with = a.callers(channel)
+                a.say("You were moved to ${a.store.title(channel)}", false)
+            }
+            if a.call.session != session { a.call.session = session.clone(); a.connect() }
+        }
+        .CallAt { guild, channel, endpoint, token } => {
+            if a.call.state is .Off || guild != a.call.guild || guild == 0 && channel != 0 && channel != a.call.channel { return }
+            a.call.endpoint = endpoint.clone()
+            a.call.token = token.clone()
+            // Without an address the server is being replaced, and another follows.
+            if endpoint == "" { a.call.state = .Again; a.call.since = a.now } else { a.connect() }
+        }
+        .Ring { channel, who, over, .. } => {
+            let mine = !over && who.contains(a.store.me.id) && !a.in_call(channel)
+            if !mine { let rang = a.ringing.any { r => r.0 == channel }; a.hush_ring(channel); if rang && !a.in_call(channel) { a.call_missed(channel) }; return }
+            for r in a.ringing { if r.0 == channel { return } }
+            a.ringing.push((channel, a.now))
+            if a.store.status == "dnd" { return }
+            a.av("chime", "\"what\":\"ring\"")
+            a.ring_cards()
+            if !a.focused && a.telling() is .System { let (title, body) = a.told_plainly(a.store.title(channel), "is calling"); a.wish(.Notify { title, body, channel }) }
+        }
+        .Stream { key, server, channel, .. } => {
+            for i in 0..a.shares.len() { if a.shares[i].key == key { a.shares[i].server = server; a.shares[i].channel = channel } }
+            a.connect_share(key)
+        }
+        .StreamAt { key, endpoint, token } => {
+            for i in 0..a.shares.len() { if a.shares[i].key == key { a.shares[i].endpoint = endpoint.clone(); a.shares[i].token = token.clone() } }
+            a.connect_share(key)
+        }
+        .StreamGone { key, why } => {
+            for i in 0..a.shares.len() {
+                if a.shares[i].key != key { continue }
+                if a.shares[i].own { if a.show_ended(why) { return } }
+                if why == "stream_full" { a.fail("Too many are watching already") }
+                a.drop_share(a.shares[i].user, false)
+                return
+            }
+        }
+        .Played { channel, user, sound, gain } => {
+            if !(a.call.state is .Up) || channel != a.call.channel || a.prefs.ears.deaf { return }
+            let loud = gain * (a.prefs.ears.loud.get_cloned(user) ?? 100) / 100
+            if loud > 0 { a.av("sound", "\"url\":${quoted("${a.site.cdn}/soundboard-sounds/$sound")},\"gain\":${std.num.min(loud, 100)}") }
+        }
+        .Voiced(v) => {
+            if v.user == a.store.me.id { return }
+            if v.live && a.call.state is .Up && v.channel == a.call.channel && !a.call.live.contains(v.user) {
+                a.call.live.push(v.user)
+                a.sound("live")
+            }
+            if !v.live || v.channel != a.call.channel {
+                a.call.live.retain { u => u != v.user }
+                a.drop_share(v.user, true)
+            }
+            a.count_call()
+        }
+        _ => {}
+    }
+}
+
+/// Lets hear who came and who went.
+priv fn App.count_call(mut a: App) {
+    if !(a.call.state is .Up) { a.call.with = a.callers(a.call.channel); return }
+    let now = a.callers(a.call.channel)
+    let came = false
+    let went = false
+    for u in now { if u != a.store.me.id && !a.call.with.contains(u) { came = true } }
+    for u in a.call.with { if u != a.store.me.id && !now.contains(u) { went = true } }
+    a.call.with = now.clone()
+    a.call.talking.retain { u => now.contains(u) }
+    if came || went { a.av("chime", "\"what\":\"${if came { "join" } else { "leave" }}\"") }
+}
+
+/// A call no longer rings here.
+priv fn App.hush_ring(mut a: App, channel: u64) {
+    let had = a.ringing.len()
+    a.ringing.retain { r => r.0 != channel }
+    a.ring_cards()
+    if had > 0 && a.ringing.len() == 0 && a.helper.runs() { a.av("chime", "\"what\":\"off\"") }
+}
+
+/// Once in a while: what took too long.
+pub fn App.call_tick(mut a: App) {
+    if a.call.state is .Asking | .Again && a.now - a.call.since > LET_IN {
+        a.fail("Discord did not let you into the call")
+        a.hang_up(true)
+    }
+    let late: Vec<u64> = [r.0 for r in a.ringing if a.now - r.1 > RINGS]
+    for c in late { a.hush_ring(c); a.call_missed(c) }
+    a.rest_clips()
+    a.av_rest()
+}
+
+/// The connection to Discord began anew, and with it the user's place in a call.
+pub fn App.call_again(mut a: App) {
+    if a.call.state is .Off { return }
+    a.end_shares()
+    a.call.session = ""
+    a.call.endpoint = ""
+    a.call.state = .Asking
+    a.call.since = a.now
+    a.tell_place(a.call.guild, a.call.channel)
+}
+
+// ---- screens ----
+
+priv fn App.stream_key(a: App, user: u64) -> str { if a.call.guild != 0 { "guild:${a.call.guild}:${a.call.channel}:$user" } else { "call:${a.call.channel}:$user" } }
+pub fn App.share_of(a: App, user: u64) -> Option<u64> { for i in 0..a.shares.len() { if a.shares[i].user == user { return .Some(i) } }; .None }
+
+/// Whose screen is watched: the one that stands largest, else the first. The user's own does not count.
+pub fn App.watched(a: App) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most: f32 = 0.0
+    if a.in_call(a.open) { for t in a.tiles { if t.what is .Screen && t.user != a.store.me.id && t.w * t.h > most && a.share_of(t.user) is .Some(_) { best = .Some(t.user); most = t.w * t.h } } }
+    if best is .Some(_) { return best }
+    for k in a.shares { if !k.own && k.user != a.store.me.id { return .Some(k.user) } }
+    .None
+}
+
+pub fn App.watch_screen(mut a: App, user: u64) {
+    if !(a.call.state is .Up) || a.share_of(user) is .Some(_) { return }
+    let key = a.stream_key(user)
+    a.shares.push(Share { key: key.clone(), user })
+    a.wish(.Say("{\"op\":20,\"d\":{\"stream_key\":${quoted(key)}}}"))
+}
+
+priv fn App.connect_share(mut a: App, key: str) {
+    for i in 0..a.shares.len() {
+        if a.shares[i].key != key || a.shares[i].endpoint == "" || a.shares[i].server == 0 { continue }
+        let s = a.shares[i]
+        let channel = if s.channel != 0 { s.channel } else { a.call.channel }
+        let line = "\"id\":\"s${s.user}\",\"kind\":\"stream\",\"endpoint\":${quoted(s.endpoint)},\"server\":\"${s.server}\",\"channel\":\"$channel\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(a.call.session)},\"token\":${quoted(s.token)},\"group\":\"${s.server - 1}\",\"own\":${s.own}"
+        a.av("call", line)
+        return
+    }
+}
+
+/// Asks Discord for a stream of the user's own.
+pub fn App.start_share(mut a: App, me: u64) {
+    let key = a.stream_key(me)
+    a.shares.push(Share { key, user: me, own: true })
+    a.wish(.Say("{\"op\":18,\"d\":{\"type\":\"${if a.call.guild != 0 { "guild" } else { "call" }}\",\"guild_id\":${or_null(a.call.guild)},\"channel_id\":\"${a.call.channel}\",\"preferred_region\":null}}"))
+}
+
+/// Stops showing or watching a screen. `tell` is false when Discord already knows.
+pub fn App.drop_share(mut a: App, user: u64, tell: bool) {
+    let .Some(i) = a.share_of(user) else { return }
+    let key = a.shares[i].key.clone()
+    a.shares.retain { s => s.user != user }
+    a.looks.retain { l => l.0 != "s$user" }
+    a.av("hang", "\"id\":\"s$user\"")
+    if tell { a.wish(.Say("{\"op\":19,\"d\":{\"stream_key\":${quoted(key)}}}")) }
+}
+
+priv fn App.end_shares(mut a: App) { for u in [s.user for s in a.shares] { a.drop_share(u, true) } }
+
+// ---- the buttons ----
+
+pub fn App.call_do(mut a: App, what: CallDo) {
+    let me = a.store.me.id
+    match what {
+        .Join(id) => { a.join(id); if a.open != id && !(a.call.state is .Off) { a.enter(id) } }
+        .Hang => a.hang_up(true)
+        .Mic => {
+            if a.prefs.ears.deaf { a.prefs.ears.deaf = false; a.prefs.ears.muted = false } else { a.prefs.ears.muted = !a.prefs.ears.muted }
+            a.told_ears(a.prefs.ears.muted)
+        }
+        .Ears => { a.prefs.ears.deaf = !a.prefs.ears.deaf; a.told_ears(a.prefs.ears.deaf) }
+        .Camera => {
+            if !(a.call.state is .Up) { return }
+            if !a.call.camera && a.call.guild != 0 && !a.store.can(a.call.channel, STREAM) { a.fail("You may not show anything in this call"); return }
+            a.av("camera", "\"id\":\"voice\",\"on\":${!a.call.camera},\"device\":${quoted(a.prefs.ears.camera)},\"w\":1280,\"h\":720,\"fps\":30")
+        }
+        .Screen => a.open_screens()
+        .Big => { a.stage_big = !a.stage_big; a.stage_people = false; a.lens.alone = false }
+        .Watch(user) => a.watch_screen(user)
+        .Unwatch(user) => a.drop_share(user, true)
+        .Refuse(id) => {
+            a.hush_ring(id)
+            a.wish(.Mail(Job { tag: .Do("The call could not be turned down"), verb: .Post, path: "/channels/$id/call/stop-ringing", body: "{\"recipients\":[\"$me\"]}" }))
+        }
+        .Hand => {
+            let .Some(v) = a.store.voices.get_view(me) else { return }
+            // Those who run the stage take the word; others ask for it, or take the question back.
+            let body = if v.barred && a.store.can(a.call.channel, MUTE_OTHERS) { "\"suppress\":false" }
+                else if v.barred { "\"request_to_speak_timestamp\":${if v.asks != 0 { "null" } else { quoted(iso_of(a.now)) }}" }
+                else { "\"suppress\":true" }
+            a.wish(.Mail(Job { tag: .Do("The stage did not take that"), verb: .Patch, path: "/guilds/${a.call.guild}/voice-states/@me", body: "{\"channel_id\":\"${a.call.channel}\",$body}" }))
+        }
+        .Clean => { a.prefs.ears.clean = !a.prefs.ears.clean; a.wish(.Save); if a.helper.runs() { a.av_gear() } }
+        .Goto => if a.call.channel != 0 { a.enter(a.call.channel) }
+    }
+}
+
+priv fn App.told_ears(mut a: App, off: bool) {
+    a.wish(.Save)
+    if a.call.state is .Off { if a.helper.runs() { a.av_gear() }; return }
+    let e = a.prefs.ears
+    a.av("mute", "\"on\":${e.muted || e.deaf}")
+    a.av("deaf", "\"on\":${e.deaf}")
+    a.av("chime", "\"what\":\"${if off { "mute" } else { "unmute" }}\"")
+    a.tell_place(a.call.guild, a.call.channel)
+}
+
+/// `show` is the sound of the screen they show, otherwise their voice.
+pub fn App.set_loud(mut a: App, user: u64, show: bool, to: u64) { a.put_loud(user, show, to); a.wish(.Save) }
+
+/// The same while it is still being pulled: nothing is kept yet.
+pub fn App.put_loud(mut a: App, user: u64, show: bool, to: u64) {
+    if show {
+        if to == 100 { let _ = a.prefs.ears.shown.remove(user) } else { a.prefs.ears.shown.insert(user, to) }
+    } else {
+        if to == 100 { let _ = a.prefs.ears.loud.remove(user) } else { a.prefs.ears.loud.insert(user, to) }
+        // Who is silent stays so, and is as loud as this once they are heard again.
+        if a.prefs.ears.hushed.contains(user) { return }
+    }
+    if a.helper.runs() { a.av("volume", "\"user\":\"$user\",\"stream\":$show,\"to\":$to") }
+}
+
+/// Silences someone's voice here, or lets it be heard again as loud as it was.
+pub fn App.hush_voice(mut a: App, user: u64, on: bool) {
+    a.prefs.ears.hushed.retain { u => u != user }
+    if on { a.prefs.ears.hushed.push(user) }
+    a.wish(.Save)
+    let to = if on { 0 } else { a.prefs.ears.loud.get_cloned(user) ?? 100 }
+    if a.helper.runs() { a.av("volume", "\"user\":\"$user\",\"stream\":false,\"to\":$to") }
+}
+
+pub fn App.loud_item(a: App, user: u64, show: bool) -> Item {
+    let _ = a
+    Item { label: if show { "Their screen" } else { "Their voice" }, icon: if show { .Screen } else { .Speaker }, deed: .Loud { user, show, to: 100 }, dial: .Some(if show { .Screen(user) } else { .Voice(user) }) }
+}
+
+/// What can be done here about how someone in the same call sounds.
+pub fn App.own_ear_items(a: App, id: u64) -> Vec<Item> {
+    let .Some(v) = a.store.voices.get_view(id) else { return [] }
+    if id == a.store.me.id || !a.in_call(v.channel) { return [] }
+    let out = [a.loud_item(id, false)]
+    if a.share_of(id) is .Some(_) {
+        out.push(a.loud_item(id, true))
+        out.push(Item { label: "Stop watching", icon: .ScreenOff, deed: .InCall(.Unwatch(id)) })
+    } else if v.live { out.push(Item { label: "Watch their screen", icon: .Screen, deed: .InCall(.Watch(id)) }) }
+    out.push(Item { label: "Mute for me", icon: .Quiet, deed: .Hushed { user: id }, tick: .Some(a.prefs.ears.hushed.contains(id)) })
+    out
+}
+
+/// The most devices a menu names; the settings have all.
+const FEW: u64 = 8
+
+/// The menu above the microphone or the headphones at the foot of the list: how loud, which device, and how it hears.
+pub fn App.open_gear(mut a: App, g: Gear, x: f32) {
+    if !(a.over is .Menu { .. } && a.gear == .Some(g)) { a.av("devices", "") }
+    let mic = g is .Mic
+    let now = if mic { a.prefs.ears.input.clone() } else { a.prefs.ears.output.clone() }
+    let way = if mic { "input" } else { "output" }
+    let all: Vec<Item> = [Item { label: if mic { "How loud others hear you" } else { "How loud you hear others" }, icon: if mic { .Mic } else { .Ear }, deed: .Page(.Voice), dial: .Some(if mic { .Mic } else { .Ear }) }]
+    if mic && !(a.call.state is .Up) { all.push(Item { label: if a.mic_test != "" { "Stop trying it" } else { "Try the microphone" }, icon: if a.mic_test != "" { .Stop } else { .Play }, deed: .MicTest }) }
+    for (label, value) in device_picks(if mic { a.devices.inputs } else { a.devices.outputs }, now) { if all.len() < FEW + 2 { all.push(Item { label: label.clone(), icon: if value == now { .Check } else { .Dot }, deed: .Device { key: way.clone(), id: value.clone() } }) } }
+    all.push(Item { label: "Voice and video", icon: .Gear, deed: .Page(.Voice) })
+    let y = a.h - ME_H - menu_h(all) - 8.0
+    a.menu(x, y, all)
+    a.gear = .Some(g)
+}
+
+// ---- what the helper says ----
+
+/// True when there is something new to show.
+pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
+    match n {
+        .Hello => { a.helper = .Up; false }
+        .Gone => {
+            // Never there at all, or gone in the middle of something.
+            if a.helper is .Starting { a.helper = .Missing; a.fail(no_av(std.os.target(), "Sound and films")) }
+            else if !(a.call.state is .Off) { a.fail("The sound program ended, and the call with it") }
+            if !(a.helper is .Missing) { a.helper = .Off }
+            a.talk_on = false
+            a.talk_held = false
+            a.talk_until = 0
+            a.shares.clear()
+            a.looks.clear()
+            // Whatever it fell over is not given to it again at once.
+            for c in mut a.clips { c.wrong = true }
+            if !(a.call.state is .Off) { a.call = Call {}; a.tell_place(0, 0) }
+            let link = a.reel.url.clone()
+            a.tune = Tune {}
+            a.rec = Recorder {}
+            a.mic_test = ""
+            if a.reel.id != "" { a.reel.id = ""; a.reel.wrong = "It cannot be played here"; if a.helper is .Missing { a.reel = Reel {}; a.over = .None; a.browse(link) } }
+            true
+        }
+        .Call { id, state, secure, why, code } => { a.call_said(id, state, secure, why, code); true }
+        .Ping { ms } => { let news = a.call.ms != ms; a.call.ms = ms; news }
+        .Talk { user, is, to } => {
+            if to is .Some(l) { a.call.be_loud(user, l) }
+            let had = a.call.talking.contains(user)
+            if had == is { return false }
+            if is { a.call.talking.push(user) } else { a.call.talking.retain { u => u != user } }
+            true
+        }
+        .Voices(all) => { for (user, to) in all { a.call.be_loud(user, to) }; false }
+        .Sights { asks, all } => { a.sights_came(asks, all); true }
+        .Sharing { id, what, is, why } => {
+            if what == "screen" && id == "s${a.store.me.id}" { if a.show_said(is, why) { return true } }
+            if why != "" { a.fail(why) }
+            if what == "camera" {
+                if a.call.camera != is && !(a.call.state is .Off) { a.call.camera = is; a.tell_place(a.call.guild, a.call.channel) }
+            } else if !is && id.starts_with("s") { a.drop_share(a.store.me.id, true) }
+            true
+        }
+        .Time { id, at, of, held } => {
+            if is_clip(id) { return false }
+            if id == a.tune.id { a.tune.at = at; a.tune.of = of; a.tune.held = held }
+            if id == a.reel.id { a.reel.at = at; a.reel.of = of; a.reel.held = held; a.reel.over = false }
+            true
+        }
+        .End { id, why } => {
+            if a.clip_ended(id) { return true }
+            if id == a.tune.id { a.tune = Tune {}; if why != "" { a.fail("That cannot be played here: $why") } }
+            if id == a.reel.id { a.reel.held = true; a.reel.over = true; a.reel.at = a.reel.of; a.reel.wrong = why.clone() }
+            true
+        }
+        .Level(to) => {
+            a.call.be_loud(a.store.me.id, to / 100.0)
+            a.mic_loud = to / 100.0
+            if !a.rec.on { return a.mic_seen() }
+            a.rec.loud.push(to / 100.0)
+            true
+        }
+        .Recorded { path, secs, wave } => {
+            let r = std.mem.replace(mut a.rec, Recorder {})
+            if !r.send || r.channel == 0 { if path != "" { a.wish(.Trash(path.clone())) }; return true }
+            if path == "" || secs < 0.3 { a.fail("Nothing was recorded"); if path != "" { a.wish(.Trash(path.clone())) }; return true }
+            a.post_voice(r.channel, path, secs, wave)
+            true
+        }
+        .Devices(d) => { a.devices = Devices { inputs: [c.clone() for c in d.inputs], outputs: [c.clone() for c in d.outputs], cameras: [c.clone() for c in d.cameras] }; a.name_devices(); true }
+        .Trouble(text) => { a.fail(text); true }
+        .Sent { id, user, is, w, h } => { a.sent_as(id, user, is, w, h); true }
+        .Frame { key, w, h } => { a.frame_came(key, w, h); true }
+        .Film { .. } | .Dark(_) => true
+    }
+}
+
+priv fn App.call_said(mut a: App, id: str, state: str, secure: bool, why: str, code: i64) {
+    if id != "voice" {
+        for i in 0..a.shares.len() {
+            if id != "s${a.shares[i].user}" { continue }
+            let own = a.shares[i].own
+            if state == "up" {
+                let first = !a.shares[i].up
+                a.shares[i].up = true
+                if own && first { a.send_sight() }
+            } else if state == "ended" { if why != "" { a.fail(why) }; a.drop_share(a.shares[i].user, true) }
+            return
+        }
+        return
+    }
+    if a.call.state is .Off { return }
+    match state {
+        "up" => {
+            let first = !(a.call.state is .Again)
+            a.call.state = .Up
+            a.call.since = a.now
+            if a.call.began == 0 { a.call.began = a.now }
+            a.call.secure = secure
+            a.call.with = a.callers(a.call.channel)
+            let live: Vec<u64> = []
+            a.store.voices.for_each { u, v => if u != a.store.me.id && v.channel == a.call.channel && v.live { live.push(u) } }
+            a.call.live = move live
+            if first { a.av("chime", "\"what\":\"join\"") }
+            if a.call.rings {
+                a.call.rings = false
+                a.wish(.Mail(Job { tag: .Do("They could not be rung"), verb: .Post, path: "/channels/${a.call.channel}/call/ring", body: "{\"recipients\":null}" }))
+            }
+        }
+        "again" => { a.call.state = .Again; a.call.since = a.now }
+        "ended" => {
+            // 4014: put out or moved; Discord says which by way of the other connection.
+            if code == 4014 { a.call.state = .Again; a.call.since = a.now; return }
+            a.fail(if why != "" { why.clone() } else { "The call broke off" })
+            a.hang_up(true)
+        }
+        _ => {}
+    }
+}
+
+// ---- sounds and films in messages ----
+
+/// Plays file `n` of a message, or pauses it.
+pub fn App.play_file(mut a: App, id: u64, n: u64) {
+    let m = a.find_message(id)
+    if n >= m.files.len() { return }
+    let f = m.files[n].clone()
+    if a.helper is .Missing || !is_web(f.url) && !a.demo { a.browse(f.url); return }
+    if a.tune.message == id && a.tune.n == n && a.tune.id != "" {
+        a.tune.held = !a.tune.held
+        a.av("hold", "\"id\":${quoted(a.tune.id)},\"on\":${a.tune.held}")
+        return
+    }
+    a.hush_tune()
+    a.plays += 1
+    let name = "t${a.plays}"
+    if f.is_video() {
+        a.reel = Reel { id: name.clone(), name: f.name.clone(), url: f.url.clone(), w: f.w.to_u32(), h: f.h.to_u32(), loud: a.reel.loud }
+        a.over = .Film
+        let (w, h) = a.reel_size()
+        a.av("play", "\"id\":\"$name\",\"url\":${quoted(f.url)},\"at\":0,\"loop\":false,\"quiet\":false,\"film\":true,\"w\":${(w * a.scale).to_u64()},\"h\":${(h * a.scale).to_u64()}")
+        a.av("loud", "\"id\":\"$name\",\"to\":${a.reel.loud.to_u64()}")
+        return
+    }
+    a.tune = Tune { id: name.clone(), message: id, n, of: f.ms.to_f32() / 1000.0 }
+    a.av("play", "\"id\":\"$name\",\"url\":${quoted(f.url)},\"at\":0,\"loop\":false,\"quiet\":false,\"film\":false")
+}
+
+pub fn App.hush_tune(mut a: App) {
+    if a.tune.id != "" { a.av("stop", "\"id\":${quoted(a.tune.id)}") }
+    a.tune = Tune {}
+}
+
+/// Ends the film once nothing shows it any more.
+pub fn App.end_reel(mut a: App) {
+    if a.reel.url == "" { return }
+    if a.reel.id != "" { a.av("stop", "\"id\":${quoted(a.reel.id)}") }
+    a.reel = Reel { loud: a.reel.loud }
+}
+
+/// How large the film is shown, in points.
+pub fn App.reel_size(a: App) -> (f32, f32) {
+    let w = std.num.max(a.reel.w.to_f32(), 16.0)
+    let h = std.num.max(a.reel.h.to_f32(), 16.0)
+    let f = std.num.min(std.num.min((a.w - 120.0) / w, (a.h - 170.0) / h), 2.0)
+    (w * f, h * f)
+}
+
+@derive(Copy, Eq, Show)
+pub enum FilmDo { Toggle, Seek(f32), Step(f32), Loud(f32), Web }
+
+pub fn App.film_do(mut a: App, what: FilmDo) {
+    if what is .Web { let url = a.reel.url.clone(); a.over = .None; a.browse(url); return }
+    if a.reel.id == "" { return }
+    let id = "\"id\":${quoted(a.reel.id)}"
+    match what {
+        .Toggle => {
+            if a.reel.over { a.reel.over = false; a.reel.held = false; a.reel.at = 0.0; a.av("seek", "$id,\"to\":0"); a.av("hold", "$id,\"on\":false"); return }
+            a.reel.held = !a.reel.held
+            a.av("hold", "$id,\"on\":${a.reel.held}")
+        }
+        .Seek(part) => { a.reel.at = a.reel.of * ui.clamp01(part); a.reel.over = false; a.av("seek", "$id,\"to\":${a.reel.at}") }
+        .Step(by) => { a.reel.at = std.num.min(std.num.max(a.reel.at + by, 0.0), a.reel.of); a.reel.over = false; a.av("seek", "$id,\"to\":${a.reel.at}") }
+        .Loud(part) => { a.reel.loud = ui.clamp01(part) * 100.0; a.av("loud", "$id,\"to\":${a.reel.loud.to_u64()}") }
+        .Web => {}
+    }
+}
+
+// ---- voice messages ----
+
+pub fn App.start_record(mut a: App, channel: u64) {
+    if a.rec.on || a.rec.path != "" { return }
+    a.end_mic()
+    if a.slow_hold(channel) { return }
+    if a.helper is .Missing { a.fail(no_av(std.os.target(), "Voice messages")); return }
+    a.hush_tune()
+    let path = std.path.join_in(std.path.host_flavor(), a.scratch, "voice-message-${a.nonce()}.ogg")
+    a.rec = Recorder { on: true, channel, since: a.now, path: path.clone() }
+    a.av("record", "\"path\":${quoted(path)}")
+}
+
+/// Ends the recording, to send it or to throw it away.
+pub fn App.end_record(mut a: App, send: bool) {
+    if !a.rec.on { return }
+    a.rec.on = false
+    a.rec.send = send
+    a.av("recorded", "\"keep\":$send")
+    // The helper only tells of what is kept.
+    if !send { a.wish(.Trash(a.rec.path.clone())); a.rec = Recorder {} }
+}
+
+pub fn App.post_voice(mut a: App, channel: u64, path: str, secs: f32, wave: str) {
+    let id = a.nonce()
+    let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    let f = File { name: "voice-message.ogg", mime: "audio/ogg", ms: (secs * 1000.0).to_u64(), wave: wave.clone() }
+    let body = "{\"content\":\"\",\"nonce\":\"$id\",\"tts\":false,\"flags\":$FLAG_VOICE,\"attachments\":[{\"id\":0,\"filename\":${quoted(file_name(path))},\"duration_secs\":$secs,\"waveform\":${quoted(wave)}}]}"
+    a.slow_note(channel)
+    a.send_off(Message { id, channel, guild, author: a.store.me.clone(), at: a.now, flags: FLAG_VOICE, files: [f], nonce: "$id", delivery: .Sending }, move body, Outgoing { channel, wire: "", spoken: .Some((path.clone(), secs, wave.clone())) })
+    a.to_bottom()
+}
+
+// ---- menus ----
+
+pub fn App.voice_items(a: App) -> Vec<Item> {
+    if a.store.bot || a.guild() != 0 && !(a.store.can(a.open, ATTACH) && a.store.can(a.open, VOICE_MESSAGES)) { return [] }
+    [Item { label: "Voice message", icon: .Mic, deed: .Record { channel: a.open } }]
+}
+
+pub fn App.call_items(a: App, id: u64) -> Vec<Item> {
+    if a.store.bot || !a.can_join(id) { return [] }
+    if a.in_call(id) { return [Item { label: "Leave the call", icon: .HangUp, deed: .InCall(.Hang), hot: true }] }
+    let dm = if a.store.channels.get_view(id) is .Some(c) { c.guild == 0 } else { false }
+    [Item { label: if dm && a.callers(id).len() == 0 { "Call" } else { "Join the call" }, icon: .Call, deed: .InCall(.Join(id)) }]
+}
+
+/// Whether the user may move `user` into the call of `channel`: they must be in a call of the same
+/// server, and the user needs the right to move others in both calls.
+pub fn App.can_move_to(a: App, user: u64, channel: u64) -> bool {
+    if a.store.bot || user == 0 || user == a.store.me.id { return false }
+    let .Some(v) = a.store.voices.get_view(user) else { return false }
+    let .Some(c) = a.store.channels.get_view(channel) else { return false }
+    if c.guild == 0 || !(c.kind is .Voice | .Stage) { return false }
+    if v.guild != c.guild || v.channel == channel { return false }
+    if !a.store.can(channel, CONNECT) { return false }
+    a.store.can(v.channel, MOVE_OTHERS) && a.store.can(channel, MOVE_OTHERS)
+}
+
+/// Moves someone into another call of their server, after checking the rights.
+pub fn App.move_to_call(mut a: App, user: u64, channel: u64) -> bool {
+    if !a.can_move_to(user, channel) {
+        let why = if user == 0 || user == a.store.me.id { "You cannot move yourself" }
+            else if a.store.voices.get_view(user) is .None { "They are not in a call" }
+            else { "You may not move them there" }
+        a.fail(why)
+        return false
+    }
+    let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
+    a.wish(.Mail(Job { tag: .Do("They could not be moved"), verb: .Patch, path: "/guilds/$guild/members/$user", body: "{\"channel_id\":\"$channel\"}" }))
+    a.say("Moved to ${a.store.title(channel)}", false)
+    true
+}
+
+/// What can be done about someone in a call.
+pub fn App.voice_rule(a: App, id: u64) -> Vec<Item> {
+    let out: Vec<Item> = []
+    let .Some(v) = a.store.voices.get_view(id) else { return out }
+    let g = v.guild
+    if g == 0 { return out }
+    let path = "/guilds/$g/members/$id"
+    if a.store.can(v.channel, MUTE_OTHERS) { out.push(Item { label: if v.silenced { "Let them speak" } else { "Mute for everyone" }, icon: if v.silenced { .Mic } else { .MicOff }, deed: .Call(Errand { verb: .Patch, path: path.clone(), body: "{\"mute\":${!v.silenced}}", what: "They could not be muted" }) }) }
+    if a.store.can(v.channel, DEAFEN_OTHERS) { out.push(Item { label: if v.deafened { "Let them hear" } else { "Deafen" }, icon: if v.deafened { .Ear } else { .DeafOff }, deed: .Call(Errand { verb: .Patch, path: path.clone(), body: "{\"deaf\":${!v.deafened}}", what: "They could not be deafened" }) }) }
+    if a.store.can(v.channel, MOVE_OTHERS) {
+        out.push(Item { label: "Move to another call", icon: .Forward, deed: .List(.Move { guild: g, user: id }) })
+        out.push(Item { label: "Put out of the call", icon: .HangUp, deed: .Call(Errand { verb: .Patch, path, body: "{\"channel_id\":null}", what: "They could not be put out" }), hot: true })
+    }
+    out
+}

@@ -1,0 +1,39 @@
+namespace krew
+
+const HELP: str = "Krew — a Discord client
+
+  krew            open the window
+  krew --hidden   start beside the clock, without showing the window
+  krew --demo     open it with a made-up account; nothing leaves this computer
+  krew --version  print the version
+
+The token is asked for in the window and kept in the desktop's keyring.
+KREW_TOKEN in the environment is used instead when it is set; a bot's starts with “Bot ”."
+
+priv fn tell_out(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) catch { _ => {} } }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, ui.WindowHost, ui.FileDrops, ui.desktop.DesktopSys, ui.desktop.KeychainSys, ui.desktop.Host.Live, ui.desktop.CredentialHost.Live, desk.Native, desk.Desk.Live, Runs } {
+        let demo = false
+        let hidden = false
+        let script = ""
+        let args = std.os.args()
+        for i in 0..args.len() {
+            match args[i] {
+                "--demo" => demo = true
+                "--hidden" => hidden = true
+                "--version" => { tell_out("Krew ${VERSION}\n"); return 0 }
+                "--help" | "-h" => { tell_out("$HELP\n"); return 0 }
+                "--play" => if i + 1 < args.len() { script = std.sys.Fs.read_text(args[i + 1]) catch { _ => "" } }
+                _ => if i == 0 || args[i - 1] != "--play" { std.sys.Stdio.eprintln("Krew: unknown option ${args[i]}"); return 2 }
+            }
+        }
+        let site = Site.of_env()
+        if demo { site.cdn = "demo:" }
+        if site.near {
+            provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } { open(site, demo, script, hidden) }
+        } else {
+            provide { http.Client.Live } { open(site, demo, script, hidden) }
+        }
+    }
+}

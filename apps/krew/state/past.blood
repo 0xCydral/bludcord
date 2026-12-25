@@ -1,0 +1,114 @@
+/// What was last on screen, kept on disk: the window shows it while Discord is still being called.
+namespace krew
+
+const PAST_FORM: u64 = 1
+const PAST_MESSAGES: u64 = 50
+const PAST_CHATS: u64 = 40
+
+@derive(std.Json)
+pub struct PastRead { pub channel: u64, pub read: Read }
+
+@derive(std.Json)
+pub struct PastQuiet { pub id: u64, pub quiet: Quiet }
+
+/// Of a server, what its list of channels and its people's names and colours take.
+@derive(std.Json)
+pub struct PastGuild { pub id: u64, pub name: str = "", pub icon: str = "", pub banner: str = "", pub owner: u64 = 0, pub up: bool = true, pub roles: Vec<Role> = [], pub mine: Vec<u64> = [] }
+
+@derive(std.Json)
+pub struct Past {
+    pub form: u64 = 0
+    /// Whose it is, told by the token without holding it.
+    pub who: u64 = 0
+    pub me: User = User {}
+    pub nitro: u8 = 0
+    pub status: str = ""
+    pub place: u64 = 0
+    pub open: u64 = 0
+    pub guilds: Vec<PastGuild> = []
+    pub folders: Vec<Folder> = []
+    pub channels: Vec<Channel> = []
+    pub direct: Vec<u64> = []
+    pub users: Vec<User> = []
+    pub members: Vec<Member> = []
+    pub reads: Vec<PastRead> = []
+    pub quiet: Vec<PastQuiet> = []
+    pub top: bool = false
+    pub messages: Vec<Message> = []
+}
+
+priv fn whose(token: str) -> u64 { std.hash.xxh64(std.bytes.of_str(token), PAST_FORM) }
+
+/// The open channel and its last messages, what its server's list shows, and the names in it all.
+pub fn App.recap(a: App) -> Past {
+    let s = a.store
+    let p = Past { form: PAST_FORM, who: whose(a.token), me: s.me.clone(), nitro: s.nitro, status: s.status.clone(), place: a.place, open: a.open }
+    let named: Map<u64, bool> = Map.new()
+    for id in s.order {
+        let .Some(g) = s.guilds.get_view(id) else { continue }
+        // Of the others the list of servers shows no more than this.
+        let o = PastGuild { id, name: g.name.clone(), icon: g.icon.clone(), up: g.up }
+        if id == a.place { o.owner = g.owner; o.banner = g.banner.clone(); o.roles = [r.clone() for r in g.roles]; o.mine = [r for r in g.mine] }
+        p.guilds.push(o)
+    }
+    for f in s.folders { p.folders.push(f.clone()) }
+    let inside = s.inside.get_cloned(a.place) ?? []
+    for i in 0..inside.len() { if s.channels.get_cloned(inside[i]) is .Some(c) { p.channels.push(move c) } }
+    for id in s.direct {
+        if p.direct.len() >= PAST_CHATS { break }
+        let .Some(c) = s.channels.get_cloned(id) else { continue }
+        p.direct.push(id)
+        for u in c.people { named.insert(u, true) }
+        p.channels.push(move c)
+    }
+    if s.logs.get_view(a.open) is .Some(l) {
+        if l.tail {
+            let kept = [m.clone() for m in l.msgs if m.delivery is .Sent && (m.flags & FLAG_ONLY_ME) == 0]
+            let cut = if kept.len() > PAST_MESSAGES { kept.len() - PAST_MESSAGES } else { 0 }
+            p.top = l.top && cut == 0
+            for i in cut..kept.len() {
+                named.insert(kept[i].author.id, true)
+                for u in kept[i].mentions { named.insert(u.id, true) }
+                if kept[i].reply is .Some(q) { named.insert(q.author.id, true) }
+                p.messages.push(kept[i].clone())
+            }
+        }
+    }
+    named.insert(s.me.id, true)
+    let here = s.members.get_view(a.place)
+    named.for_each { id, _ =>
+        if s.users.get_cloned(id) is .Some(u) { p.users.push(move u) }
+        if here is .Some(all) { if all.get_cloned(id) is .Some(m) { p.members.push(move m) } }
+    }
+    for c in p.channels {
+        if s.reads.get_cloned(c.id) is .Some(read) { p.reads.push(PastRead { channel: c.id, read }) }
+        if s.quiet.get_cloned(c.id) is .Some(quiet) { p.quiet.push(PastQuiet { id: c.id, quiet }) }
+    }
+    for g in p.guilds { if s.quiet.get_cloned(g.id) is .Some(quiet) { p.quiet.push(PastQuiet { id: g.id, quiet }) } }
+    p
+}
+
+pub fn App.recap_json(a: App) -> str { std.json.encode(a.recap()) }
+
+/// Shows what was kept, if it is this account's. Nothing is asked of Discord until it has answered.
+pub fn App.recall(mut a: App, text: str) -> bool {
+    let p: Past = std.json.decode(text) catch { _ => return false }
+    if p.form != PAST_FORM || p.who != whose(a.token) || p.me.id == 0 { return false }
+    a.store.recall(p)
+    // An idle kept from the last run was this program's own, not a status the person chose.
+    if !a.auto_idle && !a.status_set && a.store.status == "idle" { a.store.status = "online" }
+    a.open = p.open
+    a.place = p.place
+    a.prefs.place = p.place
+    a.prefs.last.insert(p.place, p.open)
+    a.cold = true
+    if p.open != 0 {
+        a.holds.insert(p.open, Hold {})
+        a.wish(.FocusBox)
+        a.wish(.Title("${if p.place != 0 { "#" } else { "" }}${a.store.title(p.open)} — Krew"))
+    }
+    true
+}
+
+pub fn App.keeps_past(a: App) -> bool { a.signed && !a.demo && a.prefs.past && a.store.ready && !a.cold && a.link is .Up }
+pub fn App.past_ends(a: App) -> (u64, u64) { (a.open, if a.store.logs.get_view(a.open) is .Some(l) { l.newest() } else { 0 }) }

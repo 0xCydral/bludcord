@@ -4,7 +4,7 @@ import os, shutil, signal, subprocess, tempfile, time
 
 class Desk:
     def __init__(self, portal=None, sinks=()):
-        self.dir = tempfile.mkdtemp(prefix="bludcord-av-desk-", dir="/tmp")      # short, for the sockets' names
+        self.dir = tempfile.mkdtemp(prefix="krew-av-desk-", dir="/tmp")      # short, for the sockets' names
         d = self.dir
         for x in ("home", "pulse"): os.mkdir(f"{d}/{x}", 0o700)
         keep = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "SLOW") or k.startswith(("ASAN", "UBSAN"))}

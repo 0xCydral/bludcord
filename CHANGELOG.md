@@ -1,6 +1,6 @@
 # Changes
 
-What people who use bludcord will notice, newest first.
+What people who use Krew will notice, newest first.
 
 ## Unreleased
 
@@ -46,7 +46,7 @@ What people who use bludcord will notice, newest first.
 
 **Being told**
 
-- On Windows bludcord has cards of its own for what comes while you look elsewhere, above the clock: the face, the server, the name,
+- On Windows Krew has cards of its own for what comes while you look elsewhere, above the clock: the face, the server, the name,
   where, and up to three lines as they were written, with a small picture. A place has one card, which counts, and no more than three
   stand there. They wait while the mouse is on them.
 - A click opens the message. Under the mouse you can answer right there or mark it as read; the keyboard goes back to where it was.
@@ -86,7 +86,7 @@ What people who use bludcord will notice, newest first.
 
 **Signing in**
 
-- With the browser: one that leaves at once, because it has an update waiting or because bludcord was started as an
+- With the browser: one that leaves at once, because it has an update waiting or because Krew was started as an
   administrator, no longer ends it. It is started again, and then the next browser there is.
 - With the phone: when Discord wants a captcha, its page opens by itself, and when it drops the code after that, the page shows
   a new one in the same window.
@@ -102,12 +102,12 @@ What people who use bludcord will notice, newest first.
   whether the microphone hears you; nothing of that is kept.
 - While you read elsewhere the screen or camera you watch stays small in a corner, with mute and leave under it. A click goes back,
   dragging puts it into another corner.
-- Sharing your screen starts in bludcord: a panel shows your screens and windows as small live pictures, with sharpness, frames
+- Sharing your screen starts in Krew: a panel shows your screens and windows as small live pictures, with sharpness, frames
   a second and sound below. Nobody is told anything before you go live. While live the same button changes what is shown
   or stops. On Linux the desktop still asks what to show, once you go live. Sharpness and frames go as far as your account or
   the server's boosts do; the rest is shown dim and says what it needs.
 - Windows: calls with camera, screen sharing (with its sound) and end-to-end encryption, the soundboard, voice messages,
-  and films and sounds in the window, through `bludcord-av.exe` beside `bludcord.exe`. It needs Windows 10 1903 or newer,
+  and films and sounds in the window, through `krew-av.exe` beside `krew.exe`. It needs Windows 10 1903 or newer,
   x86-64 and AVX2. It is cross-built on Linux with llvm-mingw and tested by a machine against made-up servers.
 
 **Signing in**
@@ -122,9 +122,9 @@ What people who use bludcord will notice, newest first.
 **Also**
 
 - The headings in the list of people count as Discord does, and say nothing where the number is not known.
-- Windows: title bar, taskbar and notifications show bludcord's own red drop. Closing the window keeps bludcord running beside
+- Windows: title bar, taskbar and notifications show Krew's own red drop. Closing the window keeps Krew running beside
   the clock: click the icon to bring the window back, right-click it to open the window, mute or unmute, leave a call or quit.
-  **Keep running when closed** in the settings turns that off. Starting `bludcord.exe` again brings the running window to the
+  **Keep running when closed** in the settings turns that off. Starting `krew.exe` again brings the running window to the
   front instead of opening a second one.
 
 ## 0.1.0

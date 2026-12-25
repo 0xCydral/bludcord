@@ -1,0 +1,18 @@
+/// A Discord client: gateway, REST and window, all in Blood. What the desktop does for it is in `desk`.
+Package {
+    name: "krew"
+    version: "0.1.0"
+    entry: "krew.main"
+    // No C of its own: `Runs` asks Windows which programs run, and `Meter.Host` is made of the toolkit's.
+    ffi: Ffi { symbols: ["CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "CloseHandle"] }
+    deps: [
+        Dep { name: "desk", allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.desktop", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "http", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "image", source: .Blood }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+}

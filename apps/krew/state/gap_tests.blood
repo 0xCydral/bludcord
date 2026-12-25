@@ -1,0 +1,382 @@
+/// Calls, forms, commands, searches and what else came later.
+namespace krew
+
+const NOW: i64 = 1_800_000_000_000
+
+priv fn doc_of(text: str) -> std.json.Doc { std.json.Doc.parse(text) catch { _ => std.json.Doc.new() } }
+priv fn caller() -> App {
+    let a = App { now: NOW }
+    a.store = ready()
+    a.signed = true
+    a.link = .Up
+    a.open = 300
+    a
+}
+priv fn rung(a: App) -> bool { let yes = false; for w in a.wishes { if w is .Mail(j) { if j.path == "/channels/300/call/ring" { yes = true } } }; yes }
+
+/// What was said to the gateway since the last look, and what the helper was told.
+priv fn gate_lines(mut a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Say(x) { out.push(x.clone()) } }
+    out
+}
+priv fn av_lines(a: App, what: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Av(x) { if x.contains("\"do\":\"$what\"") { out.push(x.clone()) } } }
+    out
+}
+priv fn up(mut a: App) {
+    let _ = a.heard_av(.Hello)
+    a.call_news(.Seated { session: "sess", guild: 0, channel: 300 })
+    a.call_news(.CallAt { guild: 0, channel: 300, endpoint: "voice.example", token: "tok" })
+    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0 })
+}
+
+// ---- calls ----
+
+test "someone silenced here stays as loud as they were set, and a file from before says nothing of it" {
+    let a = App { signed: true, helper: .Up }
+    a.set_loud(7, false, 150)
+    a.hush_voice(7, true)
+    a.wishes.clear()
+    a.set_loud(7, false, 40)
+    for w in a.wishes { assert !(w is .Av(_)) }
+    a.hush_voice(7, false)
+    let told = ""
+    for w in a.wishes { if w is .Av(l) { told = l.clone() } }
+    assert told == "{\"do\":\"volume\",\"user\":\"7\",\"stream\":false,\"to\":40}"
+    a.hush_voice(7, true)
+    let p = prefs_of(prefs_json(a.prefs))
+    assert p.ears.hushed == [7u64] && (p.ears.loud.get_cloned(7) ?? 0) == 40 && p.corner == 0
+    let old = prefs_of("{\"look\":0,\"ears\":{\"in_gain\":90,\"loud\":{\"7\":40}}}")
+    assert old.ears.hushed.len() == 0 && old.ears.in_gain == 90 && (old.ears.loud.get_cloned(7) ?? 0) == 40
+}
+
+test "a track in a menu changes at once, and is kept when the mouse lets go" {
+    provide { Meter.Fixed } {
+        let a = App { signed: true, helper: .Up, w: 1240.0, h: 800.0 }
+        let _ = a.update(.Dial { what: .Screen(7), to: 130, held: true })
+        let kept = false
+        for w in a.wishes { if w is .Save { kept = true } }
+        assert !kept && a.held == .Some(Dial.Screen(7)) && a.gauge(.Screen(7)).now == 130
+        let _ = a.update(.DialUp)
+        for w in a.wishes { if w is .Save { kept = true } }
+        assert kept && a.held is .None && a.gauge(.Voice(7)).now == 100
+        // Trying the microphone ends with what shows it, and leaves no file.
+        a.open_page(.Voice)
+        a.try_mic()
+        assert a.mic_test != "" && a.mic_heard()
+        a.wishes.clear()
+        a.over = .None
+        a.arrange_mic()
+        let gone = false
+        for w in a.wishes { if w is .Trash(_) { gone = true } }
+        assert gone && a.mic_test == ""
+    }
+}
+
+test "a call is joined once Discord has named both the session and the server, in either order" {
+    let a = caller()
+    a.join(300)
+    assert a.call.state is .Asking
+    assert gate_lines(mut a)[0].contains("\"guild_id\":null,\"channel_id\":\"300\",\"self_mute\":false")
+    a.call_news(.CallAt { guild: 0, channel: 300, endpoint: "voice.example", token: "tok" })
+    assert av_lines(a, "call").len() == 0
+    a.call_news(.Seated { session: "sess", guild: 0, channel: 300 })
+    let l = av_lines(a, "call")
+    assert l.len() == 1 && l[0].contains("\"server\":\"300\"") && l[0].contains("\"session\":\"sess\"") && l[0].contains("\"group\":\"300\"")
+    let _ = a.heard_av(.Call { id: "voice", state: "up", secure: true, why: "", code: 0 })
+    assert a.call.state is .Up && a.call.secure
+}
+
+test "who signs out leaves the call first, and nothing of it stays" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.ringing.push((301, NOW))
+    a.rec = Recorder { on: true, channel: 300, since: NOW, path: "/tmp/x.ogg" }
+    a.wishes.clear()
+    a.sign_out(true)
+    // Told to Discord while there still is a line to it.
+    let left = a.wishes.len()
+    let gone = a.wishes.len()
+    for i in 0..a.wishes.len() {
+        if a.wishes[i] is .Say(x) { if x.contains("\"channel_id\":null") { left = i } }
+        if a.wishes[i] is .Leave { .. } { gone = i }
+    }
+    assert left < gone && gone < a.wishes.len()
+    assert av_lines(a, "hang").len() == 1 && av_lines(a, "recorded")[0].contains("\"keep\":false")
+    assert a.call.state is .Off && a.ringing.len() == 0 && !a.rec.on && a.rec.path == ""
+}
+
+priv fn turned() -> ui.InputEvent { ui.InputEvent { kind: .Wheel { dx: 0.0, dy: 30.0, precise: false }, x: 1.0, y: 1.0, rect: ui.Rect.new(0.0, 0.0, 10.0, 10.0), mods: ui.Mods {}, time_ns: 0 } }
+
+test "the wheel over anything with a menu turns the list that holds it" {
+    let a = caller()
+    assert menu_reply(a, .Side2, .User(2), turned()) is .Send(m) && m is .Slide { pane, by } && pane == .Side2 && by == 30.0
+    assert menu_reply(a, .Rail, .Add, turned()) is .Send(m) && m is .Slide { pane, .. } && pane == .Rail
+    // The people of a call are above the messages.
+    assert menu_reply(a, .Log, .User(2), turned()) is .Send(m) && m is .Log(_)
+}
+
+test "who calls a conversation rings it, who comes to a running call does not" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    assert rung(a)
+    let b = caller()
+    b.store.voices.insert(2, Voice { user: 2, channel: 300 })
+    b.join(300)
+    up(mut b)
+    assert !rung(b)
+}
+
+test "a call nobody lets one into ends, and so does one taken over elsewhere" {
+    let a = caller()
+    a.join(300)
+    a.now += 16_000
+    a.call_tick()
+    assert a.call.state is .Off
+    let b = caller()
+    b.join(300)
+    up(mut b)
+    b.call_news(.Seated { session: "another", guild: 0, channel: 300 })
+    assert b.call.state is .Off
+    // The other device keeps its call: nothing tells Discord to end it.
+    for l in gate_lines(mut b) { assert !l.contains("\"channel_id\":null") }
+}
+
+test "being moved or put out waits for Discord's word" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    let _ = a.heard_av(.Call { id: "voice", state: "ended", secure: false, why: "", code: 4014 })
+    assert a.call.state is .Again
+    a.call_news(.Seated { session: "sess", guild: 0, channel: 0 })
+    assert a.call.state is .Off
+}
+
+test "a helper that dies takes the call along, not the program" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.shares.push(Share { key: "call:300:2", user: 2 })
+    assert a.heard_av(.Gone)
+    assert a.call.state is .Off && a.shares.len() == 0 && a.helper is .Off
+    // One that never spoke is missing, and is not started again after that.
+    let b = caller()
+    b.av("devices", "")
+    let _ = b.heard_av(.Gone)
+    assert b.helper is .Missing
+    let before = b.wishes.len()
+    b.av("chime", "\"what\":\"ring\"")
+    assert b.helper is .Missing && b.wishes.len() == before
+}
+
+test "a screen is watched under the number of its own server" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.watch_screen(2)
+    a.call_news(.StreamAt { key: "call:300:2", endpoint: "s.example", token: "t2" })
+    a.call_news(.Stream { key: "call:300:2", server: 900, channel: 300, viewers: [] })
+    let l = av_lines(a, "call")
+    assert l.len() == 2 && l[1].contains("\"id\":\"s2\"") && l[1].contains("\"server\":\"900\"") && l[1].contains("\"group\":\"899\"") && l[1].contains("\"own\":false")
+    a.hang_up(true)
+    assert a.shares.len() == 0 && av_lines(a, "hang").len() == 2
+}
+
+test "a voice message in a temp folder with other letters is sent and then removed" {
+    let a = caller()
+    a.scratch = "C:\\Users\\Jöhn\\AppData\\Local\\Temp"
+    a.helper = .Up
+    a.start_record(300)
+    let path = a.rec.path.clone()
+    assert a.rec.on && path.starts_with("C:\\Users\\Jöhn\\AppData\\Local\\Temp") && path.ends_with(".ogg")
+    let rec = av_lines(a, "record")
+    assert rec.len() == 1 && rec[0].contains(quoted(path))
+    a.end_record(true)
+    assert av_lines(a, "recorded")[0].contains("\"keep\":true")
+    a.wishes.clear()
+    let _ = a.heard_av(.Recorded { path: path.clone(), secs: 1.2, wave: "AAoY" })
+    let sent: Option<Job> = .None
+    for w in a.wishes { if w is .Mail(j) { if j.tag is .Send { .. } { sent = .Some(j.clone()) } } }
+    let .Some(j) = sent else { assert false; return }
+    assert j.files == [path.clone()] && j.body.contains("voice-message") && j.body.contains("duration_secs")
+    let .Send { id, .. } = j.tag else { assert false; return }
+    a.hear(.Reply(.Sent { channel: 300, id, message: Message { id: 999_999, channel: 300, author: a.store.me.clone(), text: "" } }))
+    let trashed = false
+    for w in a.wishes { if w is .Trash(p) { if p == path { trashed = true } } }
+    assert trashed
+    // Thrown away instead: the helper and this program both let it go.
+    let b = caller()
+    b.helper = .Up
+    b.start_record(300)
+    let gone = b.rec.path.clone()
+    b.end_record(false)
+    assert av_lines(b, "recorded")[0].contains("\"keep\":false")
+    let dropped = false
+    for w in b.wishes { if w is .Trash(p) { if p == gone { dropped = true } } }
+    assert dropped
+}
+
+test "a sound someone plays is heard as loud as they are set" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.prefs.ears.loud.insert(2, 50)
+    let .Played { sound, gain, .. } = ev("VOICE_CHANNEL_EFFECT_SEND", "{\"channel_id\":\"300\",\"user_id\":\"2\",\"sound_id\":7,\"sound_volume\":0.8}", 1) else { assert false; return }
+    assert sound == 7 && gain == 80
+    a.call_news(.Played { channel: 300, user: 2, sound, gain })
+    a.call_news(.Played { channel: 999, user: 2, sound, gain })
+    let l = av_lines(a, "sound")
+    assert l.len() == 1 && l[0].contains("/soundboard-sounds/7") && l[0].contains("\"gain\":40")
+}
+
+test "a voice and the screen beside it are as loud as each was set" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.set_loud(2, false, 50)
+    a.set_loud(2, true, 0)
+    assert a.prefs.ears.loud.get_cloned(2) == .Some(50) && a.prefs.ears.shown.get_cloned(2) == .Some(0)
+    let l = av_lines(a, "volume")
+    assert l.len() == 2 && l[0].contains("\"stream\":false,\"to\":50") && l[1].contains("\"stream\":true,\"to\":0")
+    a.set_loud(2, false, 100)
+    assert a.prefs.ears.loud.get_cloned(2) is .None && a.prefs.ears.shown.get_cloned(2) == .Some(0)
+}
+
+test "what the helper says" {
+    assert av_news("{\"on\":\"talk\",\"id\":\"voice\",\"user\":\"12\",\"is\":true}") is .Some(.Talk { user: 12, is: true })
+    let .Some(.Voices(all)) = av_news("{\"on\":\"voices\",\"id\":\"voice\",\"all\":{\"12\":50,\"13\":0,\"x\":9}}") else { assert false; return }
+    assert all == [(12, 0.5), (13, 0.0)]
+    assert av_news("{\"on\":\"frame\",\"key\":\"play:t1\",\"w\":320,\"h\":180}") is .Some(.Frame { w: 320, h: 180, .. })
+    assert av_news("{\"on\":\"ping\",\"id\":\"s2\",\"ms\":5}") is .None
+    assert av_news("{\"on\":\"something new\"}") is .None
+    assert av_news("half a li") is .None
+}
+
+test "pictures fill the room they have" {
+    let (one, w, h) = best_grid(1, 1600.0, 900.0)
+    assert one == 1 && w == 1600.0 && h == 900.0
+    let (cols, w4, _) = best_grid(4, 1608.0, 908.0)
+    assert cols == 2 && w4 == 800.0
+    for n in 1..26 {
+        let (c, tw, th) = best_grid(n, 700.0, 300.0)
+        let rows = (n + c - 1) / c
+        assert tw * c.to_f32() <= 700.1 && th * rows.to_f32() <= 300.1 && tw > 0.0
+    }
+}
+
+test "the choice of devices survives a round trip" {
+    let p = Prefs {}
+    p.ears = Ears { input: "a \"mic\"", camera: "/dev/video0", in_gain: 70, gate: 12, clean: false, muted: true }
+    p.ears.loud.insert(42, 150)
+    p.ears.shown.insert(42, 25)
+    let q = prefs_of(prefs_json(p)).ears
+    assert q.input == "a \"mic\"" && q.camera == "/dev/video0" && q.in_gain == 70 && q.out_gain == 100 && q.gate == 12 && !q.clean && q.echo && q.muted && !q.deaf
+    assert q.loud.get_cloned(42) == .Some(150) && q.shown.get_cloned(42) == .Some(25)
+    // Settings that name no loudness do not make one silent.
+    assert prefs_of("{\"ears\":{\"input\":\"x\"}}").ears.in_gain == 100
+}
+
+test "the look of a voice message" {
+    let l = loudness("AP8A/w==", 4)
+    assert l.len() == 4 && l[0] == 0.0 && l[1] == 1.0
+    assert loudness("AP8A/w==", 2) == [1.0, 1.0]
+    assert loudness("not base64!", 3).len() == 3
+}
+
+// ---- forms ----
+
+test "a body has its commas where they belong" {
+    let b = Body {}
+    b.str("a", "x\"y")
+    b.id("b", 0)
+    b.id("c", 5)
+    b.flag("d", true)
+    b.word("e", "")
+    assert b.done() == "{\"a\":\"x\\\"y\",\"b\":null,\"c\":\"5\",\"d\":true,\"e\":null}"
+    assert Body {}.done() == "{}"
+}
+
+test "moments are read as they are written" {
+    let zone = 3600
+    let at = moment_of("2026-12-24 20:00", 0, zone)
+    assert iso_of(at).starts_with("2026-12-24T19:00:00")
+    assert written(at, zone) == "2026-12-24 20:00"
+    assert date_at("24.12.2026", zone) == date_at("2026-12-24", zone)
+    assert date_at("2028-02-29", 0) != 0
+    for bad in ["2026-02-30", "2026-13-01", "tomorrow", "", "1-2"] { assert date_at(bad, 0) == 0 }
+    for bad in ["2026-12-24 25:00", "2026-12-24 8", "a b c", "12:77"] { assert moment_of(bad, NOW, 0) == 0 }
+    // A time alone is the next one.
+    let day = date_at("2026-12-24", 0)
+    assert moment_of("10:00", day + 9 * 3_600_000, 0) == day + 10 * 3_600_000
+    assert moment_of("08:00", day + 9 * 3_600_000, 0) == day + 32 * 3_600_000
+}
+
+test "invitations however they are written" {
+    for t in ["abc-D1", " https://discord.gg/abc-D1 ", "discord.com/invite/abc-D1?event=5", "http://discordapp.com/invite/abc-D1/"] { assert invite_code(t) == "abc-D1" }
+    assert invite_code("../../users/@me") == ".." || invite_code("../../users/@me") == ""
+    assert invite_code("a b") == ""
+}
+
+test "colours" {
+    assert color_of("#C4a7e7") == .Some(0xc4a7e7)
+    assert color_of("fff") is .None && color_of("#gggggg") is .None
+    assert hex_of(0x00a7e7) == "#00a7e7"
+}
+
+// ---- commands ----
+
+test "commands below a command are their own" {
+    let d = doc_of("{\"applications\":[{\"id\":\"9\",\"name\":\"Drip\"}],\"application_commands\":[{\"id\":\"1\",\"application_id\":\"9\",\"version\":\"3\",\"type\":1,\"name\":\"role\",\"description\":\"x\",\"options\":[{\"type\":2,\"name\":\"to\",\"options\":[{\"type\":1,\"name\":\"give\",\"options\":[{\"type\":6,\"name\":\"who\",\"required\":true}]}]},{\"type\":1,\"name\":\"list\"}]},{\"id\":\"2\",\"application_id\":\"9\",\"type\":3,\"name\":\"Keep\"}]}")
+    let all = commands_of(d.root())
+    assert [c.name() for c in all] == ["role to give", "role list", "Keep"]
+    assert all[0].options.len() == 1 && all[0].options[0].needed && all[0].app_name == "Drip"
+    assert all[2].kind == 3
+    let data = doc_of(command_data(all[0], "{\"type\":6,\"name\":\"who\",\"value\":\"2\"}", [], 0))
+    let n = data.root()
+    assert jstr(n, "name") == "role" && jstr(n, "id") == "1"
+    let .Some(o) = jget(n, "options") else { assert false; return }
+    let .Some(group) = o.at(0) else { assert false; return }
+    assert jstr(group, "name") == "to" && jnum(group, "type") == 2
+    let .Some(inner) = jget(group, "options") else { assert false; return }
+    let .Some(give) = inner.at(0) else { assert false; return }
+    assert jstr(give, "name") == "give" && jnum(give, "type") == 1
+}
+
+test "numbers for a command are looked at first" {
+    assert is_number("12", true) && is_number("-3", true) && !is_number("1.5", true)
+    assert is_number("1.5", false) && !is_number("many", false)
+}
+
+// ---- searching ----
+
+test "a search by who, where, what and when" {
+    let a = caller()
+    a.open = 201
+    a.place = 100
+    a.find = "from:annie in:general has:picture old  synth"
+    let (q, wrong) = a.search_query()
+    assert wrong == "" && q == "&content=old%20synth&author_id=2&channel_id=201&has=image"
+    a.find = "during:2026-12-24 pinned:yes"
+    let (d, _) = a.search_query()
+    let day = date_at("2026-12-24", 0)
+    assert d == "&max_id=${id_at(day + DAY)}&min_id=${id_at(day)}&pinned=true"
+    for bad in ["from:nobodyatall", "has:soul", "before:yesterday", "in:nowhere"] { a.find = bad.clone(); assert a.search_query().1 != "" }
+    // An address or a time is no filter.
+    a.find = "https://a.example at 10:30"
+    assert a.search_query().1 == "" && a.search_query().0.contains("https%3A%2F%2Fa.example")
+}
+
+// ---- folders ----
+
+test "folders are read back as they were written" {
+    let all: Vec<Folder> = [Folder { id: 0, guilds: [100] }, Folder { id: 4_000_000_000, name: "Ünï", color: 0xc4a7e7, guilds: [1_234_567_890_123_456_789, 2] }]
+    let back = taste_of(folders_proto(all)).folders.clone()
+    assert back.len() == 2
+    assert back[0].guilds == [100] && back[0].id == 0
+    assert back[1].id == 4_000_000_000 && back[1].name == "Ünï" && back[1].color == 0xc4a7e7 && back[1].guilds == [1_234_567_890_123_456_789, 2]
+    assert taste_of("AAAA").folders.len() == 0
+}

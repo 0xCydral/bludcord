@@ -1,0 +1,178 @@
+/// Who is told of what, case by case, and in which words.
+namespace krew
+
+const TOLD_ME: u64 = 1
+const ANA: u64 = 2
+const PEST: u64 = 3
+const UNHEARD: u64 = 4
+
+/// Two servers, one of them big, channels under a category, threads, and private conversations.
+priv fn told_store() -> Store {
+    let s = Store.new()
+    s.me = User { id: TOLD_ME, name: "me", global: "Me" }
+    s.guilds.insert(100, Guild { id: 100, name: "Hall", level: 0, members: 40, mine: [150], roles: [Role { id: 100, name: "@everyone", perms: VIEW }, Role { id: 150, name: "Crew" }] })
+    s.guilds.insert(200, Guild { id: 200, name: "Arena", level: 0, members: 2501 })
+    let all: [Channel; 10] = [
+        Channel { id: 110, guild: 100, kind: .Category, name: "Rooms" }
+        Channel { id: 101, guild: 100, name: "general", parent: 110 }
+        Channel { id: 102, guild: 100, kind: .Thread, name: "the boots", parent: 101 }
+        Channel { id: 103, guild: 100, kind: .Thread, name: "the lamp", parent: 101, joined: true }
+        Channel { id: 104, guild: 100, name: "news" }
+        Channel { id: 201, guild: 200, name: "crowd" }
+        Channel { id: 301, kind: .Dm, people: [ANA] }
+        Channel { id: 302, kind: .Group, name: "Climbing on friday", people: [ANA, PEST] }
+        Channel { id: 303, kind: .Group, people: [ANA, PEST] }
+        Channel { id: 304, kind: .Dm, people: [UNHEARD], stranger: true }
+    ]
+    for c in all { s.channels.insert(c.id, c.clone()) }
+    for (id, name) in [(ANA, "Ana"), (PEST, "Pest"), (UNHEARD, "Someone")] { s.users.insert(id, User { id, name: name.clone() }) }
+    s
+}
+
+priv fn told_msg(channel: u64, who: u64) -> Message { Message { id: 9, channel, guild: if channel < 200 { 100 } else if channel < 300 { 200 } else { 0 }, author: User { id: who, name: "u$who" }, text: "x" } }
+
+/// What a message is besides its place.
+enum Says { Plain, Me, All, Crew, Silent, OnlyMe, Pinned, Called, AddedMe }
+
+/// What the user has set.
+enum Chose { None, Mute(u64), Level(u64, u64), NoEveryone, NoRoles, ThreadLevel(u64), ThreadMuted, Blocked, Ignored }
+
+test "who is told of what" {
+    let cases: Vec<(str, u64, u64, Says, Chose, bool)> = [
+        ("a private message", 301, ANA, .Plain, .None, true)
+        ("a group", 302, ANA, .Plain, .None, true)
+        ("a group that is muted", 302, ANA, .Plain, .Mute(302), false)
+        ("a stranger's first words", 304, UNHEARD, .Plain, .None, false)
+        ("one's own words from elsewhere", 301, TOLD_ME, .Plain, .None, false)
+        ("someone blocked", 301, PEST, .Plain, .Blocked, false)
+        ("someone blocked, by name", 101, PEST, .Me, .Blocked, false)
+        ("someone ignored", 101, PEST, .Me, .Ignored, false)
+        ("a server that tells of everything", 101, ANA, .Plain, .None, true)
+        ("set to mentions there", 101, ANA, .Plain, .Level(100, 1), false)
+        ("set to mentions, and named", 101, ANA, .Me, .Level(100, 1), true)
+        ("the channel differs from its server", 101, ANA, .Plain, .Level(101, 1), false)
+        ("its category says so", 101, ANA, .Plain, .Level(110, 1), false)
+        ("set to nothing, though named", 101, ANA, .Me, .Level(101, 2), false)
+        ("a big server is quiet by itself", 201, ANA, .Plain, .None, false)
+        ("a big server, and named", 201, ANA, .Me, .None, true)
+        ("a big server where all was asked for", 201, ANA, .Plain, .Level(200, 0), true)
+        ("everyone is called", 201, ANA, .All, .None, true)
+        ("everyone is called, switched off", 101, ANA, .All, .NoEveryone, true)
+        ("the same where only mentions count", 104, ANA, .All, .NoEveryone, false)
+        ("a role of the user", 104, ANA, .Crew, .Level(100, 1), true)
+        ("a role, switched off", 104, ANA, .Crew, .NoRoles, false)
+        ("a muted channel", 101, ANA, .Plain, .Mute(101), false)
+        ("a muted channel, and named", 101, ANA, .Me, .Mute(101), true)
+        ("a muted server, and named", 101, ANA, .Me, .Mute(100), true)
+        ("a muted server where everyone is called", 101, ANA, .All, .Mute(100), false)
+        ("a muted category", 101, ANA, .Plain, .Mute(110), false)
+        ("a thread one is not in", 102, ANA, .Plain, .None, false)
+        ("a thread one is not in, and named", 102, ANA, .Me, .None, true)
+        ("a thread one is in", 103, ANA, .Plain, .None, true)
+        ("a thread one is in, set to mentions", 103, ANA, .Plain, .ThreadLevel(1), false)
+        ("a thread set to all in a server of mentions", 103, ANA, .Plain, .ThreadLevel(0), true)
+        ("a thread set to nothing", 103, ANA, .Me, .ThreadLevel(2), false)
+        ("a thread that is muted", 103, ANA, .Plain, .ThreadMuted, false)
+        ("a thread in a muted channel", 103, ANA, .Plain, .Mute(101), false)
+        ("sent without a sound", 301, ANA, .Silent, .None, false)
+        ("a bot's answer for the user alone", 101, ANA, .OnlyMe, .None, false)
+        ("a message was pinned", 301, ANA, .Pinned, .None, false)
+        ("a call begins, of which the ringing tells", 301, ANA, .Called, .None, false)
+        ("put into a group", 302, ANA, .AddedMe, .None, true)
+    ]
+    let wrong: Vec<str> = []
+    for (what, channel, who, says, set, want) in cases {
+        let s = told_store()
+        match set {
+            .None => {}
+            .Mute(id) => s.quiet.insert(id, Quiet { muted: true })
+            .Level(id, n) => s.quiet.insert(id, Quiet { level: n })
+            // The user wants only mentions in general, and of those not these.
+            .NoEveryone => s.quiet.insert(100, Quiet { no_everyone: true, level: if channel == 104 { 1 } else { 3 } })
+            .NoRoles => s.quiet.insert(100, Quiet { no_roles: true, level: 1 })
+            .ThreadLevel(n) => { s.quiet.insert(100, Quiet { level: 1 }); let _ = s.apply(.InThread { channel: 103, on: true, tell: n }, 0) }
+            .ThreadMuted => { let _ = s.apply(.InThread { channel: 103, on: true, hushed: true }, 0) }
+            .Blocked => { let _ = s.apply(.BondSet { user: PEST, bond: .Blocked, person: .None }, 0) }
+            .Ignored => { let _ = s.apply(.BondSet { user: PEST, bond: .Friend, person: .None, ignored: true }, 0) }
+        }
+        let m = told_msg(channel, who)
+        let me: Vec<User> = [User { id: TOLD_ME, name: "me" }]
+        match says {
+            .Plain => {}
+            .Me => m.mentions = me
+            .All => m.everyone = true
+            .Crew => m.roles = [150]
+            .Silent => m.flags = FLAG_SILENT
+            .OnlyMe => { m.flags = FLAG_ONLY_ME; m.mentions = me }
+            .Pinned => m.kind = 6
+            .Called => { m.kind = 3; m.mentions = me }
+            .AddedMe => { m.kind = 1; m.mentions = me }
+        }
+        let told = false
+        for e in s.apply(.Said { message: m, member: .None }, 0) { if e is .Heard { loud, .. } { told = loud } }
+        if told != want { wrong.push(what.clone()) }
+    }
+    assert std.text.join(wrong, "; ") == ""
+}
+
+test "whom one does not want to hear is not counted either" {
+    let s = told_store()
+    s.reads.insert(101, Read { last: 1 })
+    s.ignored = [PEST]
+    let m = Message { mentions: [User { id: TOLD_ME }], ..told_msg(101, PEST) }
+    let _ = s.apply(.Said { message: m.clone(), member: .None }, 0)
+    assert s.pings(101) == 0
+    // And once they are heard again, they are.
+    let _ = s.apply(.BondSet { user: PEST, bond: .None, person: .None }, 0)
+    let _ = s.apply(.Said { message: Message { id: 10, ..m.clone() }, member: .None }, 0)
+    assert s.pings(101) == 1
+}
+
+test "a thread keeps what the user said about it when it changes" {
+    let s = told_store()
+    let _ = s.apply(.InThread { channel: 103, on: true, tell: 2, hushed: true }, 0)
+    let _ = s.apply(.ChannelSet { channel: Channel { id: 103, guild: 100, kind: .Thread, name: "the other lamp", parent: 101 }, people: [] }, 0)
+    let .Some(c) = s.channels.get_view(103) else { assert false; return }
+    assert c.name == "the other lamp" && c.joined && c.tell == 2 && c.hushed
+    let _ = s.apply(.InThread { channel: 103, on: false }, 0)
+    let .Some(d) = s.channels.get_view(103) else { assert false; return }
+    assert !d.joined && d.tell == 3
+    assert thread_level(1) == 3 && thread_level(3) == 0 && thread_level(5) == 1 && thread_level(9) == 2
+}
+
+test "who writes, and where" {
+    let s = told_store()
+    let from = [s.told_by(told_msg(id, ANA)) for id in [301u64, 302, 303, 101, 103]]
+    assert from == ["Ana", "Ana · Climbing on friday", "Ana · Ana, Pest", "Ana · #general", "Ana · #the lamp"]
+    let hook = Message { webhook: true, ..told_msg(101, 77) }
+    assert s.told_by(hook) == "u77 · #general"
+}
+
+test "what was sent is said by what it is" {
+    let s = told_store()
+    let bare = Message { text: "", ..told_msg(301, ANA) }
+    let shot = File { name: "a.png", w: 4, h: 4, mime: "image/png" }
+    let cases: Vec<(Message, str)> = [
+        (Message { text: "see <@1>, **now** in <#101>", ..bare.clone() }, "see @Me, now in #general")
+        (Message { text: "||the end||", ..bare.clone() }, "▇▇▇")
+        (Message { files: [shot.clone()], ..bare.clone() }, "sent a picture")
+        (Message { files: [shot.clone(), shot.clone(), shot.clone()], ..bare.clone() }, "sent 3 pictures")
+        (Message { files: [File { name: "SPOILER_a.png", ..shot.clone() }], ..bare.clone() }, "sent something covered")
+        (Message { files: [File { name: "wave.gif", mime: "image/gif", ..shot.clone() }], ..bare.clone() }, "sent a GIF")
+        (Message { files: [File { name: "a.mp4", mime: "video/mp4", ..shot.clone() }], ..bare.clone() }, "sent a video")
+        (Message { files: [File { name: "tides.pdf" }], ..bare.clone() }, "sent tides.pdf")
+        (Message { files: [File { name: "tides.pdf" }, shot.clone()], ..bare.clone() }, "sent 2 files")
+        (Message { flags: FLAG_VOICE, files: [File { name: "voice-message.ogg", ms: 72_400 }], ..bare.clone() }, "sent a voice message, 1:12")
+        (Message { stickers: [Sticker { id: 4, name: "Wet cat" }], ..bare.clone() }, "sent the sticker Wet cat")
+        (Message { poll: .Some(Poll { ask: "Friday?" }), ..bare.clone() }, "asks: Friday?")
+        (Message { text: "https://tenor.com/view/cat-1", ..bare.clone() }, "sent a GIF")
+        (Message { text: "look https://tenor.com/view/cat-1", ..bare.clone() }, "look https://tenor.com/view/cat-1")
+        (Message { text: "the lamp", forwarded: true, ..bare.clone() }, "Forwarded: the lamp")
+        (Message { files: [shot], forwarded: true, ..bare.clone() }, "Forwarded: sent a picture")
+        (Message { embeds: [Embed { title: "Now playing" }], ..bare.clone() }, "Now playing")
+        (Message { parts: [.Rule { line: true, big: false }, .Frame { color: 0, veiled: false, parts: [.Say("**Build** passed")] }], ..bare.clone() }, "Build passed")
+        (Message { kind: 1, mentions: [User { id: TOLD_ME }], ..bare.clone() }, "added Me")
+        (bare, "sent something this program does not know")
+    ]
+    for (m, want) in cases { assert told_words(s, m) == want }
+}

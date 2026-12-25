@@ -1,14 +1,14 @@
-# bludcord-av
+# krew-av
 
-The program beside `bludcord` for calls, screen shares, and the videos and sounds in messages. `bludcord`
+The program beside `krew` for calls, screen shares, and the videos and sounds in messages. `krew`
 starts it when it is needed and talks to it in lines of JSON; [PROTOCOL.md](PROTOCOL.md) has them all.
-On Windows it is `bludcord-av.exe`, with `libdave.dll` beside it.
+On Windows it is `krew-av.exe`, with `libdave.dll` beside it.
 
 ## Building
 
 On Linux:
 
-    ./build.sh OUTDIR          # leaves OUTDIR/bludcord-av and OUTDIR/libdave.so, which belong together
+    ./build.sh OUTDIR          # leaves OUTDIR/krew-av and OUTDIR/libdave.so, which belong together
 
 It needs a C++20 compiler, curl, and these libraries with their headers: opus, libpulse, libpipewire,
 FFmpeg (avformat, avcodec, swscale, swresample, avutil), libsodium, OpenSSL's libcrypto, libcurl with
@@ -19,16 +19,16 @@ must go along with `libdave.so`. `third_party/` and `.build/` can be deleted at 
 For Windows 10 1903 or newer, cross-built on Linux with llvm-mingw 20261215 (UCRT, x86-64):
 
     tools/release/windows-libs.sh        # builds the static libraries into .libs/windows/out and fetches libdave
-    helpers/av/build-windows.sh OUTDIR   # leaves OUTDIR/bludcord-av.exe and OUTDIR/libdave.dll
+    helpers/av/build-windows.sh OUTDIR   # leaves OUTDIR/krew-av.exe and OUTDIR/libdave.dll
 
 `windows-libs.sh` needs the packages of `tools/release/windows-packages.sh` and builds llvm-mingw into
 `.libs/llvm-mingw` unless `LLVM_MINGW` names one already unpacked. `build-windows.sh` takes `LLVM_MINGW`,
-`AV_LIBS` and `AV_DAVE` to use other places. `bludcord-av.exe` is linked statically except for Windows'
+`AV_LIBS` and `AV_DAVE` to use other places. `krew-av.exe` is linked statically except for Windows'
 own DLLs and `libdave.dll`; it uses FFmpeg, dav1d, OpenH264, curl with Schannel and WebSockets, opus,
 libsodium, OpenSSL's libcrypto, RNNoise and WebRTC's audio processing. It needs no PulseAudio, PipeWire,
 portal or systemd.
 
-`BLUDCORD_AV_LOG=1` makes it say what it does on its error output. Tokens and keys are never in there.
+`KREW_AV_LOG=1` makes it say what it does on its error output. Tokens and keys are never in there.
 
 ## How it is put together
 
@@ -37,7 +37,7 @@ portal or systemd.
 | `main`, `os` | reads commands, keeps time, ends when its input or its parent does; what differs in sockets, files and waiting |
 | `call`, `rtp`, `voice`, `dave` | a call: gateway, packets, one person's voice, end-to-end encryption |
 | `video`, `camera`, `screen`, `pattern`, `screens` | decoding what is watched, encoding what is shown; the made-up camera is shared; `screens` lists what can be shared and keeps the panel's small live pictures |
-| `play`, `web`, `film` | the player; all its reading goes through libcurl; pictures handed to `bludcord` in a file on Linux and named shared memory on Windows |
+| `play`, `web`, `film` | the player; all its reading goes through libcurl; pictures handed to `krew` in a file on Linux and named shared memory on Windows |
 | `sound`, `pulse`, `ogg` | microphone, mixing, chimes, recordings; `pulse` is Linux, while Windows uses WASAPI in `src/win/sound.cpp` with the same `pulse` interface |
 | `sandbox` | no new privileges and (Landlock) no files but those it needs on Linux; a job object, mitigations and a fixed DLL search on Windows |
 
@@ -70,17 +70,17 @@ echo checks also want the sounds of `alsa-utils`, and pass with a word about it 
 
 On Windows:
 
-    python helpers/av/test/check.py bludcord-av.exe build/av-test
+    python helpers/av/test/check.py krew-av.exe build/av-test
 
 The checks that need Linux's own desktop (`sound_server`, `screen_and_its_sound`, `real_cameras`) are
 left out there. The others use made-up sound devices; screen sharing and the panel's list use windows
-of the test's own (`test/window.py`, through `BLUDCORD_AV_TEST_WINDOW`), never the desktop's. As `test/README.md` says,
-they need Python 3.13, `ffmpeg` and `ffprobe` on the path, and `libdave.dll` beside `bludcord-av.exe`;
+of the test's own (`test/window.py`, through `KREW_AV_TEST_WINDOW`), never the desktop's. As `test/README.md` says,
+they need Python 3.13, `ffmpeg` and `ffprobe` on the path, and `libdave.dll` beside `krew-av.exe`;
 the voice checks need ffmpeg's `flite` filter, and pass with a word about it without them. The
 `stream_sound` check plays sines of its own on the two monitors `DELL U2417H` and `Q27GAZD` only, at
 most 0.01; without both of them it says so and runs nothing.
 
-With `BLUDCORD_AV_TEST=1` the program takes made-up devices (`tone:440`, `quiet:`, `raw:/file`, …) and
+With `KREW_AV_TEST=1` the program takes made-up devices (`tone:440`, `quiet:`, `raw:/file`, …) and
 plays from `http://` too.
 
 ## Not done
@@ -94,8 +94,8 @@ plays from `http://` too.
   made-up sound devices and cameras. A window that is minimised, a tool window or hidden from capture is
   left out of the list; windows are named by their version resource's FileDescription when they have one.
 - With sound on Windows, a shared window sends the sound of its program and the programs it started. A
-  shared screen sends the sound of programs playing on the output bludcord uses or the default console
-  and multimedia outputs; never bludcord itself, the programs that started it, or official Discord
+  shared screen sends the sound of programs playing on the output Krew uses or the default console
+  and multimedia outputs; never Krew itself, the programs that started it, or official Discord
   (`Discord.exe`, `DiscordPTB.exe`, `DiscordCanary.exe`). A program that plays on a heard output and on
   a virtual cable at once is sent whole, because process loopback cannot tell its outputs apart. A
   program tree that holds a program playing only on an output the person does not listen with is not

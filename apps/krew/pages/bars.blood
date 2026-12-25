@@ -1,0 +1,167 @@
+/// What stands over the messages at their edges: at the top how many are new and since when, at the foot the way back to the
+/// newest; and beside who is writing how long slow mode still holds.
+namespace krew
+
+const BAR_H: f32 = 32.0
+
+/// The bar over new messages, until one has seen the first of them.
+pub fn App.new_bar(a: App) -> Option<LeftOff> {
+    if a.left_done || a.is_forum() || a.full_stage() { return .None }
+    let .Some(l) = a.left_off() else { return .None }
+    if l.count == 0 && !l.more { return .None }
+    .Some(l)
+}
+
+/// Whether one is so far up that the newest is out of reach.
+pub fn App.foot_bar(a: App) -> bool {
+    if a.is_forum() || a.full_stage() { return false }
+    let .Some(l) = a.store.logs.get_view(a.open) else { return false }
+    if l.msgs.len() == 0 { return false }
+    if !l.tail && !a.cold { return true }
+    if a.at_bottom() { return false }
+    let i = Pane.Log.ix()
+    a.came_meanwhile() > 0 || a.slide_most[i] - a.slides[i] > std.num.max(a.log_h * 0.6, 160.0)
+}
+
+/// The room a bar takes at the top, for what stands there too.
+pub fn App.bar_room(a: App) -> f32 { if a.new_bar() is .Some(_) { BAR_H } else { 0.0 } }
+
+/// Once the first new message is in sight the bar has done its work.
+pub fn App.arrange_bars(mut a: App) {
+    if a.left_done || a.rows.len() == 0 { return }
+    let .Some(l) = a.left_off() else { return }
+    for r in a.rows {
+        // What is only cut by the edge has not been seen.
+        if r.y < -4.0 { continue }
+        let .Some(m) = a.row_message(r) else { continue }
+        if l.first != 0 && m.id <= l.first || l.first == 0 && m.id <= l.from { a.left_done = true }
+        return
+    }
+}
+
+/// `since 14:03`, `since Yesterday 14:03`, `since 12 December 2026`.
+priv fn since_when(ms: i64, now: i64, zone: i64) -> str {
+    if ms == 0 { return "" }
+    let ago = day_of(now, zone).number - day_of(ms, zone).number
+    if ago == 0 { " since ${clock_of(ms, zone)}" } else if ago == 1 { " since yesterday ${clock_of(ms, zone)}" } else { " since ${date_of(ms, zone)}" }
+}
+
+pub fn draw_bars(a: App, s: Skin, mut v: ui.View<Msg>) {
+    if a.new_bar() is .Some(l) {
+        let text = "${l.title()}${since_when(l.since, a.now, a.zone)}"
+        bar(a, s, mut v, "newbar", 0.0, text, .Up, .JumpUnread, "Mark as read", .Check, .MarkRead)
+    }
+    if a.foot_bar() {
+        let came = a.came_meanwhile()
+        let text = if came == 1 { "1 new message below" } else if came > 1 { "$came new messages below" } else { "You are reading older messages" }
+        bar(a, s, mut v, "footbar", a.log_h - BAR_H, text, .Clock, .JumpNewest, "To the newest", .Down, .JumpNewest)
+    }
+}
+
+/// One bar: what there is, which goes there, and a second thing at its end.
+priv fn bar(a: App, s: Skin, mut v: ui.View<Msg>, key: str, y: f32, text: str, sign: Icon, move go: Msg, other: str, mark: Icon, move then: Msg) {
+    let x: f32 = 16.0
+    let w = a.log_w - x - 20.0
+    let ink = if s.office { s.ground } else { s.hi }
+    let ow = width_of(mut v, other, 13.5, ui.FACE_SEMIBOLD) + 42.0
+    put(mut v, key, 0, x, y, w, BAR_H, s.bar()) { mut v =>
+        coat(mut v, s, .Sheet, w, BAR_H)
+        tap(mut v, "go", 0, 1.0, 1.0, w - ow - 1.0, BAR_H - 2.0, s.ghost(), move go) { mut v =>
+            icon(mut v, "i", 0, sign, 10.0, 7.0, 16.0, ink)
+            let shown = cut(mut v, text, 13.5, ui.FACE_SEMIBOLD, w - ow - 46.0)
+            say(mut v, shown, 34.0, 0.0, w - ow - 36.0, BAR_H - 2.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: ink })
+        }
+        tap(mut v, "then", 0, w - ow, 1.0, ow - 1.0, BAR_H - 2.0, s.ghost(), move then) { mut v =>
+            say(mut v, other, 12.0, 0.0, ow, BAR_H - 2.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: if s.office { s.ground } else { s.dim } })
+            icon(mut v, "i", 0, mark, ow - 26.0, 7.0, 16.0, if s.office { s.ground } else { s.dim })
+        }
+    }
+}
+
+/// Where a script finds them: `Jump to new`, `Mark as read`, `To the newest`.
+pub fn App.bar_spot(a: App, name: str) -> Option<(f32, f32)> {
+    let top = a.lip() + a.log_top()
+    if a.new_bar() is .Some(_) {
+        if name == "Jump to new" { return .Some((a.main_x() + 60.0, top + 16.0)) }
+        if name == "Mark as read" { return .Some((a.main_x() + a.log_w - 60.0, top + 16.0)) }
+    }
+    for i in 0..a.files.len() {
+        for (word, k) in [("Cover", 0.0f32), ("Edit", 1.0f32), ("Remove", 2.0f32)] {
+            if name == "$word card $i" { return .Some((a.main_x() + a.box_x() + 12.0 + (i - std.num.min(a.cards_from(), i)).to_f32() * 156.0 + 74.0 + k * 29.0, top + a.log_h + a.compose_more() - 134.0 + 26.0)) }
+        }
+    }
+    if a.foot_bar() && name == "To the newest" { return .Some((a.main_x() + a.log_w - 60.0, top + a.log_h - 16.0)) }
+    .None
+}
+
+/// Slow mode, at the right under the box: how often one may write, or how long one still has to wait.
+pub fn draw_slow(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
+    let every = a.store.slow_seconds(a.open)
+    let plain = if a.store.channels.get_view(a.open) is .Some(c) { c.slow } else { 0 }
+    if plain == 0 { return }
+    let left = a.slow_left(a.open)
+    let text = if left > 0 { "Write again in ${left / 60}:${if left % 60 < 10 { "0" } else { "" }}${left % 60}" } else if every == 0 { "Slow mode, but not for you" } else { "Slow mode: one message every ${span_of(plain)}" }
+    let right = a.log_w - a.box_x()
+    let c = if left > 0 { s.gold } else { s.faint }
+    let w = width_of(mut v, text, 13.0, 0)
+    icon(mut v, "slow", 0, .Clock, right - w - 20.0, y + (FOOT - 14.0) * 0.5, 14.0, c)
+    say(mut v, text, right - w - 1.0, y, w + 2.0, FOOT, Pen { size: 13.0, color: c })
+}
+
+// ---- a server's banner ----
+
+/// How high the server's name with its picture is, in a window with room for it, in a lower one, and where only the name fits.
+const BANNER: f32 = 148.0
+const BANNER_LOW: f32 = 104.0
+/// Where the picture begins: under the name, since many a banner has the server's name in it already.
+const BANNER_PIC: f32 = 36.0
+pub const BANNER_BARE: f32 = 52.0
+
+/// How high what stands above the list of channels is.
+pub fn App.banner_h(a: App) -> f32 {
+    if a.office() { return 0.0 }
+    if a.place != 0 && a.h >= 620.0 { if a.store.guilds.get_view(a.place) is .Some(g) { if g.banner != "" { return if a.h >= 780.0 { BANNER } else { BANNER_LOW } } } }
+    BANNER_BARE
+}
+
+pub fn App.banner_pic(a: App) -> Option<Pic> {
+    if a.place == 0 || a.office() || a.prefs.folded { return .None }
+    let .Some(g) = a.store.guilds.get_view(a.place) else { return .None }
+    if g.banner == "" { return .None }
+    let w = px(a.side_w() - 16.0, a.scale)
+    .Some(.Net { url: "${a.site.cdn}/banners/${a.place}/${g.banner}.png?size=${up_to(w)}", w, h: px(BANNER - BANNER_PIC, a.scale), cover: true })
+}
+
+/// The picture above the list of channels. The name stands over it on the plain card, and the picture comes out of that.
+pub fn draw_banner(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let .Some(p) = a.banner_pic() else { return }
+    let w = a.side_w() - 16.0
+    let h = a.banner_h()
+    put(mut v, "banner", 0, RAIL + 8.0, a.lip(), w, h, ui.Style { radius: 14.0, bg: .Some(s.card), shadow_blur: 12.0, shadow_dy: 8.0, shadow_alpha: 0.7 }) { mut v =>
+        // It is laid for its full height; in a lower window its foot is cut off.
+        put(mut v, "cut", 0, 0.0, 0.0, w, h, ui.Style { radius: 14.0, clip_children: true }) { mut v =>
+            let _ = picture(mut v, a, "p", 0, p, 0.0, BANNER_PIC, w, BANNER - BANNER_PIC, 0.0)
+            put(mut v, "edge", 0, 0.0, BANNER_PIC, w, 26.0, ui.Style { gradient: .Some(ui.Gradient { from: s.card, to: fade(s.card, 0.0), vertical: true }) }) { mut _ => }
+        }
+        glass(mut v, s, w, h, 14.0, 0.28, 0.08)
+    }
+}
+
+test "the bar over new messages goes once the first of them was seen" {
+    provide { Meter.Fixed } {
+        let a = App { signed: true, open: 5, mark: 100, w: 1240.0, h: 800.0, log_w: 800.0, log_h: 500.0, now: 1_800_000_000_000 }
+        a.store.channels.insert(5, Channel { id: 5, guild: 1, last: 130 })
+        a.store.logs.insert(5, Log { msgs: [Message { id: 100, channel: 5 }, Message { id: 110, channel: 5 }, Message { id: 120, channel: 5 }], tail: true })
+        a.left = LeftOff { channel: 5, from: 100, first: 110, count: 2, since: 1_799_999_000_000 }
+        a.rows = [Seen { ix: 2, y: -40.0, h: 60.0 }, Seen { ix: 3, y: 20.0, h: 60.0 }]
+        a.arrange_bars()
+        assert a.new_bar() is .Some(_) && a.bar_room() == BAR_H
+        // Only cut by the edge it has not been seen.
+        a.rows = [Seen { ix: 1, y: -50.0, h: 40.0 }, Seen { ix: 2, y: 4.0, h: 60.0 }]
+        a.arrange_bars()
+        assert a.new_bar() is .None
+        a.left_done = false
+        a.mark_here_read()
+        assert a.new_bar() is .None && a.bar_room() == 0.0
+    }
+}

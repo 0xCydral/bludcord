@@ -1,0 +1,526 @@
+/// Colours, and the few ways everything is drawn: text and plates at exact places, buttons,
+/// pictures, faces.
+namespace krew
+
+/// The key that shortcuts are held with, as the system's own programs write it.
+pub const CTRL: str = if std.os.target() is .MacOs { "Cmd" } else { "Ctrl" }
+
+@derive(Copy)
+pub struct Skin {
+    pub dark: bool
+    /// Under the servers and under the lists, the ground of messages, cards on it, and what is raised on those.
+    pub rail: ui.Color
+    pub back: ui.Color
+    pub ground: ui.Color
+    pub card: ui.Color
+    pub raise: ui.Color
+    pub line: ui.Color
+    pub faint: ui.Color
+    pub dim: ui.Color
+    pub text: ui.Color
+    /// What is said with weight: names, what is open, what is new.
+    pub hi: ui.Color
+    pub love: ui.Color
+    pub gold: ui.Color
+    pub rose: ui.Color
+    pub pine: ui.Color
+    pub foam: ui.Color
+    pub iris: ui.Color
+    pub link: ui.Color
+    /// Blood that lies there, and what is written on it.
+    pub wet: ui.Color
+    pub on_wet: ui.Color
+    /// The program's own look, in which red is kept for blood.
+    pub blood: bool = false
+    /// Drawn as Microsoft Teams is: rounded, with bubbles and other letters and signs (`office.blood`).
+    pub office: bool = false
+    /// How wide one line of pixels is, in points.
+    pub hair: f32 = 1.0
+}
+
+pub fn hue(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+pub const SKINS: [str; 5] = ["Blood", "Teams", "Night", "Moon", "Dawn"]
+
+/// How bright the thin lines around things that can be used are.
+pub fn Skin.edge(s: Skin) -> ui.Color { if s.blood { hue(0x4a4243) } else { mix(s.raise, s.faint, 0.4) } }
+
+/// Bone on black is the program's own; the second is Teams' light one, and the others are Rosé Pine in its three moods.
+pub fn skin_of(n: u8) -> Skin {
+    if n == 1 {
+        office_skin()
+    } else if n == 2 {
+        Skin { dark: true, rail: hue(0x100e18), back: hue(0x15131f), ground: hue(0x1d1b2a), card: hue(0x272438), raise: hue(0x373350), line: hue(0x2c2940), faint: hue(0x8f8ba4), dim: hue(0xaca8c4), text: hue(0xe0def4), hi: hue(0xefedfa),
+            love: hue(0xeb6f92), gold: hue(0xf6c177), rose: hue(0xebbcba), pine: hue(0x31748f), foam: hue(0x9ccfd8), iris: hue(0xc4a7e7), link: hue(0x9ccfd8), wet: hue(0xeb6f92), on_wet: hue(0x15131f) }
+    } else if n == 3 {
+        Skin { dark: true, rail: hue(0x1c1a2b), back: hue(0x232136), ground: hue(0x2a273f), card: hue(0x35314f), raise: hue(0x44415a), line: hue(0x3b3757), faint: hue(0x9d9ab4), dim: hue(0xb8b5cd), text: hue(0xe0def4), hi: hue(0xefedfa),
+            love: hue(0xeb6f92), gold: hue(0xf6c177), rose: hue(0xea9a97), pine: hue(0x3e8fb0), foam: hue(0x9ccfd8), iris: hue(0xc4a7e7), link: hue(0x9ccfd8), wet: hue(0xeb6f92), on_wet: hue(0x15131f) }
+    } else if n == 4 {
+        Skin { dark: false, rail: hue(0xe9ded5), back: hue(0xf2e9e1), ground: hue(0xfffaf3), card: hue(0xf6eee6), raise: hue(0xe6dcd6), line: hue(0xeae1d9), faint: hue(0x656074), dim: hue(0x545069), text: hue(0x464261), hi: hue(0x2b2840),
+            love: hue(0xb4637a), gold: hue(0xc97f16), rose: hue(0xc9655d), pine: hue(0x286983), foam: hue(0x3f7f8a), iris: hue(0x7f679c), link: hue(0x3f7f8a), wet: hue(0xb4637a), on_wet: hue(0xfffaf3) }
+    } else {
+        Skin { dark: true, blood: true, rail: hue(0x070506), back: hue(0x070506), ground: hue(0x171314), card: hue(0x241e1f), raise: hue(0x2f2829), line: hue(0x2c2627), faint: hue(0x9b9191), dim: hue(0xb6adac), text: hue(0xe3dddb), hi: hue(0xf8f5f3),
+            love: hue(0xd2213f), gold: hue(0xe0b24a), rose: hue(0xff5a70), pine: hue(0x7fbdb5), foam: hue(0x7fbf86), iris: hue(0xf8f5f3), link: hue(0xd9c188), wet: hue(0xc51d3a), on_wet: hue(0xffffff) }
+    }
+}
+
+pub fn mix(a: ui.Color, b: ui.Color, t: f32) -> ui.Color {
+    let k = ui.clamp01(t)
+    ui.Color { r: between(a.r, b.r, k), g: between(a.g, b.g, k), b: between(a.b, b.b, k), a: std.f32.lerp(a.a, b.a, k) }
+}
+
+/// Colours are kept as amounts of light; the eye finds the middle nearer to the root of those.
+@inline
+priv fn between(a: f32, b: f32, k: f32) -> f32 { let r = std.f32.lerp(std.f32.sqrt(a), std.f32.sqrt(b), k); r * r }
+
+pub fn fade(c: ui.Color, alpha: f32) -> ui.Color { ui.Color { a: c.a * alpha, ..c } }
+
+/// A tint as strong as `alpha` looks: laid over dark, light counts for more than its share.
+pub fn Skin.fade(s: Skin, c: ui.Color, alpha: f32) -> ui.Color { krew.fade(c, std.f32.pow(alpha, if s.dark { 1.6 } else { 0.85 })) }
+
+/// A heading as it is said here: in capitals, or not.
+pub fn Skin.head(s: Skin, text: str) -> str { if s.office { text.clone() } else { std.text.upper(text) } }
+pub fn Skin.head_size(s: Skin, size: f32) -> f32 { if s.office { std.num.min(size, 18.0) } else { size } }
+
+/// What is written on full ink.
+pub fn Skin.on_fill(s: Skin) -> ui.Color { if s.office { s.ground } else { s.back } }
+
+/// A role's colour, moved towards the text's when it could not be read on the ground.
+pub fn Skin.named(s: Skin, c: u32) -> ui.Color {
+    let own = hue(c)
+    let out = own
+    let under = if s.dark { s.card } else { s.back }
+    for i in 0..10 { if contrast(out, under) >= 4.5 { break }; out = mix(own, s.text, (i + 1).to_f32() * 0.1) }
+    out
+}
+
+/// How well one colour can be read on another, as the web's rules for it count: 4.5 is enough for text.
+pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let x = a.r * 0.2126 + a.g * 0.7152 + a.b * 0.0722 + 0.05
+    let y = b.r * 0.2126 + b.g * 0.7152 + b.b * 0.0722 + 0.05
+    if x > y { x / y } else { y / x }
+}
+
+pub fn Skin.ink(s: Skin, i: Ink) -> ui.Color {
+    match i {
+        .Text => s.text, .Dim => s.dim, .Faint => s.faint, .Link => s.link, .Mention => s.iris, .Hue(c) => s.named(c)
+        .Good => s.foam, .Bad => if s.blood { s.rose } else { s.love }, .Word => if s.blood { s.hi } else { s.iris }, .Quoted => if s.blood { s.link } else { s.gold }, .Number => if s.blood { s.link } else { s.rose }, .Name => s.hi
+        .Note => s.faint, .OnFill => s.on_fill(), .Bright => hue(0xf2f0fa), .Called => if s.office { hue(CALLED) } else if s.blood { hue(0xffa3b0) } else { s.hi }
+    }
+}
+
+pub fn Skin.fill(s: Skin, f: Fill) -> ui.Color {
+    if s.office { return office_fill(s, f) }
+    match f {
+        .Code => if s.blood { hue(0x0a0809) } else { s.back }, .Bit => s.raise, .Chip | .ChipMine => s.raise, .Under => s.edge(), .UnderMine => s.hi, .Card => s.card, .Quote => s.edge(), .Edge => s.line
+        .Bar(c) => if c == 0 { s.raise } else { s.named(c) }
+        .Mention => s.raise, .Call => s.love, .Veil => s.raise, .Tag => s.iris, .Stamp => s.love, .Rest => s.raise, .Share => s.dim, .ShareMine => s.iris, .Line => s.line, .New | .Bleed => s.love
+        .Push(k) => match k { 3 => s.foam, 4 => s.love, _ => s.iris }, .Wave => s.faint, .Said => s.card, .Mine => s.card
+    }
+}
+
+pub fn Skin.status(s: Skin, st: Status) -> ui.Color { match st { .Online => s.foam, .Idle => if s.office { hue(0xeaa300) } else { s.gold }, .Busy => if s.blood { s.hi } else { s.love }, _ => s.faint } }
+
+/// The hue someone without a picture gets, the same every time.
+pub fn Skin.person(s: Skin, id: u64) -> ui.Color {
+    let all: [ui.Color; 6] = if s.blood { [hue(0x2f8f5b), hue(0x4d63c8), hue(0xb8672e), hue(0x6a6f78), hue(0x35788f), hue(0x8a5aa8)] } else { [s.love, s.gold, s.rose, s.pine, s.foam, s.iris] }
+    all[((id >> 22) ^ (id >> 7)) % 6]
+}
+
+// ---- text and plates ----
+
+@derive(Copy)
+pub struct Pen { pub size: f32, pub face: u8 = 0, pub color: ui.Color, pub mid: bool = false, pub end: bool = false }
+
+/// One line of text in a box at a point of the open group. Blood paints on a group only until it
+/// has a child; after that the text gets a group of its own.
+pub fn say(mut v: ui.View<Msg>, text: str, x: f32, y: f32, w: f32, h: f32, p: Pen) {
+    if text == "" || w <= 0.0 || h <= 0.0 { return }
+    let align: ui.TextAlign = if p.mid { .Center } else if p.end { .Right } else { .Left }
+    let font = ui.Font.aligned(p.size, face_in(v.look, p.face), align)
+    // A taller box would be taken as room for a paragraph, which starts at the top.
+    let tall = std.num.min(h, p.size * 2.0)
+    let top = y + (h - tall) * 0.5
+    if v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, top, w, tall), color: p.color, font }) { return }
+    let hold = v.open_stack_at("say", spot_key(x, y), ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top } })
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: tall } })
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(0.0, 0.0, w, tall), color: p.color, font })
+    v.end(move g)
+    v.end(move hold)
+}
+
+pub fn plate(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: ui.Color) {
+    if w <= 0.0 || h <= 0.0 { return }
+    let w = if w == 1.0 { v.hair } else { w }
+    let h = if h == 1.0 { v.hair } else { h }
+    let radius = std.num.min(radius, std.num.min(w, h) * 0.5)
+    if v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill, radius }) { return }
+    let hold = v.open_stack_at("plate", spot_key(x, y), ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, h), fill, radius })
+    v.end(move g)
+    v.end(move hold)
+}
+
+priv fn spot_key(x: f32, y: f32) -> u64 { (x.to_bits().to_u64() << 32) | y.to_bits().to_u64() }
+
+pub fn width_of(mut v: ui.View<Msg>, text: str, size: f32, face: u8) -> f32 {
+    if !may_glyph(text) { return v.measure_text(text, ui.Font.sized(size, face_in(v.look, face))) }
+    let w: f32 = 0.0
+    for (glyph, bit) in pieces(text) { w += if glyph { glyph_w(size) } else { v.measure_text(bit, ui.Font.sized(size, face_in(v.look, face))) } }
+    w
+}
+
+/// Like `say`, for words that people wrote: their emoji are drawn as pictures.
+pub fn tell_line(mut v: ui.View<Msg>, a: App, text: str, x: f32, y: f32, w: f32, h: f32, p: Pen) {
+    let bits = pieces(text)
+    if bits.len() == 0 || (bits.len() == 1 && !bits[0].0) { say(mut v, text, x, y, w, h, p); return }
+    let at = x
+    if p.mid || p.end { let all = width_of(mut v, text, p.size, p.face); at += (w - all) * if p.mid { 0.5 } else { 1.0 } }
+    let g = a.scene()
+    let k = p.size * 1.22
+    for (glyph, bit) in bits {
+        if glyph {
+            let _ = picture(mut v, a, "glyph", spot_key(at, y), glyph_of(bit, g), at + p.size * 0.04, y + (h - k) * 0.5, k, k, 0.0)
+            at += glyph_w(p.size)
+        } else {
+            let bw = v.measure_text(bit, ui.Font.sized(p.size, face_in(v.look, p.face)))
+            say(mut v, bit, at, y, bw + 4.0, h, Pen { mid: false, end: false, ..p })
+            at += bw
+        }
+    }
+}
+
+/// Cuts a text with "…" to fit `room`.
+pub fn cut(mut v: ui.View<Msg>, text: str, size: f32, face: u8, room: f32) -> str {
+    let flat = text.replace("\n", " ")
+    if width_of(mut v, flat, size, face) <= room { return flat }
+    let b = std.bytes.of_str(flat)
+    let lo: u64 = 0
+    let hi = b.len()
+    while lo < hi {
+        let mid = (lo + hi + 1) / 2
+        if width_of(mut v, part(flat, 0, back(b, mid)), size, face) + size * 0.8 <= room { lo = mid } else { hi = mid - 1 }
+    }
+    "${std.text.trim_end(part(flat, 0, back(b, lo)))}…"
+}
+
+// ---- marks ----
+
+/// A number from 0 to 1 that is the same every time for the same place.
+priv fn rough(seed: u64, i: u64) -> f32 {
+    let k = (((seed ^ (seed >> 23)) & 0xFFFFFF) + (i & 0xFFFF) * 7919 + 17) * 2_654_435_761
+    (((k >> 9) & 0xFFFFFF) % 1000).to_f32() / 1000.0
+}
+
+/// The line under what is open, of several things beside each other.
+pub fn stroke(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, ink: ui.Color) { plate(mut v, x, y, w, 3.0, 1.5, ink) }
+
+/// A word on a small plate, right of which `right` is: red for what is live, else quiet. Tells how wide it is.
+pub fn sign_word(mut v: ui.View<Msg>, word: str, right: f32, mid: f32, ink: ui.Color, on: ui.Color) -> f32 {
+    if v.look == OFFICE {
+        let w = width_of(mut v, word, 12.0, FACE_SIGN) + 10.0
+        plate(mut v, right - w, mid - 8.0, w, 16.0, 3.0, ink)
+        say(mut v, word, right - w, mid - 8.0, w, 16.0, Pen { size: 12.0, face: FACE_SIGN, color: on, mid: true })
+        return w
+    }
+    let s = skin_of(v.look & 127)
+    let shown = capital(std.text.lower(word))
+    let red = ink == s.love
+    let w = width_of(mut v, shown, 12.0, ui.FACE_SEMIBOLD) + if red { 15.0 } else { 10.0 }
+    let h: f32 = if red { 19.0 } else { 16.0 }
+    if red { put(mut v, "sign", spot_key(right, mid), right - w, mid - h * 0.5, w, h, ui.Style { blocks_input: false, ..s.make(.Stamp) }) { mut v => coat(mut v, s, .Stamp, w, h) } }
+    else { plate(mut v, right - w, mid - h * 0.5, w, h, 5.0, mix(s.raise, s.text, 0.06)) }
+    say(mut v, shown, right - w, mid - h * 0.5, w, h, Pen { size: 12.0, face: if red { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD }, color: on, mid: true })
+    w
+}
+
+/// With its first letter large.
+pub fn capital(word: str) -> str { if word == "" { return "" }; let n = after(word, 0); "${std.text.upper(part(word, 0, n))}${part(word, n, word.len())}" }
+
+/// A box of thin lines, with nothing in it.
+pub fn outline(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) { outline_round(mut v, x, y, w, h, if v.look == OFFICE { 0.0 } else { 9.0 }, 1.0, ink) }
+
+/// The same with corners and a thickness of its own.
+pub fn outline_round(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, radius: f32, thick: f32, ink: ui.Color) {
+    let line = if thick == 1.0 { v.hair } else { thick }
+    if v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, y, w, h), fill: ui.Color.clear(), radius, border_w: line, border_color: ink }) { return }
+    put(mut v, "edge", spot_key(x, y), x, y, w, h, ui.Style { radius, border_w: line, border: .Some(ink), blocks_input: false }) { mut _ => }
+}
+
+/// The same in dashes: a place that is still empty.
+pub fn dashes(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let n = ((w - 3.0) / 6.0 + 0.5).to_u64()
+    let step = (w - 3.0) / n.to_f32()
+    for i in 0..n + 1 { let at = std.f32.floor(i.to_f32() * step + 0.5); plate(mut v, x + at, y, 3.0, 1.0, 0.0, ink); plate(mut v, x + at, y + h - 1.0, 3.0, 1.0, 0.0, ink) }
+    let m = ((h - 3.0) / 6.0 + 0.5).to_u64()
+    let down = (h - 3.0) / m.to_f32()
+    for i in 0..m + 1 { let at = std.f32.floor(i.to_f32() * down + 0.5); plate(mut v, x, y + at, 1.0, 3.0, 0.0, ink); plate(mut v, x + w - 1.0, y + at, 1.0, 3.0, 0.0, ink) }
+}
+
+// ---- nodes at a point ----
+
+/// What every style goes through before it is drawn.
+pub fn cornered(look: u8, st: ui.Style) -> ui.Style { let _ = look; ui.Style { squircle: false, ..st } }
+
+/// A box at a point of the open stack.
+@inline
+pub fn put(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h: f32, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let style = v.style(cornered(v.look, st))
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
+    body(mut v)
+    v.end(move g)
+    v.end(move hold)
+}
+
+/// A box that does something when clicked.
+@inline
+pub fn tap(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h: f32, st: ui.Style, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let style = v.style(cornered(v.look, st))
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
+    v.on_click(move msg)
+    body(mut v)
+    v.end(move g)
+    v.end(move hold)
+}
+
+/// Like `tap`, and `hear` gets what else the mouse does there. (A handler set after `tap` would
+/// belong to the room that moves the button into place, which reaches over everything before it.)
+@inline
+pub fn tap_in(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h: f32, st: ui.Style, move msg: Msg, hear: |move ui.InputEvent| -> ui.Reply<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let style = v.style(cornered(v.look, st))
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
+    v.on_click(move msg)
+    body(mut v)
+    v.end(move g)
+    v.on_input({ move ev => hear(move ev) })
+    v.end(move hold)
+}
+
+/// A box that is not a button but hears the mouse.
+@inline
+pub fn put_in(mut v: ui.View<Msg>, key: str, ix: u64, x: f32, y: f32, w: f32, h: f32, st: ui.Style, hear: |move ui.InputEvent| -> ui.Reply<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    // The room around it is what hears, so the mouse takes its shape from there.
+    let around = v.style(ui.Style { cursor: st.cursor })
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y }, style: around })
+    let style = v.style(cornered(v.look, st))
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
+    body(mut v)
+    v.end(move g)
+    v.on_input({ move ev => hear(move ev) })
+    v.end(move hold)
+}
+
+/// Whether the mouse is on the button `key` of the open group.
+pub fn on(mut v: ui.View<Msg>, key: str, ix: u64) -> bool {
+    let id = v.id_at(key, ix).child("in")
+    v.is_hovered(id)
+}
+
+pub fn soft(s: Skin, radius: f32) -> ui.Style {
+    let radius = if s.office || radius > 0.0 { radius } else { 9.0 }
+    ui.Style { radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.08)), pressed_bg: .Some(s.fade(s.text, 0.13)) }
+}
+
+pub fn icon(mut v: ui.View<Msg>, key: str, ix: u64, i: Icon, x: f32, y: f32, size: f32, color: ui.Color) {
+    if v.look == OFFICE { sign(mut v, key, ix, sign_of(i), x, y, size, color); return }
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    v.canvas_static("i", ui.Size { w: size, h: size }) { mut c => paint_icon(i, mut c, size / 24.0, color) }
+    v.end(move hold)
+}
+
+/// A round-cornered button that is only an icon; its name shows while the mouse is on it.
+pub fn knob(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, x: f32, y: f32, size: f32, lit: bool, name: str, move msg: Msg) {
+    let over = on(mut v, key, 0)
+    let st = if s.office { ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.05)) } } else if lit { s.make(.Lit) } else { soft(s, 9.0) }
+    let k = std.num.min(size * 0.58, 21.0)
+    tap(mut v, key, 0, x, y, size, size, st, move msg) { mut v =>
+        if lit { coat(mut v, s, .Lit, size, size) }
+        let color = if lit { s.iris } else if over { if s.office { s.iris } else { s.text } } else { s.dim }
+        if s.office { sign(mut v, "i", 0, if lit || over { full_sign_of(i) } else { sign_of(i) }, (size - k) * 0.5, (size - k) * 0.5, k, color) } else { icon(mut v, "i", 0, i, (size - k) * 0.5, (size - k) * 0.5, k, color) }
+    }
+    if over && name != "" { tip(mut v, s, name, x + size * 0.5, y + size + 6.0) }
+}
+
+/// A small label over everything, centred on a point below or beside what it names.
+pub fn tip(mut v: ui.View<Msg>, s: Skin, name: str, mid: f32, y: f32) {
+    let w = width_of(mut v, name, 13.0, ui.FACE_MEDIUM) + 20.0
+    let hold = v.open_stack_at("tip", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: mid - w * 0.5, top: y } })
+    let style = v.style(ui.Style { bg: .Some(s.text), radius: if s.office { 4.0 } else { 8.0 }, overlay: true, blocks_input: false, shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.4 })
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 27.0 }, style })
+    say(mut v, name, 0.0, 0.0, w, 27.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.back, mid: true })
+    v.end(move g)
+    v.end(move hold)
+}
+
+// ---- pictures ----
+
+/// Which window is drawn (`View.place`): the program's own, or that of the cards on the desktop.
+pub const PLACE_CARDS: u8 = 1
+
+/// The picture to show now, if it is here. Moving ones go by the clock.
+pub fn App.frame_of(a: App, p: Pic) -> Option<ui.ImageId> {
+    let .Some(s) = a.pics.get_view(p.key()) else { return .None }
+    let n = s.images.len()
+    if n == 0 { return .None }
+    if n == 1 || s.span == 0 || a.prefs.calm || !a.focused { return .Some(s.images[0]) }
+    let t = (a.tick / 1_000_000) % s.span
+    let sum: u64 = 0
+    for i in 0..n { sum += s.waits[i].to_u64(); if t < sum { return .Some(s.images[i]) } }
+    .Some(s.images[n - 1])
+}
+
+pub fn picture(mut v: ui.View<Msg>, a: App, key: str, ix: u64, p: Pic, x: f32, y: f32, w: f32, h: f32, radius: f32) -> bool {
+    let near = v.place == PLACE_CARDS
+    let .Some(id) = if near { a.card_frame(p) } else { a.frame_of(p) } else { return false }
+    // Pictures that only had to fit may be smaller than their room.
+    let pw = w
+    let ph = h
+    if (if near { a.cards.pics.get_view(p.key()) } else { a.pics.get_view(p.key()) }) is .Some(k) {
+        if k.w > 0 && k.h > 0 && p.fits() {
+            let f = std.num.min(w / k.w.to_f32(), h / k.h.to_f32())
+            pw = k.w.to_f32() * f
+            ph = k.h.to_f32() * f
+        }
+    }
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x + (w - pw) * 0.5, top: y + (h - ph) * 0.5 } })
+    let style = v.style(if radius > 0.0 { ui.Style { fade_enter: true, clip_children: true, radius: std.num.min(radius, std.num.min(pw, ph) * 0.5) } } else { ui.Style { fade_enter: true } })
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: pw }, h: .Fixed { pt: ph }, style })
+    v.image("p", ui.Size { w: pw, h: ph }, id)
+    v.end(move g)
+    v.end(move hold)
+    true
+}
+
+pub fn Pic.fits(p: Pic) -> bool { match p { .Net { cover, .. } => !cover, .Glyph { .. } => false, .Disk { .. } => false } }
+
+/// One letter or two for something without a picture.
+pub fn initials(name: str) -> str {
+    let out = ""
+    let b = std.bytes.of_str(name)
+    let start = true
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < b.len() && n < 2 {
+        let skip = emoji_len(b, i)
+        if skip > 0 { i += skip; continue }
+        let (c, k) = scalar_at(b, i)
+        if c == ' ' || c == '-' || c == '_' || c == '.' { start = true }
+        else if start && c > '&' { out.push(std.text.upper(part(name, i, i + k))); n += 1; start = false }
+        i += k
+    }
+    out
+}
+
+/// A person's round picture, or the first letter of the name on a colour of their own.
+pub fn face(mut v: ui.View<Msg>, a: App, s: Skin, key: str, ix: u64, u: User, x: f32, y: f32, size: f32, wanted: f32) {
+    if avatar_pic(u, wanted, a.scene()) is .Some(p) { if picture(mut v, a, key, ix, p, x, y, size, size, size * 0.5) { return } }
+    if s.office { office_face(mut v, key, ix, u, x, y, size); return }
+    let tint = s.person(u.id)
+    put(mut v, key, ix, x, y, size, size, ui.Style { radius: size * 0.5, bg: .Some(mix(s.ground, tint, if s.dark { 0.58 } else { 0.3 })) }) { mut v =>
+        let letters = initials(u.shown())
+        say(mut v, part(letters, 0, after(letters, 0)), 0.0, 0.0, size, size, Pen { size: size * 0.46, face: ui.FACE_SEMIBOLD, color: s.hi, mid: true })
+    }
+}
+
+/// How much room the tag someone wears takes behind their name, with the space before it.
+pub fn tag_room(mut v: ui.View<Msg>, t: ServerTag) -> f32 { if t.text == "" { 0.0 } else { 7.0 + t.inset() + width_of(mut v, cut(mut v, t.text, TAG_TEXT, ui.FACE_BOLD, 60.0), TAG_TEXT, ui.FACE_BOLD) + 5.0 } }
+
+/// Draws it behind a name that ends at `x`, in a line that begins at `y` and is `h` high.
+pub fn draw_tag(a: App, s: Skin, mut v: ui.View<Msg>, t: ServerTag, x: f32, y: f32, h: f32) {
+    let w = tag_room(mut v, t) - 7.0
+    if w <= 0.0 { return }
+    let at = x + 7.0
+    let top = y + (h - TAG_H) * 0.5
+    plate(mut v, at, top, w, TAG_H, 5.0, s.raise)
+    if tag_pic(t, a.scene()) is .Some(p) { let _ = picture(mut v, a, "tagart", 0, p, at + 4.0, top + 2.0, TAG_ART, TAG_ART, 0.0) }
+    let text = cut(mut v, t.text, TAG_TEXT, ui.FACE_BOLD, 60.0)
+    tell_line(mut v, a, text, at + t.inset(), top, w, TAG_H, Pen { size: TAG_TEXT, face: ui.FACE_BOLD, color: s.dim })
+}
+
+/// The mark that says whether someone is there: a full dot, only its edge, or one with a bar in it.
+pub fn status_dot(mut v: ui.View<Msg>, s: Skin, key: str, ix: u64, st: Status, x: f32, y: f32, size: f32, behind: ui.Color) {
+    if s.office { office_dot(mut v, s, key, ix, st, x, y, size, behind); return }
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } })
+    let color = s.status(st)
+    let k = size - 6.0
+    plate(mut v, 0.0, 0.0, size, size, size * 0.5, behind)
+    plate(mut v, 3.0, 3.0, k, k, k * 0.5, color)
+    match st {
+        .Online => {}
+        .Busy => plate(mut v, 5.0, size * 0.5 - 1.0, k - 4.0, 2.0, 1.0, behind)
+        _ => plate(mut v, 5.0, 5.0, k - 4.0, k - 4.0, k * 0.5 - 2.0, behind)
+    }
+    v.end(move g)
+    v.end(move hold)
+}
+
+/// How often someone called. Tells how wide it is.
+pub fn badge(mut v: ui.View<Msg>, a: App, s: Skin, n: u64, right: f32, mid: f32) -> f32 {
+    if n == 0 { return 0.0 }
+    let t = if n > 999 { "999+" } else { "$n" }
+    if !s.office {
+        let w = bead_w(t.len())
+        draw_bead(a, mut v, t.len(), right - w, mid - 10.0)
+        say(mut v, t, right - w, mid - 10.0, w, 19.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: s.on_wet, mid: true })
+        return w
+    }
+    let size: f32 = 12.0
+    let w = std.num.max(width_of(mut v, t, size, FACE_SIGN) + 11.0, 18.0)
+    pool(mut v, a, s, right - w, mid - 9.0, w, 18.0)
+    say(mut v, t, right - w, mid - 9.0, w, 18.0, Pen { size, face: FACE_SIGN, color: s.ground, mid: true })
+    w
+}
+
+/// What something to be filled in stands in; `lit` while it is.
+pub fn Skin.well(s: Skin, lit: bool) -> ui.Style {
+    s.make(if lit { .WellLit } else { .Well })
+}
+
+/// A switch, `t` of the way from off to on.
+pub fn flick(mut v: ui.View<Msg>, s: Skin, x: f32, y: f32, w: f32, h: f32, t: f32) {
+    let k = h - if h > 20.0 { 6.0 } else { 4.0 }
+    let in_by = (h - k) * 0.5
+    let off = if s.office { hue(0xa8a8a8) } else { mix(s.raise, s.faint, 0.25) }
+    plate(mut v, x, y, w, h, h * 0.5, mix(off, s.iris, t))
+    if !s.office { outline_round(mut v, x, y, w, h, h * 0.5, 1.0, light(0.12)) }
+    plate(mut v, x + in_by + t * (w - h), y + in_by, k, k, k * 0.5, if s.office { s.ground } else { mix(s.text, s.back, t) })
+}
+
+/// A field for one line, with an icon before it.
+pub fn line_field(mut v: ui.View<Msg>, s: Skin, key: str, i: Icon, hint: str, value: str, x: f32, y: f32, w: f32, h: f32, send: |move str| -> Msg) {
+    text_field(mut v, s, key, 0, .Some(i), hint, value, x, y, w, h, send)
+}
+
+/// The same, one of several by the same key, with or without a sign in front.
+pub fn text_field(mut v: ui.View<Msg>, s: Skin, key: str, n: u64, i: Option<Icon>, hint: str, value: str, x: f32, y: f32, w: f32, h: f32, send: |move str| -> Msg) {
+    let hold = v.open_stack_at(key, n, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let style = v.style(s.well(false))
+    let g = v.open_stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
+    coat(mut v, s, .Well, w, h)
+    let left: f32 = 5.0
+    if i is .Some(i) { icon(mut v, "i", 0, i, 11.0, (h - 17.0) * 0.5, 17.0, s.faint); left = 30.0 }
+    // A taller field would set its text at the top, so it is kept low and in the middle.
+    let low: f32 = 27.0
+    let inner = v.open_stack("room", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, pad: ui.Insets { left, top: (h - low) * 0.5, right: 4.0 } })
+    let fs = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), pressed_border: .Some(ui.Color.clear()), color: .Some(if value == "" { s.faint } else { s.text }), caret_ink: .Some(s.rose), font: ui.Font.sized(14.5, face_in(v.look, 0)) })
+    v.field("text", hint, value, ui.FieldSpec { w: .Fill, h: .Fixed { pt: low }, style: fs }, send)
+    v.end(move inner)
+    v.end(move g)
+    v.end(move hold)
+}
+
+/// A button with a word in it: a plate of what it is filled with, and blood where something cannot be taken back.
+pub fn word_button(mut v: ui.View<Msg>, a: App, s: Skin, key: str, ix: u64, label: str, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, color: ui.Color, move msg: Msg) {
+    if s.office { office_button(mut v, s, key, ix, label, x, y, w, h, fill, color, move msg); return }
+    let make: Make = if fill == s.love { .Stamp } else if fill == s.iris || fill == s.foam { .Lead } else { .Button }
+    let ink = match make { .Stamp => s.on_wet, .Lead => if s.dark { s.back } else { s.ground }, _ => if color == s.back { s.text } else { color } }
+    let st = s.make(make)
+    press(mut v, key, ix, x, y, w, h, s, make, move msg) { mut v => say(mut v, label, 0.0, 0.0, w, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: ink, mid: true }) }
+    let _ = st
+    let _ = a
+}

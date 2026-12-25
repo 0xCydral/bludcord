@@ -1,6 +1,6 @@
 ---
 name: An idea
-about: Something bludcord could do, or do better
+about: Something Krew could do, or do better
 labels: enhancement
 ---
 

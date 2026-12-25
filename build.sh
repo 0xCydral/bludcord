@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds bludcord for this machine into build/, with everything that belongs beside it: the program for
+# Builds Krew for this machine into build/, with everything that belongs beside it: the program for
 # calls, films and voice messages, the one for stickers, the letters and the licences.
 # With --fetch, only gets what `blood test .` needs. With --install, also links it into ~/.local/bin and adds it to the desktop's menu.
 set -eu
@@ -23,7 +23,7 @@ blood pkg fetch
 [ "${1:-}" != --fetch ] || exit 0
 mkdir -p "$out/licenses"
 # Built aside and moved in, so a running copy is not disturbed.
-blood build --release bludcord.main -o "$out/.bludcord.new" && mv -f "$out/.bludcord.new" "$out/bludcord"
+blood build --release krew.main -o "$out/.krew.new" && mv -f "$out/.krew.new" "$out/krew"
 rm -rf "$out/fonts" && cp -R assets/fonts "$out/fonts"
 
 # On Linux alone so far. Without it everything but sound and moving pictures works, so what it lacks is said and no more.
@@ -31,21 +31,21 @@ if [ "$os" != Linux ]; then :
 elif helpers/av/build.sh "$out"; then
     cp -f helpers/av/third_party/libdave/licenses/* "$out/licenses/"
 else
-    echo "bludcord-av was not built: no calls, films or voice messages until it is" >&2
+    echo "krew-av was not built: no calls, films or voice messages until it is" >&2
 fi
 
 if helpers/sticker/build.sh "$out"; then
     cp -f helpers/sticker/third_party/thorvg-1.1.4/LICENSE "$out/licenses/thorvg"
 else
-    echo "bludcord-sticker was not built: Discord's own animated stickers stay blank until it is" >&2
+    echo "krew-sticker was not built: Discord's own animated stickers stay blank until it is" >&2
 fi
 
-cp -f LICENSE "$out/licenses/bludcord"
+cp -f LICENSE "$out/licenses/krew"
 cp -f pkg/LICENSE "$out/licenses/blood"
 cp -f pkg/THIRD-PARTY-NOTICES.md "$out/licenses/blood-third-party.md"
 cp -f pkg/UNICODE-LICENSE.txt "$out/licenses/"
 if [ "$os" = Linux ]; then
-    cp -f tools/install.sh assets/icon/bludcord.png "$out/"
+    cp -f tools/install.sh assets/icon/krew.png "$out/"
     cp -f pkg/ui/linux/third_party/WGPU-LICENSE "$out/licenses/wgpu-native"
     [ "${1:-}" != --install ] || "$out/install.sh"
 fi

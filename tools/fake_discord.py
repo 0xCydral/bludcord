@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A Discord small enough to test bludcord against: gateway, REST, pictures and sign-in by phone.
+"""A Discord small enough to test Krew against: gateway, REST, pictures and sign-in by phone.
 
     tools/fake_discord.py PORT LOG
 
@@ -118,7 +118,7 @@ def fill():
 
 def film(name):
     """A moving test card of 8 seconds with a clock in it, as the kind of file the name says."""
-    made = os.path.join(tempfile.gettempdir(), f"bludcord-fake-{os.getpid()}-{name}")
+    made = os.path.join(tempfile.gettempdir(), f"krew-fake-{os.getpid()}-{name}")
     with lock:
         if not os.path.exists(made):
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x200:rate=20:duration=8"] + (["-pix_fmt", "yuv420p"] if name.endswith(".mp4") else []) + [made], check=True)

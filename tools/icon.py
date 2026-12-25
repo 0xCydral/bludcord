@@ -67,12 +67,12 @@ def drawn(svg, size):
 to = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "icon")
 os.makedirs(to, exist_ok=True)
 whole = icon(40)
-open(f"{to}/bludcord.svg", "w").write(whole)
-drawn(whole, 512).save(f"{to}/bludcord.png", optimize=True)
+open(f"{to}/krew.svg", "w").write(whole)
+drawn(whole, 512).save(f"{to}/krew.png", optimize=True)
 # Windows shows it edge to edge.
 sizes = [256, 128, 64, 48, 32, 24, 20, 16]
 ico = [drawn(icon(8, s <= 32), s) for s in sizes]
-ico[0].save(f"{to}/bludcord.ico", sizes=[(s, s) for s in sizes], append_images=ico[1:])
+ico[0].save(f"{to}/krew.ico", sizes=[(s, s) for s in sizes], append_images=ico[1:])
 # macOS wants the room that Apple's own icons leave.
 mac = [drawn(icon(100 if s > 32 else 40, s <= 32), s) for s in (1024, 512, 256, 128, 64, 32, 16)]
-mac[0].save(f"{to}/bludcord.icns", append_images=mac[1:])
+mac[0].save(f"{to}/krew.icns", append_images=mac[1:])

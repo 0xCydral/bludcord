@@ -47,10 +47,10 @@ std::string new_path()
         tail += hex[b >> 4];
         tail += hex[b & 15];
     }
-    return "Local\\bludcord-av-" + std::to_string(process_id()) + "-" + std::to_string(++count) + "-" + tail;
+    return "Local\\krew-av-" + std::to_string(process_id()) + "-" + std::to_string(++count) + "-" + tail;
 #else
     const char* dir = getenv("XDG_RUNTIME_DIR");
-    return std::string(dir && *dir ? dir : "/tmp") + "/bludcord-av-" + std::to_string(process_id()) + "-" + std::to_string(++count) + ".film";
+    return std::string(dir && *dir ? dir : "/tmp") + "/krew-av-" + std::to_string(process_id()) + "-" + std::to_string(++count) + ".film";
 #endif
 }
 

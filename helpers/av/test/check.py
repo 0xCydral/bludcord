@@ -44,7 +44,7 @@ def film_plays():
     play(h, w.url + "film.mp4")
     f = h.wait(on="film", key="play:p")
     if WINDOWS:
-        ok(re.fullmatch(r"Local\\bludcord-av-\d+-\d+-[0-9a-f]{16}", f["path"]) and f["size"] > 64, "film", f)
+        ok(re.fullmatch(r"Local\\krew-av-\d+-\d+-[0-9a-f]{16}", f["path"]) and f["size"] > 64, "film", f)
     else:
         ok(f["path"].startswith(FOLDER) and os.stat(f["path"]).st_mode & 0o777 == 0o600)
     h.wait(on="frame", w=320, h=180)
@@ -65,9 +65,9 @@ def film_plays():
     h.close()
     if WINDOWS:
         ok(not mapping_exists(f["path"]), "shared memory left behind", f["path"])
-        ok(not [x for x in os.listdir(FOLDER) if x.startswith("bludcord")], "left behind", os.listdir(FOLDER))
+        ok(not [x for x in os.listdir(FOLDER) if x.startswith("krew")], "left behind", os.listdir(FOLDER))
     else:
-        ok(not [x for x in os.listdir(FOLDER) if x.startswith("bludcord")], "left behind", os.listdir(FOLDER))
+        ok(not [x for x in os.listdir(FOLDER) if x.startswith("krew")], "left behind", os.listdir(FOLDER))
 
 @test
 def pause_seek_loop_volume():
@@ -194,8 +194,8 @@ def recording():
     # Windows lets recordings go straight into %TEMP%, as a new .ogg file; Linux into the runtime folder.
     stamp = f"{os.getpid()}-{int(time.time() * 1000)}"
     if WINDOWS:
-        path = os.path.join(tempfile.gettempdir(), f"bludcord-av-rec-{stamp}.ogg")
-        second = os.path.join(tempfile.gettempdir(), f"bludcord-av-rec-{stamp}-2.ogg")
+        path = os.path.join(tempfile.gettempdir(), f"krew-av-rec-{stamp}.ogg")
+        second = os.path.join(tempfile.gettempdir(), f"krew-av-rec-{stamp}-2.ogg")
     else:
         path = os.path.join(FOLDER, "say.ogg")
         second = path + "2"
@@ -224,10 +224,10 @@ def recording():
             ok(e.get("text") == "Could not write the recording.", what, e)
             time.sleep(0.2)
             ok(not h.all(on="level"), what, "started recording")
-        sub = tempfile.mkdtemp(prefix="bludcord-av-sub-")
+        sub = tempfile.mkdtemp(prefix="krew-av-sub-")
         sub_file = os.path.join(sub, "sub.ogg")
-        outside = os.path.join(os.path.dirname(os.path.normpath(tempfile.gettempdir())), f"bludcord-av-outside-{stamp}.ogg")
-        existing = os.path.join(tempfile.gettempdir(), f"bludcord-av-exists-{stamp}.ogg")
+        outside = os.path.join(os.path.dirname(os.path.normpath(tempfile.gettempdir())), f"krew-av-outside-{stamp}.ogg")
+        existing = os.path.join(tempfile.gettempdir(), f"krew-av-exists-{stamp}.ogg")
         kept = b"not a recording\n"
         try:
             with open(existing, "wb") as f: f.write(kept)
@@ -670,7 +670,7 @@ def screen_share():
         win = TestWindow()
     try:
         s = server(); s.groups["900"] = 899
-        a, b, c = person("1", env=({"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)} if WINDOWS else None)), person("2"), person("3")
+        a, b, c = person("1", env=({"KREW_AV_TEST_WINDOW": str(win.hwnd)} if WINDOWS else None)), person("2"), person("3")
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
         a.do("screen", id="mine", on=True, w=w, h=h, fps=30, sound=False,
              **({"source": f"w:{win.hwnd}"} if WINDOWS else {}))
@@ -725,7 +725,7 @@ def sound_server():
         ok(tone(a[loud[0]:loud[-1]], 440)[0] > 0.98, "broken sound", tone(a[loud[0]:loud[-1]], 440))
         # The speakers are let go when nothing plays, and a device that is gone is no trouble
         end = time.monotonic() + 15
-        while "bludcord" in d.ctl("list", "sink-inputs"):
+        while "krew" in d.ctl("list", "sink-inputs"):
             ok(time.monotonic() < end, "speakers kept open"); time.sleep(0.3)
         # A microphone: a tone into one sink, whose monitor is listened to
         tone_file = FOLDER + "/say.f32"
@@ -735,7 +735,7 @@ def sound_server():
         h.do("record", path=d.dir + "/say.ogg"); time.sleep(2); h.do("recorded", keep=True); h.wait(on="recorded")
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", d.dir + "/say.ogg", "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], capture_output=True, check=True)
         a = array.array("f"); a.frombytes(raw.stdout); ok(len(a) > 60000 and tone(a[24000:-4800], 600)[0] > 0.97, "microphone", len(a), tone(a[24000:-4800], 600))
-        time.sleep(0.5); ok("bludcord" not in d.ctl("list", "source-outputs"), "microphone kept open")
+        time.sleep(0.5); ok("krew" not in d.ctl("list", "source-outputs"), "microphone kept open")
         # The sound server dies under us
         play(h, w.url + "film.mp4", loop=True); time.sleep(0.7); d.ps[-1].poll(); [p.kill() for p in d.ps if p.args[-1] == "pipewire-pulse.conf"]
         time.sleep(1.5); c = h.cpu(); time.sleep(1); ok(h.cpu() - c < 0.5 * SLOW, "busy without a sound server")
@@ -747,7 +747,7 @@ def screen_and_its_sound():
     from desk import Desk
     d = Desk(portal=[tool("portal"), "yes"], sinks=("speakers",))
     try:
-        d.env.update(BLUDCORD_AV_TEST_PORTAL="1", BLUDCORD_AV_TEST_SINK=d.sink("speakers"))
+        d.env.update(KREW_AV_TEST_PORTAL="1", KREW_AV_TEST_SINK=d.sink("speakers"))
         s, w = server(), web(); s.groups["900"] = 899
         a, b = person("1", desk=d), person("2")
         a.do("output", device="speakers", gain=100)
@@ -853,8 +853,8 @@ def stream_sound():
         print("left out: the two test monitors DELL U2417H and Q27GAZD are not both there", flush=True)
         return
     from window import TestWindow
-    first = TestWindow(title="bludcord-av sound one", x=80, y=80)
-    second = TestWindow(title="bludcord-av sound two", x=520, y=80)
+    first = TestWindow(title="krew-av sound one", x=80, y=80)
+    second = TestWindow(title="krew-av sound two", x=520, y=80)
     src = os.path.join(FOLDER, "sound_source.txt")
     def set_source(text):
         tmp = src + ".tmp"
@@ -862,8 +862,8 @@ def stream_sound():
         os.replace(tmp, src)
     set_source("m:")                                   # what a screen share hears; only a test can choose it
     s = server(); s.groups["900"] = 899
-    env_a = {"BLUDCORD_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}", "BLUDCORD_AV_TEST_SOUND": heard["id"],
-             "BLUDCORD_AV_TEST_SOUND_SOURCE": src}
+    env_a = {"KREW_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}", "KREW_AV_TEST_SOUND": heard["id"],
+             "KREW_AV_TEST_SOUND_SOURCE": src}
     a = b = None
     tones = []
     try:
@@ -1061,8 +1061,8 @@ def screen_refused():
     from desk import Desk
     d = Desk(portal=[tool("portal"), "no"])
     try:
-        d.env.update(BLUDCORD_AV_TEST_PORTAL="1")
-        s, a, b = server(), person("1", desk=d), person("2", env={"BLUDCORD_AV_TEST_PORTAL": "1"})
+        d.env.update(KREW_AV_TEST_PORTAL="1")
+        s, a, b = server(), person("1", desk=d), person("2", env={"KREW_AV_TEST_PORTAL": "1"})
         for x in (a, b):
             join(x, s, room="9" + x.user, kind="stream", own=True); x.do("screen", id="c", on=True, w=1280, h=720, fps=30, sound=False)
             e = x.wait(on="sharing"); ok(not e["is"] and bool(e["why"]) == (x is b), e)    # no is no news; no portal is
@@ -1070,7 +1070,7 @@ def screen_refused():
     finally: d.close()
 
 def screen_refused_windows():
-    """Nobody chose a window: no BLUDCORD_AV_TEST_WINDOW means no screen."""
+    """Nobody chose a window: no KREW_AV_TEST_WINDOW means no screen."""
     s, a = server(), person("1")
     join(a, s, room="900", kind="stream", own=True, id="mine")
     a.do("screen", id="mine", on=True, w=1280, h=720, fps=30, sound=False)
@@ -1090,10 +1090,10 @@ def window_colours(h, key, left, right, timeout=6):
 def choosing():
     """The panel's list: two windows of our own with names, sizes and colours; closing one; off leaves nothing."""
     from window import TestWindow, GREEN as WGREEN, YELLOW as WYELLOW
-    a = TestWindow(title="bludcord-av test one", x=80, y=80)
-    b = TestWindow(left=WGREEN, right=WYELLOW, title="bludcord-av test two", x=520, y=80)
+    a = TestWindow(title="krew-av test one", x=80, y=80)
+    b = TestWindow(left=WGREEN, right=WYELLOW, title="krew-av test two", x=520, y=80)
     try:
-        h = Helper(BINARY, FOLDER, env={"BLUDCORD_AV_TEST_WINDOW": f"{a.hwnd},{b.hwnd}"})
+        h = Helper(BINARY, FOLDER, env={"KREW_AV_TEST_WINDOW": f"{a.hwnd},{b.hwnd}"})
         try:
             h.mark()
             h.do("screens", on=True, w=200, h=200)
@@ -1102,7 +1102,7 @@ def choosing():
             items = {x["id"]: x for x in e["items"]}
             ka, kb = f"w:{a.hwnd}", f"w:{b.hwnd}"
             ok(set(items) == {ka, kb}, items)
-            for key, title in ((ka, "bludcord-av test one"), (kb, "bludcord-av test two")):
+            for key, title in ((ka, "krew-av test one"), (kb, "krew-av test two")):
                 it = items[key]
                 ok(it["kind"] == "window" and it["name"] == title, it)
                 ok(it["app"] and not it["app"].lower().endswith(".exe"), it)
@@ -1138,7 +1138,7 @@ def window_share():
     win = TestWindow()
     try:
         s, b = server(), person("2")
-        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)})
+        a = person("1", env={"KREW_AV_TEST_WINDOW": str(win.hwnd)})
         s.groups["900"] = 899
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
         a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=30, sound=False)
@@ -1158,11 +1158,11 @@ def window_share():
 def window_change():
     """Sharing another source while live: the other side sees its colours and new size, and the video never ends."""
     from window import TestWindow, GREEN as WGREEN, YELLOW as WYELLOW
-    first = TestWindow(title="bludcord-av change one", x=80, y=80)
-    second = TestWindow(width=640, height=360, left=WGREEN, right=WYELLOW, title="bludcord-av change two", x=520, y=80)
+    first = TestWindow(title="krew-av change one", x=80, y=80)
+    second = TestWindow(width=640, height=360, left=WGREEN, right=WYELLOW, title="krew-av change two", x=520, y=80)
     try:
         s = server(); s.groups["900"] = 899
-        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}"}); b = person("2")
+        a = person("1", env={"KREW_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}"}); b = person("2")
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
         a.do("screen", id="mine", on=True, source=f"w:{first.hwnd}", w=400, h=300, fps=30, sound=False)
         ok(a.wait(on="sharing", what="screen", id="mine", **{"is": True})["is"])
@@ -1200,11 +1200,11 @@ def window_change():
 def window_still():
     """Back and forth between two windows in which nothing moves: each time the one picture there is arrives."""
     from window import TestWindow, GREEN as WGREEN, YELLOW as WYELLOW
-    first = TestWindow(title="bludcord-av still one", x=80, y=80)
-    second = TestWindow(left=WGREEN, right=WYELLOW, title="bludcord-av still two", x=520, y=80)
+    first = TestWindow(title="krew-av still one", x=80, y=80)
+    second = TestWindow(left=WGREEN, right=WYELLOW, title="krew-av still two", x=520, y=80)
     try:
         s = server(); s.groups["900"] = 899
-        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}"}); b = person("2")
+        a = person("1", env={"KREW_AV_TEST_WINDOW": f"{first.hwnd},{second.hwnd}"}); b = person("2")
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
         a.do("screen", id="mine", on=True, source=f"w:{first.hwnd}", w=400, h=300, fps=30, sound=False)
         a.wait(on="sharing", what="screen", id="mine", **{"is": True})
@@ -1233,7 +1233,7 @@ def window_bad_source():
     other = TestWindow(x=520, y=80)
     try:
         s = server(); s.groups["900"] = 899
-        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": str(listed.hwnd)})
+        a = person("1", env={"KREW_AV_TEST_WINDOW": str(listed.hwnd)})
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
         a.mark()
         a.do("screen", id="mine", on=True, source=f"w:{other.hwnd}", w=400, h=300, fps=30, sound=False)
@@ -1258,7 +1258,7 @@ def window_auto():
     win = TestWindow(width=401, height=301, x=80, y=80)
     try:
         s = server(); s.groups["900"] = 899
-        a = person("1", env={"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)}); b = person("2")
+        a = person("1", env={"KREW_AV_TEST_WINDOW": str(win.hwnd)}); b = person("2")
         join(a, s, room="900", kind="stream", own=True, id="mine", group="899")
         a.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=0, h=0, fps=30, sound=False)
         ok(a.wait(on="sharing", what="screen", id="mine", **{"is": True})["is"])
@@ -1383,12 +1383,12 @@ def windows_sandbox_checks(pid):
 
 @test
 def without_the_test_doors():
-    """As bludcord starts it: nothing of the tests works, it says nothing, and it is shut in."""
+    """As Krew starts it: nothing of the tests works, it says nothing, and it is shut in."""
     s, w = server(), web()
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
     if not WINDOWS:
         env.update(XDG_RUNTIME_DIR=FOLDER, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent")
-    for k in ("BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_WINDOW"): env.pop(k, None)
+    for k in ("KREW_AV_TEST", "KREW_AV_LOG", "PULSE_SERVER", "PIPEWIRE_REMOTE", "KREW_AV_TEST_WINDOW"): env.pop(k, None)
     home = os.path.join(os.path.dirname(os.path.abspath(__file__)), "must-not-exist.ogg")      # not a place it may write to
     lines = [{"do": "play", "id": "p", "url": w.url + "tone.ogg"}, {"do": "record", "path": home}, {"do": "sound", "url": w.url + "tone.ogg", "gain": 100},
              {"do": "call", "id": "far", "kind": "voice", "endpoint": "ws://192.0.2.1", "server": "1", "channel": "1", "user": "1", "session": "s", "token": "tok-1"},
@@ -1422,7 +1422,7 @@ def ends_with_its_parent():
                 "print(p.pid, flush=True)\n"
                 "time.sleep(60)\n")
         p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
-                             env=dict(os.environ, BLUDCORD_AV_TEST="1"))
+                             env=dict(os.environ, KREW_AV_TEST="1"))
         line = ""
         while not line.strip().isdigit():
             line = p.stdout.readline()
@@ -1452,7 +1452,7 @@ def ends_with_its_parent():
     code = f"import subprocess,time,sys\np=subprocess.Popen([{BINARY!r}],stdin=subprocess.PIPE)\nprint(p.pid,flush=True)\ntime.sleep(60)"
     r, w = os.pipe()                          # keeps the helper's input open after its parent has died
     p = subprocess.Popen([sys.executable, "-c", code.replace("subprocess.PIPE", str(r))], stdout=subprocess.PIPE, pass_fds=[r],
-                         env=dict(os.environ, XDG_RUNTIME_DIR=FOLDER, BLUDCORD_AV_TEST="1"))
+                         env=dict(os.environ, XDG_RUNTIME_DIR=FOLDER, KREW_AV_TEST="1"))
     line = b""
     while not line.strip().isdigit(): line = p.stdout.readline()
     pid = int(line); time.sleep(0.5); p.kill(); p.wait()

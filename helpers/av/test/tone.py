@@ -102,7 +102,7 @@ def main():
     if a.window:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from window import TestWindow
-        window = TestWindow(title="bludcord-av tone")
+        window = TestWindow(title="krew-av tone")
         hwnd = window.hwnd
 
     period = RATE // math.gcd(RATE, int(round(a.hz)))

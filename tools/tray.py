@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Runs a built bludcord.exe on Windows against tools/fake_discord.py and checks its window icon and
+"""Runs a built krew.exe on Windows against tools/fake_discord.py and checks its window icon and
 the icon beside the clock.
 
-    tools/tray.py path/to/bludcord.exe [FOLDER FOR PICTURES [cards]]
+    tools/tray.py path/to/krew.exe [FOLDER FOR PICTURES [cards]]
 
 With `cards` only the cards for what came are tried. They stand off the screen, where nobody sees them.
 
 Its settings, cache and saved files go to a temporary folder of their own, and the tray and the one
-copy of the program use a name of their own, so a bludcord that is already running is left alone.
+copy of the program use a name of their own, so a Krew that is already running is left alone.
 The windows are shown without taking the focus where Windows lets them.
 """
 import ctypes, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request, winreg
@@ -18,10 +18,10 @@ WINDOWS = os.name == "nt"
 if not WINDOWS:
     sys.exit("tools/tray.py is for Windows alone")
 app = os.path.abspath(sys.argv[1])
-shots = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(prefix="bludcord-tray-shots-")
+shots = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(prefix="krew-tray-shots-")
 os.makedirs(shots, exist_ok=True)
-work = tempfile.TemporaryDirectory(prefix="bludcord-tray-")
-helper = os.path.join(os.path.dirname(app), "bludcord-av.exe")
+work = tempfile.TemporaryDirectory(prefix="krew-tray-")
+helper = os.path.join(os.path.dirname(app), "krew-av.exe")
 failed, skipped = [], []
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -91,7 +91,7 @@ WM_LBUTTONUP, WM_RBUTTONUP = 0x0202, 0x0205
 TRAY_SHOW, TRAY_MUTE, TRAY_LEAVE, TRAY_QUIT = 1, 2, 3, 4
 SW_SHOWNOACTIVATE, SW_MAXIMIZE, SW_RESTORE = 4, 3, 9
 PW_RENDERFULLCONTENT = 2
-CARDS = "bludcord notifications"
+CARDS = "Krew notifications"
 
 
 def check(what, good, more=""):
@@ -161,7 +161,7 @@ def covered(hwnd):
 
 def main_window(pid):
     for w in windows_of(pid):
-        if w["class"] == "BloodUiWindowClass" and w["title"] == "bludcord":
+        if w["class"] == "BloodUiWindowClass" and w["title"] == "Krew":
             return w
     return None
 
@@ -183,7 +183,7 @@ def cards_window(pid):
 
 def tray_window(pid):
     for w in windows_of(pid):
-        if w["class"] == "BludcordTrayWindow":
+        if w["class"] == "KrewTrayWindow":
             return w
     return None
 
@@ -341,7 +341,7 @@ def in_notification_area(tray_hwnd):
 
 
 class Run:
-    """One start of bludcord with folders, a tray name and a server of its own."""
+    """One start of Krew with folders, a tray name and a server of its own."""
 
     def __init__(self, name, port, extra=None, extra_env=None, args=None):
         self.name = name
@@ -358,18 +358,18 @@ class Run:
         for d in (self.config, self.cache, self.user, self.run_dir):
             os.makedirs(d, exist_ok=True)
         if extra:
-            extra(os.path.join(self.config, "bludcord"))
-        os.makedirs(os.path.join(self.config, "bludcord"), exist_ok=True)
+            extra(os.path.join(self.config, "krew"))
+        os.makedirs(os.path.join(self.config, "krew"), exist_ok=True)
         self.tag = f"tray-{os.getpid()}-{name}"
-        drop = {"BLUDCORD_TOKEN", "BLUDCORD_AV", "BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "BLUDCORD_AV_TEST_WINDOW", "BLUDCORD_TEST_SERVER",
-                "BLUDCORD_TEST_TRAY", "BLUDCORD_TEST_UI", "BLUDCORD_TEST_CHIME", "BLUDCORD_TEST_RUN", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE",
-                "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP",
+        drop = {"KREW_TOKEN", "KREW_AV", "KREW_AV_TEST", "KREW_AV_LOG", "KREW_AV_TEST_WINDOW", "KREW_TEST_SERVER",
+                "KREW_TEST_TRAY", "KREW_TEST_UI", "KREW_TEST_CHIME", "KREW_TEST_RUN", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE",
+                "KREW_AV_TEST_PORTAL", "KREW_AV_TEST_SINK", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP",
                 "PROGRAMFILES", "PROGRAMFILES(X86)", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
         env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
         env.update(APPDATA=self.config, LOCALAPPDATA=self.cache, USERPROFILE=self.user, HOME=self.user, TEMP=self.run_dir, TMP=self.run_dir,
                    PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
-        env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", BLUDCORD_TEST_SERVER=f"127.0.0.1:{port}",
-                   BLUDCORD_TEST_TRAY=self.tag, BLUDCORD_TOKEN="test-token", BLUDCORD_TIMES="1", TZ="Asia/Kolkata")
+        env.update(KREW_AV=helper, KREW_AV_TEST="1", KREW_AV_LOG="1", KREW_TEST_SERVER=f"127.0.0.1:{port}",
+                   KREW_TEST_TRAY=self.tag, KREW_TOKEN="test-token", KREW_TIMES="1", TZ="Asia/Kolkata")
         env.update(self.extra_env)
         self.env = env
 
@@ -658,7 +658,7 @@ def main():
 
         # A call that rings starts the helper beside it; quitting from the menu leaves none behind.
         control({"event": "CALL_UPDATE", "d": {"channel_id": "3001", "ringing": ["1000001"], "voice_states": []}})
-        av = until(lambda: children_named(r.pid, "bludcord-av.exe"), 6)
+        av = until(lambda: children_named(r.pid, "krew-av.exe"), 6)
         if av:
             print(f"ok    call: the helper runs beside the program (pid {av[0]})")
         else:
@@ -676,7 +676,7 @@ def main():
             except subprocess.TimeoutExpired:
                 check("quit: the menu's Quit ends the program within 5 s", False, "still running")
             time.sleep(0.3)
-            left = children_named(r.pid, "bludcord-av.exe")
+            left = children_named(r.pid, "krew-av.exe")
             check("quit: no helper of its own is left behind", not left, left)
         else:
             check("quit: the menu's Quit ends the program", False, "no tray window")
@@ -697,7 +697,7 @@ def main():
                 check("off: closing ends the program", False, "still running")
 
         # ---- --hidden, the badge, the flash, the tray dot and a message's sound without the helper ----
-        notice_name = f"bludcord-tray-{os.getpid()}"
+        notice_name = f"krew-tray-{os.getpid()}"
         reg_delete(notice_name)
         ui = os.path.join(work.name, "notice-ui.txt")
         wave = os.path.join(work.name, "notice-wave")
@@ -706,14 +706,14 @@ def main():
             os.makedirs(cfg, exist_ok=True)
             json.dump({"keep": True, "keep_told": True, "place": 2000, "last": {"2000": "2001"}}, open(os.path.join(cfg, "prefs.json"), "w"))
 
-        rn = Run("notice", port, notice_prefs, extra_env={"BLUDCORD_TEST_UI": ui, "BLUDCORD_TEST_CHIME": wave, "BLUDCORD_TEST_RUN": notice_name, "BLUDCORD_TEST_TRAY_LATE": "1"}, args=["--hidden"])
+        rn = Run("notice", port, notice_prefs, extra_env={"KREW_TEST_UI": ui, "KREW_TEST_CHIME": wave, "KREW_TEST_RUN": notice_name, "KREW_TEST_TRAY_LATE": "1"}, args=["--hidden"])
         runs.append(rn)
         rn.launch()
         hidden_w = until(lambda: ui_window(rn.p.pid), 12)
         now_w = ui_window(rn.p.pid)
         check("hidden: the window is made and not shown", hidden_w is not None and now_w is not None and not now_w["visible"], (now_w and now_w["visible"], rn.said_text()))
         check("hidden: the icon beside the clock is there", until(lambda: rn.tray(), 4) is not None)
-        # Explorer did not answer the first time, as may be right after signing in to Windows: without the icon nobody could reach a hidden bludcord.
+        # Explorer did not answer the first time, as may be right after signing in to Windows: without the icon nobody could reach a hidden Krew.
         check("hidden: the icon comes when Explorer was too busy at first", until(lambda: rn.tray() and in_notification_area(rn.tray()["hwnd"])[0], 9))
         check("startup: off by default, read from the registry", until(lambda: "startup 0" in ui_lines(ui), 3), ui_lines(ui)[-6:])
         check("hidden: signs in", until(lambda: signed_in(log), 10), rn.said_text())
@@ -770,13 +770,13 @@ def main():
         reg_delete(notice_name)
 
         # ---- starting with Windows: read from the registry, written and removed under a name of the test's own ----
-        start_name = f"bludcord-start-{os.getpid()}"
+        start_name = f"krew-start-{os.getpid()}"
         reg_delete(start_name)
         sui = os.path.join(work.name, "start-ui.txt")
         play = os.path.join(work.name, "start-play.txt")
         # "Start with Windows" is among the habits.
         open(play, "w").write("wait 1500\nclick 40 105\nwait 1500\nkey ctrl+,\nwait 700\npick Habits\nwait 300\npick Start with Windows\nwait 1000\n")
-        s_env = dict(rn.env, BLUDCORD_TEST_RUN=start_name, BLUDCORD_TEST_UI=sui, BLUDCORD_TEST_TRAY="")
+        s_env = dict(rn.env, KREW_TEST_RUN=start_name, KREW_TEST_UI=sui, KREW_TEST_TRAY="")
 
         def start_once():
             open(sui, "w").close()

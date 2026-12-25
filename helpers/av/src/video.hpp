@@ -67,7 +67,7 @@ struct ScreenItem {
 // Whether the system asks itself (the portal on Linux); the list is empty then.
 bool screen_asks();
 // The screens, left to right, then the windows, those used last first; at most 24 together. With
-// BLUDCORD_AV_TEST only the windows named by BLUDCORD_AV_TEST_WINDOW, and no screen.
+// KREW_AV_TEST only the windows named by KREW_AV_TEST_WINDOW, and no screen.
 std::vector<ScreenItem> screen_items();
 // Notes that a source was chosen, so that its window comes first next time.
 void screen_used(const std::string& id);

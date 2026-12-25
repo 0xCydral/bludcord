@@ -1,0 +1,141 @@
+/// Signing in by scanning a code with Discord's phone app. The phone does the asking; what comes
+/// here in the end is a token, closed with a key that only this program has.
+namespace krew
+
+/// Waits for someone to want in, and lets them in the way they asked for.
+pub fn door_worker(site: Site, home: Home, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>) needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, std.sys.Fs, desk.Native,
+} {
+    // A browser profile that a run which ended badly has left behind; removed at every start.
+    if home.cache != "" { std.sys.Fs.remove_tree("${home.cache}/sign-in") catch { _ => {} } }
+    loop {
+        let want = knocks.recv() catch { _ => return }
+        let open = !(want is .Leave)
+        while open {
+            let seed: Vec<u8> = std.sys.Random.bytes(48) catch { _ => Vec.filled(48, 7) }
+            let face = face_for(load_guise(home), seed)
+            let end = if want is .Page { visit_page(site, home, knocks, news) } else { invite(site, face, knocks, news) }
+            // Nothing here gets around a check for people. Discord's own page shows it, so that is opened at once.
+            if end is .Captcha {
+                tell(news, .Door(.Page("Discord wants a captcha first. Solve it in the window that opens.")))
+                end = visit_page(site, home, knocks, news)
+            }
+            // A code lives a few minutes; whoever still looks at the page asks for the next one.
+            if end is .Late { if want is .Page { continue }; tell(news, .Door(.Late)) }
+            if end is .Failed(why) { tell(news, .Door(.Ended(why))) }
+            open = false
+        }
+    }
+}
+
+/// Whether the person went back meanwhile.
+fn wants_out(knocks: std.sync.Channel<Knock>) -> bool {
+    while knocks.try_recv() is .Ok(k) { if k is .Leave { return true } }
+    false
+}
+
+enum Visit { Done, Left, Late, Captcha, Failed(str) }
+
+const NO_ANSWER: str = "Discord did not answer. Try again in a moment."
+
+priv fn invite(site: Site, face: Face, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>) -> Visit needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, http.Client, desk.Native,
+} {
+    let .Some(key) = new_key() else { return .Failed("No key could be made") }
+    let config = http.WsDialConfig { allow_insecure: site.near, allow_private_ips: site.near }
+    let ticket = ""
+    let end: Visit = try {
+        // Discord answers here only to a page of its own.
+        let c = http.WsConn.connect("${site.qr}/?v=2", face.calling(), .None, config)?
+        let end = await_phone(key, mut c, knocks, news, mut ticket)
+        http.WsConn.close(move c, http.WsClose.normal(), 300)
+        end
+    } catch { _ => .Failed(NO_ANSWER) }
+    if ticket == "" { return end }
+    match exchange(site, face, key, ticket) {
+        .Ok(token) => { tell(news, .Door(.Token(token))); .Done }
+        .Err(end) => end
+    }
+}
+
+/// Discord says with this code that nobody scanned in time.
+priv fn ran_out(how: http.WsClosed) -> bool { how is .Clean(.Status { code: 4003, .. }) }
+
+priv fn await_phone(key: Rsa, mut c: http.WsConn, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>, mut ticket: str) -> Visit needs {
+    std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, desk.Native,
+} {
+    let every: u64 = 0
+    let next: u64 = 0
+    let heard = true
+    // This line is never packed.
+    let plain = Squeeze {}
+    let print = std.enc.base64_str(std.crypto.sha256(key.public_der()), .UrlNoPad)
+    let born = std.sys.Clock.now()
+    loop {
+        if wants_out(knocks) { return .Left }
+        let now = std.sys.Clock.now()
+        if every == 0 && now > born + 20 * SECOND { return .Failed(NO_ANSWER) }
+        if every != 0 && now >= next {
+            if !heard || !transmit(mut c, "{\"op\":\"heartbeat\"}") { return .Late }
+            heard = false
+            next = now + every
+        }
+        let text = match await_word(mut c, mut plain, now + 150_000_000) {
+            .Word(t) => t
+            .Quiet => continue
+            .Gone(how) => return if ran_out(how) { Visit.Late } else { Visit.Failed(NO_ANSWER) }
+            .Lost => return .Failed(NO_ANSWER)
+        }
+        let doc = std.json.Doc.parse(text) catch { _ => continue }
+        let n = doc.root()
+        match jstr(n, "op") {
+            "hello" => {
+                every = std.num.max(jnum(n, "heartbeat_interval"), 1_000) * 1_000_000
+                next = now + every
+                if !transmit(mut c, "{\"op\":\"init\",\"encoded_public_key\":\"${std.enc.base64_str(key.public_der(), .Standard)}\"}") { return .Failed(NO_ANSWER) }
+            }
+            "nonce_proof" => {
+                let .Some(nonce) = opened(key, jstr(n, "encrypted_nonce")) else { return .Failed("Discord's answer could not be read") }
+                let proof = std.enc.base64_str(nonce, .UrlNoPad)
+                if !transmit(mut c, "{\"op\":\"nonce_proof\",\"nonce\":\"$proof\"}") { return .Failed(NO_ANSWER) }
+            }
+            "pending_remote_init" => {
+                // Were this not our key's, someone between us and Discord would get the token.
+                if jstr(n, "fingerprint") != print { return .Failed("Discord's answer was for someone else") }
+                tell(news, .Door(.Code("https://discord.com/ra/$print")))
+            }
+            "pending_ticket" => {
+                let who = std.text.from_utf8_lossy(opened(key, jstr(n, "encrypted_user_payload")) ?? [])
+                // id:discriminator:avatar:name
+                let bits = who.split(":")
+                tell(news, .Door(.Seen(if bits.len() >= 4 { bits[3].clone() } else { "you" })))
+            }
+            "pending_login" => { ticket = jstr(n, "ticket"); return .Done }
+            "cancel" => return .Failed("The phone said no")
+            "heartbeat_ack" => heard = true
+            _ => {}
+        }
+    }
+}
+
+priv fn opened(key: Rsa, text: str) -> Option<Vec<u8>> {
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) catch { _ => return .None }
+    key.open(raw)
+}
+
+priv fn exchange(site: Site, face: Face, key: Rsa, ticket: str) -> Result<str, Visit> needs { http.Client } {
+    let resp = try {
+        let r = http.ClientRequest.post("${site.api}/v9/users/@me/remote-auth/login")
+        for (k, v) in face.asking("", .Post) { r = (move r).with_header(k, v)? }
+        r = (move r).with_json_body("{\"ticket\":${quoted(ticket)}}")
+        http.Client.execute(r)?
+    } catch { _ => return .Err(.Failed(NO_ANSWER)) }
+    let text = std.text.from_utf8_lossy(resp.body)
+    let doc = std.json.Doc.parse(text) catch { _ => return .Err(.Failed(NO_ANSWER)) }
+    let n = doc.root()
+    if resp.status != 200 {
+        return .Err(if jget(n, "captcha_key") is .Some(_) { .Captcha } else { .Failed("Discord did not let the phone's sign-in through") })
+    }
+    let .Some(token) = opened(key, jstr(n, "encrypted_token")) else { return .Err(.Failed("Discord's answer could not be read")) }
+    .Ok(std.text.from_utf8_lossy(token))
+}

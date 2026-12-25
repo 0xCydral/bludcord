@@ -1,0 +1,329 @@
+/// Emoji to choose from, the quick switcher, and suggestions while writing.
+namespace krew
+
+/// Runs `body` over every emoji of Unicode's: its group, itself, its names and its tags.
+pub fn each_emoji(body: |u64, [u8], [u8], [u8]| -> ()) {
+    for g in 0..EMOJI_GROUPS.len() {
+        let b = std.bytes.of_str(EMOJI_GROUPS[g])
+        let i: u64 = 0
+        while i < b.len() {
+            let ends: [u64; 3] = [0; 3]
+            let k: u64 = 0
+            let from = i
+            while i < b.len() && b[i] != '\n' { if b[i] == '|' && k < 2 { ends[k] = i; k += 1 }; i += 1 }
+            ends[2] = i
+            i += 1
+            if k == 2 { body(g, b[from..ends[0]], b[(ends[0] + 1)..ends[1]], b[(ends[1] + 1)..ends[2]]) }
+        }
+    }
+}
+
+/// How well `want` fits a name: 3 the same, 2 its start, 1 inside, 0 not at all.
+pub fn fits(name: [u8], want: [u8]) -> u64 {
+    if want.len() == 0 { return 1 }
+    if name.len() < want.len() { return 0 }
+    let i: u64 = 0
+    while i + want.len() <= name.len() {
+        let same = true
+        for k in 0..want.len() { if std.text.ascii_lower(name[i + k]) != want[k] { same = false; break } }
+        if same { return if i > 0 { 1 } else if name.len() == want.len() { 3 } else { 2 } }
+        i += 1
+    }
+    0
+}
+
+/// The best fit among names parted by spaces.
+priv fn fits_any(names: [u8], want: [u8]) -> u64 {
+    let best: u64 = 0
+    let from: u64 = 0
+    for i in 0..(names.len() + 1) {
+        if i == names.len() || names[i] == ' ' { best = std.num.max(best, fits(names[from..i], want)); from = i + 1 }
+    }
+    best
+}
+
+/// The emoji of the picker for what is typed in it: the server's own, the other servers', then
+/// Unicode's.
+pub fn App.gather_emoji(mut a: App) {
+    let want = std.text.ascii_lower_str(a.emoji_query)
+    let w = std.bytes.of_str(want)
+    let r = a.rights(WIDE_EMOJI)
+    let out: Vec<Emoji> = []
+    let heads: Vec<(u64, str, bool)> = []
+    // What cannot be used comes after everything that can.
+    let late: Vec<(Emoji, Lock)> = []
+    let late_heads: Vec<(u64, str)> = []
+    let guilds: Vec<u64> = if r.here != 0 { [r.here] } else { [] }
+    for g in a.store.order { if g != r.here { guilds.push(g) } }
+    if want == "" {
+        for e in a.star_emoji(guilds, r) { out.push(e.clone()) }
+        let stars = out.len()
+        if stars > 0 { heads.push((0, STARRED, false)) }
+        for h in a.prefs.handy {
+            if h.id == 0 { out.push(h.clone()); continue }
+            for g in guilds {
+                let .Some(gu) = a.store.guilds.get_view(g) else { continue }
+                for e in gu.emojis { if e.id == h.id && lock_emoji(r, gu, e) == .None { out.push(e.clone()) } }
+            }
+        }
+        if out.len() > stars { heads.push((stars, RECENT, false)) }
+    }
+    for g in guilds {
+        let .Some(gu) = a.store.guilds.get_view(g) else { continue }
+        let from = out.len()
+        let late_from = late.len()
+        for e in gu.emojis {
+            if fits(std.bytes.of_str(e.name), w) == 0 { continue }
+            let lock = lock_emoji(r, gu, e)
+            if lock == .None { out.push(e.clone()) } else { late.push((e.clone(), lock)) }
+        }
+        if out.len() > from && want == "" { heads.push((from, gu.name.clone(), false)) }
+        if late.len() > late_from && want == "" { late_heads.push((late_from, gu.name.clone())) }
+    }
+    if want == "" {
+        let last: u64 = 99
+        each_emoji { g, glyph, _, _ => { if g != last { last = g; heads.push((out.len(), EMOJI_NAMES[g].clone(), false)) }; out.push(Emoji { name: std.text.from_utf8_lossy(glyph) }) } }
+    } else {
+        let good: Vec<(u64, u64, str)> = []
+        each_emoji { _, glyph, names, tags => {
+            let f = std.num.max(fits_any(names, w) * 2, fits_any(tags, w))
+            if f > 0 { good.push((6 - f, good.len(), std.text.from_utf8_lossy(glyph))) }
+        } }
+        good.sort_by_key { p => (p.0, p.1) }
+        for (_, _, e) in good { out.push(Emoji { name: e.clone() }) }
+        if out.len() > 0 { heads.push((0, "Found", false)) }
+        if late.len() > 0 { late_heads.push((0, "Not for you to use here")) }
+        if out.len() + late.len() == 0 { heads.push((0, "Nothing by that name", false)) }
+    }
+    let locks: Vec<Lock> = Vec.filled(out.len(), Lock.None)
+    for (from, name) in late_heads { heads.push((out.len() + from, name.clone(), true)) }
+    for (e, lock) in late { out.push(e.clone()); locks.push(lock) }
+    a.emoji_hits = move out
+    a.emoji_locks = move locks
+    a.emoji_heads = move heads
+    a.slides[Pane.Emoji.ix()] = 0.0
+}
+
+/// What the group of the emoji used last is called.
+pub const RECENT: str = "Used lately"
+
+pub const EMOJI_COLS: u64 = 13
+pub const EMOJI_CELL: f32 = 38.0
+
+/// The rows of the picker: a heading, or emoji `from..to`.
+pub enum EmojiRow { Head(str, bool), Cells { from: u64, to: u64 } }
+
+pub fn emoji_rows(a: App) -> Vec<EmojiRow> {
+    let out: Vec<EmojiRow> = []
+    for h in 0..a.emoji_heads.len() {
+        let (from, name, locked) = a.emoji_heads[h].clone()
+        let to = if h + 1 < a.emoji_heads.len() { a.emoji_heads[h + 1].0 } else { a.emoji_hits.len() }
+        out.push(.Head(name, locked))
+        let i = from
+        while i < to { let e = std.num.min(i + EMOJI_COLS, to); out.push(.Cells { from: i, to: e }); i = e }
+    }
+    out
+}
+
+pub fn emoji_height(a: App) -> f32 {
+    if !(a.over is .Emoji { .. }) { return 0.0 }
+    let h: f32 = 10.0
+    for r in emoji_rows(a) { h += if r is .Head(_, _) { 30.0 } else { EMOJI_CELL } }
+    h
+}
+
+// ---- going somewhere by name ----
+
+/// Letters that appear in order count too, but less than a start or a part.
+pub fn near(name: str, want: str) -> u64 {
+    let n = std.bytes.of_str(std.text.lower(name))
+    let w = std.bytes.of_str(want)
+    let f = fits(n, w)
+    if f > 0 { return f + 1 }
+    let k: u64 = 0
+    for c in n { if k < w.len() && c == w[k] { k += 1 } }
+    if k == w.len() { 1 } else { 0 }
+}
+
+pub fn App.gather_leads(mut a: App) {
+    let text = std.text.lower(std.text.trim(a.query))
+    let only = ""
+    for sign in ["#", "@", "*"] { if text.starts_with(sign) { only = sign.clone(); text = part(text, 1, text.len()) } }
+    let found: Vec<(u64, u64, Lead)> = []
+    for id in a.store.talks() {
+        if only == "#" || only == "*" { break }
+        let label = a.store.title(id)
+        let fit = near(label, text)
+        let pings = a.store.pings(id)
+        let last = if a.store.channels.get_view(id) is .Some(c) { c.last } else { 0 }
+        if fit > 0 { found.push((9 - fit - if pings > 0 { 4 } else { 0 }, ALL - last, Lead { what: .Channel(id), label, note: "Private", news: pings > 0 })) }
+    }
+    if text != "" || only != "" {
+        a.store.channels.for_each { id, c =>
+            if c.guild != 0 && (c.kind.reads() || c.kind is .Forum) && only != "@" && only != "*" && a.store.can(id, VIEW) {
+                let fit = near(c.name, text)
+                if fit > 0 {
+                    let home = if c.guild == a.place { 0 } else { 1 }
+                    found.push((10 - fit + home, ALL - c.last, Lead { what: .Channel(id), label: c.name.clone(), note: a.store.guild_name(c.guild), news: a.store.unread(id) }))
+                }
+            }
+        }
+        for g in a.store.order {
+            if only == "#" || only == "@" { break }
+            let name = a.store.guild_name(g)
+            let fit = near(name, text)
+            if fit > 0 { found.push((9 - fit, 0, Lead { what: .Guild(g), label: name, note: "Server" })) }
+        }
+        a.store.bonds.for_each { id, b =>
+            if b is .Friend && only != "#" && only != "*" {
+                let name = a.store.name_in(0, id)
+                let fit = near(name, text)
+                if fit > 0 { found.push((11 - fit, 1, Lead { what: .User(id), label: name, note: "Friend" })) }
+            }
+        }
+    } else {
+        // With nothing typed: what is waiting to be read.
+        a.store.channels.for_each { id, c =>
+            if c.guild != 0 && a.store.pings(id) > 0 { found.push((3, ALL - c.last, Lead { what: .Channel(id), label: c.name.clone(), note: a.store.guild_name(c.guild), news: true })) }
+        }
+    }
+    found.sort_by_key { p => (p.0, p.1) }
+    a.leads.clear()
+    for (_, _, l) in move found { if a.leads.len() < 40 { a.leads.push(l.clone()) } }
+    a.lead_at = 0
+    a.slides[Pane.Quick.ix()] = 0.0
+}
+
+pub fn Store.guild_name(s: Store, id: u64) -> str { if s.guilds.get_view(id) is .Some(g) { g.name.clone() } else { "" } }
+
+// ---- suggestions while writing ----
+
+pub fn App.suggest(mut a: App) {
+    a.hints.clear()
+    if !a.side && a.hint_commands() { return }
+    let .Some((sign, start, word)) = a.edit.hint() else { a.hint_off = ""; return }
+    let key = "$start"
+    // Dismissed with Escape: stays away until another one begins.
+    if a.hint_off == key { return }
+    a.hint_at = 0
+    let guild = a.guild()
+    let want = std.text.lower(word)
+    let g = a.scene()
+    let found: Vec<(u64, str, Hint)> = []
+    if sign == '@' {
+        let ids: Vec<u64> = []
+        if guild == 0 { if a.store.channels.get_view(a.open) is .Some(c) { ids = c.people.clone() } }
+        else if a.store.members.get_view(guild) is .Some(all) { ids = all.keys() }
+        for id in ids {
+            let shown = a.store.name_in(guild, id)
+            let u = a.store.user(id)
+            let fit = std.num.max(near(shown, want), near(u.name, want))
+            if fit > 1 || (fit == 1 && want.len() > 2) || want == "" {
+                found.push((9 - fit, std.text.lower(shown), Hint { label: shown.clone(), note: a.account(u.name), put: "@$shown", wire: "<@$id>", user: id, pic: avatar_pic(u, 24.0, g) }))
+            }
+        }
+        if a.store.guilds.get_view(guild) is .Some(gu) {
+            for r in gu.roles { if r.id != guild && r.mentionable { let fit = near(r.name, want); if fit > 1 { found.push((10 - fit, r.name.clone(), Hint { label: r.name.clone(), note: "Role", put: "@${r.name}", wire: "<@&${r.id}>" })) } } }
+            for n in ["everyone", "here"] { if fits(std.bytes.of_str(n), std.bytes.of_str(want)) > 1 && want != "" { found.push((8, n.clone(), Hint { label: n.clone(), note: "Tells the whole channel", put: "@$n", wire: "@$n" })) } }
+            // Names not known yet are asked for.
+            if word.len() >= 2 && a.asked != "$guild $want" { a.asked = "$guild $want"; a.wish(.Say(members_json(guild, word, 20))) }
+        }
+    } else if sign == '#' && guild != 0 {
+        a.store.channels.for_each { id, c =>
+            if c.guild == guild && !(c.kind is .Category) && a.store.can(id, VIEW) {
+                let fit = near(c.name, want)
+                if fit > 0 { found.push((9 - fit, c.name.clone(), Hint { label: c.name.clone(), note: "Channel", put: "#${c.name}", wire: "<#$id>" })) }
+            }
+        }
+    } else if sign == ':' {
+        let w = std.bytes.of_str(want)
+        let r = a.rights(WIDE_EMOJI)
+        for gid in a.store.order {
+            let .Some(gu) = a.store.guilds.get_view(gid) else { continue }
+            for e in gu.emojis {
+                let fit = fits(std.bytes.of_str(e.name), w)
+                // Enter takes the first of these, so only what can be used is among them.
+                if fit > 0 && lock_emoji(r, gu, e) == .None { found.push((7 - fit * 2, e.name.clone(), Hint { label: ":${e.name}:", note: gu.name.clone(), put: ":${e.name}:", wire: emoji_wire(e), pic: .Some(emoji_pic(e, 24.0, g)) })) }
+            }
+        }
+        each_emoji { _, glyph, names, _ => {
+            let fit = fits_any(names, w)
+            if fit > 0 {
+                let e = std.text.from_utf8_lossy(glyph)
+                let all = std.text.from_utf8_lossy(names)
+                let first = all.split(" ")[0].clone()
+                found.push((8 - fit * 2, first.clone(), Hint { label: ":$first:", note: "", put: e.clone(), wire: e.clone(), pic: .Some(emoji_pic(Emoji { name: e }, 24.0, g)) }))
+            }
+        } }
+    }
+    found.sort_by_key { p => (p.0, p.1.clone()) }
+    for (_, _, h) in move found { if a.hints.len() < 8 { a.hints.push(h.clone()) } }
+    let need: Vec<Pic> = []
+    for h in a.hints { if h.pic is .Some(p) { need.push(p.clone()) } }
+    for p in need { a.want(p) }
+}
+
+pub fn emoji_wire(e: Emoji) -> str { if e.id == 0 { e.name.clone() } else { "<${if e.animated { "a" } else { "" }}:${e.name}:${e.id}>" } }
+
+/// Puts suggestion `n` into the box in place of what was typed for it.
+pub fn App.take_hint(mut a: App, n: u64) {
+    if n >= a.hints.len() { return }
+    if a.hints[n].run != 0 { let (id, path) = (a.hints[n].run, a.hints[n].path.clone()); a.start_command(id, path); return }
+    let .Some((_, start, _)) = a.edit.hint() else { return }
+    let h = a.hints[n].clone()
+    a.edit.replace(start, a.edit.at, "${h.put} ")
+    if h.put != h.wire { a.stand(h.put, h.wire) }
+    a.hints.clear()
+}
+
+pub fn App.stand(mut a: App, put: str, wire: str) {
+    for (p, w) in a.stands { if p == put && w == wire { return } }
+    a.stands.push((put.clone(), wire.clone()))
+}
+
+/// The box's text as Discord wants it: mentions and emoji by their ids.
+pub fn App.wired(a: App, text: str) -> str {
+    let out = text.clone()
+    // Longer names first, so `@Ann` does not eat into `@Annie`.
+    let all = a.stands.clone()
+    all.sort_by_key { p => 1000 - std.num.min(p.0.len(), 1000) }
+    for (put, wire) in all { out = out.replace(put, wire) }
+    let own: Vec<(str, str)> = []
+    for g in a.store.order { if a.store.guilds.get_view(g) is .Some(gu) { for e in gu.emojis { if out.contains(":${e.name}:") && !out.contains("<:${e.name}:") && !out.contains("<a:${e.name}:") { own.push((":${e.name}:", emoji_wire(e))) } } } }
+    for (put, wire) in own { if !out.contains(wire) { out = out.replace(put, wire) } }
+    if out.contains(":") { out = named_emoji(out) }
+    out
+}
+
+/// `:smile:` as the emoji itself, outside code.
+pub fn named_emoji(text: str) -> str {
+    let bits = text.split(":")
+    if bits.len() < 3 || text.contains("`") { return text.clone() }
+    let out = text.clone()
+    for i in 1..(bits.len() - 1) {
+        let name = bits[i].clone()
+        if name.len() < 2 || name.len() > 40 || name.contains(" ") || name.contains("/") || name.contains("<") || all_digits(name) { continue }
+        let w = std.bytes.of_str(name)
+        let hit = ""
+        each_emoji { _, glyph, names, _ => if hit == "" && fits_any(names, w) == 3 { hit = std.text.from_utf8_lossy(glyph) } }
+        if hit != "" { out = out.replace(":$name:", hit) }
+    }
+    out
+}
+
+/// A sent message as it is shown in the box for changing it.
+pub fn App.unwired(mut a: App, text: str, guild: u64) -> str {
+    let out = text.clone()
+    for b in read_mark(text) {
+        for sp in b.spans {
+            let pair: Option<(str, str)> = match sp.bit {
+                .User { id } => .Some(("@${a.store.name_in(guild, id)}", "<@$id>"))
+                .Room { id } => .Some(("#${a.store.title(id)}", "<#$id>"))
+                .Emoji(e) => if e.id != 0 { .Some((":${e.name}:", emoji_wire(e))) } else { .None }
+                _ => .None
+            }
+            if pair is .Some(p) { if out.contains(p.1) { out = out.replace(p.1, p.0); a.stand(p.0, p.1) } }
+        }
+    }
+    out
+}

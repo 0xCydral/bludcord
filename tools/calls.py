@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Runs a built bludcord with its bludcord-av in calls, unseen and unheard, and checks what the others in the call
-see and hear, and what bludcord shows.
+"""Runs a built Krew with its krew-av in calls, unseen and unheard, and checks what the others in the call
+see and hear, and what Krew shows.
 
-    tools/calls.py path/to/bludcord FOLDER [ONLY THESE RUNS]
+    tools/calls.py path/to/krew FOLDER [ONLY THESE RUNS]
 
 Discord is tools/fake_discord.py, its voice servers are helpers/av/test/server.py. The microphone, the speakers, the camera and
 the screen are made up: nothing of this computer's is touched. FOLDER keeps the pictures.
@@ -23,8 +23,8 @@ if WINDOWS:
 
 app, shots = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 os.makedirs(shots, exist_ok=True)
-work = tempfile.TemporaryDirectory(prefix="bludcord-calls-")
-helper = os.path.join(os.path.dirname(app), "bludcord-av.exe" if WINDOWS else "bludcord-av")
+work = tempfile.TemporaryDirectory(prefix="krew-calls-")
+helper = os.path.join(os.path.dirname(app), "krew-av.exe" if WINDOWS else "krew-av")
 failed = []
 ME, ANA = "1000001", "1000002"
 HALL, ROOM, DM = "2000", "2004", "3001"
@@ -38,7 +38,7 @@ def free_port():
 
 
 def pixels(path):
-    """A picture bludcord took: width, height, and what gives the colour of a place."""
+    """A picture Krew took: width, height, and what gives the colour of a place."""
     data = open(path, "rb").read()
     at, idat = 8, b""
     while at < len(data):
@@ -84,14 +84,14 @@ class Run:
         self.home = os.path.join(work.name, name)
         self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
-        os.makedirs(os.path.join(self.home, "config", "bludcord"), exist_ok=True)
+        os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
         self.heard = os.path.join(self.home, "heard.f32")
         open(self.heard, "wb").close()
         prefs = {"ears": {"input": "tone:440", "output": "raw:" + self.heard, "gate": 1, "clean": False, "echo": False, **(ears or {})}}
         if WINDOWS:
             prefs["notify"] = False
-        json.dump(prefs, open(os.path.join(self.home, "config", "bludcord", "prefs.json"), "w"))
+        json.dump(prefs, open(os.path.join(self.home, "config", "krew", "prefs.json"), "w"))
         open(os.path.join(self.home, "play"), "w").write("\n".join(l.strip().replace("shot ", f"shot {os.path.join(shots, name)}-") for l in play.strip().split("\n")))
         self.told, self.over, self.others = told, threading.Event(), []
         self.discord = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log, "calls"])
@@ -155,7 +155,7 @@ class Run:
                 os.makedirs(self.home)
             folder = os.path.join(self.home, f"ana{len(self.others)}")
             os.makedirs(folder)
-            h = Helper(helper, folder, name="ana", mic="tone:1000", env=({"BLUDCORD_AV_TEST_WINDOW": str(self.window.hwnd)} if self.window else None))
+            h = Helper(helper, folder, name="ana", mic="tone:1000", env=({"KREW_AV_TEST_WINDOW": str(self.window.hwnd)} if self.window else None))
             self.others.append(h)
         h.do("call", id=id, kind=kind, endpoint=self.voice.endpoint, server=room, channel=channel, user=ANA, session="s" + ANA, token="tok-" + ANA, group=group or channel, own=own)
         h.wait(on="call", id=id, state="up")
@@ -168,12 +168,12 @@ class Run:
             return
         size = lambda pid: sum(int(l.split()[1]) for l in open(f"/proc/{pid}/smaps_rollup") if l.startswith("Pss:")) / 1024
         kids = open(f"/proc/{self.p.pid}/task/{self.p.pid}/children").read().split() or subprocess.run(["pgrep", "-P", str(self.p.pid)], capture_output=True, text=True).stdout.split()
-        self.checks.append(f"      {self.name}: {when}: bludcord {size(self.p.pid):.0f} MB, bludcord-av {sum(map(size, kids)):.0f} MB")
+        self.checks.append(f"      {self.name}: {when}: Krew {size(self.p.pid):.0f} MB, krew-av {sum(map(size, kids)):.0f} MB")
 
     def said(self, op): return [l["d"] for l in self.lines if l.get("gateway") == op]
     def rest(self, verb, end): return [l for l in self.lines if l.get("rest") == verb and l["path"].endswith(end)]
     def own_sound(self, last=None):
-        """What bludcord played."""
+        """What Krew played."""
         import array
         a = array.array("f")
         data = open(self.heard, "rb").read()
@@ -189,8 +189,8 @@ class Run:
             os.makedirs(config, exist_ok=True)
             os.makedirs(cache, exist_ok=True)
             os.makedirs(user, exist_ok=True)
-            drop = {"BLUDCORD_TOKEN", "BLUDCORD_AV", "BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "BLUDCORD_AV_TEST_WINDOW", "BLUDCORD_TEST_SERVER",
-                    "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK"}
+            drop = {"KREW_TOKEN", "KREW_AV", "KREW_AV_TEST", "KREW_AV_LOG", "KREW_AV_TEST_WINDOW", "KREW_TEST_SERVER",
+                    "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "KREW_AV_TEST_PORTAL", "KREW_AV_TEST_SINK"}
             env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
             env.update(APPDATA=config, LOCALAPPDATA=cache, USERPROFILE=user, HOME=user, TEMP=run_dir, TMP=run_dir,
                        PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
@@ -201,13 +201,13 @@ class Run:
             for x in ("notify-send", "xdg-open", "zenity", "wl-paste", "secret-tool", "google-chrome-stable"):
                 open(f"{tools}/{x}", "w").write(f"#!/bin/sh\necho {x} \"$@\" >> '{self.home}/called'\nexit 1\n")
                 os.chmod(f"{tools}/{x}", 0o755)
-            env = {k: v for k, v in os.environ.items() if k not in ("BLUDCORD_TOKEN", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE")}
+            env = {k: v for k, v in os.environ.items() if k not in ("KREW_TOKEN", "DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE")}
             env.update(PATH=f"{tools}:{env['PATH']}", XDG_RUNTIME_DIR=run_dir, DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent",
                        XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"))
-        env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", BLUDCORD_TOKEN="test-token", BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1", TZ="Asia/Kolkata")
+        env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TOKEN="test-token", KREW_AV=helper, KREW_AV_TEST="1", KREW_AV_LOG="1", TZ="Asia/Kolkata")
         env.update(self.extra_env)
         if self.window:
-            env["BLUDCORD_AV_TEST_WINDOW"] = ",".join(str(w.hwnd) for w in (self.window, self.other) if w)
+            env["KREW_AV_TEST_WINDOW"] = ",".join(str(w.hwnd) for w in (self.window, self.other) if w)
         out = open(os.path.join(shots, self.name + ".txt"), "w")
         p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=out, stderr=out)
         self.p = p
@@ -221,7 +221,7 @@ class Run:
             p.wait()
         self.check("ends well", code == 0, str(code) + open(os.path.join(shots, self.name + ".txt")).read()[-1500:])
         time.sleep(0.3)
-        left = os.listdir(run_dir) if WINDOWS else [x for x in os.listdir(run_dir) if x.startswith("bludcord")]
+        left = os.listdir(run_dir) if WINDOWS else [x for x in os.listdir(run_dir) if x.startswith("krew")]
         self.check("leaves nothing behind", not left, left)
         self.over.set()
         for h in self.others:
@@ -699,7 +699,7 @@ def loudness():
         wait 1500
         shot 4.png
     """.replace("LOUDER", LOUDER), told).go(during)
-    kept = json.load(open(os.path.join(r.home, "config", "bludcord", "prefs.json")))["ears"]
+    kept = json.load(open(os.path.join(r.home, "config", "krew", "prefs.json")))["ears"]
     r.check("the screen has a loudness of its own, and so has the voice", kept.get("shown") == {ANA: 25} and kept.get("loud") == {ANA: 190}, (kept.get("shown"), kept.get("loud")))
     r.check("who is silenced here stays so", kept.get("hushed") == [ANA], kept.get("hushed"))
     small = (903, 70, 1222, 248)
@@ -837,13 +837,13 @@ def push():
         finally:
             if held:
                 send_key(F24, up=True)
-        # No chime for the start or the end of talking: all bludcord played since the mark is Ana's 1000 tone.
+        # No chime for the start or the end of talking: all Krew played since the mark is Ana's 1000 tone.
         after = r.own_sound()[mark // 8:]
         pure, loud = tone(after, 1000)
         r.check("no sound is played for talking or its end", len(after) > 24000 and pure > 0.93, (len(after), pure, loud))
         # Only F24 was ever asked for, and only the talk key was watched.
         try:
-            lines = open(r.extra_env["BLUDCORD_TEST_UI"]).read().split("\n")
+            lines = open(r.extra_env["KREW_TEST_UI"]).read().split("\n")
         except OSError:
             lines = []
         asked = sorted({int(l.split()[1]) for l in lines if l.startswith("asked ")})
@@ -862,7 +862,7 @@ def push():
         wait 4500
         shot 1.png
     """, told, ears={"push": True, "push_key": F24, "mute_key": 0, "deaf_key": 0, "push_tail": 200},
-        extra_env={"BLUDCORD_TEST_UI": log_path})
+        extra_env={"KREW_TEST_UI": log_path})
     # The test door writes the asked keys to the log named above, outside the home that is removed.
     r.ui_file = log_path
     return r.go(during)

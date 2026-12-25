@@ -1,0 +1,178 @@
+/// What the program does by itself beside the window: the sound for a message meant for the user, the
+/// badge on the taskbar button and its flash, the dot beside the clock, and going idle.
+namespace krew
+
+/// A message meant for the user sounds at most this often.
+pub const CHIME_GAP: i64 = 2000
+/// This long without mouse or keyboard turns an online status to idle.
+pub const IDLE_AFTER: u64 = 600_000
+
+/// Whether a message meant for the user sounds: not while its channel is open in front, not in "do not
+/// disturb", not in a muted channel, and not more than once every two seconds.
+pub fn chime_here(chime: bool, dnd: bool, muted: bool, here: bool, last: i64, now: i64) -> bool {
+    if !chime || dnd || muted || here { return false }
+    last == 0 || now - last >= CHIME_GAP
+}
+
+/// Whether a channel, or the server it belongs to, is muted for the user.
+pub fn hush_here(s: Store, channel: u64) -> bool {
+    if s.is_muted(channel) { return true }
+    if s.channels.get_view(channel) is .Some(c) {
+        if c.guild != 0 { if s.quiet.get_view(c.guild) is .Some(q) { if q.muted { return true } } }
+    }
+    false
+}
+
+/// Whether anything is unread that the user can see and did not mute, itself or its server. Asked at each turn of the
+/// window, so only channels with a mark are looked at.
+pub fn store_has_unread(s: Store) -> bool {
+    let any = false
+    s.reads.for_each { id, r => { let _ = r; if !any && s.unread(id) && !hush_here(s, id) && (home_of(s, id) == 0 || s.can(id, VIEW)) { any = true } } }
+    any
+}
+
+priv fn home_of(s: Store, channel: u64) -> u64 { if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 } }
+
+@derive(Copy, Eq, Show)
+pub enum Badge { None, Dot, Count(u64) }
+
+/// What the badge on the taskbar button shows: the number of mentions, a dot when there is only
+/// something unread, and nothing when there is nothing or the setting is off.
+pub fn badge_of(mentions: u64, unread: bool, on: bool) -> Badge {
+    if !on { return .None }
+    if mentions > 0 { return .Count(mentions) }
+    if unread { return .Dot }
+    .None
+}
+
+/// The words on a badge: the number up to nine, and "9+" above it.
+pub fn badge_text(mentions: u64) -> str {
+    if mentions == 0 { return "" }
+    if mentions > 9 { return "9+" }
+    "$mentions"
+}
+
+/// The kind the taskbar takes (0 none, 1 dot, 2 number) and the words on it.
+pub fn badge_show(b: Badge) -> (u64, str) {
+    match b {
+        .None => (0, "")
+        .Dot => (1, "")
+        .Count(n) => (2, badge_text(n))
+    }
+}
+
+/// A sound of the program's own: through the helper when it runs, and for a message without it by the
+/// system's own short wave, which the run carries out.
+pub fn App.sound(mut a: App, what: str) {
+    if what == "talk_off" { return }
+    if a.helper.runs() { a.av("chime", "\"what\":${quoted(what)}"); return }
+    if what == "message" { a.wish(.Chime(what.clone())) }
+}
+
+/// What the talk, mute and deafen keys did since the last look.
+pub fn App.hands(mut a: App, bits: u64) { a.hands_on(bits, std.os.target()) }
+
+/// The same, for a system given, so that it can be tried anywhere.
+pub fn App.hands_on(mut a: App, bits: u64, os: std.os.Os) {
+    let held = (bits & 1) != 0
+    let keyed = holds_talking(a.prefs.ears, os)
+    let hold = keyed && !(a.call.state is .Off)
+    let tail = tail_of(a.prefs.ears.push_tail)
+    let (open, until0) = push_step(hold, held, a.talk_held, a.talk_until, a.now, tail)
+    // A locked workstation ends talking at once, without the tail.
+    let on = open && (bits & 8) == 0
+    let until = if on { until0 } else { 0 }
+    a.talk_held = held && keyed
+    a.talk_until = until
+    if on != a.talk_on {
+        a.talk_on = on
+        if a.helper.runs() { a.av("talk", "\"on\":$on") }
+    }
+    if (bits & 2) != 0 { a.call_do(.Mic) }
+    if (bits & 4) != 0 { a.call_do(.Ears) }
+}
+
+/// Stops talking now: the call ended, the helper went, or push to talk was turned off.
+pub fn App.stop_talk(mut a: App) {
+    a.talk_held = false
+    a.talk_until = 0
+    if a.talk_on {
+        a.talk_on = false
+        if a.helper.runs() { a.av("talk", "\"on\":false") }
+    }
+}
+
+/// Puts the names of the keys the form shows, as the keyboard has them, beside the form's key fields.
+pub fn App.name_keys(mut a: App, push: str, mute: str, deaf: str) {
+    for i in 0..a.form.entries.len() {
+        match a.form.entries[i].key {
+            "push_key" => a.form.entries[i].key_name = push.clone(),
+            "mute_key" => a.form.entries[i].key_name = mute.clone(),
+            "deaf_key" => a.form.entries[i].key_name = deaf.clone(),
+            _ => {}
+        }
+    }
+}
+
+/// A key or mouse button was chosen for the waiting field: 1 gave up, 2 cleared, 0x100 and more is a key.
+pub fn App.key_came(mut a: App, got: u64) {
+    let .Some(n) = a.form.waiting else { return }
+    a.form.waiting = .None
+    if n >= a.form.entries.len() { return }
+    a.form.wrong = ""
+    if got == 1 { return }
+    if got == 2 {
+        a.form.entries[n].text = ""
+        a.form.entries[n].key_name = ""
+        a.settle(n)
+        return
+    }
+    if got > 0x100 {
+        let id = got - 0x100
+        if desk.key_valid(id) {
+            a.form.entries[n].text = "$id"
+            a.form.entries[n].key_name = ""
+            a.settle(n)
+        }
+    }
+}
+
+pub enum IdleDo { Nothing, Idle, Awake }
+
+/// What the status does by itself after a look at how long nothing was touched.
+pub fn idle_step(status: str, chosen: bool, auto_idle: bool, idle_ms: u64, with_others: bool) -> IdleDo {
+    if chosen { return .Nothing }
+    if auto_idle {
+        if with_others || idle_ms < IDLE_AFTER { return .Awake }
+        return .Nothing
+    }
+    if status == "online" && idle_ms >= IDLE_AFTER && !with_others { return .Idle }
+    .Nothing
+}
+
+/// Whether the user is in a call with somebody else in it.
+pub fn App.in_call_with_others(a: App) -> bool {
+    if a.call.state is .Off || a.call.channel == 0 { return false }
+    let there = false
+    a.store.voices.for_each { u, v => if u != a.store.me.id && v.channel == a.call.channel { there = true } }
+    there
+}
+
+/// Goes idle after ten minutes without input, and comes back at once with the first input. A status the
+/// person chose is never touched, and nobody is idle in a call with somebody.
+pub fn App.consider_idle(mut a: App, idle_ms: u64) {
+    if !a.signed || a.demo || a.store.bot { return }
+    match idle_step(a.store.status, a.status_set, a.auto_idle, idle_ms, a.in_call_with_others()) {
+        .Idle => {
+            a.auto_idle = true
+            a.store.status = "idle"
+            a.wish(.Say(status_json("idle", a.own_status)))
+        }
+        .Awake => {
+            a.auto_idle = false
+            a.store.status = "online"
+            a.wish(.Say(status_json("online", a.own_status)))
+        }
+        .Nothing => {}
+    }
+}

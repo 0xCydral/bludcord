@@ -1,0 +1,128 @@
+/// Who reacted: the names shown with a reaction while the mouse is on it. Discord tells only how many
+/// there are, so it is asked for the names once someone wants to see them.
+namespace krew
+
+/// As many as Discord is asked for; the full list has the rest.
+const REACT_NAMES: u64 = 12
+const REACT_WAIT: i64 = 140
+const REACT_KEPT: u64 = 200
+const REACT_W: f32 = 330.0
+const REACT_PIC: f32 = 34.0
+
+pub struct Reactors {
+    /// Newest known last.
+    pub ids: Vec<u64> = []
+    /// Discord has answered.
+    pub here: bool = false
+    pub why: str = ""
+}
+
+/// A reaction the mouse is on.
+@derive(Eq)
+pub struct ReactAt { pub message: u64 = 0, pub emoji: Emoji = Emoji {} }
+
+pub fn react_key(message: u64, e: Emoji) -> str { "$message ${if e.id != 0 { "${e.id}" } else { e.name.clone() }}" }
+
+pub fn emoji_path(e: Emoji) -> str { if e.id == 0 { encoded(e.name) } else { "${encoded(e.name)}%3A${e.id}" } }
+
+/// The reaction at a point of the list of messages.
+pub fn App.react_at(a: App, x: f32, y: f32) -> ReactAt {
+    if a.on_tools(x, y) { return ReactAt {} }
+    for r in a.rows {
+        if y < r.y || y >= r.y + r.h { continue }
+        let .Some(m) = a.row_message(r) else { break }
+        let .Some(k) = a.laid.get_view(m.id) else { break }
+        for p in k.sheet.spots { if p.act is .React(e) { if x >= p.x && x < p.x + p.w && y - r.y >= p.y && y - r.y < p.y + p.h { return ReactAt { message: m.id, emoji: e.clone() } } } }
+        break
+    }
+    ReactAt {}
+}
+
+/// The mouse is on this reaction now, or on none. A moment later its names are asked for: on the way
+/// across a row of them it need not be told about each.
+pub fn App.look_at_react(mut a: App, at: ReactAt) {
+    if at == a.on_react { return }
+    a.on_react = at.clone()
+    a.react_due = if at.message == 0 || a.reactors.contains(react_key(at.message, at.emoji)) { 0 } else { a.now + REACT_WAIT }
+}
+
+pub fn App.ask_reactors(mut a: App) {
+    a.react_due = 0
+    let at = a.on_react.clone()
+    if at.message == 0 { return }
+    if a.reactors.len() >= REACT_KEPT { a.reactors.clear() }
+    a.reactors.insert(react_key(at.message, at.emoji), Reactors {})
+    a.wish(.Ask(Job { tag: .Reactors { message: at.message, emoji: at.emoji.clone() }, path: "/channels/${a.open}/messages/${at.message}/reactions/${emoji_path(at.emoji)}?limit=$REACT_NAMES&type=0" }))
+}
+
+pub fn App.take_reactors(mut a: App, message: u64, emoji: Emoji, people: Vec<User>) {
+    for u in people { a.store.meet(u) }
+    a.reactors.insert(react_key(message, emoji), Reactors { ids: [u.id for u in people], here: true })
+}
+
+/// Keeps the names that are known in step with what happens.
+pub fn App.reacted(mut a: App, message: u64, user: u64, emoji: Emoji, add: bool) {
+    let key = react_key(message, emoji)
+    let .Some(r) = a.reactors.get_view(key) else { return }
+    if !r.here { return }
+    let ids = [x for x in r.ids if x != user]
+    if add { ids.push(user) }
+    a.reactors.insert(key, Reactors { ids, here: true })
+}
+
+pub fn App.forget_reactors(mut a: App, message: u64) {
+    let head = "$message "
+    a.reactors.retain { k, _ => !k.starts_with(head) }
+}
+
+/// "You, Ana and 3 others". Those whose name nobody knows count among the others.
+pub fn App.reactors_said(a: App, r: Reactors, count: u64, mine: bool, guild: u64) -> str {
+    let names: Vec<str> = []
+    if mine { names.push("You") }
+    for id in r.ids {
+        if id == a.store.me.id { continue }
+        let n = a.store.name_in(guild, id)
+        if n != "unknown" { names.push(n) }
+    }
+    let shown = std.num.min(names.len(), 9)
+    let rest = if count > shown { count - shown } else { 0 }
+    if shown == 0 { return if count == 1 { "Someone" } else { "$count people" } }
+    let out = ""
+    for i in 0..shown {
+        if i > 0 { out.push(if i + 1 == shown && rest == 0 { " and " } else { ", " }) }
+        out.push(names[i])
+    }
+    if rest > 0 { out.push(" and $rest ${if rest == 1 { "other" } else { "others" }}") }
+    out
+}
+
+/// The card with the names, below the reaction or above it where there is no room.
+pub fn draw_reactors(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let message = a.on_react.message
+    let e = a.on_react.emoji.clone()
+    let at: Option<(f32, f32, f32)> = .None
+    for r in a.rows {
+        let .Some(m) = a.row_message(r) else { continue }
+        if m.id != message { continue }
+        let .Some(k) = a.laid.get_view(m.id) else { continue }
+        for p in k.sheet.spots { if p.act is .React(x) { if same_emoji(x, e) { at = .Some((p.x, r.y + p.y, p.h)) } } }
+    }
+    let .Some((px, py, ph)) = at else { return }
+    let m = a.find_message(message)
+    let count: u64 = 0
+    let mine = false
+    for r in m.reacts { if same_emoji(r.emoji, e) { count = r.count; mine = r.mine } }
+    let known = a.reactors.get_view(react_key(message, e))
+    let text = "Looking…"
+    let bad = false
+    if known is .Some(r) { if r.here { text = a.reactors_said(r, count, mine, m.guild) } else if r.why != "" { text = r.why.clone(); bad = true } }
+    let lines = wrap_plain(mut v, text, 14.5, REACT_W - 74.0, 5)
+    let h = std.num.max(lines.len().to_f32() * 21.0 + 42.0, 64.0)
+    let x = std.num.max(std.num.min(px, a.log_w - REACT_W - 12.0), 8.0)
+    put(mut v, "who", 0, x, if py + ph + 8.0 + h > a.log_h { py - h - 6.0 } else { py + ph + 6.0 }, REACT_W, h, if s.office { ui.Style { bg: .Some(s.raise), shadow_blur: 28.0, shadow_dy: 8.0, shadow_alpha: 0.55, blocks_input: false } } else { ui.Style { blocks_input: false, ..s.make(.Sheet) } }) { mut v =>
+        coat(mut v, s, .Sheet, REACT_W, h)
+        emoji_in(mut v, a, s, emoji_pic(e, REACT_PIC, a.scene()), 13.0, 13.0, REACT_PIC)
+        for i in 0..lines.len() { tell_line(mut v, a, lines[i], 60.0, 9.0 + i.to_f32() * 21.0, REACT_W - 66.0, 21.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: if bad { if s.blood { s.rose } else { s.love } } else { s.text } }) }
+        say(mut v, if mine { "Click takes yours back, right click lists all" } else { "Click adds yours, right click lists all" }, 60.0, h - 28.0, REACT_W - 62.0, 18.0, Pen { size: 13.0, color: s.dim })
+    }
+}

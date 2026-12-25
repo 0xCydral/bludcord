@@ -56,7 +56,7 @@ RED, GREEN, BLUE, YELLOW, WHITE = 0x000000FF, 0x0000FF00, 0x00FF0000, 0x0000FFFF
 WIDTH, HEIGHT = 400, 300
 
 class TestWindow:
-    def __init__(self, left=RED, right=BLUE, title="bludcord-av test window", width=WIDTH, height=HEIGHT,
+    def __init__(self, left=RED, right=BLUE, title="krew-av test window", width=WIDTH, height=HEIGHT,
                  x=80, y=80, animate=False):
         self.left, self.right, self.title = left, right, title
         self.width, self.height, self.x, self.y = width, height, x, y
@@ -72,7 +72,7 @@ class TestWindow:
             raise self.error
 
     def _run(self):
-        class_name = f"bludcord-av-test-{os.getpid()}-{id(self)}"
+        class_name = f"krew-av-test-{os.getpid()}-{id(self)}"
         left_brush, right_brush = gdi32.CreateSolidBrush(self.left), gdi32.CreateSolidBrush(self.right)
         bar_brush = gdi32.CreateSolidBrush(WHITE)
         def draw(hwnd, dc):

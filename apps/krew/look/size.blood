@@ -1,0 +1,58 @@
+/// How large everything is, from 80 to 200 percent. The window stays as it is, and more or less fits into it.
+namespace krew
+
+pub const SIZE_LEAST: u64 = 80
+pub const SIZE_MOST: u64 = 200
+/// Where the keys stop on the way.
+const SIZES: [u64; 8] = [80, 90, 100, 110, 125, 150, 175, 200]
+/// What has to fit into the window at least, in points: below that it is shown only as large as leaves room for this.
+const LEAST_W: f32 = 620.0
+const LEAST_H: f32 = 400.0
+
+/// As large as was asked for, or as the window has room for.
+pub fn size_that_fits(want: u64, wide: f32, high: f32) -> u64 {
+    let want = std.num.clamp(want, SIZE_LEAST, SIZE_MOST)
+    if want <= 100 || wide <= 0.0 || high <= 0.0 { return want }
+    let most = (std.num.min(wide / LEAST_W, high / LEAST_H) * 20.0 + 0.01).to_u64() * 5
+    std.num.min(want, std.num.max(most, 100))
+}
+
+pub fn App.size_now(a: App) -> u64 { size_that_fits(a.prefs.size, a.out_w, a.out_h) }
+
+/// One step larger or smaller, or as it was with 0.
+pub fn App.resize(mut a: App, by: i64) {
+    let now = a.prefs.size
+    let to: u64 = 100
+    if by > 0 { to = SIZE_MOST; for i in 0..SIZES.len() { let k = SIZES[SIZES.len() - 1 - i]; if k > now { to = k } } }
+    if by < 0 { to = SIZE_LEAST; for k in SIZES { if k < now { to = k } } }
+    a.prefs.size = to
+    let fits = a.size_now()
+    a.toasts.retain { t => !t.text.starts_with("Size ") }
+    a.say(if fits < to { "Size $to %, of which $fits % fit into this window" } else { "Size $to %" }, false)
+    a.wish(.Save)
+}
+
+/// Larger, smaller, as it was. The plus is a key of its own on some keyboards, and Shift with another on most.
+pub fn size_keys(mut v: ui.View<Msg>) {
+    for shift in [false, true] {
+        let m = ui.Mods { cmd: true, shift }
+        v.key(.Char { ch: '+' }, m, .Resize(1))
+        v.key(.Char { ch: '=' }, m, .Resize(1))
+        v.key(.Char { ch: '-' }, m, .Resize(-1))
+        v.key(.Char { ch: '0' }, m, .Resize(0))
+    }
+}
+
+test "the keys go from one size to the next, and nothing gets too large for its window" {
+    let a = App { out_w: 2560.0, out_h: 1440.0 }
+    for want in [110u64, 125, 150, 175, 200, 200] { a.resize(1); assert a.prefs.size == want && a.size_now() == want }
+    a.resize(0)
+    assert a.prefs.size == 100
+    a.resize(-1); a.resize(-1); a.resize(-1)
+    assert a.prefs.size == 80 && a.size_now() == 80
+    // From between two of them it goes to the next.
+    a.prefs.size = 135
+    a.resize(1)
+    assert a.prefs.size == 150
+    assert size_that_fits(200, 1240.0, 800.0) == 200 && size_that_fits(200, 760.0, 480.0) == 120 && size_that_fits(125, 600.0, 400.0) == 100 && size_that_fits(80, 300.0, 200.0) == 80
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes bludcord.exe on Windows of what `blood build --emit-ir --target x86_64-pc-windows-msvc` wrote elsewhere.
+"""Makes krew.exe on Windows of what `blood build --emit-ir --target x86_64-pc-windows-msvc` wrote elsewhere.
 
     windows.py IR_FOLDER OUT.exe VERSION
 
@@ -31,7 +31,7 @@ def main():
         done = subprocess.run(words, env=env, capture_output=True, text=True)
         return done.returncode, " ".join(words[-3:]) + "\n" + done.stdout + done.stderr
 
-    obj = tempfile.mkdtemp(prefix="bludcord-obj-")
+    obj = tempfile.mkdtemp(prefix="krew-obj-")
     # Several hundred objects: they go with the end of this, however it ends.
     atexit.register(shutil.rmtree, obj, ignore_errors=True)
     jobs, flags, own = [], [], []
@@ -60,20 +60,20 @@ def main():
         if bad:
             sys.exit(f"{bad} of {len(part)} were not compiled")
 
-    rc = os.path.join(obj, "bludcord.rc")
+    rc = os.path.join(obj, "krew.rc")
     numbers = ",".join(version.split(".") + ["0"])
-    icon = os.path.join(root, "assets", "icon", "bludcord.ico").replace("\\", "/")
+    icon = os.path.join(root, "assets", "icon", "krew.ico").replace("\\", "/")
     with open(rc, "w") as f:
         f.write(f'''1 ICON "{icon}"
 1 24 "{os.path.join(root, "tools", "release", "windows.manifest").replace(chr(92), "/")}"
 1 VERSIONINFO FILEVERSION {numbers} PRODUCTVERSION {numbers} FILEOS 0x40004 FILETYPE 1
 BEGIN
   BLOCK "StringFileInfo" BEGIN BLOCK "040904b0" BEGIN
-    VALUE "FileDescription", "bludcord"
-    VALUE "ProductName", "bludcord"
+    VALUE "FileDescription", "Krew"
+    VALUE "ProductName", "Krew"
     VALUE "FileVersion", "{version}"
     VALUE "ProductVersion", "{version}"
-    VALUE "OriginalFilename", "bludcord.exe"
+    VALUE "OriginalFilename", "krew.exe"
   END END
   BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END
 END

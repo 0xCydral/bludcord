@@ -1,0 +1,46 @@
+/// What the gateway sends is one long deflate stream, cut into messages: each may point back into the
+/// ones before it. That makes an account's first message a fifth of its size.
+namespace krew
+
+const LOOKS_BACK: u64 = 32_768
+const MOST_TOLD_AT_ONCE: u64 = 134_217_728
+
+pub struct Squeeze {
+    scratch: std.compress.deflate.InflateScratch = std.compress.deflate.InflateScratch.new()
+    /// What the next message may point back into.
+    past: Vec<u8> = []
+    /// Came, but the message is not whole yet.
+    held: Vec<u8> = []
+    begun: bool = false
+}
+
+pub enum Eased { Text(str), More, Broken }
+
+/// Takes what came and gives the message once it is whole.
+pub fn Squeeze.take(mut q: Squeeze, bytes: [u8]) -> Eased {
+    for b in bytes { q.held.push(b) }
+    let n = q.held.len()
+    // Every message ends with an empty block.
+    if n < 4 || q.held[n - 4] != 0 || q.held[n - 3] != 0 || q.held[n - 2] != 255 || q.held[n - 1] != 255 { return .More }
+    // The decoder starts from nothing each time, so what came before goes in first, as it is.
+    let feed: Vec<u8> = []
+    let back = q.past.len()
+    if back > 0 {
+        let (low, high) = ((back & 255).to_u8(), (back >> 8).to_u8())
+        for b in [0u8, low, high, 255 - low, 255 - high] { feed.push(b) }
+        for b in q.past { feed.push(b) }
+    }
+    // The stream itself has two bytes before the first message.
+    let from: u64 = if q.begun { 0 } else { 2 }
+    for b in q.held[from..n] { feed.push(b) }
+    q.held.clear()
+    if n > 100_000 { q.held = [] }
+    q.begun = true
+    let out: Vec<u8> = []
+    let options = std.compress.deflate.Options { max_out: MOST_TOLD_AT_ONCE, size_hint: back + n * 5 }
+    let _ = std.compress.deflate.inflate_prefix_with_scratch_into(feed, options, LOOKS_BACK, mut q.scratch, mut out) catch { _ => return .Broken }
+    if out.len() < back { return .Broken }
+    let text = std.text.from_utf8_slice(out[back..out.len()]) catch { _ => return .Broken }
+    q.past = out[(if out.len() > LOOKS_BACK { out.len() - LOOKS_BACK } else { 0 })..out.len()].to_vec()
+    .Text(text)
+}

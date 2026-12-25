@@ -1,0 +1,104 @@
+/// What the tasks behind the window and the window tell each other.
+namespace krew
+
+/// Where Discord is. Tests put a server of their own here.
+@derive(Eq)
+pub struct Site {
+    pub api: str = "https://discord.com/api"
+    pub gateway: str = "wss://gateway.discord.gg"
+    pub cdn: str = "https://cdn.discordapp.com"
+    pub qr: str = "wss://remote-auth-gateway.discord.gg"
+    pub web: str = "https://discord.com"
+    /// What GitHub says of the newest release of this program.
+    /// This look has releases of its own: the original's would put another program in its place.
+    pub releases: str = "https://api.github.com/repos/0xCydral/krew/releases/latest"
+    /// Allows addresses on this machine and connections without encryption.
+    pub near: bool = false
+}
+
+pub fn Site.of_env() -> Site needs { std.sys.Env } {
+    let s = Site {}
+    if std.sys.Env.var_non_empty("KREW_TEST_SERVER") is .Some(at) {
+        s = Site { api: "http://$at/api", gateway: "ws://$at/gateway", cdn: "http://$at/cdn", qr: "ws://$at/qr", web: "http://$at", releases: "http://$at/releases/latest", near: true }
+    }
+    s
+}
+
+pub const VERSION: str = "0.1.0"
+
+/// Discord asks bots to name themselves this way; a user account's client names itself plainly.
+pub fn agent(token: str) -> str { if token.starts_with("Bot ") { "DiscordBot (Krew, ${VERSION})" } else { "krew/${VERSION}" } }
+
+pub enum Link {
+    Joining
+    Up
+    /// Lost, and being tried again.
+    Down(str)
+    /// Not to be tried again: Discord does not take this token.
+    Refused { why: str, token: str }
+    /// Not to be tried again either, though nothing is wrong with the token.
+    Barred(str)
+}
+
+@derive(Eq)
+pub struct Pixels { pub w: u32, pub h: u32, pub rgba: Vec<u8> }
+
+/// Frames of a moving picture, with how long each stays.
+@derive(Eq)
+pub struct Film { pub frames: Vec<Pixels> = [], pub waits: Vec<u32> = [], pub long: bool = false }
+
+pub enum News {
+    Link(Link)
+    Event(Event)
+    Reply(Reply)
+    Image { key: str, film: Option<Film> }
+    Door(Door)
+    Picked { paths: Vec<str> }
+    /// From the program for sound and moving pictures.
+    Av(AvNews)
+    /// Files let go of over the window.
+    Dropped { paths: Vec<str> }
+    /// Discord gave the account a new token in place of the old one.
+    Renewed { old: str, new: str }
+    /// Whether a program for streaming runs, and the newest release there is.
+    Films(bool)
+    Newest(str)
+    /// One of the system's own notices was clicked.
+    Noticed { channel: u64, message: u64 }
+    /// A word for the user from a task.
+    Note { text: str, bad: bool }
+    /// Bytes of file `file` of an upload were handed to its request.
+    Upload { id: u64, file: u64, bytes: u64 }
+}
+
+/// How a program that helps this one is. `Missing` is for good: it cannot be started here.
+@derive(Copy, Eq, Show)
+pub enum Helper { Off, Starting, Up, Missing }
+
+pub fn Helper.runs(h: Helper) -> bool { h is .Starting | .Up }
+
+/// Signing in with the phone.
+/// What someone at the door wants: a code for the phone, Discord's page, or to leave.
+@derive(Copy, Eq, Show)
+pub enum Knock { Phone, Page, Leave }
+
+pub enum Door {
+    Code(str)
+    Seen(str)
+    Token(str)
+    /// What Discord answered on its own page, while that is open.
+    Said(str)
+    /// Discord's own page opens now, because the phone's code alone was not enough.
+    Page(str)
+    Ended(str)
+    /// Nobody scanned the code while it was good.
+    Late
+}
+
+pub fn tell(news: std.sync.Channel<News>, move n: News) needs { desk.Native } {
+    let _ = news.try_send(move n)
+    let _ = desk.Native.wake()
+}
+
+/// Text as JSON writes it, quotes included.
+pub fn quoted(s: str) -> str { std.json.encode(s) }

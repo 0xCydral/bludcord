@@ -1,4 +1,4 @@
-# What a build is looked at with: bludcord --demo --play tools/release/look.play, in a folder that has shots/.
+# What a build is looked at with: Krew --demo --play tools/release/look.play, in a folder that has shots/.
 wait 1500
 move 900 20
 wait 900

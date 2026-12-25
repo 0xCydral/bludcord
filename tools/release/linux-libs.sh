@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds what bludcord-av needs and distributions have in a dozen different versions, or not at all, into
+# Builds what krew-av needs and distributions have in a dozen different versions, or not at all, into
 # .libs/out, to be linked in: FFmpeg with no more than is played here, dav1d, OpenH264, curl with WebSockets,
 # RNNoise and WebRTC's audio processing. For the release; who builds for themselves uses what is installed.
 set -eu

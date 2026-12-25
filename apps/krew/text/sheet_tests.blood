@@ -1,0 +1,225 @@
+namespace krew
+
+priv fn laid(text: str, right: f32) -> Sheet {
+    provide { Meter.Fixed } {
+        let c = Widths {}
+        set_mark(Store.new(), Scene {}, mut c, read_mark(text), 0.0, right, 0.0, 10.0, "")
+    }
+}
+
+priv fn words(s: Sheet) -> Vec<str> { [w.text.clone() for w in s.words] }
+
+priv fn message(m: Message) -> Sheet {
+    provide { Meter.Fixed } {
+        let c = Widths {}
+        lay_message(ready(), Scene { guild: 100, now: 1767323045678 }, mut c, m, 700.0, Top {})
+    }
+}
+
+// Each letter is 5 points wide at size 10 in these tests.
+test "words fill lines and turn at the edge" {
+    let s = laid("aaaa bbbb cccc", 50.0)
+    assert words(s) == ["aaaa bbbb ", "cccc"]
+    assert s.words[1].y > s.words[0].y
+    assert s.words[1].x == 0.0
+    assert (s.h - 2.0 * 10.0 * 21.0 / 14.5).abs() < 0.1
+}
+
+test "nothing passes the right edge" {
+    for t in ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ab **cd efg** hijkl `mno pq rst uvw` x", "漢字漢字漢字漢字漢字漢字漢字漢字", "https://example.com/a/very/long/address/that/goes/on", "a\n\nb"] {
+        let s = laid(t, 60.0)
+        for w in s.words { assert w.x + w.w <= 60.6 }
+        let back = ""
+        for w in s.words { back.push(w.text) }
+        assert back.replace(" ", "") == t.replace("**", "").replace("`", "").replace(" ", "").replace("\n", "")
+    }
+}
+
+test "empty lines keep their height" {
+    assert (laid("a\n\nb", 100.0).h - 3.0 * 10.0 * 21.0 / 14.5).abs() < 0.1
+}
+
+test "links are clickable on every line they reach" {
+    let s = laid("[aaaa bbbb cccc](https://a.b)", 50.0)
+    assert s.spots.len() == 2
+    assert s.spots[0].act == .Open("https://a.b")
+}
+
+test "a hidden part has a lid" {
+    let s = laid("a ||bb|| c", 100.0)
+    assert s.spots.len() == 1
+    assert s.spots[0].act == .Reveal { n: 1 }
+    assert s.words[1].veil == 1
+}
+
+test "a message has its writer, words and reactions" {
+    let s = message(Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: 1767323045678, reacts: [React { emoji: Emoji { name: "👍" }, count: 3 }] })
+    assert s.words[0].text == "Annie"
+    assert [p for p in s.plates if p.fill == .Bar(0xFF0000)].len() == 1 || s.words[0].ink == .Hue(0xFF0000)
+    assert s.words[2].text == "hello"
+    assert s.spots[1].act is .React(_)
+    assert s.h > 70.0
+}
+
+test "every message shape stays inside its sheet" {
+    let pic = Picture { url: "https://cdn.discordapp.com/x.png", w: 800, h: 600 }
+    let base = Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello" }
+    let all: Vec<Message> = [
+        Message { files: [File { name: "a.png", w: 10, h: 2000, mime: "image/png" }, File { name: "b.png", w: 3000, h: 20, mime: "image/png" }, File { name: "c.png", w: 30, h: 20, mime: "image/png" }, File { name: "d.zip", size: 10 }], ..base.clone() }
+        Message { embeds: [Embed { kind: "rich", title: "T", text: "**b**", url: "https://a.b", site: "S", author: "A", footer: "F", image: .Some(pic.clone()), facts: [Fact { name: "n", value: "v", inline: true }, Fact { name: "n", value: "v", inline: true }] }], ..base.clone() }
+        Message { poll: .Some(Poll { ask: "Which?", answers: [Answer { id: 1, text: "a", votes: 2, mine: true }, Answer { id: 2, text: "b" }] }), ..base.clone() }
+        Message { reply: .Some(Quote { id: 3, author: User { id: 2, name: "ana" }, text: "what" }), delivery: .Failed("no"), ..base.clone() }
+        Message { kind: 7, ..base.clone() }
+        Message { stickers: [Sticker { id: 4, name: "s", format: 1 }], ..base.clone() }
+    ]
+    for m in all {
+        let s = message(m)
+        for w in s.words { assert w.x >= 0.0; assert w.y >= 0.0; assert w.y + w.h <= s.h + 0.5 }
+        for p in s.plates { assert p.x + p.w <= 700.0; assert p.y + p.h <= s.h + 0.5 }
+        for p in s.pics { assert p.x + p.w <= 700.0; assert p.y + p.h <= s.h + 0.5 }
+    }
+    assert stills(all[0]).len() == 3
+    assert stills(all[1]).len() == 1
+}
+
+test "messages of one person in a row share a head" {
+    let m = { Message { id: 1, author: User { id: 2 }, at: 1767323045678 } }
+    let l = Log { top: true, msgs: [m.clone(), Message { id: 2, at: m.at + 1000, ..m.clone() }, Message { id: 3, at: m.at + 2000, author: User { id: 3 }, ..m.clone() }, Message { id: 4, at: m.at + DAY, author: User { id: 3 }, ..m.clone() }] }
+    let t = tops_of(l, 2, m.at, 0)
+    assert t[0].first
+    assert t[0].day == "Today"
+    assert !t[1].first
+    assert t[2].first
+    assert t[2].fresh
+    assert t[3].day != ""
+    assert !t[3].fresh
+}
+
+priv fn from_wire(text: str) -> User { let doc = std.json.Doc.parse(text) catch { _ => return User {} }; user_of(doc.root()) }
+
+test "a server's tag is read, unless it was put away" {
+    let on = "{\"identity_guild_id\":\"100\",\"identity_enabled\":true,\"tag\":\"DRIP\",\"badge\":\"b1\"}"
+    let worn = ServerTag { guild: 100, text: "DRIP", art: "b1", told: true }
+    assert from_wire("{\"id\":\"2\",\"username\":\"ana\",\"primary_guild\":$on}").tag == worn
+    assert from_wire("{\"id\":\"2\",\"username\":\"ana\",\"clan\":$on}").tag == worn
+    for off in ["null", on.replace("true", "false"), on.replace("true", "null"), "{}"] {
+        assert from_wire("{\"id\":\"2\",\"username\":\"ana\",\"primary_guild\":$off}").tag == ServerTag { told: true }
+    }
+    assert from_wire("{\"id\":\"2\",\"username\":\"ana\"}").tag == ServerTag {}
+}
+
+test "a tag stays until Discord says otherwise" {
+    let s = ready()
+    let ana = User { id: 2, name: "ana", tag: ServerTag { guild: 100, text: "DRIP", told: true } }
+    s.meet(ana)
+    s.meet(User { id: 2, name: "ana", avatar: "new" })
+    assert s.user(2).tag.text == "DRIP" && s.user(2).avatar == "new"
+    s.meet(User { id: 2, name: "ana", tag: ServerTag { told: true } })
+    assert s.user(2).tag.text == ""
+}
+
+test "in what was found, name, tag and time stand in one row beside the face" {
+    provide { Meter.Fixed } {
+        let s = ready()
+        s.meet(User { id: 2, name: "ana", tag: ServerTag { guild: 100, text: "DRIP", art: "b1", told: true } })
+        for width in [280.0f32, 420.0, 700.0, 1_400.0] {
+            let c = Widths {}
+            let m = Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: 1767323045678, pinned: true }
+            let k = lay_message(s, Scene { guild: 100, now: 1767323045678 }, mut c, m, width, Top {})
+            assert words(k)[0] == "Annie" && words(k)[1] == "DRIP" && words(k)[3] == "hello"
+            let end = gutter(.Beside)
+            for i in 0..3 { assert k.words[i].x >= end && (k.words[i].y - k.words[0].y).abs() < 3.0; end = k.words[i].x + k.words[i].w }
+            assert end < width && k.words[3].x == gutter(.Beside) && k.words[3].y >= k.words[0].y + 20.0
+            // Discord's picture of it, and the name of the server on it.
+            let art: u64 = 0
+            for p in k.pics { if p.what is .Pic(x) { if x.key().contains("/guild-tag-badges/100/b1.png") { art += 1 } } }
+            assert art == 1
+            assert [p.hint.clone() for p in k.spots if p.hint == "Blood"].len() == 1
+            assert k.h >= avatar_top(m, Top {}, .Beside) + seat_w(.Beside)
+        }
+    }
+}
+
+test "on the page the writer stands over the words, and a long name is told whole under the mouse" {
+    provide { Meter.Fixed } {
+        let s = ready()
+        s.meet(User { id: 2, name: "ana", tag: ServerTag { guild: 100, text: "DRIP", art: "b1", told: true } })
+        let c = Widths {}
+        let g = Scene { guild: 100, now: 1767323045678, cast: .Page }
+        let k = lay_message(s, g, mut c, Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: 1767323045678 }, PAGE, Top {})
+        assert words(k)[0] == "Annie" && words(k)[1] == "DRIP" && k.words[k.words.len() - 1].text == "hello"
+        for w in k.words { assert w.x >= gutter(.Page) }
+        assert k.words[k.words.len() - 1].y >= k.words[0].y + 20.0
+        // One line of words is no less high than the face beside it.
+        assert k.own + 2.0 >= avatar_top(Message { id: 9 }, Top {}, .Page) + seat_w(.Page)
+        s.meet(User { id: 7, name: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" })
+        for wide in [320.0f32, 420.0, PAGE] {
+            let long = lay_message(s, g, mut c, Message { id: 10, channel: 201, guild: 100, author: User { id: 7, name: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" }, text: "hello", at: 1767323045678 }, wide, Top {})
+            for w in long.words { assert w.x + w.w <= wide }
+            assert wide > 400.0 || long.spots[0].hint == "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
+        }
+    }
+}
+
+test "a share is never said to be nothing or everything when it is not" {
+    assert share_said(0, 0) == "0 %" && share_said(0, 7) == "0 %" && share_said(7, 7) == "100 %"
+    assert share_said(1, 9_999) == "<1 %" && share_said(9_998, 9_999) == ">99 %"
+    assert share_said(7, 13) == "54 %" && share_said(1, 2) == "50 %"
+}
+
+test "the tube of an answer is as long as its share" {
+    let m = message(Message { id: 9, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, poll: .Some(Poll { ask: "Which?", answers: [Answer { id: 1, text: "a", votes: 3, mine: true }, Answer { id: 2, text: "b", votes: 1 }, Answer { id: 3, text: "c" }] }) })
+    let whole = [p.w for p in m.plates if p.fill is .Rest]
+    let own = [p.w for p in m.plates if p.fill is .ShareMine]
+    let other = [p.w for p in m.plates if p.fill is .Share]
+    assert whole.len() == 3 && own.len() == 1 && other.len() == 1
+    assert (own[0] - whole[0] * 0.75).abs() < 0.01 && (other[0] - whole[0] * 0.25).abs() < 0.01
+}
+
+test "what the same person says next goes beside their name, and nobody else's does" {
+    // One line of words beside a writer 70 deep, two short ones after it, then somebody else.
+    let all = stack_up([38.0, 26.0, 26.0, 38.0], [70.0, 0.0, 0.0, 70.0], [false, true, true, false])
+    assert all == [(38.0, 0.0), (26.0, 32.0), (26.0, 6.0), (70.0, 0.0)]
+    // Too little said to get past the writer: the last of it makes up the rest.
+    assert stack_up([38.0, 26.0, 38.0], [70.0, 0.0, 70.0], [false, true, false]) == [(38.0, 0.0), (32.0, 32.0), (70.0, 0.0)]
+    assert stack_up([38.0], [70.0], [false]) == [(70.0, 0.0)]
+    // More words than writer: nothing changes.
+    assert stack_up([90.0, 26.0], [70.0, 0.0], [false, true]) == [(90.0, 0.0), (26.0, 0.0)]
+    let none: [f32; 0] = []
+    let on: [bool; 0] = []
+    assert stack_up(none, none, on).len() == 0
+}
+
+test "every kind of message takes the room it is drawn in" {
+    provide { Meter.Fixed } {
+        for kind in [0u64, 1, 2, 3, 4, 5, 6, 7, 8, 12, 18, 19, 20, 21, 23, 24, 46, 99] {
+            let a = signed_in()
+            a.w = 1240.0
+            a.h = 800.0
+            // As in a channel where people only come in: a full page, with more before it.
+            a.store.fill(201, .Latest, [Message { id: 7000 + i, channel: 201, guild: 100, author: User { id: 1, name: "me" }, text: "x", kind, at: 1_700_000_000_000 } for i in 0..50], 50)
+            a.arrange()
+            let seen: u64 = 0
+            for r in a.rows { if r.ix > 0 { assert r.h > 15.0; seen += 1 } }
+            // They fill the window, and nothing before them is asked for over and over.
+            assert seen > 10 && a.rows[0].ix > 0
+        }
+    }
+}
+
+test "no row is left out between two that are drawn" {
+    provide { Meter.Fixed } {
+        let a = signed_in()
+        a.w = 1240.0
+        a.h = 800.0
+        // Two people in turn, three short messages each, whose tags make their columns the deeper part.
+        a.store.fill(201, .Latest, [Message { id: 7000 + i, channel: 201, guild: 100, author: User { id: 2 + i / 3 % 2, name: "ana", tag: ServerTag { guild: 100, text: "DRIP", art: "b1", told: true } }, text: "x", at: 1_700_000_000_000 + i.to_i64() * 1_000 } for i in 0..50], 50)
+        a.arrange()
+        // At every place the list can be scrolled to.
+        for _ in 0..120 {
+            a.pull = 3.0
+            a.arrange()
+            for i in 1..a.rows.len() { assert a.rows[i].ix == a.rows[i - 1].ix + 1 && (a.rows[i].y - a.rows[i - 1].y - a.rows[i - 1].h).abs() < 0.01 }
+        }
+    }
+}

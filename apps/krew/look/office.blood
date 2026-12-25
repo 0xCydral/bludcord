@@ -1,0 +1,403 @@
+/// The look of Microsoft Teams, light, for the fun of it: its colours, letters and signs, its bar over the window, and
+/// what else is drawn otherwise there. Colours are those of Fluent's `teamsLightTheme` and of Microsoft's own
+/// pictures of the program; sizes are read off the latter. The signs are Fluent's (fonts/teams/LICENSE-signs), the
+/// letters Selawik, which is as wide as Segoe UI and free (fonts/teams/OFL.txt).
+namespace krew
+
+/// Its place in `SKINS`, and what a view that is drawn so carries in `look`.
+pub const OFFICE: u8 = 1
+/// The user's own name where someone says it.
+pub const CALLED: u32 = 0xcc4a31
+const EDGE_OF_FIELDS: u32 = 0xd1d1d1
+
+const OFFICE_FIRST: u8 = 24
+const FACE_SIGNS: u8 = 30
+/// The files of its faces, in fonts/teams.
+pub const OFFICE_FACES: [(u8, str); 6] = [(24, "teams/regular"), (25, "teams/semibold"), (26, "teams/bold"), (27, "teams/italic"), (28, "teams/bolditalic"), (30, "teams/signs")]
+
+pub fn App.office(a: App) -> bool { a.prefs.skin == OFFICE }
+
+pub fn office_skin() -> Skin {
+    Skin { dark: false, office: true, hi: hue(0x242424), wet: hue(0xd13438), on_wet: hue(0xffffff), rail: hue(OFFICE_RAIL), back: hue(0xf1f5f9), ground: hue(0xffffff), card: hue(0xffffff), raise: hue(0xebebeb), line: hue(0xe5e9ed), faint: hue(0x707070), dim: hue(0x424242), text: hue(0x242424),
+        love: hue(0xd13438), gold: hue(0xbc4b09), rose: hue(0x5b5fc7), pine: hue(0x038387), foam: hue(0x13a10e), iris: hue(0x5b5fc7), link: hue(0x5b5fc7) }
+}
+
+pub fn office_fill(s: Skin, f: Fill) -> ui.Color {
+    match f {
+        .Code => s.ground, .Edge | .Under | .UnderMine => ui.Color.clear(), .Bit => hue(0xe6e6e6), .Chip => s.ground, .ChipMine => hue(0xe8ebfa), .Card => s.ground, .Quote => hue(0xb8bbe8)
+        .Bar(c) => if c == 0 { s.iris } else { s.named(c) }
+        .Mention | .Call => ui.Color.clear(), .Veil => hue(0xc7c7c7), .Tag => s.iris, .Stamp => s.love, .Rest => s.raise, .Share => hue(0xc7c7c7), .ShareMine => s.iris, .Line => s.line, .New | .Bleed => s.iris
+        .Push(k) => match k { 1 => s.iris, 3 => hue(0x107c10), 4 => s.love, _ => hue(0x616161) }, .Wave => s.faint, .Said => hue(0xf5f5f5), .Mine => hue(0xe8ebfa)
+    }
+}
+
+// ---- signs ----
+
+/// The outline of a sign, and the same filled.
+pub fn sign_of(i: Icon) -> str {
+    match i {
+        .Hash => "\u{e000}", .Speaker => "\u{e001}", .Thread => "\u{e002}", .Forum => "\u{e003}", .News => "\u{e004}", .Stage => "\u{e005}"
+        .Lock => "\u{e006}", .Chat => "\u{e007}", .People => "\u{e008}", .Friends => "\u{e009}", .Pin => "\u{e00a}", .Search => "\u{e00b}"
+        .Bell => "\u{e00c}", .BellOff => "\u{e00d}", .Reply => "\u{e00e}", .Edit => "\u{e00f}", .Trash => "\u{e010}", .Smile => "\u{e011}"
+        .Copy => "\u{e012}", .Link => "\u{e013}", .Plus => "\u{e014}", .Cross => "\u{e015}", .Send => "\u{e016}", .Clip => "\u{e017}"
+        .Gif => "\u{e018}", .Down => "\u{e019}", .Right => "\u{e01a}", .Up => "\u{e01b}", .Left => "\u{e01c}", .Check => "\u{e01d}"
+        .Gear => "\u{e01e}", .Moon => "\u{e01f}", .Dot => "\u{e020}", .Crown => "\u{e021}", .Play => "\u{e022}", .File => "\u{e023}"
+        .Download => "\u{e024}", .Dots => "\u{e025}", .Join => "\u{e026}", .Leave => "\u{e027}", .Star => "\u{e028}", .Eye => "\u{e029}"
+        .Warn => "\u{e02a}", .Phone => "\u{e02b}", .Door => "\u{e02c}", .Mic => "\u{e02d}", .MicOff => "\u{e02e}", .DeafOff => "\u{e02f}"
+        .Live => "\u{e030}", .Shield => "\u{e031}", .Sticker => "\u{e032}", .Clock => "\u{e033}", .Home => "\u{e034}", .Folder => "\u{e035}"
+        .Bot => "\u{e036}", .Camera => "\u{e037}", .CameraOff => "\u{e038}", .Screen => "\u{e039}", .Stop => "\u{e03a}", .Pause => "\u{e03b}"
+        .Poll => "\u{e03c}", .Ear => "\u{e03d}", .HangUp => "\u{e03e}", .Call => "\u{e03f}", .Slash => "\u{e040}", .Forward => "\u{e041}"
+        .Expand => "\u{e042}", .Wave => "\u{e030}", .Compass => "\u{e00b}", .Signal => "\u{e030}", .Out => "\u{e026}", .Note => "\u{e001}", .Date => "\u{e033}", .Keys => "\u{e040}", .Info => "\u{e02a}", .Quiet => "\u{e02f}", .Inbox => "\u{e024}", .ScreenOff => "\u{e015}"
+    }
+}
+pub fn full_sign_of(i: Icon) -> str {
+    match i {
+        .Hash => "\u{e100}", .Speaker => "\u{e101}", .Thread => "\u{e102}", .Forum => "\u{e103}", .News => "\u{e104}", .Stage => "\u{e105}"
+        .Lock => "\u{e106}", .Chat => "\u{e107}", .People => "\u{e108}", .Friends => "\u{e109}", .Pin => "\u{e10a}", .Search => "\u{e10b}"
+        .Bell => "\u{e10c}", .BellOff => "\u{e10d}", .Reply => "\u{e10e}", .Edit => "\u{e10f}", .Trash => "\u{e110}", .Smile => "\u{e111}"
+        .Copy => "\u{e112}", .Link => "\u{e113}", .Plus => "\u{e114}", .Cross => "\u{e115}", .Send => "\u{e116}", .Clip => "\u{e117}"
+        .Gif => "\u{e118}", .Down => "\u{e119}", .Right => "\u{e11a}", .Up => "\u{e11b}", .Left => "\u{e11c}", .Check => "\u{e11d}"
+        .Gear => "\u{e11e}", .Moon => "\u{e11f}", .Dot => "\u{e120}", .Crown => "\u{e121}", .Play => "\u{e122}", .File => "\u{e123}"
+        .Download => "\u{e124}", .Dots => "\u{e125}", .Join => "\u{e126}", .Leave => "\u{e127}", .Star => "\u{e128}", .Eye => "\u{e129}"
+        .Warn => "\u{e12a}", .Phone => "\u{e12b}", .Door => "\u{e12c}", .Mic => "\u{e12d}", .MicOff => "\u{e12e}", .DeafOff => "\u{e12f}"
+        .Live => "\u{e130}", .Shield => "\u{e131}", .Sticker => "\u{e132}", .Clock => "\u{e133}", .Home => "\u{e134}", .Folder => "\u{e135}"
+        .Bot => "\u{e136}", .Camera => "\u{e137}", .CameraOff => "\u{e138}", .Screen => "\u{e139}", .Stop => "\u{e13a}", .Pause => "\u{e13b}"
+        .Poll => "\u{e13c}", .Ear => "\u{e13d}", .HangUp => "\u{e13e}", .Call => "\u{e13f}", .Slash => "\u{e140}", .Forward => "\u{e141}"
+        .Expand => "\u{e142}", .Wave => "\u{e130}", .Compass => "\u{e10b}", .Signal => "\u{e130}", .Out => "\u{e126}", .Note => "\u{e101}", .Date => "\u{e133}", .Keys => "\u{e140}", .Info => "\u{e12a}", .Quiet => "\u{e12f}", .Inbox => "\u{e124}", .ScreenOff => "\u{e115}"
+    }
+}
+
+pub fn sign(mut v: ui.View<Msg>, key: str, ix: u64, letter: str, x: f32, y: f32, size: f32, color: ui.Color) {
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let g = v.open_stack("i", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } })
+    let _ = v.paint_text(letter, ui.PaintText { at: ui.Rect.new(0.0, 0.0, size, size), color, font: ui.Font.aligned(size, FACE_SIGNS, .Center) })
+    v.end(move g)
+    v.end(move hold)
+}
+
+// ---- people ----
+
+/// Someone without a picture: two letters on one of Fluent's pale colours.
+pub fn office_face(mut v: ui.View<Msg>, key: str, ix: u64, u: User, x: f32, y: f32, size: f32) {
+    let all: [(u32, u32); 10] = [(0xd69ca5, 0x420610), (0xeeacb2, 0x6e0811), (0xefc4ad, 0x712d09), (0xddc3b0, 0x50301a), (0xbdd99b, 0x294903), (0x9bd9db, 0x02494c), (0x94c8d4, 0x00333f), (0xc8d1fa, 0x2c3c85), (0xc6b1de, 0x341a51), (0xeca5d1, 0x6b0043)]
+    let (ground, ink) = all[((u.id >> 22) ^ (u.id >> 7)) % 10]
+    put(mut v, key, ix, x, y, size, size, ui.Style { radius: size * 0.5, bg: .Some(hue(ground)) }) { mut v =>
+        say(mut v, initials(u.shown()), 0.0, 0.0, size, size, Pen { size: size * 0.38, face: ui.FACE_SEMIBOLD, color: hue(ink), mid: true })
+    }
+}
+
+/// A round mark with a tick for who is there, a clock's hands for who is away, a bar for who is not to be disturbed.
+pub fn office_dot(mut v: ui.View<Msg>, s: Skin, key: str, ix: u64, st: Status, x: f32, y: f32, size: f32, behind: ui.Color) {
+    let k = size - 4.0
+    let hold = v.open_stack_at(key, ix, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    v.canvas_static("i", ui.Size { w: size, h: size }) { mut c =>
+        let m = size * 0.5
+        dot(mut c, m, m, m, behind)
+        dot(mut c, m, m, k * 0.5, s.status(st))
+        let p = pen(std.num.max(k * 0.13, 1.1), hue(0xffffff))
+        match st {
+            .Online => { c.line(pt(m - k * 0.22, m + k * 0.02), pt(m - k * 0.06, m + k * 0.18), p); c.line(pt(m - k * 0.06, m + k * 0.18), pt(m + k * 0.23, m - k * 0.14), p) }
+            .Idle => { c.line(pt(m, m - k * 0.24), pt(m, m + k * 0.03), p); c.line(pt(m, m + k * 0.03), pt(m + k * 0.18, m + k * 0.14), p) }
+            .Busy => c.line(pt(m - k * 0.22, m), pt(m + k * 0.22, m), p)
+            _ => dot(mut c, m, m, k * 0.28, behind)
+        }
+    }
+    v.end(move hold)
+}
+
+/// A button is full of its colour, or white with an edge.
+pub fn office_button(mut v: ui.View<Msg>, s: Skin, key: str, ix: u64, label: str, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, color: ui.Color, move msg: Msg) {
+    let bright = fill == s.iris || fill == s.love || fill == s.foam || fill == hue(0x107c10)
+    let st = if bright { ui.Style { radius: 4.0, bg: .Some(fill), hover_bg: .Some(mix(fill, s.text, 0.2)), pressed_bg: .Some(mix(fill, s.text, 0.35)) } }
+        else { ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(EDGE_OF_FIELDS)), hover_bg: .Some(hue(0xf5f5f5)), pressed_bg: .Some(hue(0xe0e0e0)) } }
+    tap(mut v, key, ix, x, y, w, h, st, move msg) { mut v => say(mut v, label, 0.0, 0.0, w, h, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: if bright { s.ground } else if color == s.love { s.love } else { s.text }, mid: true }) }
+}
+
+// ---- over the window ----
+
+pub const OFFICE_BAR: f32 = 48.0
+const OFFICE_TOP: u32 = 0xe2edf4
+pub const OFFICE_RAIL: u32 = 0xe3ecf4
+/// How far a column's own things stand in from its edge.
+const INSET: f32 = 32.0
+
+/// The bar with the search in the middle and the user at its end.
+pub fn draw_office_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
+    v.stack("officebar", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: OFFICE_BAR + a.h } }) { mut v =>
+        plate(mut v, 0.0, OFFICE_BAR, a.w, a.h, 0.0, s.back)
+        plate(mut v, 0.0, 0.0, a.w, OFFICE_BAR, 0.0, hue(OFFICE_TOP))
+        put(mut v, "logo", 0, 22.0, 11.0, 30.0, 26.0, ui.Style {}) { mut v => office_logo(mut v, s) }
+        let w = std.num.min(468.0, a.w - 460.0)
+        tap(mut v, "search", 0, (a.w - w) * 0.5, 8.0, w, 32.0, ui.Style { radius: 4.0, bg: .Some(s.ground), hover_bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(0xd8e0e6)), shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.1, cursor: .Some(.Text) }, .OpenQuick) { mut v =>
+            icon(mut v, "i", 0, .Search, 11.0, 6.0, 20.0, s.dim)
+            say(mut v, "Search ($CTRL+K)", 38.0, 0.0, w - 50.0, 32.0, Pen { size: 14.0, color: s.faint })
+        }
+        let me = a.store.me.clone()
+        let x = a.w - 50.0
+        tap(mut v, "self", 0, x, 8.0, 34.0, 34.0, ui.Style { radius: 17.0 }, .Card { user: me.id, x: a.w - 330.0, y: 6.0 }) { mut v =>
+            face(mut v, a, s, "f", 0, me, 0.0, 0.0, 32.0, AVATAR)
+            office_dot(mut v, s, "dot", 0, Status.of(a.store.status), 20.0, 20.0, 14.0, hue(OFFICE_TOP))
+        }
+        draw_inbox_knob(a, s, mut v, x - 88.0, 6.0)
+        knob(mut v, s, "gear", .Dots, x - 46.0, 6.0, 36.0, a.over is .Settings, "", .Settings)
+        let word = match a.link { .Up => if a.store.ready { "" } else { "Loading…" }, .Joining => "Connecting…", .Down(_) => "Reconnecting…", .Refused { .. } | .Barred(_) => "Not connected" }
+        say(mut v, word, x - 222.0, 0.0, 126.0, OFFICE_BAR, Pen { size: 12.0, color: s.faint, end: true })
+        // What wants all attention darkens this too.
+        if a.under || a.over is .Settings | .Ask { .. } | .Form { put(mut v, "veil", 0, 0.0, 0.0, a.w, OFFICE_BAR, ui.Style { bg: .Some(fade(hue(0x000000), 0.4)), overlay: true, fade_enter: true }) { mut _ => } }
+    }
+}
+
+/// Two people behind a tile, as there; the letter on it is this program's.
+priv fn office_logo(mut v: ui.View<Msg>, s: Skin) {
+    v.canvas_static("back", ui.Size { w: 30.0, h: 26.0 }) { mut c =>
+        dot(mut c, 25.0, 7.0, 2.8, hue(0x7b83eb))
+        dot(mut c, 17.0, 5.0, 4.0, hue(0x7b83eb))
+        c.line(pt(25.0, 14.5), pt(25.0, 18.0), pen(6.0, hue(0x5059c9)))
+        c.line(pt(17.5, 14.5), pt(17.5, 20.0), pen(9.5, hue(0x7b83eb)))
+    }
+    plate(mut v, 1.0, 6.0, 15.0, 15.0, 2.0, hue(0x4b53bc))
+    say(mut v, "B", 1.0, 6.0, 15.0, 15.0, Pen { size: 11.5, face: ui.FACE_BOLD, color: s.ground, mid: true })
+}
+
+// ---- the rail ----
+
+/// One place of the rail: a sign, its name under it, and a mark at the edge for the one that is open.
+@inline
+priv fn rail_place(mut v: ui.View<Msg>, a: App, s: Skin, key: str, n: u64, y: f32, name: str, here: bool, count: u64, what: Target, move msg: Msg, paint: |mut ui.View<Msg>, bool| -> ()) -> bool {
+    let over = on(mut v, key, n)
+    if here { plate(mut v, 3.0, y + 3.0, 3.0, 46.0, 1.5, s.iris) }
+    tap_in(mut v, key, n, 6.0, y, RAIL - 12.0, 52.0, ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.ground, 0.55)) }, move msg, { move ev => menu_reply(a, .Rail, what, move ev) }) { mut v =>
+        paint(mut v, over)
+        let shown = cut(mut v, name, 10.5, 0, RAIL - 16.0)
+        tell_line(mut v, a, shown, 0.0, 33.0, RAIL - 12.0, 15.0, Pen { size: 10.5, color: if here || over { s.iris } else { s.text }, mid: true })
+        if count > 0 {
+            let t = if count > 99 { "99+" } else { "$count" }
+            let w = std.num.max(width_of(mut v, t, 10.5, ui.FACE_SEMIBOLD) + 9.0, 17.0)
+            put(mut v, "count", 0, 33.0, 1.0, w, 17.0, ui.Style { radius: 8.5, bg: .Some(s.love) }) { mut v => say(mut v, t, 0.0, 0.0, w, 17.0, Pen { size: 10.5, face: ui.FACE_SEMIBOLD, color: s.ground, mid: true }) }
+        }
+    }
+    over
+}
+
+/// The conversations, the servers as so many programs, and the way to more. Answers as `rail_rows` does.
+pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f32) {
+    let up = a.slides[Pane.Rail.ix()]
+    let named: u64 = 0
+    let shut = ""
+    let beside: f32 = 0.0
+    let asks: u64 = 0
+    a.store.bonds.for_each { _, b => if b is .Asking { asks += 1 } }
+    let home = a.place == 0
+    let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.store.direct_pings() + asks, .Add, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
+    let y = a.rail_first()
+    let n: u64 = 1
+    for k in a.rail {
+        if y > up - 60.0 && y < up + h {
+            match k {
+                .Guild { id, inside } => {
+                    if inside { plate(mut v, 10.0, y - 2.0, RAIL - 20.0, 54.0, 4.0, s.fade(s.text, 0.04)) }
+                    if a.store.guilds.get_view(id) is .Some(g) {
+                        let (news, pings) = a.store.guild_news(id)
+                        let art = g.icon.clone()
+                        let title = g.name.clone()
+                        let good = g.up
+                        let over = rail_place(mut v, a, s, "server", n, y, title, a.place == id, pings, .Guild(id), .Guild { id }) { mut v, _ => office_art(a, s, mut v, id, art, title, 17.0, 5.0, 26.0) }
+                        if over { named = id; beside = y - up }
+                        if news && good && a.place != id && pings == 0 { plate(mut v, 6.0, y + 16.0, 5.0, 5.0, 2.5, s.iris) }
+                    }
+                }
+                .Folder { id, open } => for f in a.store.folders { if f.id == id {
+                    let pings: u64 = 0
+                    for g in f.guilds { pings += a.store.guild_news(g).1 }
+                    let name = a.folder_name(f)
+                    let inner = [g for g in f.guilds]
+                    let over = rail_place(mut v, a, s, "folder", n, y, name, false, if open { 0 } else { pings }, .Folder(id), .Folder { id }) { mut v, over =>
+                        if open { sign(mut v, "i", 0, sign_of(.Folder), 18.0, 6.0, 24.0, if over { s.iris } else { s.dim }) }
+                        else { for i in 0..std.num.min(inner.len(), 4) {
+                            let art = if a.store.guilds.get_view(inner[i]) is .Some(q) { q.icon.clone() } else { "" }
+                            office_art(a, s, mut v, inner[i], art, a.store.guild_name(inner[i]), 17.0 + (i % 2).to_f32() * 14.0, 5.0 + (i / 2).to_f32() * 14.0, 12.0)
+                        } }
+                    }
+                    if over { shut = name; beside = y - up }
+                } }
+            }
+        }
+        n += 1
+        y += a.rung()
+    }
+    if a.store.ready && !a.store.bot && y < up + h {
+        let _ = rail_place(mut v, a, s, "add", 0, y, "Apps", false, 0, .Add, .MenuAt { what: .Add, x: 66.0, y: y - up }) { mut v, over =>
+            let c = if over { s.iris } else { s.dim }
+            put(mut v, "edge", 0, 21.0, 9.0, 18.0, 18.0, ui.Style { radius: 4.0, border_w: 1.3, border: .Some(c) }) { mut _ => }
+            sign(mut v, "i", 0, sign_of(.Plus), 23.0, 11.0, 14.0, c)
+        }
+    }
+    (named, shut, beside)
+}
+
+/// A server's picture with soft corners, or its first letters on a tile.
+priv fn office_art(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, art: str, name: str, x: f32, y: f32, k: f32) {
+    if art != "" { if picture(mut v, a, "art", id, server_pic(a, id, art), x, y, k, k, k * 0.18) { return } }
+    let all: [u32; 6] = [0x5b5fc7, 0x038387, 0x4f6bed, 0xca5010, 0x8764b8, 0x498205]
+    put(mut v, "art", id, x, y, k, k, ui.Style { radius: k * 0.18, bg: .Some(hue(all[((id >> 22) ^ (id >> 7)) % 6])) }) { mut v => say(mut v, if k < 16.0 { part(initials(name), 0, after(initials(name), 0)) } else { initials(name) }, 0.0, 0.0, k, k, Pen { size: k * 0.42, face: ui.FACE_SEMIBOLD, color: s.ground, mid: true }) }
+}
+
+// ---- the list ----
+
+pub fn office_side_head(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let w = a.side_w()
+    put(mut v, "sidehead", 0, RAIL, 0.0, w, a.head(), ui.Style {}) { mut v =>
+        let right = w - 44.0
+        knob(mut v, s, "quick", .Search, right, 11.0, 34.0, false, "Go anywhere  $CTRL K", .OpenQuick)
+        right -= 36.0
+        if a.place == 0 && !a.store.bot { knob(mut v, s, "group", .Edit, right, 11.0, 34.0, false, "New group", .Do(.List(.NewGroup))); right -= 36.0 }
+        if a.place != 0 { knob(mut v, s, "server", .Dots, right, 11.0, 34.0, false, "", .MenuAt { what: .Guild(a.place), x: RAIL + w - 250.0, y: a.head() - 4.0 }); right -= 36.0 }
+        let name = cut(mut v, if a.place == 0 { "Chat" } else { a.store.guild_name(a.place) }, 18.0, ui.FACE_BOLD, right - INSET + 20.0)
+        tell_line(mut v, a, name, INSET, 4.0, right - INSET + 26.0, a.head() - 4.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text })
+        plate(mut v, 0.0, a.head() + 7.0, w, 1.0, 0.0, s.line)
+    }
+}
+
+/// The white plate of the line that is open.
+priv fn row_style(s: Skin, here: bool) -> ui.Style {
+    if here { ui.Style { radius: 4.0, bg: .Some(s.ground), hover_bg: .Some(s.ground), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.1 } } else { ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.ground, 0.65)) } }
+}
+
+/// An orange @ where someone called the user.
+priv fn call_mark(mut v: ui.View<Msg>, n: u64, right: f32, h: f32) { if n > 0 { say(mut v, if n > 1 { "@ $n" } else { "@" }, right - 50.0, 0.0, 50.0, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(CALLED), end: true }) } }
+
+pub fn office_group(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, shut: bool, y: f32) {
+    let w = a.side_w()
+    let over = on(mut v, "group", id)
+    tap(mut v, "group", id, 8.0, y + 8.0, w - 16.0, 24.0, ui.Style { radius: 4.0 }, .Shut { id }) { mut v =>
+        icon(mut v, "i", 0, if shut { .Right } else { .Down }, 5.0, 5.0, 14.0, if over { s.text } else { s.faint })
+        let name = cut(mut v, a.store.title(id), 13.0, 0, w - 60.0)
+        tell_line(mut v, a, name, INSET - 8.0, 0.0, w - 50.0, 24.0, Pen { size: 13.0, color: if over { s.text } else { hue(0x616161) } })
+    }
+}
+
+pub fn office_channel(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, y: f32) {
+    let w = a.side_w() - 16.0
+    let here = id == a.open
+    let news = a.store.unread(id)
+    let pings = a.store.pings(id)
+    let h: f32 = if deep { 29.0 } else { 32.0 }
+    tap_in(mut v, "line", id, 8.0, y + 1.0, w, h, row_style(s, here), .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
+        // Only what is not plain talk is told apart.
+        let kind = channel_icon(a, id)
+        let x: f32 = if deep { 68.0 } else { 52.0 }
+        if !(kind is .Hash) || deep { icon(mut v, "i", 0, kind, x - 25.0, (h - 18.0) * 0.5, 18.0, s.dim) }
+        else if news && !here { plate(mut v, 33.0, h * 0.5 - 2.5, 5.0, 5.0, 2.5, s.text) }
+        let heavy: u8 = if news && !here { ui.FACE_BOLD } else { 0 }
+        let room = w - x - if pings > 0 { 56.0 } else { 12.0 }
+        let name = cut(mut v, a.store.title(id), 14.0, heavy, room)
+        tell_line(mut v, a, name, x, 0.0, room + 6.0, h, Pen { size: 14.0, face: heavy, color: if a.store.is_muted(id) && !here { hue(0xa0a0a0) } else { s.text } })
+        call_mark(mut v, pings, w - 12.0, h)
+    }
+}
+
+pub fn office_talks(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
+    let w = a.side_w()
+    let up = a.slides[Pane.Side.ix()]
+    let y: f32 = 16.0
+    if !a.store.bot {
+        let waiting: u64 = 0
+        a.store.bonds.for_each { _, b => if b is .Asking { waiting += 1 } }
+        let here = a.open == 0
+        tap(mut v, "friends", 0, 8.0, y, w - 16.0, 32.0, row_style(s, here), .Open { id: 0 }) { mut v =>
+            icon(mut v, "i", 0, .People, 23.0, 5.0, 22.0, s.dim)
+            say(mut v, "Friends", 52.0, 0.0, 160.0, 32.0, Pen { size: 14.0, face: if waiting > 0 { ui.FACE_BOLD } else { 0 }, color: s.text })
+            call_mark(mut v, waiting, w - 28.0, 32.0)
+        }
+        y += 38.0
+    }
+    say(mut v, "Chats", INSET, y + 2.0, 160.0, 24.0, Pen { size: 13.0, color: hue(0x616161) })
+    y += 30.0
+    for id in a.store.talks() {
+        if y + 32.0 > up && y < up + h { office_talk(a, s, mut v, id, y) }
+        y += 32.0
+    }
+}
+
+pub fn office_talk(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) {
+    let .Some(c) = a.store.channels.get_cloned(id) else { return }
+    let w = a.side_w() - 16.0
+    let here = id == a.open
+    let over = on(mut v, "talk", id)
+    let news = a.store.unread(id) && !here
+    let pings = a.store.pings(id)
+    tap_in(mut v, "talk", id, 8.0, y, w, 32.0, row_style(s, here), .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
+        if news { plate(mut v, 12.0, 13.5, 5.0, 5.0, 2.5, s.text) }
+        if c.kind is .Dm && c.people.len() > 0 {
+            let u = a.store.user(c.people[0])
+            face(mut v, a, s, "f", 0, u, 22.0, 5.0, 22.0, AVATAR)
+            let p = a.store.presence(u.id).status
+            if !(p is .Offline | .Hidden) { office_dot(mut v, s, "dot", 0, p, 34.0, 17.0, 12.0, if here || over { s.ground } else { s.back }) }
+        } else { put(mut v, "f", 0, 22.0, 5.0, 22.0, 22.0, ui.Style { radius: 11.0, bg: .Some(hue(0xdcdff7)) }) { mut v => icon(mut v, "i", 0, .People, 4.0, 4.0, 14.0, s.iris) } }
+        let heavy: u8 = if news { ui.FACE_BOLD } else { 0 }
+        let room = w - 52.0 - if pings > 0 { 56.0 } else { 12.0 }
+        let name = cut(mut v, a.store.title(id), 14.0, heavy, room)
+        tell_line(mut v, a, name, 52.0, 0.0, room + 6.0, 32.0, Pen { size: 14.0, face: heavy, color: s.text })
+        call_mark(mut v, pings, w - 12.0, 32.0)
+    }
+}
+
+// ---- over the messages ----
+
+/// Who or what is open, its pages as tabs, and what can be done there.
+pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
+    let .Some(c) = a.store.channels.get_cloned(a.open) else { return }
+    let y: f32 = 5.0
+    if c.kind is .Dm && c.people.len() > 0 {
+        let u = a.store.user(c.people[0])
+        tap(mut v, "who", 0, 20.0, y, 34.0, 34.0, ui.Style { radius: 17.0 }, .Card { user: u.id, x: a.main_x() + 20.0, y: 64.0 }) { mut v =>
+            face(mut v, a, s, "f", 0, u, 0.0, 0.0, 32.0, AVATAR)
+            let st = a.store.presence(u.id).status
+            if !(st is .Offline | .Hidden) { office_dot(mut v, s, "dot", 0, st, 20.0, 20.0, 14.0, s.ground) }
+        }
+    } else {
+        tap(mut v, "fold", 0, 20.0, y, 32.0, 32.0, ui.Style { radius: if c.guild == 0 { 16.0 } else { 6.0 }, bg: .Some(hue(0xe8ebfa)), hover_bg: .Some(hue(0xdcdff7)) }, .Fold) { mut v => icon(mut v, "i", 0, channel_icon(a, a.open), 6.0, 6.0, 20.0, s.iris) }
+    }
+    let threads = c.kind is .Text | .News
+    let phone = c.kind is .Dm | .Group && !a.store.bot && !a.in_call(c.id)
+    let away = !(a.call.state is .Off) && a.call.channel != a.open && a.prefs.folded
+    // From the right end inwards.
+    let right = w - 46.0
+    if !a.is_forum() && !a.store.bot { knob(mut v, s, "find", .Search, right, y - 2.0, 36.0, a.panel is .Find, "", .Panel(.Find)); if on(mut v, "find", 0) { tip(mut v, s, "Search  $CTRL F", right - 16.0, y + 40.0) }; right -= 38.0 }
+    if !(c.kind is .Dm | .Forum) { knob(mut v, s, "people", .People, right, y - 2.0, 36.0, a.panel_now() is .People, "People", .Panel(.People)); right -= 38.0 }
+    if away { knob(mut v, s, "tocall", .Live, right, y - 2.0, 36.0, true, "To the call", .InCall(.Goto)); right -= 38.0 }
+    if phone {
+        plate(mut v, right + 30.0, y + 5.0, 1.0, 22.0, 0.0, hue(0xe0e0e0))
+        right -= 82.0
+        tap(mut v, "phone", 0, right, y, 104.0, 32.0, ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.05)) }, .InCall(.Join(c.id))) { mut v =>
+            icon(mut v, "i", 0, .Camera, 6.0, 6.0, 20.0, s.dim)
+            say(mut v, "Meet now", 31.0, 0.0, 74.0, 32.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text })
+        }
+        right -= 8.0
+    }
+    let tabs: Vec<(str, Msg, bool)> = [(if c.guild == 0 { "Chat" } else { "Posts" }, .Bottom, !(a.panel is .Pins))]
+    if threads { tabs.push(("Threads", .Do(.List(.Threads { channel: a.open, old: false })), false)) }
+    if !a.is_forum() { tabs.push(("Pinned", .Panel(.Pins), a.panel is .Pins)) }
+    let all: f32 = 0.0
+    for t in tabs { all += width_of(mut v, t.0, 14.0, ui.FACE_SEMIBOLD) + 18.0 }
+    let name = cut(mut v, a.store.title(a.open), 18.0, ui.FACE_BOLD, std.num.max(right - 64.0 - all - 16.0, 70.0))
+    let nw = width_of(mut v, name, 18.0, ui.FACE_BOLD)
+    tell_line(mut v, a, name, 64.0, y, nw + 8.0, 32.0, Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text })
+    let x = 64.0 + nw + 14.0
+    if x + all < right {
+        for i in 0..tabs.len() {
+            let (word, msg, lit) = tabs[i].clone()
+            let k = width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD) + 18.0
+            tap(mut v, "tab", i, x, y, k, a.head() - y - 1.0, ui.Style {}, move msg) { mut v =>
+                say(mut v, word, 0.0, 2.0, k, 32.0, Pen { size: 14.0, face: if lit { ui.FACE_SEMIBOLD } else { 0 }, color: if lit { s.text } else { hue(0x616161) }, mid: true })
+                if lit { plate(mut v, 9.0, a.head() - y - 4.0, k - 18.0, 3.0, 1.5, s.iris) }
+            }
+            x += k
+        }
+        // What it is about, where there is room left for it.
+        let topic = if c.kind is .Dm && c.people.len() > 0 { a.store.presence(c.people[0]).doing.clone() } else { flat_text(a.store, c.guild, c.topic) }
+        let room = right - x - 20.0
+        if topic != "" && room > 90.0 { let t = cut(mut v, topic, 12.0, 0, room); tell_line(mut v, a, t, x + 12.0, y + 1.0, room, 32.0, Pen { size: 12.0, color: s.faint }) }
+    }
+    plate(mut v, 0.0, a.head() - 1.0, w, 1.0, 0.0, s.line)
+}

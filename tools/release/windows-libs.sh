@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds what bludcord-av needs on Windows, cross-built on Ubuntu 24.04 with llvm-mingw, into
+# Builds what krew-av needs on Windows, cross-built on Ubuntu 24.04 with llvm-mingw, into
 # .libs/windows/out, to be linked in: FFmpeg with no more than is played here, dav1d, OpenH264, curl
 # with WebSockets and Schannel, RNNoise, WebRTC's audio processing, opus, libsodium and OpenSSL's
 # libcrypto. For the release; who builds for themselves uses what is installed.

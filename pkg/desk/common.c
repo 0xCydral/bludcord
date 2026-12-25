@@ -53,7 +53,7 @@ static double born;
 static bool   timed;
 __attribute__((constructor)) static void begin(void) {
     born = now_ms();
-    timed = getenv("BLUDCORD_TIMES") != NULL;
+    timed = getenv("KREW_TIMES") != NULL;
 }
 
 uint64_t desk_stamp(const uint8_t *what, uint64_t len) {

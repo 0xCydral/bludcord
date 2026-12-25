@@ -1,0 +1,43 @@
+namespace krew
+
+priv fn packed(s: str) -> Vec<u8> { std.enc.base64_decode_vec(std.bytes.of_str(s), .Standard) catch { _ => [] } }
+priv fn eased(mut q: Squeeze, bytes: [u8]) -> str { match q.take(bytes) { .Text(t) => t, .More => "(more)", .Broken => "(broken)" } }
+
+test "a packed line is read message by message, each building on the ones before" {
+    let q = Squeeze {}
+    assert eased(mut q, packed("eJyqVsovULJSMDTQUVBKATKqlTJSE4tKklITS+Iz80pSi8oSc4DCJoZGpga1tQAAAAD//w==")) == "{\"op\": 10, \"d\": {\"heartbeat_interval\": 41250}}"
+    // In two pieces.
+    let second = packed("qoaqNgSqTgQysChWOLxSqRYAAAD//w==")
+    assert eased(mut q, second[0..5]) == "(more)"
+    assert eased(mut q, second[5..second.len()]) == "{\"op\": 11, \"a\": \"heartbeat_interval é\"}"
+    let long = eased(mut q, packed("7MGhAQAACAOgZ101e75tVwAHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABUdh4AAP//"))
+    assert long.len() == 40003 && long.ends_with("xxend")
+    assert eased(mut q, packed("qlbKL1CyMjTUUUpSslLCpUohIzWxqCQpNbFEqRYAAAD//w==")) == "{\"op\":11,\"b\":\"xxxxxxxxxxxxxxxxxxxxxend heartbeat\"}"
+    assert eased(mut q, [1u8, 2, 3, 0, 0, 255, 255]) == "(broken)"
+}
+
+
+test "what was on screen is there again, and nothing is asked before Discord answers" {
+    let a = App { now: NOW, w: 1240.0, h: 800.0, token: "one", signed: true, link: .Up }
+    a.store = ready()
+    a.place = 100
+    a.open = 201
+    a.store.fill(201, .Latest, [Message { id: 5_001, channel: 201, guild: 100, author: User { id: 1, name: "me" }, text: "older" }, Message { id: 5_002, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "newer <@1>" }], 50)
+    a.store.logs.modify(201) { mut l => l.msgs.push(Message { id: 5_003, channel: 201, text: "never left", delivery: .Failed("no") }) }
+    assert a.keeps_past()
+    let kept = a.recap_json()
+
+    let b = App { now: NOW, w: 1240.0, h: 800.0, token: "two" }
+    assert !b.recall(kept) && !b.cold
+    b.sign_in("one", false)
+    assert !b.recall("{}") && !b.recall("not even that")
+    b.wishes.clear()
+    assert b.recall(kept)
+    assert b.cold && b.open == 201 && b.place == 100 && b.store.ready && !b.keeps_past()
+    let .Some(l) = b.store.logs.get_view(201) else { assert false; return }
+    assert [m.text.clone() for m in l.msgs] == ["older", "newer <@1>"] && !l.tail
+    assert b.store.order == a.store.order && b.store.title(201) == a.store.title(201)
+    assert b.store.name_in(100, 2) == a.store.name_in(100, 2)
+    b.load(201, .Latest)
+    assert pages_asked(b).len() == 0
+}

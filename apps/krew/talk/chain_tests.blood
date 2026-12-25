@@ -1,0 +1,212 @@
+/// Chains: which messages belong to one, and what is sent from the box beside the messages. And the server of Blood.
+namespace krew
+
+const T0: i64 = 1_800_000_000_000
+priv fn knot(id: u64, who: u64, minute: i64, up: u64, up_who: u64) -> Knot { Knot { id, who, at: T0 + minute * 60_000, up, up_who } }
+
+/// Two in a conversation (2 and 3), a third who puts in a word (4), and somebody else (5) all through it.
+priv fn busy() -> Vec<Knot> {
+    [
+        knot(10, 2, 0, 0, 0), knot(11, 5, 1, 0, 0), knot(12, 3, 2, 10, 2), knot(13, 2, 3, 12, 3), knot(14, 2, 4, 0, 0)
+        knot(15, 4, 5, 13, 2), knot(16, 5, 6, 11, 5), knot(17, 3, 7, 14, 2), knot(18, 3, 30, 0, 0), knot(19, 2, 31, 15, 4)
+    ]
+}
+
+test "a chain of two is what they said to each other, without the others" {
+    let k = busy()
+    let ids: Vec<u64> = [k[i].id for i in chain_of(k, 12, [2, 3], false)]
+    // 14 has no answer mark but goes on from 13; 18 came long after; 15 is someone else's.
+    assert ids == [10, 12, 13, 14, 17]
+    // Wherever it is opened, it is the same one.
+    for from in [10u64, 13, 17] { assert [k[i].id for i in chain_of(k, from, [2, 3], false)] == ids }
+    // The other conversation is its own.
+    assert [k[i].id for i in chain_of(k, 16, [5], false)] == [11, 16]
+    assert chain_of(k, 99, [2, 3], false).len() == 0
+}
+
+test "with someone taken in, what they said and what was answered to it comes along" {
+    let k = busy()
+    assert [k[i].id for i in chain_of(k, 12, [2, 3, 4], false)] == [10, 12, 13, 14, 15, 17, 19]
+    assert [k[i].id for i in chain_of(k, 12, [], true)] == [10, 12, 13, 14, 15, 17, 19]
+}
+
+test "what the other one says right after counts without an answer mark, but only between those who were chosen" {
+    let k: Vec<Knot> = [knot(1, 2, 0, 0, 0), knot(2, 3, 1, 1, 2), knot(3, 2, 2, 0, 0), knot(4, 5, 3, 0, 0), knot(5, 3, 4, 0, 0)]
+    assert [k[i].id for i in chain_of(k, 1, [2, 3], false)] == [1, 2, 3]
+    // Among everyone it would take in the whole channel.
+    assert [k[i].id for i in chain_of(k, 1, [], true)] == [1, 2]
+}
+
+test "the pair is who wrote it and whom they answered, else who answered them, the user first" {
+    let k = busy()
+    assert pair_of(k, 12, 9) == (3, 2)
+    assert pair_of(k, 10, 9) == (2, 3)
+    assert pair_of(k, 13, 9) == (2, 3)
+    assert pair_of([knot(1, 2, 0, 0, 0), knot(2, 3, 1, 1, 2), knot(3, 9, 2, 1, 2)], 1, 9) == (2, 9)
+    assert pair_of(k, 18, 9) == (3, 0)
+}
+
+priv fn in_vein() -> App {
+    let a = App { now: T0, tick: 1, w: 1240.0, h: 800.0, signed: true, link: .Up }
+    let _ = a.store.apply(demo_start(T0), T0)
+    a.place = HOME_OF_BLOOD
+    a.open = 8_200_001
+    a.store.fill(a.open, .Latest, demo_vein(T0), 50)
+    a
+}
+priv fn vein(a: App, n: u64) -> Message { if a.store.logs.get_view(a.open) is .Some(l) { l.msgs[n].clone() } else { Message { id: 0 } } }
+priv fn in_chain(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if a.store.logs.get_view(a.open) is .Some(l) { for m in a.hits { out.push(l.index(m.id) ?? 99) } }
+    out
+}
+priv fn mails(a: App) -> Vec<str> { let out: Vec<str> = []; for w in a.wishes { if w is .Mail(j) { out.push(j.body.clone()) } }; out }
+
+test "a chain opened in a busy channel holds only its own" {
+    provide { Meter.Fixed } {
+        let a = in_vein()
+        a.open_chain(vein(a, 1).id)
+        a.arrange()
+        assert in_chain(a) == [1, 3, 5, 6, 9, 11]
+        // The third who answered is known, but left out.
+        assert a.chain.who.len() == 3
+        let _ = a.side_do(.All)
+        a.arrange()
+        assert in_chain(a) == [1, 3, 5, 6, 7, 9, 11]
+        let _ = a.side_do(.All)
+        let third = vein(a, 7).author.id
+        let _ = a.side_do(.Face(third))
+        a.arrange()
+        assert in_chain(a) == [1, 3, 5, 6, 7, 9, 11]
+        let _ = a.side_do(.Face(third))
+        a.arrange()
+        assert in_chain(a) == [1, 3, 5, 6, 9, 11]
+        // Going elsewhere ends it.
+        a.enter(8_200_003)
+        assert !a.chain_on() && a.hits.len() == 0
+    }
+}
+
+test "what is sent from the side answers the other one in the channel and tells them" {
+    provide { Meter.Fixed } {
+        let a = in_vein()
+        a.edit = Edit.of("half a thought")
+        a.open_chain(vein(a, 1).id)
+        a.arrange()
+        a.pasted("glad it works")
+        assert a.edit.text == "half a thought" && a.chain.desk.edit.text == "glad it works"
+        let _ = a.side_do(.Send)
+        let sent = mails(a)
+        assert sent.len() == 1
+        assert sent[0].contains("\"content\":\"glad it works\"") && sent[0].contains("\"message_id\":\"${vein(a, 11).id}\"") && sent[0].contains("\"replied_user\":true")
+        assert a.edit.text == "half a thought" && a.chain.desk.edit.text == "" && !a.side
+        // It is there at once, in the chain as in the channel.
+        a.arrange()
+        assert a.hits[a.hits.len() - 1].text == "glad it works"
+        // Quietly, and to something else.
+        let _ = a.side_do(.Ping)
+        let _ = a.side_do(.Pick(vein(a, 5).id))
+        a.pasted("this one")
+        let _ = a.side_do(.Send)
+        assert mails(a)[1].contains("\"message_id\":\"${vein(a, 5).id}\"") && mails(a)[1].contains("\"replied_user\":false")
+        assert a.chain.answer == 0
+    }
+}
+
+test "what is being written keeps its answer when somebody else speaks meanwhile" {
+    provide { Meter.Fixed } {
+        let a = in_vein()
+        a.open_chain(vein(a, 1).id)
+        let _ = a.side_do(.All)
+        a.arrange()
+        let to = vein(a, 11)
+        a.pasted("one mo")
+        let other = vein(a, 7).author.clone()
+        a.hear(.Event(.Said { message: Message { id: id_at(T0) + 5, channel: a.open, guild: a.place, author: other, text: "me too", at: T0, kind: 19, reply: .Some(Quote { id: to.id, author: to.author.clone() }) }, member: .None }))
+        a.arrange()
+        assert a.hits[a.hits.len() - 1].text == "me too"
+        assert a.chain_target() == to.id
+        let _ = a.side_do(.Send)
+        assert mails(a)[0].contains("\"message_id\":\"${to.id}\"")
+        // With nothing written it is the last again.
+        assert a.chain_target() == id_at(T0) + 5
+    }
+}
+
+test "what was answered long ago is fetched, and stays out of the channel's own list" {
+    provide { Meter.Fixed } {
+        let a = in_vein()
+        let far = id_at(T0 - 9 * DAY)
+        let asker = vein(a, 1).author.clone()
+        a.hear(.Event(.Said { message: Message { id: id_at(T0) + 9, channel: a.open, guild: a.place, author: a.store.me.clone(), text: "at last", at: T0, kind: 19, reply: .Some(Quote { id: far, author: asker.clone() }) }, member: .None }))
+        a.open_chain(id_at(T0) + 9)
+        a.arrange()
+        let asked = ""
+        for w in a.wishes { if w is .Ask(j) { if j.tag is .Chain { .. } { asked = j.path.clone() } } }
+        assert asked == "/channels/8200001/messages?limit=50&around=$far"
+        assert a.chain.busy
+        let n = if a.store.logs.get_view(a.open) is .Some(l) { l.msgs.len() } else { 0 }
+        let from = a.chain.from
+        a.hear(.Reply(.Chain { channel: a.open, from, messages: [Message { id: far, channel: a.open, author: asker, text: "how do I link a C library?", at: T0 - 9 * DAY }] }))
+        a.arrange()
+        assert !a.chain.busy && a.hits.len() == 2 && a.hits[0].text == "how do I link a C library?"
+        if a.store.logs.get_view(a.open) is .Some(l) { assert l.msgs.len() == n }
+        // It is followed there too.
+        a.hear(.Event(.Edited { message: Message { id: far, channel: a.open, text: "how do I link C?" }, has_text: true, has_files: false, has_mentions: false, has_embeds: false, has_pinned: false, has_parts: false, has_flags: false }))
+        a.arrange()
+        assert a.hits[0].text == "how do I link C?"
+        a.hear(.Event(.Unsaid { channel: a.open, ids: [far] }))
+        a.arrange()
+        assert a.hits.len() == 1
+    }
+}
+
+test "what was written and not sent is there when the chain is opened again" {
+    provide { Meter.Fixed } {
+        let a = in_vein()
+        let id = vein(a, 1).id
+        a.open_chain(id)
+        a.arrange()
+        a.pasted("later")
+        a.close_from_keys()
+        assert !a.chain_on() && a.edit.text == ""
+        a.open_chain(id)
+        assert a.chain.desk.edit.text == "later"
+    }
+}
+
+test "in a chain a quote is left out right under what it answers" {
+    let u = demo_people()
+    let one = Message { id: 1, author: u[1].clone(), at: T0 }
+    let two = Message { id: 2, author: u[2].clone(), at: T0 + 1, reply: .Some(Quote { id: 1 }) }
+    let more = Message { id: 3, author: u[2].clone(), at: T0 + 2 }
+    let back = Message { id: 4, author: u[1].clone(), at: T0 + 3, reply: .Some(Quote { id: 2 }) }
+    let all: Vec<Message> = [move one, move two, move more, move back]
+    assert [chain_top(all, i) for i in 0..4] == [(true, false), (true, false), (false, false), (true, true)]
+}
+
+// ---- the server of Blood ----
+
+test "numbers of issues are found among other words" {
+    assert [x.2.clone() for x in issues_in("see #760, #1135 and (#42)")] == ["760", "1135", "42"]
+    for no in ["we are #1", "abc#760", "#760a", "##760", "#0012", "x/#760", "#12345678", "issue 760"] { assert issues_in(no).len() == 0 }
+    let text = "fixed by #760!"
+    let (from, to, _) = issues_in(text)[0]
+    assert part(text, from, to) == "#760"
+}
+
+test "only the server of Blood links them and reads bare code as Blood" {
+    provide { Meter.Fixed } {
+        let a = in_vein()
+        let c = Widths {}
+        let m = Message { id: 5, author: a.store.me.clone(), text: "it is #760\n```\npub fn f() -> Str { x }\n```" }
+        for home in [true, false] {
+            let k = lay_message(a.store, Scene { guild: if home { HOME_OF_BLOOD } else { 7_000_001 }, now: T0 }, mut c, m, 600.0, Top {})
+            let linked = false
+            for s in k.spots { if s.act is .Open(url) { linked = url == "https://github.com/anomalyco/blood/issues/760" } }
+            let coloured = false
+            for w in k.words { if w.text == "pub" && w.ink is .Word { coloured = true } }
+            assert linked == home && coloured == home
+        }
+    }
+}

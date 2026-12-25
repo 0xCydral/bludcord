@@ -209,7 +209,7 @@ ScreenItem window_item(HWND hwnd, const std::string& title, int w, int h)
 std::vector<HWND> test_windows()
 {
     std::vector<HWND> out;
-    const char* value = getenv("BLUDCORD_AV_TEST_WINDOW");
+    const char* value = getenv("KREW_AV_TEST_WINDOW");
     if (!value || !*value) return out;
     const char* p = value;
     while (*p) {

@@ -1,5 +1,5 @@
 #!/bin/sh
-# What Ubuntu 24.04 needs to build bludcord for others: run as root.
+# What Ubuntu 24.04 needs to build Krew for others: run as root.
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq

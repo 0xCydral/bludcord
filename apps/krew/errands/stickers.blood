@@ -1,0 +1,167 @@
+/// Stickers: still pictures, moving PNGs, and small vector animations that `krew-sticker` draws.
+namespace krew
+
+/// A sticker as a picture. In a list of many it stands still.
+pub fn sticker_pic(s: Sticker, size: f32, still: bool, g: Scene) -> Pic {
+    let p = px(size, g.scale)
+    let host = if s.format == 4 { "https://media.discordapp.net" } else { g.cdn }
+    let end = match s.format { 3 => "json", 4 => "gif", _ => "png" }
+    .Net { url: "$host/stickers/${s.id}.$end${if still { STILL } else { "" }}", w: p, h: p, cover: false }
+}
+
+/// Written after an address of which only the first picture is wanted.
+pub const STILL: str = "#still"
+
+/// How many pictures of a sticker are kept, and how long each is shown at least.
+const STICKER_FRAMES: u64 = 60
+const STICKER_STEP: u32 = 45
+
+/// A vector sticker, drawn at its size by a program of its own.
+pub fn vector_film(data: [u8], size: u32, still: bool) -> Option<Film> needs { desk.Native, std.sys.Fs } {
+    let most = if still { 1 } else { STICKER_FRAMES }
+    film_of(desk.answer_of([desk.beside("krew-sticker"), "$size", "$most", if still { "1" } else { "0" }], data, 64_000_000)?)
+}
+
+/// What `krew-sticker` wrote, as pictures.
+pub fn film_of(all: [u8]) -> Option<Film> {
+    if all.len() < 16 { return .None }
+    let n = little(all, 0).to_u64()
+    let w = little(all, 4)
+    let h = little(all, 8)
+    let wait = little(all, 12)
+    if n == 0 || n > 240 || w == 0 || h == 0 || w > 1024 || h > 1024 { return .None }
+    let one = w.to_u64() * h.to_u64() * 4
+    if all.len() != 16 + n * one { return .None }
+    let film = Film {}
+    for i in 0..n {
+        film.frames.push(Pixels { w, h, rgba: all[(16 + i * one)..(16 + (i + 1) * one)].to_vec() })
+        film.waits.push(wait)
+    }
+    .Some(film)
+}
+
+priv fn little(b: [u8], i: u64) -> u32 { b[i].to_u32() | (b[i + 1].to_u32() << 8) | (b[i + 2].to_u32() << 16) | (b[i + 3].to_u32() << 24) }
+priv fn big(b: [u8], i: u64) -> u32 { (b[i].to_u32() << 24) | (b[i + 1].to_u32() << 16) | (b[i + 2].to_u32() << 8) | b[i + 3].to_u32() }
+priv fn put_big(mut out: Vec<u8>, n: u32) { for k in [24u32, 16, 8, 0] { out.push(((n >> k) & 255).to_u8()) } }
+
+// ---- moving PNGs ----
+
+/// One picture of a moving PNG: where it goes, how long it stays, what is done with its place
+/// after, and whether it is laid over what was there.
+priv struct Cel { w: u32, h: u32, x: u32, y: u32, wait: u32, after: u8, over: bool, data: Vec<u8> = [] }
+
+const PNG_MARK: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10]
+
+pub fn is_png(d: [u8]) -> bool {
+    if d.len() < 33 { return false }
+    for i in 0..8 { if d[i] != PNG_MARK[i] { return false } }
+    true
+}
+
+/// The frames of a moving PNG, each made ready to show; none when it does not move or is not whole.
+pub fn png_film(d: [u8], w: u32, h: u32, cover: bool, most: u64) -> Option<Film> {
+    if !is_png(d) { return .None }
+    let head: Vec<u8> = []
+    let shared: Vec<u8> = []
+    let cels: Vec<Cel> = []
+    let moves = false
+    let i: u64 = 8
+    while i + 12 <= d.len() {
+        let n = big(d, i).to_u64()
+        if n > d.len() || i + 12 + n > d.len() { break }
+        let kind = big(d, i + 4)
+        let body = d[(i + 8)..(i + 8 + n)]
+        if kind == 0x49484452 && n == 13 { head = body.to_vec() }
+        else if kind == 0x6163544C { moves = true }
+        // The colours and what of them is clear count for all.
+        else if (kind == 0x504C5445 || kind == 0x74524E53) && cels.len() < 2 { for b in d[i..(i + 12 + n)] { shared.push(b) } }
+        else if kind == 0x6663544C && n == 26 {
+            if !moves { return .None }
+            let part = big_half(body, 20)
+            let whole = big_half(body, 22)
+            let ms = part * 1000 / if whole == 0 { 100 } else { whole }
+            cels.push(Cel { w: big(body, 4), h: big(body, 8), x: big(body, 12), y: big(body, 16), wait: ms, after: body[24], over: body[25] == 1 })
+        }
+        // The picture before the first frame is for those who can not play the rest.
+        else if kind == 0x49444154 && cels.len() > 0 { let k = cels.len() - 1; for b in body { cels[k].data.push(b) } }
+        else if kind == 0x66644154 && n > 4 && cels.len() > 0 { let k = cels.len() - 1; for b in body[4..n] { cels[k].data.push(b) } }
+        i += 12 + n
+    }
+    if head.len() != 13 || cels.len() < 2 { return .None }
+    let cw = big(head, 0)
+    let ch = big(head, 4)
+    if cw == 0 || ch == 0 || cw > 4096 || ch > 4096 || cw.to_u64() * ch.to_u64() > most { return .None }
+    let room = cw.to_u64() * ch.to_u64() * 4
+    let board: Vec<u8> = Vec.filled(room, 0)
+    let film = Film {}
+    let gap: u32 = 0
+    for c in cels {
+        if c.w == 0 || c.h == 0 || c.w > cw || c.h > ch || c.x > cw - c.w || c.y > ch - c.h { return .None }
+        let alone = lone_png(head, shared, c)
+        let img = image.decode(alone, image.Caps { max_pixels: most }) catch { _ => return .None }
+        if img.w != c.w || img.h != c.h { return .None }
+        let before: Vec<u8> = if c.after == 2 { board.clone() } else { [] }
+        lay_over(mut board, cw, img.pixels, c)
+        gap += c.wait
+        // Frames closer together than need be are joined into the one before.
+        let joined = film.frames.len() > 0 && gap < STICKER_STEP
+        if !joined {
+            if film.frames.len() >= STICKER_FRAMES { break }
+            match sized(image.Image { w: cw, h: ch, pixels: board.clone() }, w, h, cover) { .Some(p) => film.frames.push(p.clone()), .None => return .None }
+            film.waits.push(std.num.max(gap, STICKER_STEP))
+            gap = 0
+        }
+        if c.after == 2 { board = before }
+        else if c.after == 1 {
+            for y in 0..c.h.to_u64() {
+                let at = ((c.y.to_u64() + y) * cw.to_u64() + c.x.to_u64()) * 4
+                for j in at..(at + c.w.to_u64() * 4) { board[j] = 0 }
+            }
+        }
+    }
+    .Some(film)
+}
+
+priv fn big_half(b: [u8], i: u64) -> u32 { (b[i].to_u32() << 8) | b[i + 1].to_u32() }
+
+/// A frame as a PNG by itself.
+priv fn lone_png(head: [u8], shared: [u8], c: Cel) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(c.data.len() + shared.len() + 80)
+    for b in PNG_MARK { out.push(b) }
+    let own: Vec<u8> = []
+    put_big(mut own, c.w)
+    put_big(mut own, c.h)
+    for b in head[8..13] { own.push(b) }
+    png_piece(mut out, "IHDR", own)
+    for b in shared { out.push(b) }
+    png_piece(mut out, "IDAT", c.data)
+    png_piece(mut out, "IEND", [])
+    out
+}
+
+pub fn png_piece(mut out: Vec<u8>, kind: str, body: [u8]) {
+    put_big(mut out, body.len().to_u32())
+    let from = out.len()
+    for b in std.bytes.of_str(kind) { out.push(b) }
+    for b in body { out.push(b) }
+    let sum = std.hash.crc32(out[from..out.len()])
+    put_big(mut out, sum)
+}
+
+priv fn lay_over(mut board: Vec<u8>, wide: u32, px: [u8], c: Cel) {
+    for y in 0..c.h.to_u64() {
+        let to = ((c.y.to_u64() + y) * wide.to_u64() + c.x.to_u64()) * 4
+        let from = y * c.w.to_u64() * 4
+        for x in 0..c.w.to_u64() {
+            let s = from + x * 4
+            let t = to + x * 4
+            let a = px[s + 3].to_u32()
+            if !c.over || a == 255 { for k in 0..4 { board[t + k] = px[s + k] }; continue }
+            if a == 0 { continue }
+            let under = board[t + 3].to_u32() * (255 - a) / 255
+            let sum = a + under
+            for k in 0..3 { board[t + k] = ((px[s + k].to_u32() * a + board[t + k].to_u32() * under) / sum).to_u8() }
+            board[t + 3] = sum.to_u8()
+        }
+    }
+}

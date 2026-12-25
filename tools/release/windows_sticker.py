@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes bludcord-sticker.exe on Windows, of what helpers/sticker/build.sh names: windows_sticker.py OUTDIR
+"""Makes krew-sticker.exe on Windows, of what helpers/sticker/build.sh names: windows_sticker.py OUTDIR
 
 Needs meson and ninja, clang and lld-link. Tries the program with one small sticker at the end.
 """
@@ -15,7 +15,7 @@ got = urllib.request.urlopen(url, timeout=120).read()
 if hashlib.sha256(got).hexdigest() != wanted:
     sys.exit("ThorVG: wrong checksum")
 
-work = tempfile.mkdtemp(prefix="bludcord-sticker-")
+work = tempfile.mkdtemp(prefix="krew-sticker-")
 tarfile.open(fileobj=io.BytesIO(got)).extractall(work, filter="data")
 src, made = os.path.join(work, os.path.basename(url).removesuffix(".tar.xz")), os.path.join(work, "build")
 env = {**studio(), "CC": "cl", "CXX": "cl"}
@@ -29,7 +29,7 @@ def run(*words):
 
 run("meson", "setup", made, src, "--buildtype=release", "-Db_vscrt=mt", *options)
 run("ninja", "-C", made)
-exe, obj = os.path.join(out, "bludcord-sticker.exe"), os.path.join(work, "sticker.obj")
+exe, obj = os.path.join(out, "krew-sticker.exe"), os.path.join(work, "sticker.obj")
 run("clang", "-c", "-std=gnu17", "-Wall", "-Wextra", "-O2", "-fms-runtime-lib=static", "-DTVG_STATIC", "-D_CRT_SECURE_NO_WARNINGS", "--target=x86_64-pc-windows-msvc",
     "-isystem", os.path.join(src, "src", "bindings", "capi"), os.path.join(here, "sticker.c"), "-o", obj)
 run("lld-link", "/NOLOGO", "/Brepro", "/SUBSYSTEM:CONSOLE", "/OPT:REF", f"/OUT:{exe}", obj, os.path.join(made, "src", "libthorvg-1.a"))

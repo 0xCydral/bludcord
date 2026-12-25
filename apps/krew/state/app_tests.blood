@@ -1,0 +1,105 @@
+/// The parts of the program that can be tried without a window or a network.
+namespace krew
+
+test "settings survive a round trip" {
+    let p = Prefs { skin: 2, people: false, telling: .System, told_words: false, calm: true, folded: true, place: 77, shut: [5, 6], keep: false, keep_told: true }
+    p.last.insert(77, 88)
+    let q = prefs_of(prefs_json(p))
+    assert q.skin == 2 && !q.people && q.telling is .System && !q.told_words && q.calm && q.folded && q.place == 77 && q.shut == [5, 6]
+    assert q.last.get_cloned(77) == .Some(88) && !q.keep && q.keep_told
+    assert Prefs {}.keep && !Prefs {}.keep_told && prefs_of("{}").keep
+    // A broken file is as good as none.
+    assert prefs_of("{oops").people == Prefs {}.people
+    // One from before has none of what came later: it is as Discord has it.
+    let old = prefs_of("{\"look\":0,\"notify\":true}")
+    assert old.telling is .Cards && old.told_words && prefs_of("{\"notify\":false}").telling is .Nothing
+    assert old.size == 100 && !old.tight && !old.stream && old.stream_auto && old.hide_names && old.hide_codes && old.hide_told && old.newer && old.newer_is == ""
+    let new = Prefs { size: 175, tight: true, stream: true, stream_self: true, stream_auto: false, hide_names: false, hide_codes: false, hide_told: false, newer: false, newer_at: 7, newer_is: "v2", newer_put: "v1", ..Prefs {} }
+    let back = prefs_of(prefs_json(new))
+    assert back.size == 175 && back.tight && back.stream && back.stream_self && !back.stream_auto && !back.hide_names && !back.hide_codes && !back.hide_told
+    assert !back.newer && back.newer_at == 7 && back.newer_is == "v2" && back.newer_put == "v1"
+    assert prefs_of("{\"size\":900}").size == 200
+    assert prefs_of("{\"look\":99}").skin == 4
+}
+
+test "closing to the icon beside the clock hides once and says so once" {
+    let a = App { tray: true }
+    a.now = 500
+    a.hide_to_tray()
+    assert a.hidden && !a.focused && a.left_at == 500 && a.prefs.keep_told
+    let notes: u64 = 0
+    for w in a.wishes {
+        if w is .Notify { body, .. } {
+            assert body == "Krew is still running. Quit it from its icon beside the clock."
+            notes += 1
+        }
+    }
+    assert notes == 1
+    a.wishes.clear()
+    a.hide_to_tray()
+    assert a.wishes.len() == 0
+    // On a system with no notification area closing still ends the program.
+    let b = App {}
+    let ended = provide { Meter.Fixed } { b.update(.Stop) }
+    assert ended && !b.hidden
+    let c = App {}
+    let now = provide { Meter.Fixed } { c.update(.Quit) }
+    assert now && !c.hidden
+}
+
+test "powers modulo a number" {
+    // 3^200 mod (2^64 - 59), worked out elsewhere.
+    let n: Vec<u8> = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC5]
+    let r = power([0, 0, 0, 0, 0, 0, 0, 3], [200], n)
+    assert r == [0xB8, 0x7B, 0xC5, 0x07, 0xA3, 0x09, 0x44, 0xAD]
+}
+
+test "small primes and inverses" {
+    let p = small_primes()
+    assert p[0] == 3 && p[1] == 5 && p[9] == 31
+    assert inverse(3, 65537) * 3 % 65537 == 1
+    assert rest_of([1, 0, 0], 65537) == 65536
+}
+
+test "names of files are not read as Markdown" {
+    assert unmarked("a_b*c*.png") == "a\\_b\\*c\\*.png"
+}
+
+test "what a post is made of" {
+    assert files_json([], []) == ""
+    assert files_json(["/tmp/a \"b\".png"], []) == ",\"attachments\":[{\"id\":0,\"filename\":\"a 'b'.png\"}]"
+}
+
+priv fn asked(url: str, head: str) -> PageNews {
+    let doc = std.json.Doc.parse("{\"method\":\"Network.requestWillBeSent\",\"params\":{\"request\":{\"url\":\"$url\",\"headers\":{$head}}}}") catch { _ => return .Page("broken") }
+    page_news(doc.root(), "https://discord.com/api")
+}
+
+test "only a token meant for Discord is taken from the page" {
+    let good = "\"Authorization\":\"abcdefghijklmnop\""
+    assert asked("https://discord.com/api/v9/users/@me", good) == .Token("abcdefghijklmnop")
+    assert asked("https://discord.com.evil.example/api/v9/x", good) == .Nothing
+    assert asked("https://evil.example/?https://discord.com/api/", good) == .Nothing
+    assert asked("https://discord.com/api/v9/auth/login", "\"X-Other\":\"1\"") == .Nothing
+    assert asked("https://discord.com/api/v9/x", "\"authorization\":\"undefined\"") == .Nothing
+}
+
+priv fn not_loaded(kind: str, why: str) -> PageNews {
+    let doc = std.json.Doc.parse("{\"method\":\"Network.loadingFailed\",\"params\":{\"type\":\"$kind\",\"errorText\":\"$why\"}}") catch { _ => return .Page("broken") }
+    page_news(doc.root(), "https://discord.com/api")
+}
+
+test "a script that was lost, not one called off, has the page loaded again" {
+    assert not_loaded("Script", "net::ERR_CERT_VERIFIER_CHANGED") == .Lost
+    assert not_loaded("Script", "net::ERR_ABORTED") == .Nothing
+    assert not_loaded("Image", "net::ERR_FAILED") == .Nothing
+}
+
+test "why Discord did not let someone in" {
+    let ask = "{\"captcha_key\":[\"captcha-required\"],\"captcha_service\":\"hcaptcha\"}"
+    assert refusal(ask, 0) == "Discord wants a captcha (captcha-required)"
+    assert refusal("{\"captcha_key\":[\"invalid-response\"]}", 1) == "Discord did not take the captcha and wants another (invalid-response)"
+    assert refusal("{\"message\":\"Invalid Form Body\",\"code\":50035,\"errors\":{\"login\":{\"_errors\":[{\"code\":\"INVALID_LOGIN\",\"message\":\"Login or password is invalid.\"}]}}}", 0) == "Discord: Login or password is invalid."
+    assert refusal("{\"message\":\"You are being rate limited.\",\"retry_after\":3}", 0) == "Discord: You are being rate limited."
+    assert refusal("<html>", 0) == "Discord refused, without a reason"
+}

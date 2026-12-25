@@ -1050,8 +1050,8 @@ bool find_endpoint(IMMDeviceEnumerator* en, const std::string& id, Com<IMMDevice
     return false;
 }
 
-// The outputs the person listens with: the one bludcord uses (or the default) and the default outputs
-// for console and multimedia. In a test run only the one BLUDCORD_AV_TEST_SOUND names, never a default.
+// The outputs the person listens with: the one Krew uses (or the default) and the default outputs
+// for console and multimedia. In a test run only the one KREW_AV_TEST_SOUND names, never a default.
 // A program that plays on one of these and on a virtual cable at once is taken whole: process loopback
 // follows its process tree and cannot tell one of its outputs from another.
 std::vector<Endpoint> heard_endpoints(IMMDeviceEnumerator* en, const std::string& output)
@@ -1066,7 +1066,7 @@ std::vector<Endpoint> heard_endpoints(IMMDeviceEnumerator* en, const std::string
         out.push_back({std::move(d), std::move(id)});
     };
     if (testing()) {
-        const char* only = getenv("BLUDCORD_AV_TEST_SOUND");
+        const char* only = getenv("KREW_AV_TEST_SOUND");
         if (!only || !*only) return out;
         Com<IMMDevice> d;
         if (find_endpoint(en, only, d)) add(std::move(d));
@@ -1240,7 +1240,7 @@ uint32_t parent_of(const std::vector<ProcRow>& rows, uint32_t pid)
     return r && r->parent != pid ? r->parent : 0;
 }
 
-// A test can hardly share a screen, so BLUDCORD_AV_TEST_SOUND_SOURCE names a file holding the source
+// A test can hardly share a screen, so KREW_AV_TEST_SOUND_SOURCE names a file holding the source
 // the sound is to be taken from ("m:..." or "w:<number>"), read anew each time; otherwise the share's
 // own source is used.
 DesktopWish wish_now(const DesktopWish& w)
@@ -1248,7 +1248,7 @@ DesktopWish wish_now(const DesktopWish& w)
     DesktopWish out = w;
     out.output = sound::output_device();
     if (testing()) {
-        const char* path = getenv("BLUDCORD_AV_TEST_SOUND_SOURCE");
+        const char* path = getenv("KREW_AV_TEST_SOUND_SOURCE");
         if (path && *path)
             if (FILE* f = open_file(path, "rb")) {
                 char b[128];
@@ -1382,7 +1382,7 @@ bool run_desktop(const std::shared_ptr<Desktop>& d)
             }
         };
         if (testing()) {
-            const char* only = getenv("BLUDCORD_AV_TEST_SOUND");
+            const char* only = getenv("KREW_AV_TEST_SOUND");
             if (only && *only) named(only);
             return out;
         }
@@ -1789,7 +1789,7 @@ bool out_good()
 
 bool devices(std::vector<Device>& inputs, std::vector<Device>& outputs)
 {
-    if (getenv("BLUDCORD_AV_SOUND_COUNT")) count_check();
+    if (getenv("KREW_AV_SOUND_COUNT")) count_check();
     Mta mta;
     Com<IMMDeviceEnumerator> enumerator;
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
@@ -1810,7 +1810,7 @@ bool open_desktop(const DesktopWish& wish)
 {
     std::lock_guard guard(pulse_mutex);
     if (testing()) {
-        const char* only = getenv("BLUDCORD_AV_TEST_SOUND");
+        const char* only = getenv("KREW_AV_TEST_SOUND");
         if (!only || !*only) return false;
     }
     if (desktop_stream) {
@@ -1973,11 +1973,11 @@ bool choose_test(std::string& why)
         {400, 10, "c:\\launcher\\launcher.exe"},
         {401, 400, "c:\\discord\\discord.exe"},
         {700, 10, "c:\\python\\python.exe"},
-        {800, 10, "c:\\bludcord\\bludcord.exe"},
-        {801, 800, "c:\\bludcord\\bludcord.exe"},
+        {800, 10, "c:\\krew\\krew.exe"},
+        {801, 800, "c:\\krew\\krew.exe"},
         {810, 800, "c:\\windows\\cmd.exe"},
-        {900, 800, "c:\\bludcord\\bludcord-av.exe"},
-        {901, 900, "c:\\bludcord\\bludcord-av.exe"},
+        {900, 800, "c:\\krew\\krew-av.exe"},
+        {901, 900, "c:\\krew\\krew-av.exe"},
         {1000, 10, "c:\\launcher\\launcher.exe"},
         {1001, 1000, "c:\\tool\\tool.exe"},
         {1010, 10, "c:\\app\\app.exe"},

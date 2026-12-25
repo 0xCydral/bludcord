@@ -1,0 +1,1802 @@
+/// How the program answers what happens: keys, clicks, news from Discord.
+namespace krew
+
+pub fn App.fail(mut a: App, text: str) { a.say(text, true) }
+
+// ---- news ----
+
+pub fn App.hear(mut a: App, move n: News) {
+    match move n {
+        .Link(l) => {
+            match l {
+                .Refused { why, token } => {
+                    // About a token that has been replaced since, or another account's.
+                    if token != a.token { return }
+                    // Refused for good: the token is of no more use, so it is let go of, and nothing more
+                    // is asked with it. The door says why.
+                    if a.signed { a.sign_out(true) }
+                    a.trouble = why.clone()
+                    a.door_why = why.clone()
+                }
+                .Barred(why) => {
+                    // The token may still do next time, so it stays where it is kept.
+                    if a.signed { a.sign_out(false) }
+                    a.trouble = why.clone()
+                    a.door_why = why.clone()
+                }
+                .Down(why) => a.trouble = why.clone()
+                .Up => {
+                    a.trouble = ""
+                    // A session that goes on is still not told of the open server until it asks again.
+                    if !(a.link is .Up) && a.store.ready && !a.cold { a.watch() }
+                }
+                .Joining => {}
+            }
+            a.link = move l
+        }
+        .Event(e) => {
+            let what = a.store.apply(e, a.now)
+            a.notice(e)
+            a.cards_hear(e)
+            if e is .Members { .. } | .Seen { .. } | .MemberSet { .. } | .MemberGone { .. } | .Arrive(_) { a.roll_old = true }
+            let named = e is .Members { .. }
+            for x in move what { a.effect(move x) }
+            if a.at_bottom() { a.store.shorten(a.open) } else {
+                let near = a.near()
+                a.store.bound(a.open, near, true)
+                a.store.bound(a.open, near, false)
+            }
+            // A part of the member list that Discord stopped telling about is asked for again when it is in sight.
+            if e is .Seats { moves, .. } {
+                let lost = false
+                for m in moves { if m is .Forget { .. } { lost = true } }
+                if lost { a.roll_upto = 0; if a.panel_now() is .People { a.reach_people() } }
+            }
+            if named { a.suggest_again() }
+        }
+        .Reply(r) => a.answer(move r)
+        .Image { key, film } => { let _ = key; let _ = film }
+        .Door(d) => match d {
+            // What comes for a code nobody waits for any more is dropped.
+            .Code(c) => if a.door is .Opening { a.door = .Code(c.clone()) }
+            .Seen(name) => if a.door is .Code(_) { a.door = .Seen(name.clone()) }
+            .Late => if a.coded() { a.door = .Closed }
+            .Token(t) => if !a.signed { a.door = .Closed; a.sign_in(t, true) }
+            .Said(what) => if a.door is .Page(_) { a.door = .Page(what.clone()) }
+            .Page(why) => if a.coded() { a.door = .Page(why.clone()) }
+            .Ended(why) => if a.door is .Page(_) { a.door = .Closed; a.door_why = why.clone() } else if a.coded() { a.door = .Failed(why.clone()) }
+        }
+        .Renewed { old, new } => if a.signed && a.token == old { a.token = new.clone(); a.wish(.Renew(new)) }
+        .Note { text, bad } => a.say(text, bad)
+        .Av(x) => { let _ = a.heard_av(x) }
+        .Dropped { paths } => {
+            a.dragging = false
+            if paths.len() == 0 { a.fail("Only files can be dropped here"); return }
+            if a.forming() {
+                for i in 0..a.form.entries.len() { if a.form.entries[i].kind is .File { a.write_field(i, paths[0]); return } }
+                return
+            }
+            if a.open == 0 || !a.store.can_send(a.open) { a.fail("Nothing can be sent here"); return }
+            a.over = .None
+            a.under = false
+            let left: u64 = 10 - std.num.min(a.files.len(), 10)
+            let aside = a.go_beside()
+            for p in paths { if a.files.len() < 10 && !a.files.contains(p) { a.files.push(p.clone()) } }
+            if aside { a.leave_side() }
+            if paths.len() > left { a.fail("Ten files at most go with one message") }
+            a.wish(.FocusBox)
+        }
+        .Picked { paths } => {
+            if a.over is .Form { if paths.len() > 0 { a.write_field(a.form.picking, paths[0]) }; return }
+            let aside = a.go_beside()
+            for p in paths { if a.files.len() < 10 && !a.files.contains(p) { a.files.push(p.clone()) } }
+            if aside { a.leave_side() }
+            a.wish(.FocusBox)
+        }
+        .Upload { id, file, bytes } => a.upload_progress(id, file, bytes)
+        .Films(on) => a.filmed_by(on)
+        .Newest(tag) => a.newer_came(tag)
+        .Noticed { channel, message } => a.go_told(channel, message)
+    }
+}
+
+/// Whether a code for the phone is shown or on its way.
+pub fn App.coded(a: App) -> bool { a.door is .Opening | .Code(_) | .Seen(_) }
+
+/// The page at the door shows a code from the start, but only asks for one while somebody looks at it. Tells whether it did.
+pub fn App.door_turn(mut a: App) -> bool {
+    if a.signed || !a.focused || !(a.door is .Closed) { return false }
+    a.door = .Opening
+    a.wish(.Knock(.Phone))
+    true
+}
+
+/// What someone at the door wants. Only one way in is open at a time.
+priv fn App.knock(mut a: App, on: Knock) {
+    a.door_why = ""
+    if on is .Page && a.coded() { a.wish(.Knock(.Leave)) }
+    a.door = match on { .Phone => DoorState.Opening, .Page => DoorState.Page(""), .Leave => DoorState.Closed }
+    a.wish(.Knock(on))
+}
+
+pub fn App.sign_in(mut a: App, token: str, keep: bool) {
+    let t = std.text.trim(token)
+    if t == "" { return }
+    if t.contains(" ") && !t.starts_with("Bot ") { a.door_why = "That does not look like a token"; return }
+    if a.coded() { a.wish(.Knock(.Leave)) }
+    a.door = .Closed
+    a.door_why = ""
+    a.token = t.clone()
+    a.token_text = ""
+    a.trouble = ""
+    a.signed = true
+    a.link = .Joining
+    a.cold = false
+    a.store = Store.new()
+    a.store.bot = t.starts_with("Bot ")
+    a.wish(.Enter { token: t, keep })
+}
+
+/// Other letters are as wide as they are: nothing that was measured holds.
+pub fn App.measure_anew(mut a: App) {
+    a.widths = Widths {}
+    a.laid.clear()
+    a.hit_sheets.clear()
+}
+
+/// Lets go of everything that belongs to the account; with `forget` also of the token on disk.
+pub fn App.sign_out(mut a: App, forget: bool) {
+    // A call, a recording and what plays end first, while there is still a line to say so on.
+    a.hush_all()
+    a.wish(.Leave { forget })
+    a.store = Store.new()
+    a.laid.clear()
+    a.holds.clear()
+    a.drafts.clear()
+    a.unsent.clear()
+    a.stands.clear()
+    a.shown.clear()
+    a.profiles.clear()
+    a.widths = Widths {}
+    a.rows.clear()
+    a.hits.clear()
+    a.hit_sheets.clear()
+    a.hints.clear()
+    a.leads.clear()
+    a.emoji_hits.clear()
+    a.emoji_heads.clear()
+    a.emoji_locks.clear()
+    a.posts.clear()
+    a.files.clear()
+    a.veils.clear()
+    a.form = Form {}
+    a.shelf = Shelf {}
+    a.commands.clear()
+    a.pressed.clear()
+    a.notes.clear()
+    a.called = Set.new()
+    a.reactors.clear()
+    a.on_react = ReactAt {}
+    a.react_due = 0
+    a.packs.clear()
+    a.rail.clear()
+    a.session = ""
+    a.own_status = ""
+    a.status_set = false
+    a.auto_idle = false
+    a.flashing = false
+    a.chimed = 0
+    a.talk_on = false
+    a.talk_held = false
+    a.talk_until = 0
+    a.expect = 0
+    a.expect_room = 0
+    a.under = false
+    a.behind = .None
+    a.form_due = 0
+    a.offer_key = ""
+    a.offer_nonce = ""
+    let images: Vec<ui.ImageId> = []
+    a.pics.for_each { _, s => for x in s.images { images.push(x) } }
+    a.pics.clear()
+    if images.len() > 0 { a.wish(.Release(images)) }
+    a.panel = .People
+    a.find = ""
+    a.close_chain()
+    a.side_drafts.clear()
+    a.find_hints.clear()
+    a.find_at = .None
+    a.friend_name = ""
+    a.editing = 0
+    a.reply_to = 0
+    a.mark = 0
+    a.seek = 0
+    a.hover = 0
+    a.posting = false
+    a.hits_busy = false
+    a.grab = .None
+    a.left = LeftOff {}
+    a.left_on = false
+    a.left_asking = false
+    a.came = 0
+    a.away = 0
+    a.trail = Trail {}
+    a.trail_skip = false
+    a.slow_until.clear()
+    a.file_meta.clear()
+    a.file_sizes.clear()
+    a.uploads.clear()
+    a.upload_cancelled.clear()
+    a.folders_want = .None
+    a.folders_rev = 0
+    a.folders_sent = 0
+    a.fav_emo_dirty = false
+    a.fav_gif_dirty = false
+    a.fav_emo_sent = false
+    a.fav_gif_sent = false
+    a.proto_busy.clear()
+    a.proto_tries.clear()
+    a.edit = Edit {}
+    a.token = ""
+    a.signed = false
+    a.cold = false
+    a.open = 0
+    a.place = 0
+    a.over = .None
+    a.door = .Closed
+}
+
+priv fn App.effect(mut a: App, move x: Effect) {
+    match move x {
+        .Fresh => {
+            a.link = .Up
+            a.laid.clear()
+            a.roll_old = true
+            if !a.store.bot { a.load_favorites() }
+            let cold = std.mem.replace(mut a.cold, false)
+            if a.open == 0 {
+                a.place = if a.prefs.place == 0 || a.store.guilds.contains(a.prefs.place) { a.prefs.place } else { 0 }
+                let last = a.prefs.last.get_cloned(a.place) ?? 0
+                if last != 0 && a.store.channels.contains(last) { a.enter(last) } else { let p = a.place; a.place = 0; if p != 0 { a.go(p) } }
+            } else if !a.store.channels.contains(a.open) { a.enter(0) } else {
+                // What came since the window was last open is marked off, as on entering.
+                if cold && a.store.unread(a.open) {
+                    if a.store.reads.get_view(a.open) is .Some(r) { a.mark = r.last }
+                    a.begin_left_off(a.open)
+                }
+                // What was missed while away is fetched again.
+                a.load(a.open, .Latest)
+                a.watch()
+            }
+        }
+        .Heard { message, ping, loud } => {
+            if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
+            if message.channel == a.open && a.focused && a.at_bottom() {
+                if a.store.mark_read(a.open) { a.left_on = false; a.ack(a.open, message.id) }
+                return
+            }
+            if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
+            let here = message.channel == a.open && a.focused
+            if ping {
+                let _ = a.called.insert(message.channel)
+                // Sent quietly, or in what is muted, nothing is made of it.
+                if loud {
+                    if chime_here(a.prefs.chime, a.store.status == "dnd", false, here, a.chimed, a.now) {
+                        a.chimed = a.now
+                        a.sound("message")
+                    }
+                    if a.prefs.flash && !a.focused && a.store.status != "dnd" { a.flashing = true }
+                }
+            }
+            // Over a window in front nothing is put: the count and the inbox say it there.
+            if loud && !a.focused { a.tell(message, ping) }
+        }
+        .ChannelLost { id } => { a.trim_trail(); if id == a.open { a.enter(0); if a.place != 0 { let p = a.place; a.place = 0; a.go(p) } } }
+        .GuildLost { id } => { a.trim_trail(); if id == a.place { a.place = 0; a.open = 0; a.enter(0) } }
+    }
+}
+
+priv fn App.answer(mut a: App, move r: Reply) {
+    match move r {
+        .Page { channel, page, asked, messages } => {
+            if a.next_page(channel, page) { return }
+            a.store.fill(channel, page, messages, asked)
+            if channel != a.open { return }
+            let near = a.near()
+            match page {
+                .Latest => {
+                    if a.left.channel == channel && a.left.waiting && a.left.from != 0 { a.settle_left_off() }
+                    a.read_here()
+                }
+                .Before(_) => a.store.bound(channel, near, true)
+                .After(_) => a.store.bound(channel, near, false)
+                .Around(_) => {}
+            }
+        }
+        // The gateway tells of it too, whichever comes first.
+        .Sent { channel, id, message } => {
+            a.store.forget_pending(channel, id)
+            a.chain_drop(id)
+            if a.unsent.remove(id) is .Some(o) { if o.spoken is .Some(x) { a.wish(.Trash(x.0)) } }
+            // A message called off on its way is taken back from Discord at once.
+            if a.take_cancelled(id) {
+                a.wish(.Mail(Job { tag: .Do("The message could not be taken back"), verb: .Delete, path: "/channels/$channel/messages/${message.id}" }))
+                return
+            }
+            if a.store.message(channel, message.id) is .None && !a.store.is_gone(message.id) { let _ = a.store.apply(.Said { message: Message { nonce: "", ..message.clone() }, member: .None }, a.now) }
+            a.upload_done(id)
+            a.chain_hear(message)
+        }
+        .Mentions { before, messages } => a.inbox_got(before, messages)
+        .Preview { channel, messages } => a.inbox_preview_got(channel, messages)
+        .MentionGone { id } => a.store.inbox_forget([id])
+        .UnreadAfter { channel, after, messages } => a.left_after(channel, after, messages)
+        .Proto { which, settings } => a.proto_got(which, settings)
+        .ProtoSaved { which, settings, out_of_date } => a.proto_saved(which, settings, out_of_date)
+        .Slow { channel, id, seconds } => {
+            a.slow_refused(channel, seconds)
+            let why = "Slow mode: write again in ${seconds}s"
+            a.store.unsent(channel, id, why.clone())
+            a.chain_touch(id) { mut m => m.delivery = .Failed(why.clone()) }
+            a.upload_failed(id, why.clone())
+            if channel == a.open { a.fail(why) }
+        }
+        .Reactors { message, emoji, people } => a.take_reactors(message, emoji, people)
+        .Chain { channel, from, messages } => a.chain_came(channel, from, messages)
+        .Pins { channel, messages } => if channel == a.open && a.panel is .Pins { a.hits = messages.clone(); a.hit_sheets.clear(); a.hits_busy = false }
+        .Found { turn, messages, total } => if turn == a.find_turn {
+            if a.hits_from == 0 { a.hits.clear(); a.hit_sheets.clear() }
+            for m in messages { a.hits.push(m.clone()) }
+            a.hits_from += FIND_PAGE; a.hits_all = total; a.find_done = true; a.hits_busy = false }
+        .Threads { channel, threads, firsts } => {
+            if channel != a.posts_of { return }
+            for t in threads {
+                let _ = a.store.apply(.ChannelSet { channel: t.clone(), people: [] }, a.now)
+                let first = ""
+                let who = t.owner
+                for m in firsts { if m.channel == t.id { first = flat_text(a.store, t.guild, m.text); who = m.author.id; a.store.meet(m.author) } }
+                a.posts.retain { p => p.channel != t.id }
+                a.posts.push(Post { channel: t.id, first, who })
+            }
+        }
+        .Talk { channel, people } => {
+            let _ = a.store.apply(.ChannelSet { channel: channel.clone(), people: people.clone() }, a.now)
+            if a.posting && channel.parent != 0 {
+                a.posting = false
+                let _ = a.drafts.remove(channel.parent)
+                if a.open == channel.parent { a.edit = Edit {}; a.stands.clear(); a.files.clear() }
+            }
+            a.enter(channel.id)
+        }
+        .Profile { user, person, profile, people } => {
+            a.store.meet(person)
+            for p in people { a.store.meet(p) }
+            if a.profiles.len() >= 64 { a.profiles.clear() }
+            a.profiles.insert(user, profile.clone())
+            if a.over is .Shelf { a.shelf.busy = false; if a.shelf.stock is .Shared { .. } { a.restock() } }
+        }
+        .Note { user, text } => a.notes.insert(user, text.clone())
+        .Formed { turn, what } => a.formed(turn, what)
+        .Stocked { turn, what, slips, people } => a.stocked(turn, what, slips, people)
+        .Index { home, commands } => { a.commands.insert(home, [c.clone() for c in commands]); if a.edit.text.starts_with("/") { a.suggest() } }
+        .Called { said, again } => {
+            if said != "" { a.say(said, false) }
+            if again && a.under && a.over is .None | .Shelf { a.open_shelf(a.shelf.stock.clone()) }
+        }
+        .Invite { code, guild, name, online, total, channel } => {
+            if a.store.guilds.contains(guild) { if a.store.channels.contains(channel) && a.store.can(channel, VIEW) { a.enter(channel) } else { a.go(guild) }; return }
+            a.over = .Ask { title: "Join $name?", text: "$total members, $online of them here now.", yes: "Join", then: [.Fill(.Join), .Invited { code: code.clone() }] }
+        }
+        .Failed { tag, why, status } => match tag {
+            .Page { channel, page, .. } => {
+                if a.next_page(channel, page) { return }
+                let _ = a.store.logs.modify(channel) { mut l => l.busy = false; l.trouble = why.clone() }
+                if channel == a.open { a.fail(why) }
+            }
+            .Send { channel, id } => { a.store.unsent(channel, id, why); a.upload_failed(id, why.clone()); a.chain_touch(id) { mut m => m.delivery = .Failed(why.clone()) } }
+            .Chain { from, .. } => if from == a.chain.from { a.chain.busy = false; a.fail(why) }
+            .Do(what) => a.fail("$what: $why")
+            .Card { channel, to, text } => a.card_refused(channel, to, text, why)
+            // What is not there any more need not be put back.
+            .Fix { what, fix } => if status != 404 || !(fix is .Keep { .. }) { a.mend(fix); a.fail("$what: $why") }
+            .Reactors { message, emoji } => a.reactors.insert(react_key(message, emoji), Reactors { why: why.clone() })
+            .Talk => { a.posting = false; a.fail(why) }
+            .Form { turn } => if a.over is .Form && a.form.turn == turn { a.form.busy = false; a.form.wrong = why.clone() } else { a.fail(why) }
+            .Stock { turn, .. } => { if a.over is .Shelf && a.shelf.turn == turn { a.shelf.busy = false; a.shelf.wrong = why.clone() }; a.fail(why) }
+            .Call(e) => { a.fail("${e.what}: $why"); if a.over is .Shelf { a.shelf.busy = false } }
+            .Index { home } => { let _ = a.commands.remove(home) }
+            .Pins { .. } | .Find { .. } => { a.hits_busy = false; a.fail(why) }
+            _ => a.fail(why)
+        }
+    }
+}
+
+/// Turns to what was asked for while `page` was on its way. True when there was something, and
+/// `page` is of no more use.
+priv fn App.next_page(mut a: App, channel: u64, page: Page) -> bool {
+    let next: Option<Page> = .None
+    let _ = a.store.logs.modify(channel) { mut l => next = std.mem.replace(mut l.next, .None) }
+    let .Some(p) = next else { return false }
+    if p is .Latest && page is .Latest { return false }
+    let _ = a.store.logs.modify(channel) { mut l => l.busy = false }
+    if channel == a.open { a.load(channel, p) }
+    true
+}
+
+/// Takes back what was shown before Discord refused it.
+priv fn App.mend(mut a: App, fix: Fix) {
+    match fix {
+        .Keep { message, beside } => { a.chain.away.retain { x => x != message.id }; a.chain.turn += 1; a.store.put_back(message, beside) }
+        .Text { channel, id, was, now, edited } => { let _ = a.store.touch(channel, id) { mut m => if m.text == now { m.text = was.clone(); m.edited = edited } } }
+        .Pin { channel, id, on } => { let _ = a.store.touch(channel, id) { mut m => m.pinned = on } }
+        .React { channel, id, emoji, add } => a.store.react(channel, id, emoji, true, add)
+        .Vote { channel, id, was } => for (answer, on) in was { a.store.vote(channel, id, answer, true, on) }
+        .Quiet { id, quiet } => { a.store.quiet.insert(id, quiet) }
+    }
+}
+
+/// The id just under another.
+priv fn just_under(id: u64) -> u64 { if id == 0 { 0 } else { id - 1 } }
+
+/// How long to leave a picture alone that could not be had, by how often that was.
+priv fn patience(tries: u64) -> i64 { match tries { 1 => 15_000, 2 => 60_000, 3 => 240_000, 4 => 960_000, _ => 0 } }
+
+/// Takes in a decoded picture's textures.
+pub fn App.took(mut a: App, key: str, move images: Vec<ui.ImageId>, waits: Vec<u32>, w: u32, h: u32) {
+    // Its account has signed out.
+    if !a.signed { if images.len() > 0 { a.wish(.Release(move images)) }; return }
+    let span: u64 = 0
+    for x in waits { span += x.to_u64() }
+    let bytes = images.len() * w.to_u64() * h.to_u64() * 4
+    let turn = a.turns
+    let failed = images.len() == 0
+    let tries: u64 = 0
+    let seen = a.now
+    if a.pics.remove(key) is .Some(old) {
+        tries = old.tries
+        seen = old.seen
+        if old.images.len() > 0 { a.wish(.Release(old.images.clone())) }
+    }
+    if failed { tries += 1 } else { tries = 0 }
+    let wait = if failed { patience(tries) } else { 0 }
+    a.pics.insert(key.clone(), Slot { failed, images: move images, waits: waits.clone(), span, w, h, used: turn, bytes, seen, tries, again: if wait > 0 { a.now + wait } else { 0 } })
+    a.shed()
+}
+
+// ---- messages from the window ----
+
+/// Carries out `m`. True when the program should end.
+pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
+    let quit = false
+    match move m {
+        .Info(i) => {
+            let was = a.focused
+            a.w = i.w; a.h = i.h - a.barred; a.focused = i.focused && !a.hidden
+            a.out_w = i.w * a.sized.to_f32() / 100.0
+            a.out_h = i.h * a.sized.to_f32() / 100.0
+            if i.scale > 0.0 && i.scale != a.scale { a.scale = i.scale; a.laid.clear(); a.hit_sheets.clear() }
+            if a.focused && !was { a.read_here() }
+            if a.focused { a.flashing = false }
+            if a.focused != was { a.ring_cards(); a.cards_turn() }
+            if was && !a.focused { a.left_at = a.now }
+        }
+        .Frame => {}
+        .Tick => {
+            let now = a.now
+            a.store.unhush(now)
+            a.pressed.retain { p => p.1 + 900_000 > now }
+            if a.form_due != 0 && now >= a.form_due { a.ask_offers() }
+            if a.react_due != 0 && now >= a.react_due { a.ask_reactors() }
+            if a.over is .Shelf && a.shelf.due != 0 && now >= a.shelf.due { a.ask_stock() }
+            a.call_tick()
+            a.lens_turn()
+            a.show_turn()
+            a.cards_turn()
+            a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open)
+        }
+        .Pet(what) => a.pet.touch(what)
+        .Home => a.go(0)
+        .Guild { id } => a.go(id)
+        .Open { id } => a.click_channel(id)
+        .Inbox(what) => a.inbox_do(what)
+        // What lies over the page is left first.
+        .Back => if a.over is .None { let _ = a.back() } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
+        .Forward => if a.over is .None { let _ = a.forward() }
+        .JumpUnread => { let _ = a.jump_left_off() }
+        .JumpNewest => { let _ = a.jump_newest() }
+        .MarkRead => a.mark_here_read()
+        .Upload(what) => a.upload_do(what)
+        .Fav(what) => a.fav_do(what)
+        .MovePerson { user, channel } => { let _ = a.move_to_call(user, channel) }
+        .Shut { id } => { if a.prefs.shut.contains(id) { a.prefs.shut.retain { x => x != id } } else { a.prefs.shut.push(id) }; a.wish(.Save) }
+        .Log(ev) => a.log_input(ev)
+        .Box(ev) => { if ev.kind is .Focus { a.chain.last = false }; if a.hint_side { a.hints.clear(); a.hint_side = false }; quit = a.box_input(ev) }
+        .Side(what) => quit = a.side_do(move what)
+        .Slide { pane, by } => {
+            a.ease_by(pane, by)
+        }
+        .Bar { pane, what, y, h } => a.pull_bar(pane, what, y, h)
+        .Act { id, act } => a.act(id, act)
+        .ReactBar { id } => a.open_emoji(.React { channel: a.open, message: id }, "")
+        .More { id, x, y } => a.menu_message(id, x, y, .None)
+        .InCall(what) => a.call_do(what)
+        .Film(what) => a.film_do(what)
+        .Lens(what) => a.lens_do(what)
+        .Showing(what) => a.show_do(what)
+        .Told(what) => a.card_do(what)
+        .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
+        .Do(d) => {
+            // The picture is looked at again after what was done with it.
+            let look = a.behind.clone()
+            if !(a.over is .Menu { .. }) { look = .None }
+            a.behind = .None
+            a.deed(d)
+            if look is .Some(p) && a.over is .None { a.over = .View { shots: p.0.clone(), at: p.1 }; return false }
+            if a.open != 0 { a.wish(.FocusBox) } }
+        .All(all) => { for d in all { a.deed(d) }; if a.open != 0 { a.wish(.FocusBox) } }
+        .Plus => a.menu_plus()
+        .Folder { id } => { let _ = a.update_folder(id) }
+        .Veil { n } => a.toggle_spoiler(n)
+        .Field { n, text } => a.write_field(n, text)
+        .FieldOn { n } => { a.form.waiting = .None; if n < a.form.entries.len() { a.form.entries[n].on = !a.form.entries[n].on; a.settle(n) } }
+        .Unfold { n } => { a.form.waiting = .None; a.unfold(n); if a.form.open is .Some(_) { a.wish(.FocusField) } }
+        .KeyWait { n } => { a.form.waiting = .Some(n); a.form.open = .None; a.form.query = ""; a.form.wrong = "" }
+        .Pick { n, value } => { a.form.waiting = .None; a.choose(n, value) }
+        .PickQuery(t) => { a.form.query = t.clone(); a.form.from = 0 }
+        .PickFrom(n) => a.form.from = n
+        .Offer { n, k } => a.take_offer(n, k)
+        .PickFile { n } => { a.form.waiting = .None; a.form.picking = n; a.wish(.PickFiles) }
+        .Tall { n, ev } => a.tall_input(n, ev)
+        .Submit => a.submit()
+        .FormEnter => a.form_enter()
+        .Shelf(t) => a.seek_shelf(t)
+        .ShelfKey { by } => a.step_shelf(by)
+        .ShelfGo => if a.shelf.at < a.shelf.view.len() { a.take_slip(a.shelf.view[a.shelf.at].0) }
+        .Slip { n } => a.take_slip(n)
+        .SlipMore { n } => a.take_more(n)
+        .SlipMenu { n, x, y } => if n < a.shelf.rows.len() { a.menu(x, y, a.shelf.rows[n].more.clone()); a.under = true }
+        .TakeShelf => a.take_shelf()
+        .Narrow(word) => { a.find = "${std.text.trim(a.find)}${if std.text.trim(a.find) == "" { "" } else { " " }}$word"; a.find_done = false; a.suggest_find(); a.wish(.FocusField) }
+        .Close => if a.over is .None && a.find_hints.len() > 0 { a.find_hints.clear(); a.find_at = .None } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
+        .Panel(p) => a.toggle_panel(p)
+        .OpenQuick => a.open_quick()
+        .Quick(t) => { a.query = t.clone(); a.gather_leads() }
+        .QuickKey { by } => if a.leads.len() > 0 {
+            let n = a.leads.len().to_i64()
+            a.lead_at = ((a.lead_at.to_i64() + by + n) % n).to_u64()
+            let y = a.lead_at.to_f32() * 44.0
+            let top = a.slides[Pane.Quick.ix()]
+            if y < top { a.slides[Pane.Quick.ix()] = y } else if y + 44.0 > top + a.quick_room() { a.slides[Pane.Quick.ix()] = y + 44.0 - a.quick_room() }
+        }
+        .QuickGo => a.take_lead(a.lead_at)
+        .QuickTake { n } => a.take_lead(n)
+        .Find(t) => { a.find = t.clone(); a.find_done = false; a.suggest_find() }
+        .FindGo => if a.find_at is .Some(n) { a.take_find(n) } else { a.find_hints.clear(); a.search() }
+        .FindKey { by } => a.find_key(by)
+        .FindTab => a.take_find(a.find_at ?? 0)
+        .FindTake { n } => a.take_find(n)
+        .Tray(t) => { if !a.chain.desk.on { a.chain.last = false }; a.open_tray(t) }
+        .Emojis(t) => { a.emoji_query = t.clone(); a.gather_emoji() }
+        .TakeEmoji { n, stay } => a.take_emoji(n, stay)
+        .EmojiGroup { n } => if n < a.emoji_heads.len() {
+            let y: f32 = 0.0
+            let head: u64 = 0
+            for r in emoji_rows(a) { if r is .Head(_, _) { if head == n { break }; head += 1; y += 30.0 } else { y += EMOJI_CELL } }
+            a.slides[Pane.Emoji.ix()] = y
+        }
+        .MenuAt { what, x, y } => a.menu_for(what, x, y)
+        .Card { user, x, y } => a.show_card(user, x, y)
+        .Settings => a.update_settings()
+        .Page(p) => a.open_page(p)
+        .Dial { what, to, held } => a.turn_dial(what, to, held)
+        .DialUp => a.let_dial()
+        .Corner(what) => a.corner_do(what)
+        .Carry(what) => a.carry_do(what)
+        .StarCell { n } => a.star_cell(n)
+        .Stars(on) => a.show_stars(on)
+        .Fold => a.fold()
+        // Whoever says they are online still goes idle when they leave, as in Discord.
+        .Status(s) => { a.status_set = s != "online"; a.auto_idle = false; a.store.status = s.clone(); a.wish(.Say(status_json(s, a.own_status)))
+            // A person's own status is a setting of the account; over the gateway alone it may not count.
+            if !a.store.bot { a.wish(.Ask(Job { tag: .Hush, verb: .Patch, path: "/users/@me/settings", body: "{\"status\":${quoted(s)}}" })) }
+        }
+        .Resize(by) => a.resize(by)
+        .PutNewer => { a.prefs.newer_put = a.prefs.newer_is.clone(); a.wish(.Save) }
+        .Skin(n) => { a.prefs.skin = n; a.measure_anew(); a.wish(.Save) }
+        .Token(t) => a.token_text = t.clone()
+        .TokenGo => { let t = a.token_text.clone(); a.sign_in(t, true) }
+        .Knock(on) => a.knock(on)
+        .Attach => a.wish(.PickFiles)
+        .Detach { n } => { let _ = (try a.files.remove(n)).ok() }
+        .Unreply => { a.chain.last = false; if a.editing != 0 { a.stop_edit() }; a.reply_to = 0; a.wish(.FocusBox) }
+        .TogglePing => a.reply_ping = !a.reply_ping
+        .Send => { a.chain.last = false; if a.tray_now() is .Some(_) { a.over = .None }; a.send(); a.wish(.FocusBox) }
+        .Suggest { n } => { let aside = a.hint_side && a.go_beside(); a.take_hint(n); if aside { a.leave_side() }; a.wish(.FocusBox) }
+        .Bottom => { let _ = a.jump_newest() }
+        .Turn { by } => if a.over is .View { shots, at } {
+            let n = shots.len().to_i64()
+            let next = ((at.to_i64() + by + n) % n).to_u64()
+            a.over = .View { shots: shots.clone(), at: next }
+        }
+        .ViewMenu { x, y } => a.menu_view(x, y)
+        .Tab(t) => { a.tab = t; a.slides[Pane.Friends.ix()] = 0.0 }
+        .FriendName(t) => a.friend_name = t.clone()
+        .FriendGo => {
+            let name = std.text.trim(a.friend_name)
+            if name != "" {
+                a.wish(.Ask(Job { tag: .Do("The request could not be sent"), verb: .Post, path: "/users/@me/relationships", body: "{\"username\":${quoted(name)},\"discriminator\":null}" }))
+                a.say("Asking $name", false)
+                a.friend_name = ""
+            }
+        }
+        .Accept { user } => a.wish(.Ask(Job { tag: .Do("The request could not be accepted"), verb: .Put, path: "/users/@me/relationships/$user" }))
+        .Browse(url) => a.browse(url)
+        .Toastless { n } => { let _ = (try a.toasts.remove(n)).ok() }
+        .Stop => {
+            if desk.closes_to_tray(a.prefs.keep, std.os.target(), a.tray) { a.hide_to_tray() } else { quit = true }
+        }
+        .Quit => quit = true
+    }
+    // What stood before the picture over the whole window is gone: it is there again.
+    if a.lens.wide && a.over is .None { a.over = .Wide }
+    quit
+}
+
+/// Closing the window hides it beside the clock, the first time saying where it went.
+pub fn App.hide_to_tray(mut a: App) {
+    if a.hidden { return }
+    a.hidden = true
+    a.focused = false
+    a.left_at = a.now
+    if !a.prefs.keep_told {
+        a.prefs.keep_told = true
+        a.wish(.Save)
+        a.wish(.Notify { title: "Krew", body: "Krew is still running. Quit it from its icon beside the clock." })
+    }
+}
+
+/// Only web addresses are handed to the desktop; anything else could start a program.
+pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.clone())) } }
+
+pub fn App.close_top(mut a: App) {
+    if a.forming() { a.form.waiting = .None }
+    if a.over is .Settings && a.form.open is .Some(_) { a.form.open = .None; a.form.query = ""; return }
+    if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
+    if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
+    if a.lens.wide && !(a.over is .Wide) { a.over = .Wide; return }
+    a.lens.wide = false
+    a.store.inbox.on = false
+    if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
+    if a.lens_back() { return }
+    if a.hints.len() > 0 { if a.edit.hint() is .Some(h) { a.hint_off = "${h.1}" }; a.hints.clear(); return }
+    if a.grab is .Some(_) { a.grab = .None; return }
+    if a.editing != 0 { a.stop_edit(); return }
+    if a.reply_to != 0 { a.reply_to = 0; return }
+    if a.panel is .Pins | .Find { a.panel = .People; a.wish(.FocusBox); return }
+    if a.panel is .Chain { a.close_from_keys(); return }
+    // With nothing else open, Escape goes to the newest message and marks the channel read.
+    let _ = a.jump_newest()
+}
+
+pub fn App.to_bottom(mut a: App) {
+    a.glide = 0.0
+    a.seek = 0
+    let whole = if a.store.logs.get_view(a.open) is .Some(l) { l.tail } else { false }
+    a.holds.insert(a.open, Hold {})
+    if whole { a.read_here() } else if a.open != 0 { a.load(a.open, .Latest) }
+}
+
+priv fn App.toggle_panel(mut a: App, p: Panel) {
+    if a.panel is .Chain {
+        a.close_chain()
+        if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
+    }
+    if p is .People {
+        if a.panel is .People && a.full_stage() { a.stage_people = !a.stage_people; return }
+        if a.panel is .People { a.prefs.people = !a.prefs.people } else { a.panel = .People; a.prefs.people = true }
+        a.wish(.Save)
+        return
+    }
+    if a.panel == p { a.panel = .People; a.wish(.FocusBox); return }
+    a.panel = p
+    a.hits.clear()
+    a.hit_sheets.clear()
+    a.hits_all = 0
+    a.slides[Pane.Side2.ix()] = 0.0
+    if p is .Find { a.wish(.FocusField) }
+    if p is .Pins { a.hits_busy = true; a.wish(.Ask(Job { tag: .Pins { channel: a.open }, path: "/channels/${a.open}/pins" })) }
+}
+
+pub fn encoded(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    out
+}
+
+/// The words a search understands, beside plain text.
+pub const NARROW: [(str, str); 7] = [("from:", "From"), ("in:", "In"), ("has:", "With"), ("mentions:", "To"), ("before:", "Before"), ("after:", "After"), ("pinned:yes", "Pinned")]
+const FIND_PAGE: u64 = 25
+
+/// What is typed into the search as Discord wants it asked, or what is wrong with it.
+pub fn App.search_query(a: App) -> (str, str) {
+    let out = ""
+    let words: Vec<str> = []
+    let guild = a.guild()
+    for w in std.text.trim(a.find).split_whitespace() {
+        let cut_at = w.find(":") ?? 0
+        let key = part(w, 0, cut_at)
+        let value = part(w, std.num.min(cut_at + 1, w.len()), w.len())
+        match key {
+            "from" | "mentions" => {
+                let id = a.person_called(value)
+                if id == 0 { return ("", "Nobody here is called “$value”") }
+                out = "$out&${if key == "from" { "author_id" } else { "mentions" }}=$id"
+            }
+            "in" => {
+                let id = a.room_called(value)
+                if id == 0 { return ("", "No channel here is called “$value”") }
+                out = "$out&channel_id=$id"
+            }
+            "has" => {
+                let kind = match std.text.lower(value) { "file" | "files" => "file", "picture" | "image" | "photo" => "image", "link" | "url" => "link", "video" => "video", "sound" | "audio" => "sound", "sticker" => "sticker", "poll" => "poll", "embed" => "embed", "forward" => "snapshot", _ => "" }
+                if kind == "" { return ("", "has: takes link, file, picture, video, sound, sticker, poll or embed") }
+                out = "$out&has=$kind"
+            }
+            "before" | "after" | "during" => {
+                let at = date_at(value, a.zone)
+                if at == 0 { return ("", "A day is written like 2026-12-24") }
+                if key != "after" { out = "$out&max_id=${id_at(if key == "during" { at + DAY } else { at })}" }
+                if key != "before" { out = "$out&min_id=${id_at(if key == "after" { at + DAY } else { at })}" }
+            }
+            "pinned" => out = "$out&pinned=${value != "no"}"
+            _ => words.push(w.clone())
+        }
+    }
+    if words.len() > 0 { out = "&content=${encoded(std.text.join(words, " "))}$out" }
+    let _ = guild
+    (out, "")
+}
+
+/// Someone by their name, wherever it is known from.
+priv fn App.person_called(a: App, text: str) -> u64 {
+    let want = std.text.lower(text).replace("@", "")
+    if want == "me" { return a.store.me.id }
+    if all_digits(want) && want.len() > 14 { return num_in(want) }
+    let g = a.guild()
+    let best: u64 = 0
+    let good: u64 = 0
+    a.store.users.for_each { id, u =>
+        let named = std.text.lower(a.store.name_in(g, id)).replace(" ", "")
+        let name = std.text.lower(u.name).replace(" ", "")
+        // The whole name is meant before others that begin the same.
+        let f = std.num.max(near(named, want), near(name, want)) + if name == want { 2 } else if named == want { 1 } else { 0 }
+        // A name needs to begin that way, not merely hold the letters.
+        if f > 2 && f > good { good = f; best = id }
+    }
+    best
+}
+
+priv fn App.room_called(a: App, text: str) -> u64 {
+    let want = std.text.lower(text).replace("#", "")
+    let best: u64 = 0
+    let good: u64 = 0
+    for id in a.store.inside.get_cloned(a.guild()) ?? [] { if a.store.can(id, VIEW) { let title = std.text.lower(a.store.title(id)).replace(" ", "-"); let f = near(title, want) + if title == want { 1 } else { 0 }; if f > 1 && f > good { good = f; best = id } } }
+    best
+}
+
+priv fn App.search(mut a: App) {
+    if std.text.trim(a.find) == "" || a.open == 0 { return }
+    let (query, wrong) = a.search_query()
+    if wrong != "" { a.fail(wrong); return }
+    a.find_turn += 1
+    a.hits.clear()
+    a.hit_sheets.clear()
+    a.hits_from = 0
+    a.hits_all = 0
+    a.slides[Pane.Side2.ix()] = 0.0
+    a.hits_busy = true
+    a.ask_search(query)
+}
+
+/// The next stretch of what was found.
+pub fn App.search_on(mut a: App) {
+    if a.hits_busy || !a.find_done || a.hits_from >= a.hits_all || a.hits.len() == 0 { return }
+    let (query, wrong) = a.search_query()
+    if wrong != "" { return }
+    a.hits_busy = true
+    a.ask_search(query)
+}
+
+priv fn App.ask_search(mut a: App, query: str) {
+    let guild = a.guild()
+    let base = if guild != 0 { "/guilds/$guild" } else { "/channels/${a.open}" }
+    a.wish(.Ask(Job { tag: .Find { turn: a.find_turn }, path: "$base/messages/search?sort_by=timestamp&sort_order=desc&offset=${a.hits_from}$query" }))
+}
+
+priv fn App.take_lead(mut a: App, n: u64) {
+    if n >= a.leads.len() { return }
+    let what = match a.leads[n].what { .Channel(id) => Quest.Channel(id), .Guild(id) => Quest.Guild(id), .User(id) => Quest.User(id) }
+    a.over = .None
+    match what { .Channel(id) => a.enter(id), .Guild(id) => a.go(id), .User(id) => a.talk_to(id) }
+}
+
+pub fn App.talk_to(mut a: App, user: u64) {
+    for id in a.store.direct.clone() {
+        let hit = if a.store.channels.get_view(id) is .Some(c) { c.kind is .Dm && c.people == [user] } else { false }
+        if hit { a.enter(id); return }
+    }
+    a.over = .None
+    a.wish(.Ask(Job { tag: .Talk, verb: .Post, path: "/users/@me/channels", body: "{\"recipient_id\":\"$user\"}" }))
+}
+
+// ---- emoji ----
+
+priv fn App.open_quick(mut a: App) {
+    a.over = .Quick
+    a.query = ""
+    a.gather_leads()
+    a.wish(.FocusField)
+}
+
+/// Adds the user's reaction, or takes it back if it is there.
+pub fn App.react(mut a: App, channel: u64, message: u64, e: Emoji) {
+    let mine = false
+    if a.store.message(channel, message) is .Some(m) { for r in m.reacts { if same_emoji(r.emoji, e) { mine = r.mine } } }
+    let name = if e.id == 0 { encoded(e.name) } else { "${encoded(e.name)}%3A${e.id}" }
+    a.wish(.Mail(Job { tag: .Fix { what: "The reaction could not be changed", fix: .React { channel, id: message, emoji: e.clone(), add: mine } }, verb: if mine { .Delete } else { .Put }, path: "/channels/$channel/messages/$message/reactions/$name/@me" }))
+    a.store.react(channel, message, e, true, !mine)
+}
+
+// ---- inside a message ----
+
+pub fn App.act(mut a: App, id: u64, act: Act) {
+    match act {
+        .None => {}
+        .Open(url) => a.follow(url)
+        .Press { n } => a.press(id, n)
+        .Away => a.store.forget(a.open, [id])
+        .Who { user } => a.show_card(user, 330.0, a.h * 0.25)
+        .Room { id: to } => a.enter(to)
+        .Reveal { n } => {
+            let at = a.shown.ensure(id, [])
+            a.shown.with_value_mut(at) { mut v => if v.contains(n) { drop_veil(mut v, n) } else { v.push(n) } }
+        }
+        .View { n } => {
+            let m = a.find_message(id)
+            let shots = stills(m)
+            if n < shots.len() { a.over = .View { shots, at: n } }
+        }
+        .Fetch { n } => {
+            let m = a.find_message(id)
+            if n < m.files.len() {
+                let f = m.files[n].clone()
+                if f.is_video() || f.is_sound() { a.play_file(id, n) } else { a.say("Saving ${f.name}", false); a.wish(.Fetch { url: f.url.clone(), name: f.name.clone() }) }
+            }
+        }
+        .React(e) => a.react(a.open, id, e)
+        .MoreReact => a.open_emoji(.React { channel: a.open, message: id }, "")
+        .Jump { channel, message } => a.jump(channel, message)
+        .Vote { answer } => a.vote(id, answer)
+        .Copy(text) => { a.wish(.Clip(text.clone())); a.say("Copied", false) }
+        .Retry => {
+            let m = a.find_message(id)
+            let apart = a.chain_on() && a.store.message(a.open, id) is .None
+            let _ = a.uploads.remove(id)
+            let was = a.unsent.remove(id) ?? Outgoing { channel: a.open, wire: m.text.clone(), reply: m.reply.clone() }
+            a.store.forget_pending(a.open, id)
+            a.chain_drop(id)
+            a.chain.apart = apart
+            a.veils = was.veils.clone()
+            if was.sticker is .Some(k) { a.post_sticker(k) } else if was.spoken is .Some(x) { a.post_voice(was.channel, x.0, x.1, x.2) } else { a.post(was.wire, was.reply, was.files, was.ping) }
+            a.veils.clear()
+            a.chain.apart = false
+        }
+        .Drop => { a.chain_drop(id); if a.unsent.remove(id) is .Some(o) { if o.spoken is .Some(x) { a.wish(.Trash(x.0)) } }; a.store.forget_pending(a.open, id) }
+    }
+}
+
+priv fn drop_veil(mut v: Vec<u32>, n: u32) { v.retain { x => x != n } }
+
+/// A message of the open channel, or of the list beside it.
+pub fn App.find_message(a: App, id: u64) -> Message {
+    if a.store.message(a.open, id) is .Some(m) { return m.to_owned() }
+    for m in a.hits { if m.id == id { return m.clone() } }
+    Message { id }
+}
+
+priv fn App.vote(mut a: App, id: u64, answer: u64) {
+    let .Some(p) = a.find_message(id).poll.clone() else { return }
+    let next: Vec<u64> = []
+    let was: Vec<(u64, bool)> = [(x.id, x.mine) for x in p.answers]
+    for x in p.answers {
+        let on = if x.id == answer { !x.mine } else { x.mine && p.many }
+        if on { next.push(x.id) }
+        if x.mine != on { a.store.vote(a.open, id, x.id, true, on) }
+    }
+    let list = std.text.join(["\"$n\"" for n in next], ",")
+    a.wish(.Mail(Job { tag: .Fix { what: "The vote was not counted", fix: .Vote { channel: a.open, id, was } }, verb: .Put, path: "/channels/${a.open}/polls/$id/answers/@me", body: "{\"answer_ids\":[$list]}" }))
+}
+
+priv fn App.log_input(mut a: App, ev: ui.InputEvent) needs { Meter } {
+    match ev.kind {
+        .Wheel { dy, precise, .. } => {
+            if precise { a.glide = 0.0 - dy; if a.glide == 0.0 { a.glide = 0.0 } } else { a.glide -= dy }
+            a.glide = std.num.min(std.num.max(a.glide, -4_000.0), 4_000.0)
+            if dy < 0.0 { let _ = a.holds.modify(a.open) { mut h => h.stick = false } }
+            a.mouse_x = ev.x
+            a.mouse_y = ev.y
+        }
+        .Down { button, clicks } => {
+            if button is .Back { let _ = a.history(-1); return }
+            if button is .Forward { let _ = a.history(1); return }
+            let hit = a.row_under(ev.y)
+            let on = a.react_at(ev.x, ev.y)
+            if button is .Right && on.message != 0 { a.open_shelf(.Reacted { channel: a.open, message: on.message, emoji: on.emoji.clone() }); return }
+            if button is .Right { if hit is .Some((id, _)) { a.menu_message(id, ev.rect.x + ev.x, ev.rect.y + ev.y - a.barred, a.shot_at(ev.x, ev.y)) }; return }
+            if !(button is .Left) { return }
+            a.grab = .None
+            a.chain.last = false
+            if hit is .Some((id, y)) {
+                if a.caret_under(id, ev.x, y) is .Some(c) {
+                    a.grab = .Some(Grab { id, from: c, to: c })
+                    if clicks >= 2 { a.grab_word(id, c, clicks >= 3) }
+                }
+            }
+            a.wish(.FocusBox)
+        }
+        .Move => {
+            a.mouse_y = ev.y
+            a.mouse_x = ev.x
+            a.hover = a.hover_at(ev.x, ev.y)
+            a.on_words = a.words_at(ev.x, ev.y)
+            a.look_at_react(a.react_at(ev.x, ev.y))
+            let .Some(g) = a.grab else { return }
+            if !g.held { return }
+            let y: f32 = 0.0
+            for r in a.rows { if a.row_message(r) is .Some(m) { if m.id == g.id { y = r.y } } }
+            if a.caret_under(g.id, ev.x, ev.y - y) is .Some(c) { a.grab = .Some(Grab { to: c, ..g }) }
+        }
+        .Up { .. } | .Cancel => if a.grab is .Some(g) { a.grab = if g.from == g.to { Option<Grab>.None } else { .Some(Grab { held: false, ..g }) } }
+        _ => {}
+    }
+}
+
+/// The message at a height of the list, and the height within it.
+priv fn App.row_under(a: App, y: f32) -> Option<(u64, f32)> {
+    for r in a.rows { if y >= r.y && y < r.y + r.h { if a.row_message(r) is .Some(m) { return .Some((m.id, y - r.y)) } } }
+    .None
+}
+
+/// The place in a message's words nearest to a point.
+priv fn App.caret_under(a: App, id: u64, x: f32, y: f32) -> Option<Caret> needs { Meter } {
+    let .Some(k) = a.laid.get_view(id) else { return .None }
+    let best: Option<u64> = .None
+    let far: f32 = 1.0e9
+    for i in 0..k.sheet.words.len() {
+        let w = k.sheet.words[i].clone()
+        if !w.body { continue }
+        let dy = if y < w.y { w.y - y } else if y > w.y + w.h { y - w.y - w.h } else { 0.0 }
+        let dx = if x < w.x { w.x - x } else if x > w.x + w.w { x - w.x - w.w } else { 0.0 }
+        let d = dy * 100.0 + dx
+        if d < far { far = d; best = .Some(i) }
+    }
+    let .Some(i) = best else { return .None }
+    let w = k.sheet.words[i].clone()
+    // Emoji are marked whole.
+    if w.size == 0.0 { return .Some(Caret { word: i, byte: if x > w.x + w.w * 0.5 { w.text.len() } else { 0 } }) }
+    .Some(Caret { word: i, byte: offset_at(w.text, Row { from: 0, to: w.text.len() }, x - w.x, w.size, w.face) })
+}
+
+priv fn App.grab_word(mut a: App, id: u64, c: Caret, whole: bool) {
+    let .Some(k) = a.laid.get_view(id) else { return }
+    let w = k.sheet.words[c.word].clone()
+    if whole {
+        let from: u64 = 0
+        let to = c.word
+        for i in 0..k.sheet.words.len() { if k.sheet.words[i].body { if i < c.word && k.sheet.words[i].ends { from = i + 1 } } }
+        while to < k.sheet.words.len() && !k.sheet.words[to].ends { to += 1 }
+        to = std.num.min(to, k.sheet.words.len() - 1)
+        let end = k.sheet.words[to].text.len()
+        a.grab = .Some(Grab { id, from: Caret { word: from, byte: 0 }, to: Caret { word: to, byte: end }, held: false })
+        return
+    }
+    let e = Edit { text: w.text.clone(), at: std.num.min(c.byte, w.text.len()), mark: 0 }
+    e.around(false)
+    a.grab = .Some(Grab { id, from: Caret { word: c.word, byte: e.mark }, to: Caret { word: c.word, byte: e.at }, held: false })
+}
+
+pub fn Grab.ends(g: Grab) -> (Caret, Caret) {
+    if (g.from.word, g.from.byte) < (g.to.word, g.to.byte) { (g.from, g.to) } else { (g.to, g.from) }
+}
+
+/// The marked words as text.
+pub fn App.grabbed(a: App) -> str {
+    let .Some(g) = a.grab else { return "" }
+    let .Some(k) = a.laid.get_view(g.id) else { return "" }
+    let (from, to) = g.ends()
+    let out = ""
+    for i in from.word..std.num.min(to.word + 1, k.sheet.words.len()) {
+        let w = k.sheet.words[i].clone()
+        if !w.body { continue }
+        out.push(part(w.text, if i == from.word { from.byte } else { 0 }, if i == to.word { std.num.min(to.byte, w.text.len()) } else { w.text.len() }))
+        if w.ends && i < to.word { out.push("\n") }
+    }
+    out
+}
+
+// ---- the box for writing ----
+
+/// Keys that work wherever the keyboard is. True when it was one.
+priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
+    match k {
+        .Escape => { a.close_top(); true }
+        .PageUp => { a.glide += a.log_h * 0.85; let _ = a.holds.modify(a.open) { mut h => h.stick = false }; true }
+        .PageDown => { a.glide -= a.log_h * 0.85; true }
+        .Left if m.opt => { let _ = a.back(); true }
+        .Right if m.opt => { let _ = a.forward(); true }
+        .Up if m.opt => { a.step_channel(-1, m.shift); true }
+        .Down if m.opt => { a.step_channel(1, m.shift); true }
+        .Char { ch } if m.cmd => match ch {
+            '[' | ']' => {
+                if std.os.target() is .MacOs {
+                    if ch == '[' { let _ = a.back() } else { let _ = a.forward() }
+                    true
+                } else { false }
+            }
+            'i' | 'I' => { a.inbox_do(.Open); true }
+            'k' | 'K' => { a.open_quick(); true }
+            'f' | 'F' => { if !(a.panel is .Find) { a.toggle_panel(.Find) }; true }
+            'e' | 'E' => { a.open_tray(.Emoji); true }
+            'g' | 'G' => { a.open_tray(.Gifs); true }
+            's' | 'S' => { a.open_tray(.Stickers); true }
+            'l' | 'L' => { a.fold(); true }
+            'm' | 'M' if m.shift => { a.call_do(.Mic); true }
+            'd' | 'D' if m.shift => { a.call_do(.Ears); true }
+            ',' => { a.update_settings(); true }
+            '/' | '?' => { a.open_page(.Keys); true }
+            '+' | '=' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(1)); true }
+            '-' | '_' if a.lens_ready() is .Some(_) => { a.lens_do(.Step(-1)); true }
+            '0' if a.lens_ready() is .Some(_) => { a.lens_do(.Fit); true }
+            '+' | '=' => { a.resize(1); true }
+            '-' | '_' => { a.resize(-1); true }
+            '0' => { a.resize(0); true }
+            _ => false
+        }
+        _ => false
+    }
+}
+
+/// Puts the list of channels away, or back.
+priv fn App.fold(mut a: App) { a.prefs.folded = !a.prefs.folded; a.wish(.Save); a.wish(.FocusBox) }
+
+/// The next channel up or down, or with `news` the next one with something new.
+pub fn App.step_channel(mut a: App, by: i64, news: bool) {
+    let all: Vec<u64> = []
+    if a.place == 0 { all = a.store.talks() } else { for l in a.list { if l is .Item { id, .. } { all.push(id) } } }
+    let n = all.len().to_i64()
+    if n == 0 { return }
+    let at: i64 = if by > 0 { -1 } else { n }
+    for i in 0..all.len() { if all[i] == a.open { at = i.to_i64() } }
+    for k in 1..(n + 1) {
+        let i = ((at + by * k) % n + n) % n
+        let id = all[i.to_u64()]
+        if !news || a.store.unread(id) { a.enter(id); return }
+    }
+}
+
+pub fn App.box_input(mut a: App, ev: ui.InputEvent) -> bool needs { Meter } {
+    match ev.kind {
+        .Focus => a.box_on = true
+        .Blur => { a.box_on = false; a.edit.draft = "" }
+        .Text { text } => { a.edit.draft = ""; if text >= " " { a.typed(text) } }
+        .Composing { text, .. } => { a.edit.draft = text.clone(); a.caret_at = a.tick }
+        .Wheel { dy, .. } => {
+            let _ = a.holds.modify(a.open) { mut h => if dy < 0.0 { h.stick = false } }
+            a.glide -= dy
+        }
+        .Down { button, clicks } => {
+            a.caret_at = a.tick
+            if button is .Back { let _ = a.history(-1); return false }
+            if button is .Forward { let _ = a.history(1); return false }
+            if button is .Middle { a.wish(.Paste); return false }
+            let at = a.box_offset(ev.x, ev.y)
+            if !(button is .Left) { return false }
+            a.edit.at = at
+            if !ev.mods.shift { a.edit.mark = at }
+            if clicks >= 2 { a.edit.around(clicks >= 3) }
+        }
+        .Move => {
+            // Told only while the button is held, or while the mouse merely passes.
+            if a.box_held { a.edit.at = a.box_offset(ev.x, ev.y); a.caret_at = a.tick }
+        }
+        // The space bar comes as a key, unlike all else that types something.
+        .Key { key, .. } => if key is .Space && !ev.mods.cmd && !ev.mods.opt { a.edit.draft = ""; a.typed(" ") } else { return a.box_key(key, ev.mods) }
+        _ => {}
+    }
+    if ev.kind is .Down { .. } { a.box_held = true }
+    if ev.kind is .Up { .. } | .Cancel | .Leave { a.box_held = false }
+    false
+}
+
+priv fn App.box_offset(a: App, x: f32, y: f32) -> u64 needs { Meter } {
+    let first = a.first_line()
+    let n = first + (std.num.max(y - a.box_edge() * 0.5, 0.0) / LINE).to_u64()
+    let r = a.lines[std.num.min(n, a.lines.len() - 1)]
+    // The lines may be those of a text that something is being composed into, so their ends need not
+    // fall between two characters of this one.
+    let b = std.bytes.of_str(a.edit.text)
+    back(b, offset_at(a.edit.text, Row { from: back(b, r.from), to: back(b, r.to) }, x, COMPOSE, 0))
+}
+
+/// The first line of the box in view, when it holds more than it can show.
+pub fn App.first_line(a: App) -> u64 { top_line(a.lines, a.edit.at) }
+pub fn top_line(lines: Vec<Row>, caret: u64) -> u64 {
+    let most: u64 = 12
+    if lines.len() <= most { return 0 }
+    let at = row_at(lines, caret)
+    std.num.min(if at + 2 > most { at + 2 - most } else { 0 }, lines.len() - most)
+}
+
+priv fn App.typed(mut a: App, text: str) {
+    a.edit.write(text)
+    a.caret_at = a.tick
+    a.suggest()
+    if a.edit.text == "" || a.editing != 0 || a.open == 0 { return }
+    // Told at most every eight seconds, as Discord's own clients do.
+    if a.now - a.typed_at > 8_000 && !a.edit.text.starts_with("/") && !a.is_forum() {
+        a.typed_at = a.now
+        a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/channels/${a.open}/typing" }))
+    }
+}
+
+priv fn App.box_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool needs { Meter } {
+    a.caret_at = a.tick
+    // An input method has the keys while it composes.
+    if a.edit.draft != "" { return false }
+    if a.hints.len() > 0 && !m.cmd {
+        let n = a.hints.len()
+        match k {
+            .Up => { a.hint_at = (a.hint_at + n - 1) % n; return false }
+            .Down => { a.hint_at = (a.hint_at + 1) % n; return false }
+            .Tab => { a.take_hint(a.hint_at); return false }
+            .Enter if !m.shift => { a.take_hint(a.hint_at); return false }
+            _ => {}
+        }
+    }
+    if a.global_key(k, m) { return false }
+    match k {
+        .Enter => if m.shift || m.opt { a.typed("\n") } else { a.send() }
+        .Backspace => { a.edit.erase(false, m.cmd); a.suggest() }
+        .Delete => { a.edit.erase(true, m.cmd); a.suggest() }
+        .Left => { a.edit.left(m.cmd, m.shift); a.suggest() }
+        .Right => { a.edit.right(m.cmd, m.shift); a.suggest() }
+        .Up => if a.edit.text == "" && !m.shift { if !a.side { a.edit_last() } } else if !a.edit.climb(mut a.widths, a.lines, -1, COMPOSE, m.shift) { a.edit.at = 0; if !m.shift { a.edit.mark = 0 } }
+        .Down => if !a.edit.climb(mut a.widths, a.lines, 1, COMPOSE, m.shift) { a.edit.at = a.edit.text.len(); if !m.shift { a.edit.mark = a.edit.at } }
+        .Home => a.edit.edge(a.lines, false, m.shift)
+        .End => a.edit.edge(a.lines, true, m.shift)
+        .Char { ch } if m.cmd => match ch {
+            'a' | 'A' => a.edit.all()
+            'c' | 'C' => {
+                let text = if a.edit.chosen() != "" { a.edit.chosen() } else { a.grabbed() }
+                if text != "" { a.wish(.Clip(text)) }
+            }
+            'x' | 'X' => if a.edit.chosen() != "" { a.wish(.Clip(a.edit.chosen())); a.edit.write_over("") }
+            'v' | 'V' => a.wish(.Paste)
+            'z' | 'Z' => if m.shift { a.edit.again() } else { a.edit.back() }
+            'y' | 'Y' => a.edit.again()
+            'b' | 'B' => a.edit.wrap("**")
+            'i' | 'I' => a.edit.wrap("*")
+            'u' | 'U' => if a.edit.text != "" { a.edit.wrap("__") } else { a.wish(.PickFiles) }
+            'q' | 'Q' => return true
+            _ => {}
+        }
+        _ => {}
+    }
+    false
+}
+
+pub fn Edit.write_over(mut e: Edit, new: str) { let (x, y) = e.span(); e.replace(x, y, new) }
+
+/// Text from the clipboard.
+pub fn App.pasted(mut a: App, text: str) {
+    let clean = text.replace("\r\n", "\n").replace("\r", "\n")
+    let aside = a.go_beside()
+    let was = a.edit.text == ""
+    a.edit.write(clean)
+    a.caret_at = a.tick
+    a.hint_side = aside
+    a.suggest()
+    if aside { a.leave_side(); a.settle_answer(was) }
+}
+
+// ---- sending ----
+
+pub fn App.send(mut a: App) {
+    let text = std.text.trim(a.edit.text)
+    if a.open == 0 { return }
+    if a.side { a.send_beside(text); return }
+    // A command on its own that matches one is run, not written.
+    if text.starts_with("/") && a.editing == 0 && a.files.len() == 0 && a.hint_commands() {
+        let h = a.hints[a.hint_at].clone()
+        if "/${h.path}" == text { a.start_command(h.run, h.path); return }
+        a.hints.clear()
+    }
+    if a.editing != 0 {
+        let id = a.editing
+        let wire = a.wired(text)
+        let kept = a.find_message(id)
+        let old = kept.text.clone()
+        a.stop_edit()
+        if wire == "" { a.deed(.Erase { id }); return }
+        if wire == old { return }
+        a.wish(.Mail(Job { tag: .Fix { what: "The message could not be changed", fix: .Text { channel: a.open, id, was: old, now: wire.clone(), edited: kept.edited } }, verb: .Patch, path: "/channels/${a.open}/messages/$id", body: "{\"content\":${quoted(wire)}}" }))
+        let _ = a.store.touch(a.open, id) { mut m => m.text = wire.clone(); m.edited = true }
+        return
+    }
+    if text == "" && a.files.len() == 0 { return }
+    if !a.store.can_send(a.open) { a.fail("Writing here is not allowed"); return }
+    if a.slow_hold(a.open) { return }
+    if a.files_too_big(a.open) is .Some(why) { a.fail(why); return }
+    let wire = a.wired(text)
+    if wire.len() > 2_000 && char_count(wire) > 2_000 { a.fail("Too long by ${char_count(wire) - 2_000} characters: Discord takes 2000"); return }
+    if a.is_forum() { a.start_post(wire); return }
+    let reply: Option<Quote> = if a.reply_to != 0 { let m = a.find_message(a.reply_to); .Some(Quote { id: m.id, author: m.author.clone(), text: m.text.clone() }) } else { .None }
+    let files = a.files.clone()
+    a.files.clear()
+    a.edit = Edit {}
+    a.hints.clear()
+    a.reply_to = 0
+    a.typed_at = 0
+    a.stands.clear()
+    let _ = a.drafts.remove(a.open)
+    a.mark = 0
+    let ping = a.reply_ping
+    a.reply_ping = true
+    a.post(wire, reply, files, ping)
+    a.veils.clear()
+    a.to_bottom()
+}
+
+/// A forum's post: the first line names it, the rest is its first message.
+priv fn App.start_post(mut a: App, wire: str) {
+    if a.posting { return }
+    let end = wire.find("\n") ?? wire.len()
+    let title = std.text.trim(part(wire, 0, end))
+    let rest = std.text.trim(part(wire, end, wire.len()))
+    if title == "" { a.fail("A post needs a title: the first line"); return }
+    if char_count(title) > 100 { a.fail("The first line is the title, and it takes 100 characters"); return }
+    if rest == "" && a.files.len() == 0 { rest = title.clone() }
+    a.posting = true
+    let names = [a.sent_file_name(p, a.veils) for p in a.files]
+    a.slow_note(a.open)
+    a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/channels/${a.open}/threads", body: "{\"name\":${quoted(title)},\"auto_archive_duration\":4320,\"message\":{\"content\":${quoted(rest)}${a.attachments_json(a.files, a.veils)}}}", files: a.files.clone(), veils: a.veils.clone(), names }))
+}
+
+/// Text that comes out as it is where Markdown is read.
+priv fn unmarked(text: str) -> str {
+    let out = text.clone()
+    for c in ["\\", "*", "_", "~", "|", "`", "<", ">", "#", "[", "]", ":", "@"] { out = out.replace(c, "\\$c") }
+    out
+}
+
+/// How Discord wants to be told which files come along.
+priv fn files_json(files: Vec<str>, veils: Vec<str>) -> str {
+    if files.len() == 0 { return "" }
+    let list = std.text.join(["{\"id\":$i,\"filename\":${quoted(sent_name(files[i], veils))}}" for i in 0..files.len()], ",")
+    ",\"attachments\":[$list]"
+}
+
+/// A file's name as it is sent: Discord covers those whose name says so.
+pub fn sent_name(path: str, veils: Vec<str>) -> str { if veils.contains(path) { "SPOILER_${file_name(path)}" } else { file_name(path) } }
+
+/// Shows a message at once, sends it, and keeps what it was made of until it has arrived.
+pub fn App.send_off(mut a: App, move note: Message, move body: str, move out: Outgoing) {
+    let id = note.id
+    // Where the list stands far back, only the chain has room for it.
+    if (a.side || a.chain.apart) && a.far_from_end() { a.chain.old.push(move note); a.chain.turn += 1 } else { a.store.pend(move note) }
+    let files = out.files.clone()
+    let names = [a.sent_file_name(p, out.veils) for p in files]
+    if out.spoken is .Some(x) { files.push(x.0.clone()) }
+    a.begin_upload(id, out.channel, files.clone(), out.veils.clone())
+    a.wish(.Mail(Job { tag: .Send { channel: out.channel, id }, verb: .Post, path: "/channels/${out.channel}/messages", body, files, veils: out.veils.clone(), names }))
+    // What arrived by way of the gateway alone leaves its copy behind.
+    if a.unsent.len() > 32 {
+        let done: Vec<u64> = []
+        a.unsent.for_each { k, o => if a.store.message(o.channel, k) is .None { done.push(k) } }
+        for k in done { let _ = a.unsent.remove(k) }
+    }
+    a.unsent.insert(id, move out)
+}
+
+/// Sends a sticker by itself.
+pub fn App.post_sticker(mut a: App, k: Sticker) {
+    if a.open == 0 || !a.store.can_send(a.open) { return }
+    if a.slow_hold(a.open) { return }
+    a.used_sticker(k)
+    let id = a.nonce()
+    a.send_off(Message { id, channel: a.open, guild: a.guild(), author: a.store.me.clone(), at: a.now, stickers: [k.clone()], nonce: "$id", delivery: .Sending },
+        "{\"content\":\"\",\"nonce\":\"$id\",\"tts\":false,\"sticker_ids\":[\"${k.id}\"]}", Outgoing { channel: a.open, wire: "", sticker: .Some(k.clone()) })
+    a.to_bottom()
+}
+
+pub fn char_count(s: str) -> u64 {
+    let n: u64 = 0
+    for b in std.bytes.of_str(s) { if (b & 0xC0) != 0x80 { n += 1 } }
+    n
+}
+
+/// Shows the message at once and sends it.
+pub fn App.post(mut a: App, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool) {
+    let id = a.nonce()
+    let guild = a.guild()
+    // `@silent` in front keeps the other side's bell still.
+    let still = wire == "@silent" || wire.starts_with("@silent ")
+    let said = if still { std.text.trim(part(wire, 7, wire.len())) } else { wire.clone() }
+    if said == "" && files.len() == 0 { return }
+    let shown = if files.len() == 0 { said.clone() } else { "$said${if said != "" { "\n" } else { "" }}-# ${std.text.join([unmarked(file_name(f)) for f in files], ", ")}" }
+    let note = Message { id, channel: a.open, guild, author: a.store.me.clone(), text: shown, at: a.now, kind: if reply is .Some(_) { 19 } else { 0 }, reply: reply.clone(), nonce: "$id", delivery: .Sending }
+    let ref_to = if reply is .Some(q) { ",\"message_reference\":{\"message_id\":\"${q.id}\"}" } else { "" }
+    let names = a.attachments_json(files, a.veils)
+    let body = "{\"content\":${quoted(said)},\"nonce\":\"$id\",\"tts\":false,\"flags\":${if still { FLAG_SILENT } else { 0 }},\"allowed_mentions\":{\"parse\":[\"users\",\"roles\",\"everyone\"],\"replied_user\":$ping}$ref_to$names}"
+    a.slow_note(a.open)
+    a.send_off(move note, move body, Outgoing { channel: a.open, wire: wire.clone(), reply: reply.clone(), files: files.clone(), ping, veils: a.veils.clone() })
+}
+
+priv fn App.edit_last(mut a: App) {
+    let id: u64 = 0
+    if a.store.logs.get_view(a.open) is .Some(l) { for m in l.msgs { if m.author.id == a.store.me.id && m.is_talk() && m.delivery is .Sent { id = m.id } } }
+    if id != 0 { a.start_edit(id) }
+}
+
+pub fn App.start_edit(mut a: App, id: u64) {
+    // What was being written is put away only once, not the changes to another message.
+    if a.editing != 0 { a.stop_edit() }
+    let m = a.find_message(id)
+    a.keep_draft()
+    a.editing = id
+    a.reply_to = 0
+    a.edit = Edit.of(a.unwired(m.text, m.guild))
+    a.wish(.FocusBox)
+}
+
+pub fn App.stop_edit(mut a: App) {
+    a.editing = 0
+    a.take_draft()
+    a.hints.clear()
+}
+
+// ---- menus ----
+
+pub fn App.menu(mut a: App, x: f32, y: f32, move items: Vec<Item>) {
+    let tall = menu_h(items) + 2.0
+    a.under = false
+    a.plus = false
+    a.behind = .None
+    a.gear = .None
+    a.over = .Menu { x: std.num.max(std.num.min(x, a.w - 246.0), 6.0), y: std.num.max(std.num.min(y, a.h - tall - 6.0), 6.0), items }
+}
+
+/// `on` is the picture of it under the mouse.
+pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>) {
+    let m = a.find_message(id)
+    a.menu_of = id
+    let mine = m.author.id == a.store.me.id
+    let rule = a.store.can(a.open, MANAGE_MESSAGES)
+    let dm = a.guild() == 0
+    let here = a.open
+    let all: Vec<Item> = []
+    let shots = stills(m)
+    let shot: Option<Still> = if on is .Some(n) && n < shots.len() { .Some(shots[n].clone()) } else if shots.len() == 1 { .Some(shots[0].clone()) } else { .None }
+    let pic: (Vec<Item>, Vec<Item>) = if shot is .Some(k) { still_items(k) } else { ([], []) }
+    if shot is .Some(k) { if !a.store.bot && (k.film != "" || is_gif(k.url)) { let at = if k.web != "" { k.web.clone() } else { k.url.clone() }; pic.0.push(Item { label: if a.gif_starred(at) { "Not a favourite any more" } else { "Favourite GIF" }, icon: .Star, deed: .Star(FavGif { url: at, src: k.url.clone(), format: 1, w: k.w, h: k.h }) }) } }
+    // With several and the mouse on none, which one is still to be said.
+    if shot is .None && shots.len() > 1 { pic.0.push(Item { label: "Copy image", icon: .Copy, deed: .More([Item { label: saved_name(shots[i]), icon: .Copy, deed: .CopyPicture(shots[i].clone()) } for i in 0..shots.len()]) }) }
+    if (m.flags & FLAG_ONLY_ME) != 0 {
+        if m.text != "" { all.push(Item { label: "Copy text", icon: .Copy, deed: .CopyText { id } }) }
+        for i in pic.0 { all.push(i.clone()) }
+        all.push(Item { label: "Put away", icon: .Cross, deed: .Dismiss { id } })
+        a.menu(x, y, all)
+        return
+    }
+    if m.delivery is .Sent {
+        if a.store.can(a.open, REACT) { all.push(Item { label: "React", icon: .Smile, deed: .ReactTo { id } }) }
+        if a.store.can_send(a.open) { all.push(Item { label: "Reply", icon: .Reply, deed: .Reply { id } }) }
+        if m.is_talk() { all.push(Item { label: "Open chain", icon: .Chat, deed: .Chain { id } }) }
+        if m.is_talk() && m.poll is .None { all.push(Item { label: "Forward", icon: .Forward, deed: .List(.Forward { channel: here, id }) }) }
+        if mine && m.is_talk() { all.push(Item { label: "Edit", icon: .Edit, deed: .Edit { id } }) }
+        if rule || dm { all.push(Item { label: if m.pinned { "Unpin" } else { "Pin" }, icon: .Pin, deed: .Pin { id, on: !m.pinned } }) }
+        if !dm && m.thread is .None && a.store.can(here, PUBLIC_THREADS) { all.push(Item { label: "Start a thread", icon: .Thread, deed: .Thread { id } }) }
+        all.push(Item { label: "Mark unread from here", icon: .Bell, deed: .Unread { id } })
+        if m.text != "" { all.push(Item { label: "Copy text", icon: .Copy, deed: .CopyText { id } }) }
+        for i in pic.0 { all.push(i.clone()) }
+        all.push(Item { label: "Copy link", icon: .Link, deed: .CopyLink { id } })
+        let more: Vec<Item> = [i.clone() for i in pic.1]
+        if m.reacts.len() > 0 { more.push(Item { label: "Who reacted", icon: .People, deed: .More([Item { label: "${r.emoji.name}  ${r.count}", icon: .Smile, deed: .List(.Reacted { channel: here, message: id, emoji: r.emoji.clone() }) } for r in m.reacts]) }) }
+        if m.poll is .Some(p) {
+            more.push(Item { label: "Who voted", icon: .Poll, deed: .More([Item { label: x.text.clone(), icon: .People, deed: .List(.Voters { channel: here, message: id, answer: x.id }) } for x in p.answers]) })
+            if mine && !p.done { more.push(Item { label: "End the poll now", icon: .Check, deed: .Call(Errand { path: "/channels/$here/polls/$id/expire", body: "{}", what: "The poll could not be ended" }) }) }
+        }
+        if m.embeds.len() > 0 && (mine || rule) || (m.flags & FLAG_NO_EMBEDS) != 0 && mine {
+            let off = (m.flags & FLAG_NO_EMBEDS) != 0
+            more.push(Item { label: if off { "Show previews" } else { "Hide previews" }, icon: .Eye, deed: .Call(Errand { verb: .Patch, path: "/channels/$here/messages/$id", body: "{\"flags\":${m.flags ^ FLAG_NO_EMBEDS}}", what: "The previews could not be changed" }) })
+        }
+        let news = if a.store.channels.get_view(here) is .Some(c) { c.kind is .News } else { false }
+        if news && (mine || rule) && (m.flags & FLAG_CROSSPOSTED) == 0 { more.push(Item { label: "Publish", icon: .News, deed: .Call(Errand { path: "/channels/$here/messages/$id/crosspost", body: "{}", what: "The message could not be published", said: "Published to everyone who follows this channel" }) }) }
+        for c in a.commands_on(3) { more.push(Item { label: c.name(), icon: .Bot, deed: .Bid { id: c.id, target: id } }) }
+        more.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
+        all.push(Item { label: "More", icon: .Dots, deed: .More(more) })
+        if mine || rule && !dm { all.push(Item { label: "Delete", icon: .Trash, deed: .Erase { id }, hot: true }) }
+        a.learn_commands()
+    } else { all.push(Item { label: "Discard", icon: .Trash, deed: .EraseNow { id }, hot: true }) }
+    a.menu(x, y, all)
+}
+
+/// The bots' commands for people (2) or messages (3), as many as a menu has room for.
+priv fn App.commands_on(a: App, kind: u64) -> Vec<Command> {
+    let out: Vec<Command> = []
+    if a.commands.get_view(a.command_home()) is .Some(all) { for i in 0..all.len() { if all[i].kind == kind && out.len() < 10 { out.push(all[i].clone()) } } }
+    out
+}
+
+/// The menu of what can be sent beside text.
+priv fn App.menu_plus(mut a: App) {
+    let here = a.open
+    let g = a.guild()
+    let all: Vec<Item> = []
+    if !a.is_forum() && a.editing == 0 {
+        // What has no room beside the box.
+        let tools = a.tools()
+        if !a.store.bot && !tools.contains(.Gifs) { all.push(Item { label: "GIF", icon: .Gif, deed: .Tray(.Gifs) }) }
+        if !tools.contains(.Stickers) { all.push(Item { label: "Sticker", icon: .Sticker, deed: .Tray(.Stickers) }) }
+        if !tools.contains(.Voice) { for x in a.voice_items() { all.push(x.clone()) } }
+        if !a.store.bot { all.push(Item { label: "Command of a bot", icon: .Slash, deed: .Slash }) }
+        let thread = if a.store.channels.get_view(here) is .Some(c) { c.kind is .Thread } else { false }
+        if g != 0 && !thread && a.store.can(here, PUBLIC_THREADS) { all.push(Item { label: "Thread", icon: .Thread, deed: .Fill(.Thread { channel: here, message: 0 }) }) }
+        if g == 0 || a.store.can(here, POLLS) || a.store.bot { all.push(Item { label: "Poll", icon: .Poll, deed: .Fill(.Poll { channel: here }) }) }
+    }
+    // Nearest to the mouse, as it is wanted most.
+    let files = g == 0 || a.store.can(here, ATTACH)
+    if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
+    if all.len() == 1 { a.deed(all[0].deed); return }
+    let tall = menu_h(all)
+    a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
+    a.plus = files
+}
+
+const MUTES: [(str, i64); 6] = [("For 15 minutes", 15), ("For an hour", 60), ("For 8 hours", 480), ("For a day", 1440), ("For a week", 10080), ("Until I say so", 0)]
+
+/// The items for being told less, or more, of a channel or a whole server.
+priv fn App.quiet_items(a: App, g: u64, channel: u64) -> Vec<Item> {
+    let out: Vec<Item> = []
+    let id = if channel != 0 { channel } else { g }
+    let q = a.store.quiet.get_cloned(id) ?? Quiet {}
+    out.push(if q.muted { Item { label: "Unmute", icon: .Bell, deed: .Unmute { guild: g, channel } } } else { Item { label: "Mute", icon: .BellOff, deed: .More([Item { label: m.0.clone(), icon: .Clock, deed: .Hush { guild: g, channel, minutes: m.1 } } for m in MUTES]) } })
+    if g != 0 {
+        let names: [str; 4] = ["Every message", "Only what is meant for me", "Nothing", if channel != 0 { "As in the server" } else { "As the server suggests" }]
+        let more: Vec<Item> = [Item { label: names[n].clone(), icon: if q.level == n { .Check } else { .Bell }, deed: .Level { guild: g, channel, level: n } } for n in 0..4]
+        if channel == 0 {
+            more.push(Item { label: "@everyone does not mean me", icon: if q.no_everyone { .Check } else { .People }, deed: .Deafen { guild: g, roles: false, on: !q.no_everyone } })
+            more.push(Item { label: "Roles do not mean me", icon: if q.no_roles { .Check } else { .Shield }, deed: .Deafen { guild: g, roles: true, on: !q.no_roles } })
+        }
+        out.push(Item { label: "Notices", icon: .Bell, deed: .More(more) })
+    }
+    out
+}
+
+/// Where a server can go in the rail.
+priv fn App.folder_items(a: App, g: u64) -> Vec<Item> {
+    let out: Vec<Item> = []
+    let now = a.store.folder(g)
+    if now is .None { out.push(Item { label: "New folder", icon: .Plus, deed: .Fill(.Folder { guild: g }) }) }
+    else { out.push(Item { label: "Out of the folder", icon: .Leave, deed: .Shift { guild: g, folder: 0 } }) }
+    for f in a.store.folders { if !f.guilds.contains(g) && out.len() < 12 { out.push(Item { label: "Into ${a.folder_name(f)}", icon: .Folder, deed: .Shift { guild: g, folder: f.id } }) } }
+    out
+}
+
+pub fn App.folder_name(a: App, f: Folder) -> str { if f.name != "" { f.name.clone() } else { std.text.join([a.store.guild_name(f.guilds[i]) for i in 0..std.num.min(f.guilds.len(), 3)], ", ") } }
+
+priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
+    let all: Vec<Item> = []
+    match what {
+        .Folder(id) => {
+            for f in a.store.folders { if f.id == id && f.guilds.len() > 0 {
+                all.push(Item { label: "Mark as read", icon: .Check, deed: .Each([.ReadGuild { guild: g } for g in f.guilds]) })
+                all.push(Item { label: "Name and colour", icon: .Edit, deed: .Fill(.Folder { guild: f.guilds[0] }) })
+                all.push(Item { label: "Take apart", icon: .Cross, deed: .Each([.Shift { guild: g, folder: 0 } for g in f.guilds]) })
+            } }
+        }
+        .Channel(id) => {
+            let c = a.store.channels.get_cloned(id) ?? Channel { id }
+            for i in a.call_items(id) { all.push(i.clone()) }
+            all.push(Item { label: "Mark as read", icon: .Check, deed: .ReadAll { channel: id } })
+            for q in a.quiet_items(c.guild, id) { all.push(q.clone()) }
+            if c.kind is .Text | .News | .Forum { all.push(Item { label: "Threads", icon: .Thread, deed: .List(.Threads { channel: id, old: false }) }) }
+            for i in if c.kind is .Thread { a.thread_items(id) } else { a.room_items(id) } { all.push(i.clone()) }
+            if c.kind is .Group {
+                all.push(Item { label: "Rename", icon: .Edit, deed: .Fill(.Name { channel: id }) })
+                all.push(Item { label: "Bring people in", icon: .Plus, deed: .List(.AddPeople { channel: id }) })
+            }
+            if c.guild != 0 { all.push(Item { label: "Copy link", icon: .Link, deed: .Copy("https://discord.com/channels/${c.guild}/$id") }) }
+            all.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
+            if c.kind is .Dm { all.push(Item { label: "Close", icon: .Cross, deed: .CloseTalk { channel: id } }) }
+            if c.kind is .Group { all.push(Item { label: "Leave the group", icon: .Leave, hot: true, deed: sure("Leave ${a.store.title(id)}?", "Someone in it has to bring you back.", "Leave", .CloseTalk { channel: id }) }) }
+        }
+        .Add => {
+            all.push(Item { label: "Make a server", icon: .Plus, deed: .Fill(.NewServer) })
+            all.push(Item { label: "Join with an invitation", icon: .Join, deed: .Fill(.Join) })
+        }
+        .Loud(id) => all = [a.loud_item(id, true)]
+        .Gear(g) => { a.open_gear(g, x); return }
+        .Told(id) => { let g = if a.store.channels.get_view(id) is .Some(c) { c.guild } else { 0 }; all = a.quiet_items(g, id) }
+        .Guild(id) => {
+            all.push(Item { label: "Mark as read", icon: .Check, deed: .ReadGuild { guild: id } })
+            for q in a.quiet_items(id, 0) { all.push(q.clone()) }
+            let room = a.front_room(id)
+            if room != 0 { all.push(Item { label: "Invite people", icon: .Link, deed: .Fill(.Invite { channel: room }) }) }
+            all.push(Item { label: "Server", icon: .Gear, deed: .List(.Hall { guild: id }) })
+            if a.store.may(id, MANAGE_CHANNELS) { all.push(Item { label: "New channel", icon: .Plus, deed: .Fill(.NewRoom { guild: id, parent: 0, group: false }) }) }
+            if a.store.may(id, OWN_NICK) { all.push(Item { label: "My name here", icon: .Edit, deed: .Fill(.Nick { guild: id, user: a.store.me.id }) }) }
+            if !a.store.bot { all.push(Item { label: "Folder", icon: .Folder, deed: .More(a.folder_items(id)) }) }
+            all.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
+            let own = if a.store.guilds.get_view(id) is .Some(g) { g.owner == a.store.me.id } else { false }
+            if !own { all.push(Item { label: "Leave server", icon: .Leave, deed: .LeaveGuild { guild: id }, hot: true }) }
+        }
+        .User(id) => {
+            let bond = a.store.bond(id)
+            let g = a.guild()
+            if id != a.store.me.id {
+                all.push(Item { label: "Message", icon: .Chat, deed: .Talk { user: id } })
+                if a.open != 0 { all.push(Item { label: "Mention", icon: .People, deed: .Mention { user: id } }) }
+                if !a.store.bot {
+                    all.push(Item { label: "Note", icon: .Edit, deed: .Fill(.Note { user: id }) })
+                    all.push(Item { label: "In common", icon: .Friends, deed: .List(.Shared { user: id }) })
+                }
+                for i in a.own_ear_items(id) { all.push(i.clone()) }
+                if !a.store.bot {
+                    all.push(match bond { .Friend => Item { label: "Remove friend", icon: .Cross, deed: .Unfriend { user: id }, hot: true }, .Blocked => Item { label: "Unblock", icon: .Check, deed: .Unfriend { user: id } }, .Asked => Item { label: "Take request back", icon: .Cross, deed: .Unfriend { user: id } }, _ => Item { label: "Add friend", icon: .Plus, deed: .Befriend { user: id } } })
+                    if !(bond is .Blocked) { all.push(Item { label: "Block", icon: .Warn, deed: .Block { user: id }, hot: true }) }
+                }
+                if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Group && c.owner == a.store.me.id && c.people.contains(id) { all.push(Item { label: "Take out of the group", icon: .Leave, hot: true, deed: .Call(Errand { verb: .Delete, path: "/channels/${a.open}/recipients/$id", what: "They could not be removed" }) }) } }
+                let apps: Vec<Item> = [Item { label: c.name(), icon: .Bot, deed: .Bid { id: c.id, target: id } } for c in a.commands_on(2)]
+                if apps.len() > 0 { all.push(Item { label: "Apps", icon: .Bot, deed: .More(apps) }) }
+            } else if a.open != 0 { all.push(Item { label: "Mention", icon: .People, deed: .Mention { user: id } }) }
+            for i in a.voice_rule(id) { all.push(i.clone()) }
+            for i in a.rule_items(g, id) { all.push(i.clone()) }
+            all.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
+            a.learn_commands()
+        }
+    }
+    a.menu(x, y, all)
+}
+
+/// A channel of a server that the user may invite to: the open one, or the first.
+priv fn App.front_room(a: App, g: u64) -> u64 {
+    if a.guild() == g && a.store.can(a.open, INVITE) { if a.store.channels.get_view(a.open) is .Some(c) { if !(c.kind is .Thread) { return a.open } } }
+    for l in a.store.lines(g, [], 0) { if l is .Item { id, .. } { if a.store.can(id, INVITE) { return id } } }
+    0
+}
+
+pub fn App.show_card(mut a: App, user: u64, x: f32, y: f32) {
+    if user == 0 { return }
+    a.under = false
+    a.over = .Card { user, x: std.num.max(std.num.min(x, a.w - 338.0), 6.0), y: std.num.max(std.num.min(y, a.h - 400.0), 6.0) }
+    if !a.profiles.contains(user) { a.ask_profile(user) }
+    if !a.notes.contains(user) && !a.store.bot && user != a.store.me.id { a.notes.insert(user, ""); a.wish(.Ask(Job { tag: .Note { user }, path: "/users/@me/notes/$user" })) }
+}
+
+pub fn App.ask_profile(mut a: App, user: u64) {
+    if a.store.bot { return }
+    a.wish(.Ask(Job { tag: .Profile { user }, path: "/users/$user/profile?with_mutual_guilds=true&with_mutual_friends=true&with_mutual_friends_count=false" }))
+}
+
+/// Opens an address: here if it leads to something of Discord's, else in the browser.
+pub fn App.follow(mut a: App, url: str) {
+    let at = url.split("?")[0].split("/")
+    if at.len() >= 6 && at[0] == "https:" && at[3] == "channels" && (at[2] == "discord.com" || at[2] == "ptb.discord.com" || at[2] == "canary.discord.com" || at[2] == "discordapp.com") {
+        let room = num_in(at[5])
+        if a.store.channels.contains(room) {
+            let message = if at.len() > 6 { num_in(at[6]) } else { 0 }
+            if message != 0 { a.jump(room, message) } else { a.enter(room) }
+            return
+        }
+    }
+    let invite = at.len() >= 4 && at[0].starts_with("http") && (at[2] == "discord.gg" || (at.len() >= 5 && at[3] == "invite" && at[2].starts_with("discord")))
+    let code = if invite { invite_code(url) } else { "" }
+    if code != "" && !a.store.bot { a.wish(.Ask(Job { tag: .Peek { code: code.clone() }, path: "/invites/$code?with_counts=true&with_expiration=true" })); return }
+    a.browse(url)
+}
+
+/// The picture as large as the window allows.
+pub fn view_pic(a: App, s: Still) -> Pic {
+    let (w, h) = view_size(a, s)
+    let pw = px(w, a.scale)
+    let ph = px(h, a.scale)
+    // Made smaller, a GIF may come back still.
+    .Net { url: if is_gif(s.url) { s.url.clone() } else { sized_url(s.url, pw, ph, "") }, w: pw, h: ph, cover: false }
+}
+
+pub fn view_size(a: App, s: Still) -> (f32, f32) { fit_in(s.w, s.h, a.w - 160.0, a.h - 150.0) }
+
+pub fn App.deed(mut a: App, d: Deed) {
+    let was = std.mem.replace(mut a.over, .None)
+    let here = a.open
+    let guild = a.guild()
+    match d {
+        .Chain { id } => a.open_chain(id)
+        .Reply { id } => { a.chain.last = false; if a.editing != 0 { a.stop_edit() }; a.reply_to = id; a.reply_ping = a.find_message(id).author.id != a.store.me.id; a.wish(.FocusBox) }
+        .Edit { id } => { a.chain.last = false; a.start_edit(id) }
+        .Erase { id } => {
+            let text = flat_text(a.store, guild, a.find_message(id).text)
+            a.over = .Ask { title: "Delete this message?", text: if text == "" { "It cannot be brought back." } else { text }, yes: "Delete", then: [.EraseNow { id }] }
+        }
+        .EraseNow { id } => {
+            let m = a.find_message(id)
+            a.chain.away.push(id)
+            a.chain.turn += 1
+            if !(m.delivery is .Sent) { let _ = a.unsent.remove(id); a.store.forget_pending(here, id); a.chain_drop(id); return }
+            a.wish(.Mail(Job { tag: .Fix { what: "The message could not be deleted", fix: .Keep { message: m, beside: a.store.beside(here, id) } }, verb: .Delete, path: "/channels/$here/messages/$id" }))
+            a.store.forget(here, [id])
+        }
+        .Pin { id, on } => {
+            a.wish(.Mail(Job { tag: .Fix { what: "The pin could not be changed", fix: .Pin { channel: here, id, on: !on } }, verb: if on { .Put } else { .Delete }, path: "/channels/$here/pins/$id" }))
+            let _ = a.store.touch(here, id) { mut m => m.pinned = on }
+        }
+        .ReactTo { id } => a.open_emoji(.React { channel: here, message: id }, "")
+        .CopyText { id } => { a.wish(.Clip(a.find_message(id).text.clone())); a.say("Copied", false) }
+        .CopyLink { id } => { a.wish(.Clip("https://discord.com/channels/${if guild == 0 { "@me" } else { "$guild" }}/$here/$id")); a.say("Copied", false) }
+        .Unread { id } => {
+            a.mark = just_under(id)
+            a.store.reads.insert(here, Read { last: just_under(id) })
+            if !a.store.bot { a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/channels/$here/messages/${just_under(id)}/ack", body: "{\"manual\":true,\"mention_count\":0}" })) }
+        }
+        .Thread { id } => a.open_form(.Thread { channel: here, message: id })
+        .ReadAll { channel } => a.read_channels([channel])
+        .ReadGuild { guild: g } => {
+            let ids: Vec<u64> = []
+            for id in a.store.inside.get_cloned(g) ?? [] { if a.store.unread(id) { ids.push(id) } }
+            a.read_channels(ids)
+        }
+        .CopyId { id } => { a.wish(.Clip("$id")); a.say("Copied", false) }
+        .CloseTalk { channel } => a.wish(.Ask(Job { tag: .Do("The conversation could not be closed"), verb: .Delete, path: "/channels/$channel" }))
+        .LeaveGuild { guild: g } => a.over = .Ask { title: "Leave ${a.store.guild_name(g)}?", text: "You need a new invitation to come back.", yes: "Leave", then: [.LeaveGuildNow { guild: g }] }
+        .LeaveGuildNow { guild: g } => a.wish(.Ask(Job { tag: .Do("The server could not be left"), verb: .Delete, path: "/users/@me/guilds/$g" }))
+        .Talk { user } => a.talk_to(user)
+        .Befriend { user } => { a.wish(.Ask(Job { tag: .Do("The request could not be sent"), verb: .Put, path: "/users/@me/relationships/$user" })); a.say("Request sent", false) }
+        .Unfriend { user } => a.wish(.Ask(Job { tag: .Do("That could not be changed"), verb: .Delete, path: "/users/@me/relationships/$user" }))
+        .Block { user } => a.wish(.Ask(Job { tag: .Do("The user could not be blocked"), verb: .Put, path: "/users/@me/relationships/$user", body: "{\"type\":2}" }))
+        .Mention { user } => {
+            let name = a.store.name_in(guild, user)
+            a.stand("@$name", "<@$user>")
+            a.edit.write("@$name ")
+            a.wish(.FocusBox)
+        }
+        .Each(all) => for x in all { a.deed(x) }
+        .Call(e) => {
+            a.wish(.Mail(Job { tag: .Call(e.clone()), verb: e.verb, path: e.path.clone(), body: e.body.clone() }))
+            if a.under && e.again { a.over = .Shelf; a.shelf.busy = true }
+        }
+        .Sure { title, text, yes, then } => a.over = .Ask { title: title.clone(), text: text.clone(), yes: yes.clone(), then: [t.clone() for t in then] }
+        .More(items) => {
+            let (x, y) = if was is .Menu { x, y, .. } { (x, y) } else { (a.w * 0.5, a.h * 0.3) }
+            let under = a.under
+            a.menu(x, y, [i.clone() for i in items])
+            a.under = under
+        }
+        .Fill(duty) => a.open_form(duty)
+        .List(stock) => { a.under = true; a.open_shelf(stock) }
+        .Copy(text) => { a.wish(.Clip(text.clone())); a.say("Copied", false); if a.under { a.over = .Shelf } }
+        .CopyPicture(k) => a.copy_picture(k)
+        .SavePicture(k) => a.save_picture(k)
+        .TryCard => { a.card_do(.Try); if was is .Settings { a.over = .Settings } }
+        .Web(url) => { a.browse(url); if was is .Settings { a.over = .Settings } }
+        .Card { user } => a.show_card(user, a.w * 0.5 - 150.0, a.h * 0.2)
+        .Go { guild: g } => a.go(g)
+        .Enter { channel } => a.enter(channel)
+        .Files => a.wish(.PickFiles)
+        .Slash => { a.edit = Edit.of("/"); a.suggest(); a.wish(.FocusBox) }
+        .SendSticker(k) => a.post_sticker(k)
+        .SendGif { channel, url, q } => {
+            if channel != a.open || url == "" { return }
+            if a.slow_hold(channel) { return }
+            a.post(url, .None, [], true)
+            a.to_bottom()
+            // As Discord's own clients do, so that its search gets better.
+            a.wish(.Ask(Job { tag: .Hush, verb: .Post, path: "/gifs/select", body: "{\"id\":${quoted(last_word(url))},\"q\":${quoted(q)}}" }))
+        }
+        .Tray(t) => a.open_tray(t)
+        .FindGif(q) => { a.over = .Shelf; a.only_stars = false; a.shelf.query = q.clone(); a.slides[Pane.Shelf.ix()] = 0.0; a.ask_stock(); a.wish(.FocusField) }
+        .Sound { channel, id, guild: g } => {
+            a.over = .Shelf
+            a.wish(.Mail(Job { tag: .Do("The sound could not be played"), verb: .Post, path: "/channels/$channel/send-soundboard-sound", body: "{\"sound_id\":\"$id\"${if g != 0 { ",\"source_guild_id\":\"$g\"" } else { "" }}}" }))
+        }
+        .InThread { channel, on } => {
+            let _ = a.store.channels.modify(channel) { mut c => c.joined = on }
+            a.wish(.Mail(Job { tag: .Do(if on { "The thread could not be joined" } else { "The thread could not be left" }), verb: if on { .Put } else { .Delete }, path: "/channels/$channel/thread-members/@me" }))
+            a.say(if on { "You are in" } else { "You left it" }, false)
+        }
+        .Hush { guild: g, channel, minutes } => {
+            let until = if minutes == 0 { 0 } else { a.now + minutes * 60_000 }
+            a.quieten(g, channel, "\"muted\":true,\"mute_config\":{\"end_time\":${if until == 0 { "null" } else { quoted(iso_of(until)) }},\"selected_time_window\":${if minutes == 0 { -1 } else { minutes * 60 }}}") { mut q => q.muted = true; q.until = until }
+        }
+        .Unmute { guild: g, channel } => a.quieten(g, channel, "\"muted\":false,\"mute_config\":null") { mut q => q.muted = false; q.until = 0 }
+        .Level { guild: g, channel, level } => a.quieten(g, channel, "\"message_notifications\":$level") { mut q => q.level = level }
+        .Deafen { guild: g, roles, on } => a.quieten(g, 0, "\"${if roles { "suppress_roles" } else { "suppress_everyone" }}\":$on") { mut q => if roles { q.no_roles = on } else { q.no_everyone = on } }
+        .Shift { guild: g, folder } => {
+            let all: Vec<Folder> = []
+            for f in a.store.rail_folders() {
+                let rest = [x for x in f.guilds if x != g]
+                let had = f.guilds.contains(g)
+                if folder != 0 && f.id == folder { rest.push(g) }
+                if rest.len() > 0 { all.push(Folder { guilds: rest, ..f.clone() }) }
+                if had && folder == 0 { all.push(Folder { guilds: [g] }) }
+            }
+            a.set_folders(all)
+        }
+        .Bid { id, target } => if a.find_command(id, "") is .Some(c) { a.send_command(c, "", [], target); a.say("${c.name()} sent to ${c.app_name}", false) }
+        .Invited { code } => { if a.form.entries.len() > 0 { a.form.entries[0].text = code.clone() }; a.submit() }
+        .Dismiss { id } => a.store.forget(here, [id])
+        .InCall(what) => a.call_do(what)
+        .Loud { user, show, to } => a.set_loud(user, show, to)
+        .Hushed { user } => {
+            a.hush_voice(user, !a.prefs.ears.hushed.contains(user))
+            if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.hushed.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
+        }
+        .Device { key, id } => {
+            match key { "input" => a.prefs.ears.input = id.clone(), "output" => a.prefs.ears.output = id.clone(), _ => a.prefs.ears.camera = id.clone() }
+            a.wish(.Save)
+            a.gear_changed()
+        }
+        .MicTest => {
+            a.try_mic()
+            if was is .Menu { x, .. } { a.open_gear(.Mic, x) } else { a.over = std.mem.replace(mut was, .None) }
+        }
+        .Page(p) => a.open_page(p)
+        .Record { channel } => a.start_record(channel)
+        .Star(g) => { if was is .Shelf { a.over = .Shelf }; a.star_gif(g) }
+        .SignOut => a.sign_out(true)
+    }
+}
+
+/// Changes how much is told of a server or a channel, here and at Discord, where `what` says the same.
+priv fn App.quieten(mut a: App, g: u64, channel: u64, what: str, change: |mut Quiet| -> ()) {
+    let id = if channel != 0 { channel } else { g }
+    let was = a.store.quiet.get_cloned(id) ?? Quiet {}
+    let now = was.clone()
+    change(mut now)
+    a.store.quiet.insert(id, move now)
+    if a.store.bot { return }
+    let body = if channel != 0 { "{\"channel_overrides\":{\"$channel\":{$what}}}" } else { "{$what}" }
+    a.wish(.Mail(Job { tag: .Fix { what: "That could not be changed", fix: .Quiet { id, quiet: was } }, verb: .Patch, path: "/users/@me/guilds/${if g == 0 { "@me" } else { "$g" }}/settings", body }))
+}
+
+priv fn last_word(url: str) -> str { let at = url.split("/"); at[at.len() - 1].split("-")[at[at.len() - 1].split("-").len() - 1].clone() }
+
+/// What an event means for the window, beyond what is kept of it.
+priv fn App.notice(mut a: App, e: Event) {
+    match e {
+        .Start(s) => { a.reactors.clear(); a.session = s.session.clone(); a.own_status = s.text.clone(); a.commands.clear(); a.call_again() }
+        .Answered { nonce, good } => a.answered(nonce, good)
+        .Modal(m) => { let ours = m.nonce == ""; for p in a.pressed { if p.0 == m.nonce { ours = true } }; if ours { a.open_modal(m) } }
+        .Offers { nonce, choices } => a.offered(nonce, choices)
+        .Reacted { message, user, emoji, add, .. } => a.reacted(message, user, emoji, add)
+        .ReactsGone { message, .. } => a.forget_reactors(message)
+        .Said { .. } | .Edited { .. } | .Unsaid { .. } => a.chain_news(e)
+        .CallAt { .. } | .Seated { .. } | .Ring { .. } | .Stream { .. } | .StreamAt { .. } | .StreamGone { .. } | .Played { .. } | .Voiced(_) => a.call_news(e)
+        _ => {}
+    }
+    if a.expect != 0 || a.expect_room != 0 { a.go_expected() }
+    // A shelf that shows what is known here keeps up with it.
+    if a.over is .Shelf || a.under { if e is .RoleSet { .. } | .RoleGone { .. } | .ChannelSet { .. } | .ChannelGone { .. } | .Emojis { .. } | .Stickers { .. } | .MemberSet { .. } | .Members { .. } | .GuildEdit { .. } | .Edited { .. } {
+        let at = a.shelf.at
+        a.restock()
+        a.shelf.at = std.num.min(at, std.num.max(a.shelf.view.len(), 1) - 1)
+    } }
+}
+
+/// Asks for more of the member list as it is scrolled.
+pub fn App.reach_people(mut a: App) {
+    let upto = ((a.slides[Pane.Side2.ix()] + a.h) / 44.0).to_u64()
+    if a.store.bot || upto / 100 <= a.roll_upto / 100 || a.place == 0 { return }
+    a.roll_upto = upto
+    a.wish(.Say(subscribe_json(a.place, a.open, upto)))
+}

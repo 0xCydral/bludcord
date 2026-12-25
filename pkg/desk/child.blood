@@ -97,7 +97,7 @@ pub fn browser_steerable(path: str) -> bool {
 pub fn browser_note(default_path: str, chosen: str) -> str {
     if default_path == "" || chosen == "" || browser_steerable(default_path) { return "" }
     if std.text.ascii_lower_str(default_path) == std.text.ascii_lower_str(chosen) { return "" }
-    "Your default browser is ${browser_title(default_path)}, which cannot be steered, so bludcord opened ${browser_title(chosen)} instead."
+    "Your default browser is ${browser_title(default_path)}, which cannot be steered, so Krew opened ${browser_title(chosen)} instead."
 }
 
 /// The browser Windows opens web addresses with, or "" where the system does not say.

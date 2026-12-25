@@ -1,7 +1,7 @@
-// bludcord-sticker SIZE MOST STILL < sticker.json > frames
+// krew-sticker SIZE MOST STILL < sticker.json > frames
 //
 // Draws one of Discord's vector stickers (Lottie) with ThorVG. It is a program of its own so that what
-// comes from the network is not read inside bludcord, and so that the memory it takes is gone afterwards.
+// comes from the network is not read inside Krew, and so that the memory it takes is gone afterwards.
 // Writes four little-endian 32 bit numbers: how many frames, their width and height, and the
 // milliseconds each is shown; then the frames as RGBA.
 #include <math.h>

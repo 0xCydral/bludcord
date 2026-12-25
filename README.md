@@ -1,9 +1,9 @@
-<p align="center"><img src="assets/icon/bludcord.svg" width="128" alt="bludcord's icon: a red drop with a face, shaped as a speech bubble"></p>
-<h1 align="center">bludcord</h1>
+<p align="center"><img src="assets/icon/krew.svg" width="128" alt="Krew's icon: a red drop with a face, shaped as a speech bubble"></p>
+<h1 align="center">krew</h1>
 
 A Discord client for Linux, macOS and Windows, written in [Blood](https://github.com/anomalyco/blood): gateway, REST and
 window, one program of about 16 MB (9 MB on Windows) without a browser in it. Calls, films and voice messages are handled by a small C++ program beside it,
-`bludcord-av`, which runs only while it is needed (on Linux and Windows; see [Systems](#systems)), and vector stickers are drawn by an even smaller one, `bludcord-sticker`.
+`krew-av`, which runs only while it is needed (on Linux and Windows; see [Systems](#systems)), and vector stickers are drawn by an even smaller one, `krew-sticker`.
 
 ![Messages](docs/messages.png)
 ![Going anywhere](docs/quick.png)
@@ -11,7 +11,7 @@ window, one program of about 16 MB (9 MB on Windows) without a browser in it. Ca
 ![In a call](docs/call.png)
 ![The page for signing in, with its drop](docs/drop.png)
 
-The pictures show `bludcord --demo`, a made-up account that works without a network.
+The pictures show `krew --demo`, a made-up account that works without a network.
 
 ## Systems
 
@@ -26,20 +26,20 @@ Linux is where it is written and used. The other two are built and drawn once by
 been used for a day by anyone. The Linux and Windows builds need an x86-64 processor with AVX2; Windows needs version 1903
 or newer.
 
-On Windows, closing the window leaves bludcord running beside the clock with the red drop. Its icon brings the window back
+On Windows, closing the window leaves Krew running beside the clock with the red drop. Its icon brings the window back
 with a click, and a right click opens the window, mutes or unmutes, leaves a call or quits. **Keep running when closed** in
-the settings turns that off, and starting `bludcord.exe` again shows the running window instead of a second one.
+the settings turns that off, and starting `krew.exe` again shows the running window instead of a second one.
 
 The [releases](https://github.com/binoverfl0w/bludcord/releases) have a build for each, and say how to start it.
 
 ## Before you sign in
 
 **Discord does not allow other programs to use a person's account, and may limit or close an account for it.** Nobody
-can promise you that it will not happen to yours. Bot accounts are allowed, and a bot says it is bludcord.
+can promise you that it will not happen to yours. Bot accounts are allowed, and a bot says it is Krew.
 
-Signed in as a person, bludcord shows itself to Discord as the browser you signed in with, the way Abaddon and Discordo
+Signed in as a person, Krew shows itself to Discord as the browser you signed in with, the way Abaddon and Discordo
 do: the User-Agent, brand headers and description of itself (`X-Super-Properties`, with its build number) that
-Discord's page sent in the sign-in window, kept in `~/.config/bludcord/guise.json`; new launch numbers each run; the
+Discord's page sent in the sign-in window, kept in `~/.config/krew/guise.json`; new launch numbers each run; the
 web client's headers on each request; the cookies Discord sets, for that run; and at the gateway the web client's
 properties and capabilities. What it does not copy is the connection itself: Blood speaks HTTP/1.1 with its own TLS,
 which looks nothing like Chrome's. After the first “401” it stops asking and goes back to the door.
@@ -49,23 +49,23 @@ which looks nothing like Chrome's. After the first “401” it stops asking and
 - **Sign in** opens Discord's own page in a private browser window; the window closes once you are in. On Windows it is
   an ordinary window with its address bar, in your default browser when that is Chrome, Chromium, Brave, Vivaldi, Edge
   or Opera, otherwise in the first of those that is there (and it says which and why). Its profile is a throwaway folder
-  that never signs in with your Windows account and never syncs. bludcord takes the account's token from what that page
+  that never signs in with your Windows account and never syncs. Krew takes the account's token from what that page
   asks Discord for. Your password stays in the browser. Needs Chrome, Chromium, Brave, Vivaldi or Edge; Firefox does not
-  work for this. If no browser can be opened, the error and `~/.cache/bludcord/sign-in.txt` say what happened and what
+  work for this. If no browser can be opened, the error and `~/.cache/krew/sign-in.txt` say what happened and what
   to do; the QR code and a token are the other ways in.
-  If Discord does not let you in, bludcord shows its answer; `~/.cache/bludcord/sign-in.txt` lists all of them, without
+  If Discord does not let you in, Krew shows its answer; `~/.cache/krew/sign-in.txt` lists all of them, without
   password or token
 - with a token; for a bot, `Bot ` and its token
 - with the phone app: scan the code in the window (You, Settings, Scan QR code). Discord often wants a captcha solved
-  here, which bludcord cannot show; then use the first way
+  here, which Krew cannot show; then use the first way
 
 The token goes to the system's keyring. Without one it goes to
-`~/.config/bludcord/token`, which only you can read. `BLUDCORD_TOKEN` in the environment is used instead when it is set.
+`~/.config/krew/token`, which only you can read. `KREW_TOKEN` in the environment is used instead when it is set.
 
 ## What stays on the disk
 
 So that a start shows something at once, the open channel's last messages, the names in them and the lists beside them
-are kept in `~/.cache/bludcord/past.json`, which only you can read. Signing out deletes it, and so does switching off
+are kept in `~/.cache/krew/past.json`, which only you can read. Signing out deletes it, and so does switching off
 **Start where you left** in the settings. Pictures are kept in the same folder.
 
 ## The drop
@@ -112,16 +112,16 @@ two-factor sign-in, and anything Discord wants a captcha for.
 
 Calls were tried against voice servers made for the tests, which speak Discord's protocol as it is documented, **not yet
 against Discord's own**. Windows has not been tried against Discord either. If one does not come about,
-`BLUDCORD_AV_LOG=1 bludcord` says why in the terminal.
+`KREW_AV_LOG=1 krew` says why in the terminal.
 
 Good to know: looking for GIFs loads their previews from the services Discord uses (Tenor, Klipy), which see your
 address. A click on a voice channel joins it, as in Discord: a second click opens its page, a call you may not join
 or that is full only opens and says why, and a stage is joined as a listener. On Windows the
 microphone can open only while a key is held (settings, Voice and video).
 
-Once a day bludcord asks GitHub for the number of the newest release, and says so when there is one. It sends the name
-`bludcord` and no more, and never fetches or starts anything by itself. **Tell of a new version** in the settings, under
-About, turns it off. While **Streamer mode** may come on by itself, bludcord looks every 15 seconds whether a program
+Once a day Krew asks GitHub for the number of the newest release, and says so when there is one. It sends the name
+`krew` and no more, and never fetches or starts anything by itself. **Tell of a new version** in the settings, under
+About, turns it off. While **Streamer mode** may come on by itself, Krew looks every 15 seconds whether a program
 called OBS or Streamlabs runs; nothing of that is kept or sent.
 
 ## Chains
@@ -131,7 +131,7 @@ whom they answered or who answered them; you are always in it. What those people
 reply, belongs to it. The others who answered somewhere in it are the pale faces at the top: a click takes one in, or
 leaves one out, and **Everyone** takes all of them.
 
-What you write there goes into the channel as an ordinary answer, so nobody else needs bludcord to follow. It answers the
+What you write there goes into the channel as an ordinary answer, so nobody else needs Krew to follow. It answers the
 last thing somebody else said, or the message you click, and it goes on answering that one while you write, whoever
 else speaks meanwhile. The bell says whether they are pinged. Escape closes the chain and keeps what you had not sent.
 
@@ -160,37 +160,37 @@ On a Mac it is Cmd instead of Ctrl.
 
 ## Building
 
-    ./build.sh            # makes build/bludcord and what belongs beside it
+    ./build.sh            # makes build/krew and what belongs beside it
     ./build.sh --install  # and, on Linux, links it into ~/.local/bin and adds it to the menu
 
 It takes Blood 0.0.19 and `clang` 19 or newer (`BLOOD_CC=clang-20` where it has a number); on Linux also the headers of
 Wayland, xkbcommon, xcb, FreeType, HarfBuzz and fontconfig. At run time a browser signs you in. On Linux `zenity` chooses
 files, `wl-paste` pastes pictures and `wl-copy` (`xclip` under X11) copies them, `notify-send` notifies.
 
-On Linux, `bludcord-av` needs a C++20 compiler and the headers of opus, libpulse, PipeWire, FFmpeg, libsodium, OpenSSL,
+On Linux, `krew-av` needs a C++20 compiler and the headers of opus, libpulse, PipeWire, FFmpeg, libsodium, OpenSSL,
 libcurl (with WebSockets), libsystemd, webrtc-audio-processing and rnnoise. `build.sh` fetches Discord's own
-[libdave](https://github.com/discord/libdave) for the encryption and checks its sum. Without these bludcord still builds
+[libdave](https://github.com/discord/libdave) for the encryption and checks its sum. Without these Krew still builds
 and does everything but calls, films and voice messages. Sharing a screen goes through the desktop's portal
 (`xdg-desktop-portal` and the one of your desktop).
 
-On Windows, `bludcord-av.exe` is cross-built on Linux with llvm-mingw 20261215 and has everything linked in except
+On Windows, `krew-av.exe` is cross-built on Linux with llvm-mingw 20261215 and has everything linked in except
 Discord's `libdave.dll` 1.3.0, which belongs beside it. `tools/release/windows-libs.sh` builds the libraries it links in
-and `helpers/av/build-windows.sh OUTDIR` makes `bludcord-av.exe` and copies `libdave.dll`; see
+and `helpers/av/build-windows.sh OUTDIR` makes `krew-av.exe` and copies `libdave.dll`; see
 [helpers/av/README.md](helpers/av/README.md). Sound uses WASAPI, cameras Media Foundation and screens
 Windows.Graphics.Capture, so no PulseAudio, PipeWire, portal or systemd is needed.
 
-`bludcord-sticker` draws Discord's own animated stickers with [ThorVG](https://github.com/thorvg/thorvg), which `build.sh`
+`krew-sticker` draws Discord's own animated stickers with [ThorVG](https://github.com/thorvg/thorvg), which `build.sh`
 fetches (checking its sum) and builds with `meson` and `ninja`. It is started for one sticker and gone 0.02 seconds later,
-so what comes from the network is not read inside bludcord. Without it those stickers stay blank.
+so what comes from the network is not read inside Krew. Without it those stickers stay blank.
 
 There is no Blood for Windows yet. Linux writes LLVM's code for it, and `tools/release/windows.py` compiles and links that on
-Windows. The Windows download has `bludcord-av.exe` and `libdave.dll` beside `bludcord.exe`. Without `bludcord-av.exe`,
-bludcord still runs and does everything but calls, films and voice messages: films and sounds open in the browser.
+Windows. The Windows download has `krew-av.exe` and `libdave.dll` beside `krew.exe`. Without `krew-av.exe`,
+Krew still runs and does everything but calls, films and voice messages: films and sounds open in the browser.
 
 ### Releases
 
 `.github/workflows/build.yml` tests and builds for Linux on every push, and for macOS and Windows when asked to (Actions, Build,
-Run workflow), since in a private repository their minutes count twice and ten times. To release, set `VERSION` in `apps/bludcord/errands/wire.blood`,
+Run workflow), since in a private repository their minutes count twice and ten times. To release, set `VERSION` in `apps/krew/errands/wire.blood`,
 commit, and push a tag with that number:
 
     git tag v0.1.0 && git push origin v0.1.0
@@ -201,23 +201,23 @@ The Linux build is made on Ubuntu 24.04 with everything linked in that a desktop
 
 | | |
 |---|---|
-| `apps/bludcord/` | the program: Discord's data (`discord`), signing in (`door`), what is fetched and sent (`errands`), what it knows (`state`), the window (`pages`, `over`, `talk`, `text`, `look`), the drop and the blood (`blood`), the made-up account (`demo`) |
+| `apps/krew/` | the program: Discord's data (`discord`), signing in (`door`), what is fetched and sent (`errands`), what it knows (`state`), the window (`pages`, `over`, `talk`, `text`, `look`), the drop and the blood (`blood`), the made-up account (`demo`) |
 | `pkg/desk/` | what the desktop does for it, on each system: other programs, moving pictures shared with the helper, notifications, files, secrets, emoji |
 | `pkg/ui`, `pkg/http` | changed copies of Blood's packages; [pkg/README.md](pkg/README.md) says why |
-| `helpers/` | `bludcord-av` and `bludcord-sticker` |
+| `helpers/` | `krew-av` and `krew-sticker` |
 | `assets/` | letters and the icon |
 | `tools/` | tests, the made-up Discord, and what makes a release |
 
 ## Memory
 
-On Linux, 80 to 100 MB with a channel open, most of it (30 to 40 MB) the graphics driver. There `bludcord-av` adds about
-13 MB in a voice call and 50 MB with cameras on, and is let go of 20 seconds after it was last needed. What bludcord keeps itself has an end:
+On Linux, 80 to 100 MB with a channel open, most of it (30 to 40 MB) the graphics driver. There `krew-av` adds about
+13 MB in a voice call and 50 MB with cameras on, and is let go of 20 seconds after it was last needed. What Krew keeps itself has an end:
 600 messages in the open channel and 100 in the others, two minutes and 16 MB of pictures that are out of
-sight, and in `~/.cache/bludcord` 200 MB of pictures no older than 30 days.
+sight, and in `~/.cache/krew` 200 MB of pictures no older than 30 days.
 
 ## Letters
 
-`assets/fonts/` has two cuts of Open Mono Kinky, made by `tools/fonts.py` (SIL Open Font License, `OFL.txt` in it), and belongs beside `bludcord` as `fonts/`. Without it, or with
+`assets/fonts/` has two cuts of Open Mono Kinky, made by `tools/fonts.py` (SIL Open Font License, `OFL.txt` in it), and belongs beside `krew` as `fonts/`. Without it, or with
 **Its own letters** switched off, the system's fonts are used from the next start on.
 
 `assets/fonts/text/` is what messages, names and lists are set in: IBM Plex Sans, cut down to Latin, Greek and Cyrillic and
@@ -225,29 +225,29 @@ called Blud Text (SIL Open Font License, `OFL.txt` there).
 
 `assets/fonts/teams/` is for the Teams look only and is used there either way: Selawik, which Microsoft made to take the same
 room as Segoe UI (SIL Open Font License, `OFL.txt` there), a slanted cut of it under a name of its own, and
-signs from Fluent UI System Icons (MIT, `LICENSE-signs`). bludcord is not made or approved by Microsoft.
+signs from Fluent UI System Icons (MIT, `LICENSE-signs`). Krew is not made or approved by Microsoft.
 
 ## Starting
 
-`BLUDCORD_TIMES=1 bludcord` prints when each step of a start was reached. Discord is called before the window opens, and the
+`KREW_TIMES=1 krew` prints when each step of a start was reached. Discord is called before the window opens, and the
 gateway's messages come compressed.
 
 ## Testing
 
     blood test .
-    tools/end_to_end.py build/bludcord
-    tools/calls.py build/bludcord /tmp/pictures
+    tools/end_to_end.py build/krew
+    tools/calls.py build/krew /tmp/pictures
     helpers/av/test/run.sh
 
 The second runs the program unseen against a small Discord of its own (`tools/fake_discord.py`) and checks what it
 asked for: signing in, sending, waiting when told to, files, picking up after a lost connection. It takes a minute,
 needs `openssl` and Chrome, Chromium or Edge (on Windows the sign-in runs use Edge, or Chrome when it is installed, in
-an off-screen window; set `BLUDCORD_TEST_BROWSER` to the path of the one to use), and does not touch your settings or
-keyring. The third puts bludcord into calls with
+an off-screen window; set `KREW_TEST_BROWSER` to the path of the one to use), and does not touch your settings or
+keyring. The third puts Krew into calls with
 someone else through a voice server of its own (`helpers/av/test/server.py`): both hear and see each other. The last one
-tries `bludcord-av` alone. Microphone, speakers, camera and screen are made up in all of them.
+tries `krew-av` alone. Microphone, speakers, camera and screen are made up in all of them.
 
-On Windows, the helper's checks run with `python helpers/av/test/check.py bludcord-av.exe build/av-test`. They need
+On Windows, the helper's checks run with `python helpers/av/test/check.py krew-av.exe build/av-test`. They need
 Python 3.13 and `ffmpeg`, with `libdave.dll` beside the helper; the checks that need Linux's own desktop (PulseAudio,
 PipeWire and V4L2) are left out, and screen sharing uses a window the test makes itself.
 

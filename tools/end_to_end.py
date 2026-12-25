@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Runs a built bludcord, unseen, against tools/fake_discord.py and checks what it asked for.
+"""Runs a built Krew, unseen, against tools/fake_discord.py and checks what it asked for.
 
-    tools/end_to_end.py path/to/bludcord [FOLDER FOR PICTURES [ONLY THESE RUNS]]
+    tools/end_to_end.py path/to/krew [FOLDER FOR PICTURES [ONLY THESE RUNS]]
 
 Its settings, cache and saved files go to a temporary folder. SLOW=2 gives it twice the time for everything, for
 machines without a graphics card.
@@ -11,7 +11,7 @@ import base64, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, 
 here = os.path.dirname(os.path.abspath(__file__))
 WINDOWS = os.name == "nt"
 app = os.path.abspath(sys.argv[1])
-shots = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(prefix="bludcord-shots-")
+shots = os.path.abspath(sys.argv[2]) if len(sys.argv) > 2 else tempfile.mkdtemp(prefix="krew-shots-")
 os.makedirs(shots, exist_ok=True)
 
 
@@ -34,7 +34,7 @@ def sweep(top, running, now):
     gone = []
     for name in os.listdir(top):
         path = os.path.join(top, name)
-        if not name.startswith("bludcord-test-") or os.path.islink(path) or not os.path.isdir(path):
+        if not name.startswith("krew-test-") or os.path.islink(path) or not os.path.isdir(path):
             continue
         if now - os.path.getmtime(path) < 3600 or any(name.lower() in cmd for _, cmd in running):
             continue
@@ -45,7 +45,7 @@ def sweep(top, running, now):
 
 if WINDOWS and (running := commands()):
     sweep(tempfile.gettempdir(), running, time.time())
-work = tempfile.TemporaryDirectory(prefix="bludcord-test-")
+work = tempfile.TemporaryDirectory(prefix="krew-test-")
 failed, skipped = [], []
 SLOW = float(os.environ.get("SLOW", "1"))
 if WINDOWS:
@@ -64,9 +64,9 @@ if WINDOWS:
     CHROME = find_browser()
 else:
     CHROME = next(filter(None, map(shutil.which, ("google-chrome-stable", "chromium", "google-chrome", "brave"))), None)
-if WINDOWS and os.environ.get("BLUDCORD_TEST_BROWSER"):
-    CHROME = os.environ["BLUDCORD_TEST_BROWSER"]
-helper = os.path.join(os.path.dirname(app), "bludcord-av.exe" if WINDOWS else "bludcord-av")
+if WINDOWS and os.environ.get("KREW_TEST_BROWSER"):
+    CHROME = os.environ["KREW_TEST_BROWSER"]
+helper = os.path.join(os.path.dirname(app), "krew-av.exe" if WINDOWS else "krew-av")
 DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 
@@ -182,7 +182,7 @@ class Run:
                 except OSError:
                     time.sleep(0.05)
             open(os.path.join(self.home, "play"), "w").write(script(play, name, slow, controls))
-            drop = {"BLUDCORD_TOKEN", "BLUDCORD_AV", "BLUDCORD_AV_TEST", "BLUDCORD_AV_LOG", "BLUDCORD_AV_TEST_WINDOW", "BLUDCORD_TEST_SERVER", "DBUS_SESSION_BUS_ADDRESS"}
+            drop = {"KREW_TOKEN", "KREW_AV", "KREW_AV_TEST", "KREW_AV_LOG", "KREW_AV_TEST_WINDOW", "KREW_TEST_SERVER", "DBUS_SESSION_BUS_ADDRESS"}
             if WINDOWS:
                 config, cache, user = os.path.join(self.home, "config"), os.path.join(self.home, "cache"), os.path.join(self.home, "home")
                 run_dir = os.path.join(self.home, "run")
@@ -192,7 +192,7 @@ class Run:
                 # sometimes refuses remote debugging as if this were the default data directory.
                 for folder in ("AppData/Local", "AppData/Roaming"):
                     os.makedirs(os.path.join(user, folder), exist_ok=True)
-                drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "BLUDCORD_AV_TEST_PORTAL", "BLUDCORD_AV_TEST_SINK",
+                drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "KREW_AV_TEST_PORTAL", "KREW_AV_TEST_SINK",
                          "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
                 # Only the page runs need a browser; the others are shown that there is none.
                 page = name in ("page", "left", "quits", "captcha")
@@ -202,12 +202,12 @@ class Run:
                 env.update(APPDATA=config, LOCALAPPDATA=cache, USERPROFILE=user, HOME=user, TEMP=run_dir, TMP=run_dir)
                 if not page:
                     env.update(PROGRAMFILES=os.path.join(self.home, "no-browser"), **{"PROGRAMFILES(X86)": os.path.join(self.home, "no-browser")})
-                env.update(BLUDCORD_AV=helper, BLUDCORD_AV_TEST="1", BLUDCORD_AV_LOG="1")
+                env.update(KREW_AV=helper, KREW_AV_TEST="1", KREW_AV_LOG="1")
                 if page:
-                    env["BLUDCORD_TEST_OFFSCREEN"] = "1"
+                    env["KREW_TEST_OFFSCREEN"] = "1"
                 if name == "quits" and CHROME:
                     # A program that leaves at once, as a browser does that starts itself anew.
-                    env["BLUDCORD_TEST_BROWSER"] = os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe") + "|" + CHROME
+                    env["KREW_TEST_BROWSER"] = os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe") + "|" + CHROME
             else:
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
                 # What would show up on the desktop only writes down that it was called.
@@ -236,11 +236,11 @@ class Run:
                 if name in ("pictures", "voice", "calls"):
                     # The helper takes made-up devices and plays from this machine only when told that it is a test.
                     os.makedirs(run_dir, mode=0o700, exist_ok=True)
-                    env.update(XDG_RUNTIME_DIR=run_dir, BLUDCORD_AV_TEST="1")
+                    env.update(XDG_RUNTIME_DIR=run_dir, KREW_AV_TEST="1")
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
-            env.update(BLUDCORD_TEST_SERVER=f"127.0.0.1:{self.port}", BLUDCORD_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
+            env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
-                env["BLUDCORD_TOKEN"] = token
+                env["KREW_TOKEN"] = token
             self.profile = {"saw": False, "account": False, "sizes": {"Login Data": -1, "Bookmarks": -1, "History": -1}}
             watch_stop = threading.Event()
             watcher = None
@@ -264,11 +264,11 @@ class Run:
                     watcher.join(timeout=1)
             check(f"{name}: ends well after {time.time() - start:.1f} s", p.returncode == 0, open(f"{self.home}/said").read()[-1500:])
             if again:
-                self.past = f"{self.home}/cache/bludcord/past.json"
+                self.past = f"{self.home}/cache/krew/past.json"
                 self.kept = (open(self.past, encoding="utf-8").read(), os.stat(self.past).st_mode & 0o777) if os.path.exists(self.past) else ("", 0)
                 server.kill()
                 server.wait()
-                env.pop("BLUDCORD_TOKEN", None)  # with the token it kept
+                env.pop("KREW_TOKEN", None)  # with the token it kept
                 open(f"{self.home}/play", "w").write(script(again, name, slow))
                 p = subprocess.run([app, "--play", f"{self.home}/play"], env=env, capture_output=True, text=True, timeout=60 * SLOW)
                 check(f"{name}: starts again with nobody there", p.returncode == 0, p.stdout[-600:] + p.stderr[-1500:])
@@ -280,7 +280,7 @@ class Run:
 
     def watch_profile(self, stop):
         """Looks only at whether the browser's temporary profile has an account, and at sizes of its files."""
-        base = os.path.join(self.home, "cache", "bludcord", "sign-in")
+        base = os.path.join(self.home, "cache", "krew", "sign-in")
         while not stop.is_set():
             prefs = os.path.join(base, "Default", "Preferences")
             if os.path.exists(prefs):
@@ -319,7 +319,7 @@ def main():
             click 40 105
             wait 1200
             shot 1.png
-            type hello from *bludcord*
+            type hello from *krew*
             key enter
             wait 700
             type wait for it
@@ -451,10 +451,10 @@ def main():
     def files():
         # Saves a file that is no picture, twice; what was kept on disk long ago is cleared out meanwhile.
         def old(home):
-            os.makedirs(f"{home}/cache/bludcord/pasted")
+            os.makedirs(f"{home}/cache/krew/pasted")
             for name, days in (("0" * 32, 40), ("1" * 32, 2), ("notes.txt", 400), ("pasted/picture-1.png", 9), ("pasted/picture-2.png", 1)):
-                open(f"{home}/cache/bludcord/{name}", "w").write("x")
-                os.utime(f"{home}/cache/bludcord/{name}", (time.time() - days * 86400,) * 2)
+                open(f"{home}/cache/krew/{name}", "w").write("x")
+                os.utime(f"{home}/cache/krew/{name}", (time.time() - days * 86400,) * 2)
         out["files"] = Run("files", """
             wait 1500
             click 40 105
@@ -547,7 +547,7 @@ def main():
         """)
 
     def gone():
-        # Discord ends the account's sign-in while bludcord is open; the next request is told 401.
+        # Discord ends the account's sign-in while Krew is open; the next request is told 401.
         out["gone"] = Run("gone", """
             wait 1500
             click 40 105
@@ -622,11 +622,11 @@ def main():
     def voice():
         # A voice message is recorded from the made-up microphone, sent, and its temporary file removed.
         def before(home):
-            os.makedirs(os.path.join(home, "config", "bludcord"), exist_ok=True)
+            os.makedirs(os.path.join(home, "config", "krew"), exist_ok=True)
             heard = os.path.join(home, "heard.f32")
             open(heard, "wb").close()
             json.dump({"notify": False, "ears": {"input": "tone:440", "output": "raw:" + heard, "gate": 1, "clean": False, "echo": False}},
-                      open(os.path.join(home, "config", "bludcord", "prefs.json"), "w"))
+                      open(os.path.join(home, "config", "krew", "prefs.json"), "w"))
         out["voice"] = Run("voice", """
             wait 1500
             click 40 105
@@ -818,8 +818,8 @@ def main():
 
     def wrong():
         def stale(home):
-            os.makedirs(f"{home}/cache/bludcord/sign-in/Default", exist_ok=True)
-            open(f"{home}/cache/bludcord/sign-in/Default/Preferences", "w").write("{}")
+            os.makedirs(f"{home}/cache/krew/sign-in/Default", exist_ok=True)
+            open(f"{home}/cache/krew/sign-in/Default/Preferences", "w").write("{}")
         out["wrong"] = Run("wrong", "wait 2000\nshot 1.png", token="not-a-token", before=stale)
 
     only = sys.argv[3:]
@@ -1059,14 +1059,14 @@ def main():
         check("sends back the cookies Discord set", asked[0]["cookie"] is None and all(l["cookie"] == "__dcfduid=d1" for l in asked[3:]), [l["cookie"] for l in asked][:6])
         check("one launch, one set of numbers", len({l["props"]["client_launch_id"] for l in asked}) == 1, {l["props"]["client_launch_id"] for l in asked})
         check("takes the token Discord gives in place of the old one", asked[-1]["auth"] == "test-token-2" and [l["d"]["token"] for l in d.lines if l.get("gateway") == 6] == ["test-token-2"]
-              and open(f"{d.home}/config/bludcord/token").read() == "test-token-2", [l["auth"] for l in asked][-3:])
+              and open(f"{d.home}/config/krew/token").read() == "test-token-2", [l["auth"] for l in asked][-3:])
         check("keeps the line alive", ops.count(1) >= 5, ops)
         check("picks the session up after a drop", ops.count(2) == 1 and ops.count(6) == 1, ops)
         check("asks for the people of the server", 14 in ops, ops)
         check("and again after a drop", 6 in ops and 14 in ops[ops.index(6):], ops)
         sent = [l["body"] for l in d.rest("POST", "/channels/2001/messages")]
         texts = [b["content"] for b in sent]
-        check("sends", texts[:1] == ["hello from *bludcord*"], texts)
+        check("sends", texts[:1] == ["hello from *krew*"], texts)
         check("every message carries a mark of its own", all(b.get("nonce") for b in sent), sent)
         check("sends again when told to wait", texts.count("wait for it") == 2, texts)
         check("does not repeat what was refused", texts.count("no") == 1, texts)
@@ -1084,7 +1084,7 @@ def main():
         check("fetches the picture of a server's tag", [l["cdn"] for l in art if "badge" in l["cdn"]] == ["/cdn/guild-tag-badges/2000/b1.png"], sorted(l["cdn"] for l in art))
         check("fetches each picture once", len({(l["cdn"], l["query"]) for l in art}) == len(art), sorted(l["cdn"] for l in art))
         check("lists a forum", any("threads" in l.get("path", "") for l in d.lines))
-        keep = f"{d.home}/config/bludcord/prefs.json"
+        keep = f"{d.home}/config/krew/prefs.json"
         check("remembers where it was", os.path.exists(keep) and json.load(open(keep))["place"] == "2000", os.path.exists(keep) and open(keep).read())
         # Blood's HTTP client puts its own name first unless told another (pkg/http).
         agents = {tuple(l["agents"]) for l in d.lines if "agents" in l}
@@ -1116,8 +1116,8 @@ def main():
     if "filmed" in out:
         c = out["filmed"]
         asks = [l["release"] for l in c.lines if "release" in l]
-        check("filmed: asks once for the newest version, and tells nothing", len(asks) == 1 and asks[0].get("User-Agent") == "bludcord" and not {k.lower() for k in asks[0]} - {"user-agent", "accept", "host", "connection", "accept-encoding"}, asks)
-        p = json.load(open(f"{c.home}/config/bludcord/prefs.json"))
+        check("filmed: asks once for the newest version, and tells nothing", len(asks) == 1 and asks[0].get("User-Agent") == "krew" and not {k.lower() for k in asks[0]} - {"user-agent", "accept", "host", "connection", "accept-encoding"}, asks)
+        p = json.load(open(f"{c.home}/config/krew/prefs.json"))
         check("filmed: remembers the size, close messages and the version", p.get("size") == 110 and p.get("tight") is True and p.get("newer_own") == "v9.8.7" and p.get("newer_at", 0), p)
         check("filmed: streamer mode is off again after the program", p.get("stream") is False and p.get("stream_self") is False, p)
         if WINDOWS:
@@ -1205,7 +1205,7 @@ def main():
         except FileNotFoundError:
             print("skip  phone: zbarimg is not here to scan the code")
         check("phone: signs in with the token", any(l.get("gateway") == 2 and l["d"]["token"] == "test-token" for l in p.lines))
-        kept = f"{p.home}/config/bludcord/token"
+        kept = f"{p.home}/config/krew/token"
         check("phone: keeps the token where only the user can read it", os.path.exists(kept) and open(kept).read() == "test-token-2" and os.stat(kept).st_mode & 0o777 == 0o600,
               [os.path.join(a, x) for a, _, c in os.walk(p.home) for x in c] + [open(kept).read() if os.path.exists(kept) else ""])
 
@@ -1214,18 +1214,18 @@ def main():
         check("page: the sign-in profile had no account", p.profile["saw"] and not p.profile["account"], p.profile)
         ids = [l["d"]["token"] for l in p.lines if l.get("gateway") == 2]
         check("page: signs in with the token the page uses for Discord", ids == ["test-token"], ids)
-        # What the page asks for itself comes first; bludcord's own requests follow its sign-in.
+        # What the page asks for itself comes first; Krew's own requests follow its sign-in.
         signed = next((i for i, l in enumerate(p.lines) if l.get("gateway") == 2), len(p.lines))
         took = [l["props"] for l in p.lines[signed:] if "rest" in l]
         first = next((l["d"] for l in p.lines if l.get("gateway") == 2), {})
-        kept_private = os.path.exists(f"{p.home}/config/bludcord/guise.json") and (WINDOWS or os.stat(f"{p.home}/config/bludcord/guise.json").st_mode & 0o777 == 0o600)
+        kept_private = os.path.exists(f"{p.home}/config/krew/guise.json") and (WINDOWS or os.stat(f"{p.home}/config/krew/guise.json").st_mode & 0o777 == 0o600)
         check("page: then looks like the browser it signed in with", took and all(t and t.get("client_build_number") == 123456 and t.get("system_locale") == "en-GB" and t.get("client_launch_id") != "11111111-1111-4111-8111-111111111111" for t in took)
               and first.get("properties", {}).get("client_build_number") == 123456 and kept_private, took[:1])
-        check("page: leaves no browser and no profile behind", not browsers("page") and not os.path.exists(f"{p.home}/cache/bludcord/sign-in"), browsers("page"))
+        check("page: leaves no browser and no profile behind", not browsers("page") and not os.path.exists(f"{p.home}/cache/krew/sign-in"), browsers("page"))
         pages = len([l for l in p.lines if "page" in l])
         scripts = len([l for l in p.lines if "script" in l])
         check("page: loads it again when a script was lost", pages == 2 and scripts >= 2, [l for l in p.lines if "page" in l or "script" in l])
-        notes = open(f"{p.home}/cache/bludcord/sign-in.txt").read()
+        notes = open(f"{p.home}/cache/krew/sign-in.txt").read()
         check("page: writes down what Discord answered, and no secret", [l.split()[-1] for l in notes.split("\n") if "/auth/login" in l] == ["400", "400", "200"] and "(invalid-response)" in notes and "test-token" not in notes and "secret" not in notes, notes)
         if WINDOWS:
             skip("page: the browser tells the token, but not the password", "Windows starts the browser directly, so its pipe is not copied to a file")
@@ -1234,25 +1234,25 @@ def main():
             check("page: the browser tells the token, but not the password", b"test-token" in heard and b"/auth/login" in heard and b"a-secret-word" not in heard and base64.b64encode(b'{"password":"a-secret-word"}') not in heard)
         q = out["left"]
         check("left: opened the page twice, signed in never", len([l for l in q.lines if "page" in l]) == 2 and not [l for l in q.lines if "gateway" in l], q.lines)
-        qnotes = open(f"{q.home}/cache/bludcord/sign-in.txt").read() if os.path.exists(f"{q.home}/cache/bludcord/sign-in.txt") else ""
+        qnotes = open(f"{q.home}/cache/krew/sign-in.txt").read() if os.path.exists(f"{q.home}/cache/krew/sign-in.txt") else ""
         check("left: says the browser window was closed", "browser window was closed before anyone signed in" in qnotes.lower(), qnotes)
-        check("left: leaves no browser and no profile behind", not browsers("left") and not os.path.exists(f"{q.home}/cache/bludcord/sign-in"), browsers("left"))
+        check("left: leaves no browser and no profile behind", not browsers("left") and not os.path.exists(f"{q.home}/cache/krew/sign-in"), browsers("left"))
 
     if "captcha" in out and CHROME:
         p = out["captcha"]
-        cnotes = open(f"{p.home}/cache/bludcord/sign-in.txt", encoding="utf-8").read() if os.path.exists(f"{p.home}/cache/bludcord/sign-in.txt") else ""
+        cnotes = open(f"{p.home}/cache/krew/sign-in.txt", encoding="utf-8").read() if os.path.exists(f"{p.home}/cache/krew/sign-in.txt") else ""
         check("captcha: Discord's page opens by itself after the phone", len([l for l in p.lines if "page" in l]) == 2, [l for l in p.lines if "page" in l])
         check("captcha: a dropped code is followed by another, and that signs in", [l["d"]["token"] for l in p.lines if l.get("gateway") == 2] == ["test-token"], cnotes)
         check("captcha: writes down why, and no secret", "captcha" in cnotes and "no v\u00e1lido" in cnotes and "secret" not in cnotes and "test-token" not in cnotes, cnotes)
-        check("captcha: leaves no browser and no profile behind", not browsers("captcha") and not os.path.exists(f"{p.home}/cache/bludcord/sign-in"), browsers("captcha"))
+        check("captcha: leaves no browser and no profile behind", not browsers("captcha") and not os.path.exists(f"{p.home}/cache/krew/sign-in"), browsers("captcha"))
 
     if "quits" in out and CHROME:
         p = out["quits"]
         ids = [l["d"]["token"] for l in p.lines if l.get("gateway") == 2]
-        qnotes = open(f"{p.home}/cache/bludcord/sign-in.txt").read() if os.path.exists(f"{p.home}/cache/bludcord/sign-in.txt") else ""
+        qnotes = open(f"{p.home}/cache/krew/sign-in.txt").read() if os.path.exists(f"{p.home}/cache/krew/sign-in.txt") else ""
         check("quits: signs in although the browser left at first", ids == ["test-token"], (ids, qnotes))
         check("quits: writes down which one left", qnotes.count("showed no page") == (2 if WINDOWS else 1) and "test-token" not in qnotes, qnotes)
-        check("quits: leaves no browser and no profile behind", not browsers("quits") and not os.path.exists(f"{p.home}/cache/bludcord/sign-in"), browsers("quits"))
+        check("quits: leaves no browser and no profile behind", not browsers("quits") and not os.path.exists(f"{p.home}/cache/krew/sign-in"), browsers("quits"))
 
     if "bot" in out:
         b = out["bot"]
@@ -1260,7 +1260,7 @@ def main():
         check("bot: signs in, asking for less when refused", len(first) == 2 and first[1]["intents"] & 258 == 0 and first[1]["intents"] & 32768 and first[1]["token"] == "test-token", first)
         check("bot: reads and writes", len(b.rest("GET", "/channels/2001/messages")) >= 1 and [l["body"]["content"] for l in b.rest("POST", "/channels/2001/messages")] == ["hello from a bot"], b.lines[-8:])
         bots = [l for l in b.lines if "rest" in l]
-        check("bot: says it is a bot", bots and all(l["agents"][0].startswith("DiscordBot (bludcord") and l["props"] is None and l["cookie"] is None for l in bots) and all(l["call"][0].startswith("DiscordBot") for l in b.lines if "call" in l), bots[:1])
+        check("bot: says it is a bot", bots and all(l["agents"][0].startswith("DiscordBot (krew") and l["props"] is None and l["cookie"] is None for l in bots) and all(l["call"][0].startswith("DiscordBot") for l in b.lines if "call" in l), bots[:1])
         check("bot: asks for nothing that bots may not", 14 not in [l.get("gateway") for l in b.lines] and not [l for l in b.lines if l.get("path", "").endswith(("/ack", "/settings", "/profile", "/search"))], [l.get("path") for l in b.lines])
         check("bot: has no inbox and no favourites to ask for", not [l for l in b.lines if "settings-proto" in l.get("path", "") or "/mentions" in l.get("path", "")], [l.get("path") for l in b.lines if "settings-proto" in l.get("path", "") or "mentions" in l.get("path", "")])
 
@@ -1286,7 +1286,7 @@ def main():
         into = os.path.join(f.home, "home", "Downloads") if WINDOWS else os.path.join(f.home, "saved")
         saved = {n: os.path.getsize(os.path.join(into, n)) for n in (os.listdir(into) if os.path.isdir(into) else [])}
         check("saves a file whole, and never over another", saved == {"paper.txt": 2_700_000, "1-paper.txt": 2_700_000}, saved)
-        kept = [n for n in ("0" * 32, "1" * 32, "notes.txt", "pasted/picture-1.png", "pasted/picture-2.png") if os.path.exists(f"{f.home}/cache/bludcord/{n}")]
+        kept = [n for n in ("0" * 32, "1" * 32, "notes.txt", "pasted/picture-1.png", "pasted/picture-2.png") if os.path.exists(f"{f.home}/cache/krew/{n}")]
         check("clears out old pictures and nothing else", kept == ["1" * 32, "notes.txt", "pasted/picture-2.png"], kept)
 
     if "gone" in out:
@@ -1294,7 +1294,7 @@ def main():
         late = [l for l in g.lines if "rest" in l and l["path"].startswith("/api/v9/channels/2002")]
         after = g.lines[g.lines.index(late[0]):] if late else []
         check("gone: asks nothing more once the sign-in is refused", late and len([l for l in after if "rest" in l]) <= 3 and len([l for l in g.lines if "call" in l]) == 1, [l.get("path") for l in after])
-        check("gone: lets go of the token", not os.path.exists(f"{g.home}/config/bludcord/token"))
+        check("gone: lets go of the token", not os.path.exists(f"{g.home}/config/krew/token"))
 
     if "shaky" in out:
         ops = [l["gateway"] for l in out["shaky"].lines if "gateway" in l]
@@ -1314,7 +1314,7 @@ def main():
     if "wrong" in out:
         w = out["wrong"]
         check("a wrong token is tried once", [l["gateway"] for l in w.lines if "gateway" in l] == [2], w.lines[:5])
-        check("removes a browser profile left by a crash at the next start", not os.path.exists(f"{w.home}/cache/bludcord/sign-in"), os.path.exists(f"{w.home}/cache/bludcord/sign-in"))
+        check("removes a browser profile left by a crash at the next start", not os.path.exists(f"{w.home}/cache/krew/sign-in"), os.path.exists(f"{w.home}/cache/krew/sign-in"))
 
     if "calls" in out:
         c = out["calls"]

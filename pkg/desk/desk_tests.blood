@@ -38,15 +38,15 @@ test "the icon beside the clock is there only where it can be" {
 }
 
 test "the menu beside the clock follows the call" {
-    assert tray_menu(false, false) == ["Open bludcord", "Quit bludcord"]
-    assert tray_menu(true, false) == ["Open bludcord", "Mute", "Leave the call", "Quit bludcord"]
-    assert tray_menu(true, true) == ["Open bludcord", "Unmute", "Leave the call", "Quit bludcord"]
-    assert tray_menu_text(true, false) == "Open bludcord\nMute\nLeave the call\nQuit bludcord"
+    assert tray_menu(false, false) == ["Open Krew", "Quit Krew"]
+    assert tray_menu(true, false) == ["Open Krew", "Mute", "Leave the call", "Quit Krew"]
+    assert tray_menu(true, true) == ["Open Krew", "Unmute", "Leave the call", "Quit Krew"]
+    assert tray_menu_text(true, false) == "Open Krew\nMute\nLeave the call\nQuit Krew"
 }
 
 test "the tip beside the clock counts the mentions" {
-    assert tray_tip(0) == "bludcord"
-    assert tray_tip(1) == "bludcord (1)" && tray_tip(23) == "bludcord (23)"
+    assert tray_tip(0) == "Krew"
+    assert tray_tip(1) == "Krew (1)" && tray_tip(23) == "Krew (23)"
 }
 
 test "browsers are named, and only the steerable ones are chosen" {
@@ -58,7 +58,7 @@ test "browsers are named, and only the steerable ones are chosen" {
         assert browser_steerable("C:\\at\\$p") && browser_title("C:\\at\\$p") != "C:\\at\\$p"
     }
     assert !browser_steerable("C:\\Program Files\\Mozilla Firefox\\firefox.exe") && !browser_steerable("C:\\at\\opera.exe")
-    assert browser_note("C:\\at\\firefox.exe", "C:\\at\\msedge.exe") == "Your default browser is Firefox, which cannot be steered, so bludcord opened Microsoft Edge instead."
+    assert browser_note("C:\\at\\firefox.exe", "C:\\at\\msedge.exe") == "Your default browser is Firefox, which cannot be steered, so Krew opened Microsoft Edge instead."
     assert browser_note("C:\\at\\msedge.exe", "C:\\at\\msedge.exe") == "" && browser_note("", "C:\\at\\msedge.exe") == ""
     assert browser_note("C:\\at\\firefox.exe", "C:\\at\\firefox.exe") == ""
 }

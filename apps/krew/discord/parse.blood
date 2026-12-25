@@ -1,0 +1,381 @@
+/// From Discord's JSON to this program's types. Anything missing or odd becomes an empty value:
+/// one strange message must not stop the rest.
+namespace krew
+
+pub fn jget(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { n } {
+    match n.get(key) { .Some(v) => if v.is_null() { .None } else { .Some(v) }, .None => .None }
+}
+
+pub fn jstr(n: std.json.DocNode, key: str) -> str {
+    if n.get(key) is .Some(v) { v.as_str() ?? "" } else { "" }
+}
+
+/// An id: Discord writes them as text, since JavaScript's numbers are too short for them.
+pub fn jid(n: std.json.DocNode, key: str) -> u64 { if n.get(key) is .Some(v) { node_id(v) } else { 0 } }
+
+pub fn node_id(v: std.json.DocNode) -> u64 {
+    if v.as_str() is .Some(s) { return std.num.parse_u64(s) ?? 0 }
+    v.as_u64() ?? 0
+}
+
+pub fn jnum(n: std.json.DocNode, key: str) -> u64 { if n.get(key) is .Some(v) { v.as_u64() ?? 0 } else { 0 } }
+pub fn jint(n: std.json.DocNode, key: str) -> i64 { if n.get(key) is .Some(v) { v.as_i64() ?? 0 } else { 0 } }
+pub fn jbool(n: std.json.DocNode, key: str) -> bool { if n.get(key) is .Some(v) { v.as_bool() ?? false } else { false } }
+
+/// Runs `body` for every item of the array at `key`, if there is one.
+pub fn jeach(n: std.json.DocNode, key: str, body: |std.json.DocNode| -> ()) {
+    if n.get(key) is .Some(list) { each(list, body) }
+}
+
+pub fn each(list: std.json.DocNode, body: |std.json.DocNode| -> ()) {
+    if !list.is_array() { return }
+    let it = list.elems()
+    while it.next(list) is .Some(v) { body(v) }
+}
+
+pub fn jids(n: std.json.DocNode, key: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    jeach(n, key) { v => out.push(node_id(v)) }
+    out
+}
+
+pub fn jtime(n: std.json.DocNode, key: str) -> i64 {
+    let s = jstr(n, key)
+    if s == "" { return 0 }
+    let t = std.time.parse_rfc3339(s) catch { _ => return 0 }
+    t.ns / 1_000_000
+}
+
+pub fn user_of(n: std.json.DocNode) -> User {
+    User { id: jid(n, "id"), name: jstr(n, "username"), global: jstr(n, "global_name"), avatar: jstr(n, "avatar"), bot: jbool(n, "bot"), tag: tag_of(n) }
+}
+
+/// `clan` is what it was called before.
+priv fn tag_of(n: std.json.DocNode) -> ServerTag {
+    let told = false
+    for key in ["primary_guild", "clan"] {
+        let .Some(t) = n.get(key) else { continue }
+        // Null, or put away: then nothing is worn.
+        told = true
+        let text = if jbool(t, "identity_enabled") { std.text.trim(jstr(t, "tag")) } else { "" }
+        if text != "" { return ServerTag { guild: jid(t, "identity_guild_id"), text, art: jstr(t, "badge"), told } }
+    }
+    ServerTag { told }
+}
+
+pub fn role_of(n: std.json.DocNode) -> Role {
+    // Newer roles carry `colors`; `color` still holds the first of them.
+    Role {
+        id: jid(n, "id"), name: jstr(n, "name"), color: jnum(n, "color").to_u32(), position: jint(n, "position"),
+        perms: jid(n, "permissions"), hoist: jbool(n, "hoist"), mentionable: jbool(n, "mentionable"),
+    }
+}
+
+pub fn emoji_of(n: std.json.DocNode) -> Emoji { Emoji { id: jid(n, "id"), name: jstr(n, "name"), animated: jbool(n, "animated"), shut: shut_of(n), managed: jbool(n, "managed") } }
+
+/// Only an emoji or a sticker that says so is out of use.
+priv fn shut_of(n: std.json.DocNode) -> bool { jget(n, "available") is .Some(_) && !jbool(n, "available") }
+
+/// The emoji of a server, and which of them are only for some roles.
+pub fn emojis_of(n: std.json.DocNode, mut bound: Vec<(u64, Vec<u64>)>) -> Vec<Emoji> {
+    let out: Vec<Emoji> = []
+    jeach(n, "emojis") { e =>
+        let roles = jids(e, "roles")
+        if roles.len() > 0 { bound.push((jid(e, "id"), roles)) }
+        out.push(emoji_of(e))
+    }
+    out
+}
+
+/// What the user wants to be told of a thread, by the flags Discord keeps for it: 2 all, 4 mentions, 8 nothing.
+pub fn thread_level(flags: u64) -> u64 { if (flags & 8) != 0 { 2 } else if (flags & 4) != 0 { 1 } else if (flags & 2) != 0 { 0 } else { 3 } }
+
+/// `people` receives the users a private conversation names.
+pub fn channel_of(n: std.json.DocNode, guild: u64, mut people: Vec<User>) -> Channel {
+    let c = Channel {
+        id: jid(n, "id"), guild: if jid(n, "guild_id") != 0 { jid(n, "guild_id") } else { guild },
+        kind: ChannelKind.of(jnum(n, "type")), name: jstr(n, "name"), topic: jstr(n, "topic"), position: jint(n, "position"),
+        parent: jid(n, "parent_id"), last: jid(n, "last_message_id"), icon: jstr(n, "icon"), nsfw: jbool(n, "nsfw"),
+        slow: jnum(n, "rate_limit_per_user"), owner: jid(n, "owner_id"), count: jnum(n, "message_count"),
+        tagged: jids(n, "applied_tags"), limit: jnum(n, "user_limit"), rate: jnum(n, "bitrate"), joined: jget(n, "member") is .Some(_), stranger: jbool(n, "is_message_request") || jbool(n, "is_spam"),
+    }
+    if jget(n, "member") is .Some(m) { c.tell = thread_level(jnum(m, "flags")); c.hushed = jbool(m, "muted") }
+    jeach(n, "available_tags") { t => c.tags.push(Label { id: jid(t, "id"), name: jstr(t, "name"), emoji: Emoji { id: jid(t, "emoji_id"), name: jstr(t, "emoji_name") } }) }
+    jeach(n, "permission_overwrites") { o =>
+        // The type is a number now and was a word before.
+        let member = jnum(o, "type") == 1 || jstr(o, "type") == "member"
+        c.overwrites.push(Overwrite { id: jid(o, "id"), member, allow: jid(o, "allow"), deny: jid(o, "deny") })
+    }
+    jeach(n, "recipients") { u => let u = user_of(u); c.people.push(u.id); people.push(move u) }
+    if c.people.len() == 0 { c.people = jids(n, "recipient_ids") }
+    if jget(n, "thread_metadata") is .Some(t) { c.archived = jbool(t, "archived"); c.locked = jbool(t, "locked") }
+    c
+}
+
+/// `n` is a member object, with its user inside or named by `user_id`.
+pub fn member_of(n: std.json.DocNode) -> Member {
+    let user = if jget(n, "user") is .Some(u) { jid(u, "id") } else { jid(n, "user_id") }
+    Member { user, nick: jstr(n, "nick"), avatar: jstr(n, "avatar"), roles: jids(n, "roles"), joined: jtime(n, "joined_at"), paused: jtime(n, "communication_disabled_until") }
+}
+
+pub fn presence_of(n: std.json.DocNode) -> Presence {
+    let p = Presence { status: Status.of(jstr(n, "status")) }
+    let own = ""
+    let list = if jget(n, "activities") is .Some(_) { "activities" } else { "" }
+    if list != "" {
+        jeach(n, list) { a =>
+            let name = jstr(a, "name")
+            match jnum(a, "type") {
+                4 => {
+                    let face = if jget(a, "emoji") is .Some(e) { if jid(e, "id") == 0 { jstr(e, "name") } else { "" } } else { "" }
+                    own = "$face ${jstr(a, "state")}".trim()
+                }
+                0 => p.doing = "Playing $name"
+                1 => p.doing = "Streaming ${jstr(a, "details")}"
+                2 => p.doing = "Listening to ${if jstr(a, "details") != "" { jstr(a, "details") } else { name }}"
+                3 => p.doing = "Watching $name"
+                5 => p.doing = "Competing in $name"
+                _ => {}
+            }
+        }
+    }
+    if own != "" { p.doing = own }
+    p
+}
+
+priv fn picture_of(n: std.json.DocNode, key: str) -> Option<Picture> {
+    if jget(n, key) is .Some(p) {
+        let url = jstr(p, "url")
+        if url == "" { return .None }
+        return .Some(Picture { url, proxy: jstr(p, "proxy_url"), w: jnum(p, "width"), h: jnum(p, "height") })
+    }
+    .None
+}
+
+pub fn file_of(n: std.json.DocNode) -> File {
+    File {
+        id: jid(n, "id"), name: jstr(n, "filename"), size: jnum(n, "size"), url: jstr(n, "url"), proxy: jstr(n, "proxy_url"),
+        mime: jstr(n, "content_type"), w: jnum(n, "width"), h: jnum(n, "height"), about: jstr(n, "description"),
+        ms: jms(n, "duration_secs"), wave: jstr(n, "waveform"),
+    }
+}
+
+/// Seconds with a fraction, as milliseconds.
+pub fn jms(n: std.json.DocNode, key: str) -> u64 {
+    let .Some(v) = n.get(key) else { return 0 }
+    let s = v.as_f64() ?? 0.0
+    if s > 0.0 && s < 1.0e9 { (s * 1000.0).to_u64() } else { 0 }
+}
+
+pub fn embed_of(n: std.json.DocNode) -> Embed {
+    let e = Embed {
+        kind: jstr(n, "type"), title: jstr(n, "title"), text: jstr(n, "description"), url: jstr(n, "url"), color: jnum(n, "color").to_u32(),
+        image: picture_of(n, "image"), thumb: picture_of(n, "thumbnail"),
+    }
+    if jget(n, "provider") is .Some(p) { e.site = jstr(p, "name") }
+    if jget(n, "author") is .Some(p) { e.author = jstr(p, "name"); e.author_url = jstr(p, "url") }
+    if jget(n, "footer") is .Some(p) { e.footer = jstr(p, "text") }
+    if jget(n, "video") is .Some(p) { e.video = if jstr(p, "proxy_url") != "" { jstr(p, "proxy_url") } else { jstr(p, "url") }; e.video_w = jnum(p, "width"); e.video_h = jnum(p, "height") }
+    jeach(n, "fields") { f => e.facts.push(Fact { name: jstr(f, "name"), value: jstr(f, "value"), inline: jbool(f, "inline") }) }
+    e
+}
+
+/// Everything a message built of parts says, in one text: for copying, quoting and notices.
+priv fn words_of(parts: Vec<Part>, mut out: str) {
+    for p in parts {
+        let more = match p { .Say(t) => t.clone(), .Aside { text, .. } => text.clone(), _ => "" }
+        if more != "" { if out != "" { out.push("\n") }; out.push(more) }
+        if p is .Frame { parts, .. } { words_of(parts, mut out) }
+    }
+}
+
+/// The pictures and files in them, in the order they are laid.
+priv fn files_of(parts: Vec<Part>, mut out: Vec<File>) {
+    for p in parts {
+        match p {
+            .Shots(all) => for f in all { out.push(f.clone()) }
+            .Doc(f) => out.push(f.clone())
+            .Frame { parts, .. } => files_of(parts, mut out)
+            _ => {}
+        }
+    }
+}
+
+priv fn media_of(n: std.json.DocNode, key: str, about: str) -> File {
+    let .Some(m) = jget(n, key) else { return File {} }
+    let url = jstr(m, "url")
+    let bare = url.split("?")[0].split("/")
+    let w = jnum(m, "width")
+    let h = jnum(m, "height")
+    let mime = jstr(m, "content_type")
+    // Without a size there is still a picture to show.
+    let guess = mime.starts_with("image/") || (mime == "" && picture_name(bare[bare.len() - 1]))
+    File { id: jid(m, "id"), name: bare[bare.len() - 1].clone(), url, proxy: jstr(m, "proxy_url"), mime, w: if w == 0 && guess { 400 } else { w }, h: if h == 0 && guess { 300 } else { h }, about: about.clone() }
+}
+
+priv fn knob_of(n: std.json.DocNode) -> Knob {
+    let k = Knob { kind: jnum(n, "type"), style: jnum(n, "style"), label: jstr(n, "label"), id: jstr(n, "custom_id"), url: jstr(n, "url"), off: jbool(n, "disabled") }
+    if jget(n, "emoji") is .Some(e) { k.emoji = emoji_of(e) }
+    if k.kind != 2 {
+        k.label = jstr(n, "placeholder")
+        if jget(n, "min_values") is .Some(v) { k.least = v.as_u64() ?? 1 }
+        if jget(n, "max_values") is .Some(v) { k.most = std.num.max(v.as_u64() ?? 1, 1) }
+        jeach(n, "options") { o => k.choices.push(choice_of(o)) }
+        jeach(n, "channel_types") { t => k.kinds.push(t.as_u64() ?? 0) }
+    }
+    k
+}
+
+pub fn choice_of(o: std.json.DocNode) -> Choice {
+    Choice { label: jstr(o, "label"), value: jstr(o, "value"), note: jstr(o, "description"), on: jbool(o, "default"), emoji: if jget(o, "emoji") is .Some(e) { emoji_of(e) } else { Emoji {} } }
+}
+
+/// `deep` ends what a stranger could nest without end.
+pub fn parts_of(n: std.json.DocNode, key: str, deep: u64) -> Vec<Part> {
+    let out: Vec<Part> = []
+    if deep > 4 { return out }
+    let .Some(list) = n.get(key) else { return out }
+    if !list.is_array() { return out }
+    let it = list.elems()
+    while it.next(list) is .Some(c) {
+        match jnum(c, "type") {
+            1 => {
+                let row: Vec<Knob> = []
+                jeach(c, "components") { k => row.push(knob_of(k)) }
+                if row.len() > 0 { out.push(.Row(row)) }
+            }
+            9 => {
+                let text = ""
+                jeach(c, "components") { t => { if text != "" { text.push("\n") }; text.push(jstr(t, "content")) } }
+                let knob: Option<Knob> = .None
+                let thumb: Option<Picture> = .None
+                if jget(c, "accessory") is .Some(a) {
+                    if jnum(a, "type") == 11 { thumb = picture_of(a, "media") } else { knob = .Some(knob_of(a)) }
+                }
+                out.push(.Aside { text, knob, thumb })
+            }
+            10 => out.push(.Say(jstr(c, "content")))
+            12 => {
+                let all: Vec<File> = []
+                jeach(c, "items") { i => all.push(File { name: if jbool(i, "spoiler") { "SPOILER_picture.png" } else { media_of(i, "media", "").name }, ..media_of(i, "media", jstr(i, "description")) }) }
+                out.push(.Shots(all))
+            }
+            13 => { let f = media_of(c, "file", ""); out.push(.Doc(File { name: if jstr(c, "name") != "" { jstr(c, "name") } else { f.name.clone() }, size: jnum(c, "size"), w: 0, h: 0, ..f.clone() })) }
+            14 => out.push(.Rule { line: jget(c, "divider") is .None || jbool(c, "divider"), big: jnum(c, "spacing") == 2 })
+            17 => out.push(.Frame { color: jnum(c, "accent_color").to_u32(), veiled: jbool(c, "spoiler"), parts: parts_of(c, "components", deep + 1) })
+            2 | 3 | 5 | 6 | 7 | 8 => out.push(.Row([knob_of(c)]))
+            _ => {}
+        }
+    }
+    out
+}
+
+pub fn message_of(n: std.json.DocNode) -> Message {
+    let m = Message {
+        id: jid(n, "id"), channel: jid(n, "channel_id"), guild: jid(n, "guild_id"), text: jstr(n, "content"), at: jtime(n, "timestamp"),
+        edited: jstr(n, "edited_timestamp") != "", kind: jnum(n, "type"), pinned: jbool(n, "pinned"), everyone: jbool(n, "mention_everyone"),
+        roles: jids(n, "mention_roles"), webhook: jid(n, "webhook_id") != 0 && jid(n, "application_id") == 0,
+        app: jid(n, "application_id"), flags: jnum(n, "flags"),
+    }
+    if jget(n, "author") is .Some(a) { m.author = user_of(a) }
+    if jget(n, "nonce") is .Some(v) { m.nonce = v.as_str() ?? "${node_id(v)}" }
+    fill(n, mut m)
+    jeach(n, "mentions") { u => m.mentions.push(user_of(u)) }
+    if jget(n, "referenced_message") is .Some(r) {
+        let q = Quote { id: jid(r, "id"), text: jstr(r, "content") }
+        if jget(r, "author") is .Some(a) { q.author = user_of(a) }
+        if q.text == "" {
+            if jget(r, "attachments") is .Some(a) && a.len() > 0 { q.text = "attachment" }
+            else if jget(r, "sticker_items") is .Some(s) && s.len() > 0 { q.text = "sticker" }
+            else if jget(r, "embeds") is .Some(s) && s.len() > 0 { q.text = "embed" }
+        }
+        m.reply = .Some(move q)
+    } else if m.kind == 19 {
+        let id: u64 = if jget(n, "message_reference") is .Some(r) { jid(r, "message_id") } else { 0 }
+        m.reply = .Some(Quote { id, gone: true })
+    }
+    // A forward holds no text of its own; what was forwarded is a snapshot inside it.
+    jeach(n, "message_snapshots") { s =>
+        if jget(s, "message") is .Some(inner) {
+            m.forwarded = true
+            if m.text == "" { m.text = jstr(inner, "content") }
+            fill(inner, mut m)
+        }
+    }
+    if jget(n, "thread") is .Some(t) { let none: Vec<User> = []; m.thread = .Some(channel_of(t, m.guild, mut none)) }
+    if jget(n, "interaction_metadata") is .Some(_) || jget(n, "interaction") is .Some(_) {
+        if jget(n, "interaction") is .Some(i) { m.command = jstr(i, "name"); if jget(i, "user") is .Some(u) { m.asker = user_of(u).shown() } }
+    }
+    if jget(n, "poll") is .Some(p) { m.poll = .Some(poll_of(p)) }
+    m
+}
+
+pub fn sticker_of(n: std.json.DocNode) -> Sticker { Sticker { id: jid(n, "id"), name: jstr(n, "name"), format: jnum(n, "format_type"), shut: shut_of(n) } }
+
+/// The parts a message and a forwarded snapshot share.
+priv fn fill(n: std.json.DocNode, mut m: Message) {
+    jeach(n, "attachments") { f => m.files.push(file_of(f)) }
+    jeach(n, "embeds") { e => m.embeds.push(embed_of(e)) }
+    jeach(n, "sticker_items") { s => m.stickers.push(sticker_of(s)) }
+    jeach(n, "reactions") { r =>
+        if jget(r, "emoji") is .Some(e) { m.reacts.push(React { emoji: emoji_of(e), count: jnum(r, "count"), mine: jbool(r, "me") }) }
+    }
+    let parts = parts_of(n, "components", 0)
+    if (jnum(n, "flags") & FLAG_PARTS) != 0 {
+        m.flags |= FLAG_PARTS
+        let text = m.text.clone()
+        words_of(parts, mut text)
+        // What was sent along is named again by the parts that show it.
+        m.files.clear()
+        m.text = text
+        files_of(parts, mut m.files)
+    }
+    m.parts = parts
+}
+
+priv fn poll_of(n: std.json.DocNode) -> Poll {
+    let p = Poll { many: jbool(n, "allow_multiselect") }
+    if jget(n, "question") is .Some(q) { p.ask = jstr(q, "text") }
+    jeach(n, "answers") { a =>
+        let one = Answer { id: jnum(a, "answer_id") }
+        if jget(a, "poll_media") is .Some(m) {
+            one.text = jstr(m, "text")
+            if jget(m, "emoji") is .Some(e) { if jid(e, "id") == 0 { one.emoji = jstr(e, "name") } }
+        }
+        p.answers.push(move one)
+    }
+    if jget(n, "results") is .Some(r) {
+        p.done = jbool(r, "is_finalized")
+        jeach(r, "answer_counts") { c =>
+            let id = jnum(c, "id")
+            for a in mut p.answers { if a.id == id { a.votes = jnum(c, "count"); a.mine = jbool(c, "me_voted") } }
+        }
+    }
+    p
+}
+
+/// A server, with its channels and members put in `channels`, `members` and `people`.
+pub fn guild_of(n: std.json.DocNode, me: u64, mut channels: Vec<Channel>, mut members: Vec<Member>, mut people: Vec<User>) -> Guild {
+    // Discord sends a server's facts either flat or, to newer clients, under `properties`.
+    let p = match jget(n, "properties") { .Some(p) => p, .None => n }
+    let g = Guild {
+        id: jid(n, "id"), name: jstr(p, "name"), icon: jstr(p, "icon"), banner: jstr(p, "banner"), owner: jid(p, "owner_id"),
+        members: jnum(n, "member_count"), up: !jbool(n, "unavailable"),
+        about: jstr(p, "description"), level: jnum(p, "default_message_notifications"), verify: jnum(p, "verification_level"), filter: jnum(p, "explicit_content_filter"),
+        system: jid(p, "system_channel_id"), afk: jid(p, "afk_channel_id"), tier: jnum(p, "premium_tier"),
+    }
+    jeach(n, "guild_scheduled_events") { _ => g.plans += 1 }
+    jeach(n, "roles") { r => g.roles.push(role_of(r)) }
+    g.roles.sort_by({ a, b => if a.position != b.position { b.position.cmp(a.position) } else { a.id.cmp(b.id) } })
+    g.emojis = emojis_of(n, mut g.bound)
+    jeach(n, "stickers") { s => g.stickers.push(sticker_of(s)) }
+    jeach(n, "channels") { c => channels.push(channel_of(c, g.id, mut people)) }
+    jeach(n, "threads") { c => channels.push(channel_of(c, g.id, mut people)) }
+    jeach(n, "members") { m =>
+        if jget(m, "user") is .Some(u) { people.push(user_of(u)) }
+        let one = member_of(m)
+        if one.user == me { g.mine = one.roles.clone() }
+        members.push(move one)
+    }
+    g
+}

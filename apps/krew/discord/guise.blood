@@ -1,0 +1,219 @@
+/// Signed in as a person, Krew comes to Discord as the browser that person signed in with: the
+/// User-Agent, the browser's brand headers and the description of itself that Discord's own page
+/// sent in the sign-in window, build number and all. Each run gets new launch numbers, as a page
+/// that has just loaded does. Bots say what they are.
+namespace krew
+
+/// The browser that is spoken of until a sign-in window has shown something newer: Chrome as it was on
+/// 2026-12-23, on the system that this program runs on.
+const CHROME: str = "159"
+const PLAIN_AGENT: str = plain_agent(std.os.target())
+const PLAIN_BRANDS: str = "\"Google Chrome\";v=\"$CHROME\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"$CHROME\""
+const PLAIN_PROPS: str = plain_props(std.os.target())
+const PLAIN_PLATFORM: str = plain_platform(std.os.target())
+
+/// What a bot says it runs on.
+pub const OS_NAME: str = match std.os.target() { .MacOs => "macos", .Windows => "windows", _ => "linux" }
+
+pub fn plain_agent(os: std.os.Os) -> str {
+    let on = match os { .MacOs => "Macintosh; Intel Mac OS X 10_15_7", .Windows => "Windows NT 10.0; Win64; x64", _ => "X11; Linux x86_64" }
+    "Mozilla/5.0 ($on) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$CHROME.0.0.0 Safari/537.36"
+}
+
+pub fn plain_platform(os: std.os.Os) -> str { match os { .MacOs => "\"macOS\"", .Windows => "\"Windows\"", _ => "\"Linux\"" } }
+
+pub fn plain_props(os: std.os.Os) -> str {
+    let (name, version) = match os { .MacOs => ("Mac OS X", "10.15.7"), .Windows => ("Windows", "10"), _ => ("Linux", "") }
+    "{\"os\":\"$name\",\"browser\":\"Chrome\",\"device\":\"\",\"system_locale\":\"en-US\",\"has_client_mods\":false,\"browser_user_agent\":\"${plain_agent(os)}\",\"browser_version\":\"$CHROME.0.0.0\",\"os_version\":\"$version\",\"referrer\":\"\",\"referring_domain\":\"\",\"referrer_current\":\"\",\"referring_domain_current\":\"\",\"release_channel\":\"stable\",\"client_build_number\":700444,\"client_event_source\":null}"
+}
+
+/// What the web client asks of the gateway, as Abaddon does: lazy notes, versioned read states and
+/// server settings, users listed once, the first message in two parts, experiments, every kind of
+/// read state, renewed tokens and calls. Each of these changes what Discord sends, and `events.blood`
+/// reads every one of them.
+pub const CAPABILITIES: u64 = 4605
+
+/// Bits of a launch signature that tell Discord which client mods it found (docs.discord.food,
+/// "Launch Signature"); cleared, as a client without mods has them.
+const CLEAN_SIGNATURE: [u8; 16] = [0xff, 0x7f, 0xef, 0xef, 0xf7, 0xef, 0xf7, 0xff, 0xdf, 0x7e, 0xff, 0xbf, 0xfe, 0xff, 0xf7, 0xff]
+
+/// What Discord's page said about itself, kept between runs.
+@derive(Eq, Show)
+pub struct Guise {
+    pub agent: str = PLAIN_AGENT
+    /// The page's `X-Super-Properties`, as JSON.
+    pub props: str = PLAIN_PROPS
+    pub locale: str = "en-US"
+    pub zone: str = ""
+    pub brands: str = PLAIN_BRANDS
+    pub platform: str = PLAIN_PLATFORM
+}
+
+/// The guise for one run, ready to be sent.
+@derive(Eq, Show)
+pub struct Face {
+    pub agent: str = ""
+    /// `X-Super-Properties`: base64 of the JSON.
+    pub sup: str = ""
+    /// What the gateway is told in `properties`.
+    pub props: str = "{}"
+    pub locale: str = "en-US"
+    pub zone: str = ""
+    pub brands: str = ""
+    pub platform: str = ""
+}
+
+/// What a request of Discord's page says about the browser, if it says enough. `h` holds the
+/// request's headers.
+pub fn guise_of(h: std.json.DocNode) -> Option<Guise> {
+    let sup = head(h, "x-super-properties")
+    let agent = head(h, "user-agent")
+    if sup == "" || agent == "" { return .None }
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(sup), .Standard) catch { _ => return .None }
+    let props = std.text.from_utf8_lossy(raw)
+    let doc = std.json.Doc.parse(props) catch { _ => return .None }
+    let n = doc.root()
+    if !n.is_object() || jnum(n, "client_build_number") == 0 { return .None }
+    let g = Guise { agent, props: n.encode(), zone: head(h, "x-discord-timezone") }
+    let l = head(h, "x-discord-locale")
+    if l != "" { g.locale = l }
+    let b = head(h, "sec-ch-ua")
+    if b != "" { g.brands = b }
+    let p = head(h, "sec-ch-ua-platform")
+    if p != "" { g.platform = p }
+    .Some(g)
+}
+
+/// A header by its name, in whatever case the browser wrote it.
+priv fn head(h: std.json.DocNode, name: str) -> str {
+    let all = h.fields()
+    while all.next(h) is .Some(f) {
+        if std.text.ascii_lower_str(std.text.from_utf8_lossy(f.key())) == name { return f.value.as_str() ?? "" }
+    }
+    ""
+}
+
+pub fn guise_json(g: Guise) -> str {
+    "{\"agent\":${quoted(g.agent)},\"props\":${g.props},\"locale\":${quoted(g.locale)},\"zone\":${quoted(g.zone)},\"brands\":${quoted(g.brands)},\"platform\":${quoted(g.platform)}}\n"
+}
+
+pub fn guise_from(text: str) -> Guise {
+    let doc = std.json.Doc.parse(text) catch { _ => return Guise {} }
+    let n = doc.root()
+    let .Some(p) = jget(n, "props") else { return Guise {} }
+    if !p.is_object() || jnum(p, "client_build_number") == 0 || jstr(n, "agent") == "" { return Guise {} }
+    let g = Guise { agent: jstr(n, "agent"), props: p.encode(), zone: jstr(n, "zone") }
+    if jstr(n, "locale") != "" { g.locale = jstr(n, "locale") }
+    if jstr(n, "brands") != "" { g.brands = jstr(n, "brands") }
+    if jstr(n, "platform") != "" { g.platform = jstr(n, "platform") }
+    g
+}
+
+pub fn load_guise(home: Home) -> Guise needs { std.sys.Fs } {
+    guise_from(std.sys.Fs.read_text("${home.config}/guise.json") catch { _ => "" })
+}
+
+/// Kept where only the user can read it: it is not a secret, but it is theirs.
+pub fn save_guise(home: Home, g: Guise) needs { std.sys.Fs } {
+    let _ = write_own(home.config, "guise.json", guise_json(g))
+}
+
+/// A random UUID, version 4, from `seed[at..at + 16]`; `clean` makes it a launch signature.
+pub fn uuid_of(seed: [u8], at: u64, clean: bool) -> str {
+    let b: Vec<u8> = [seed[at + i] for i in 0..16]
+    b[6] = (b[6] & 0x0f) | 0x40
+    b[8] = (b[8] & 0x3f) | 0x80
+    if clean { for i in 0..16 { b[i] = b[i] & CLEAN_SIGNATURE[i] } }
+    let out = ""
+    for i in 0..16 {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push("-") }
+        std.text.push_hex_u64(mut out, b[i].to_u64(), 2)
+    }
+    out
+}
+
+/// The guise as one run sends it; `seed` is 48 random bytes, for its launch numbers.
+pub fn face_for(g: Guise, seed: [u8]) -> Face {
+    let doc = std.json.Doc.parse(g.props) catch { _ => return face_for(Guise {}, seed) }
+    let n = doc.root()
+    // Super properties of a page that is open and looked at; the gateway gets the same, less what
+    // only requests carry, as Discord's fast-connect script sends it.
+    let fresh: Vec<(str, str)> = [
+        ("client_launch_id", quoted(uuid_of(seed, 0, false))),
+        ("launch_signature", quoted(uuid_of(seed, 16, true))),
+        ("client_heartbeat_session_id", quoted(uuid_of(seed, 32, false))),
+        ("client_app_state", "\"focused\""),
+    ]
+    let sup = ""
+    let ident = ""
+    let done: Vec<str> = []
+    let all = n.fields()
+    while all.next(n) is .Some(f) {
+        let k = std.text.from_utf8_lossy(f.key())
+        let v = f.value.encode()
+        for i in 0..fresh.len() { if fresh[i].0 == k { v = fresh[i].1.clone() } }
+        sup = "$sup${if sup == "" { "" } else { "," }}${quoted(k)}:$v"
+        if only_requests(k) == false { ident = "$ident${if ident == "" { "" } else { "," }}${quoted(k)}:$v" }
+        done.push(k)
+    }
+    for i in 0..fresh.len() {
+        let (k, v) = fresh[i]
+        if done.contains(k) { continue }
+        sup = "$sup,${quoted(k)}:$v"
+        if !only_requests(k) { ident = "$ident,${quoted(k)}:$v" }
+    }
+    Face {
+        agent: g.agent.clone(), sup: std.enc.base64_str(std.bytes.of_str("{$sup}"), .Standard), props: "{$ident,\"is_fast_connect\":true}",
+        locale: g.locale.clone(), zone: g.zone.clone(), brands: g.brands.clone(), platform: g.platform.clone(),
+    }
+}
+
+priv fn only_requests(key: str) -> bool { key == "launch_signature" || key == "client_heartbeat_session_id" || key == "client_app_state" }
+
+/// "en-US,en;q=0.9", as the browser says it.
+pub fn languages(locale: str) -> str {
+    let lang = locale.split("-")[0]
+    if lang == locale { "$locale;q=0.9" } else { "$locale,$lang;q=0.9" }
+}
+
+/// The headers of a request to Discord's API from its own page, in the browser's order.
+pub fn Face.asking(f: Face, token: str, verb: Verb) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [
+        ("sec-ch-ua-platform", f.platform.clone()), ("Authorization", token.clone()), ("X-Debug-Options", "bugReporterEnabled"),
+        ("sec-ch-ua", f.brands.clone()), ("sec-ch-ua-mobile", "?0"),
+    ]
+    // Before anyone is signed in the page sends no token at all.
+    if token == "" { let _ = out.remove(1) catch { _ => ("", "") } }
+    if f.zone != "" { out.push(("X-Discord-Timezone", f.zone.clone())) }
+    out.push(("X-Super-Properties", f.sup.clone()))
+    out.push(("X-Discord-Locale", f.locale.clone()))
+    out.push(("User-Agent", f.agent.clone()))
+    out.push(("Accept", "*/*"))
+    // A browser names where a request comes from only when it changes something.
+    if !(verb is .Get) { out.push(("Origin", "https://discord.com")) }
+    for h in [("Sec-Fetch-Site", "same-origin"), ("Sec-Fetch-Mode", "cors"), ("Sec-Fetch-Dest", "empty"), ("Referer", "https://discord.com/channels/@me")] { out.push((h.0.clone(), h.1.clone())) }
+    out.push(("Accept-Language", languages(f.locale)))
+    out.push(("Priority", "u=1, i"))
+    out
+}
+
+/// The headers of the gateway's handshake, as the page opens it.
+pub fn Face.calling(f: Face) -> Vec<(str, str)> {
+    [("Origin", "https://discord.com"), ("User-Agent", f.agent.clone()), ("Accept-Language", languages(f.locale)), ("Pragma", "no-cache"), ("Cache-Control", "no-cache")]
+}
+
+/// The headers of a picture on Discord's servers, as the page shows it.
+pub fn Face.looking(f: Face) -> Vec<(str, str)> {
+    [
+        ("sec-ch-ua-platform", f.platform.clone()), ("User-Agent", f.agent.clone()), ("sec-ch-ua", f.brands.clone()), ("sec-ch-ua-mobile", "?0"),
+        ("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"), ("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Mode", "no-cors"),
+        ("Sec-Fetch-Dest", "image"), ("Referer", "https://discord.com/"), ("Accept-Language", languages(f.locale)), ("Priority", "i"),
+    ]
+}
+
+/// What the request workers share: whose token, and how to look. `turn` counts the sign-ins, so
+/// that a token Discord renewed is told apart from another account's.
+@derive(Eq, Show)
+pub struct Pass { pub token: str = "", pub face: Face = Face {}, pub turn: u64 = 0, pub cancelled: Set<u64> = Set.new() }
+
+pub fn is_bot(token: str) -> bool { token.starts_with("Bot ") }

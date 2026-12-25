@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds bludcord-sticker: ./build.sh OUTDIR. ThorVG is fetched once and linked in.
+# Builds krew-sticker: ./build.sh OUTDIR. ThorVG is fetched once and linked in.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 1 ] || { echo "usage: $0 OUTDIR" >&2; exit 1; }
@@ -13,7 +13,7 @@ src=$third/thorvg-1.1.4
 lib=$third/build/src/libthorvg-1.a
 
 if [ ! -f "$lib" ]; then
-    for t in meson ninja; do command -v $t >/dev/null || { echo "bludcord-sticker needs $t to be built" >&2; exit 1; }; done
+    for t in meson ninja; do command -v $t >/dev/null || { echo "krew-sticker needs $t to be built" >&2; exit 1; }; done
     mkdir -p "$third"
     if ! echo "$SUM  $third/thorvg.tar.xz" | sums; then
         echo "fetching ThorVG"
@@ -29,13 +29,13 @@ if [ ! -f "$lib" ]; then
         ninja -C "$third/build" >> "$third/build.log" 2>&1 || { tail -20 "$third/build.log" >&2; exit 1; }
 fi
 
-if [ ! -f "$out/bludcord-sticker" ] || [ -n "$(find "$here/sticker.c" "$here/build.sh" "$lib" -newer "$out/bludcord-sticker" -print -quit)" ]; then
+if [ ! -f "$out/krew-sticker" ] || [ -n "$(find "$here/sticker.c" "$here/build.sh" "$lib" -newer "$out/krew-sticker" -print -quit)" ]; then
     case $(uname -s) in
         Linux) hard="-fPIE" tight="-s -pie -Wl,--gc-sections -Wl,-z,relro,-z,now" ;;
         *) hard="" tight="-Wl,-dead_strip" ;;
     esac
     ${CC:-cc} -std=gnu17 -Wall -Wextra -O2 -D_FORTIFY_SOURCE=3 -fstack-protector-strong $hard -DTVG_STATIC \
         -isystem "$src/src/bindings/capi" -c "$here/sticker.c" -o "$third/sticker.o"
-    ${CXX:-c++} $tight "$third/sticker.o" "$lib" -lm -o "$out/.bludcord-sticker.new"
-    mv -f "$out/.bludcord-sticker.new" "$out/bludcord-sticker"
+    ${CXX:-c++} $tight "$third/sticker.o" "$lib" -lm -o "$out/.krew-sticker.new"
+    mv -f "$out/.krew-sticker.new" "$out/krew-sticker"
 fi

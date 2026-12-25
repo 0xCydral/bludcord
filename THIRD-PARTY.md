@@ -1,6 +1,6 @@
 # What is in here from others
 
-bludcord itself is under the MIT licence ([LICENSE](LICENSE)). Each download has the full licences in `licenses/`, and those of the
+Krew itself is under the MIT licence ([LICENSE](LICENSE)). Each download has the full licences in `licenses/`, and those of the
 letters beside the letters.
 
 ## In this repository
@@ -17,13 +17,13 @@ letters beside the letters.
 
 | | in | licence |
 |---|---|---|
-| [ThorVG](https://github.com/thorvg/thorvg) | `bludcord-sticker` | MIT |
-| [wgpu-native](https://github.com/gfx-rs/wgpu-native) | `bludcord` on Linux | MIT or Apache 2.0 |
+| [ThorVG](https://github.com/thorvg/thorvg) | `krew-sticker` | MIT |
+| [wgpu-native](https://github.com/gfx-rs/wgpu-native) | `krew` on Linux | MIT or Apache 2.0 |
 | [libdave](https://github.com/discord/libdave), by Discord, with mlspp, BoringSSL and nlohmann/json | `libdave.so`, `libdave.dll` | MIT, and theirs |
 
 ## Linked into the Linux download
 
-They are in `bludcord-av`. `tools/release/linux-libs.sh` has the exact versions, addresses and settings. Building it yourself uses
+They are in `krew-av`. `tools/release/linux-libs.sh` has the exact versions, addresses and settings. Building it yourself uses
 what your distribution has instead.
 
 | | licence |
@@ -36,13 +36,13 @@ what your distribution has instead.
 | [OpenSSL](https://openssl.org), [Abseil](https://abseil.io) | Apache 2.0 |
 | [zlib](https://zlib.net) | zlib |
 
-To put another FFmpeg into `bludcord-av`, change `linux-libs.sh` and run `tools/release/linux.sh`: everything it takes is here.
+To put another FFmpeg into `krew-av`, change `linux-libs.sh` and run `tools/release/linux.sh`: everything it takes is here.
 
 OpenH264 is built from its source, so what Cisco pays for H.264's patents with its own binaries does not cover it.
 
 ## Linked into the Windows download
 
-They are in `bludcord-av.exe`, except `libdave.dll`, which is beside it. `tools/release/windows-libs.sh` has the exact
+They are in `krew-av.exe`, except `libdave.dll`, which is beside it. `tools/release/windows-libs.sh` has the exact
 versions, addresses and settings. The same libraries as on Linux are used, with curl taking Windows' own Schannel and
 without zlib, and without PulseAudio, PipeWire or systemd: sound uses WASAPI, cameras Media Foundation and screens
 Windows.Graphics.Capture. llvm-mingw 20261215 links its runtime libraries into the executable as well.
@@ -58,10 +58,10 @@ Windows.Graphics.Capture. llvm-mingw 20261215 links its runtime libraries into t
 | [libdave](https://github.com/discord/libdave) 1.3.0, as `libdave.dll` | MIT, and theirs |
 | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 20261215: libc++, libunwind, compiler-rt, mingw-w64, winpthreads | Apache 2.0 with LLVM Exceptions; MIT; Zope Public License 2.1 |
 
-To put another FFmpeg into `bludcord-av.exe`, change `windows-libs.sh` and run `helpers/av/build-windows.sh`; the
+To put another FFmpeg into `krew-av.exe`, change `windows-libs.sh` and run `helpers/av/build-windows.sh`; the
 licences that are copied into the download are in `.libs/windows/out/licenses`.
 
 ## Names
 
 Discord is a trademark of Discord Inc.; Microsoft, Windows and Teams are Microsoft's; macOS is Apple's. None of them made,
-checked or approved bludcord.
+checked or approved Krew.

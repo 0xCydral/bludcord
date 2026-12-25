@@ -12,7 +12,7 @@ release is fixed.
 ## What counts
 
 - a token, message or file that reaches somebody it should not
-- something in a message, picture, film, sticker or server that makes bludcord run code, or read or write files it should not
+- something in a message, picture, film, sticker or server that makes Krew run code, or read or write files it should not
 - a request to an address other than Discord's and those of the GIF search, without a click
 - a call that is said to be encrypted and is not
 
@@ -20,9 +20,9 @@ That Discord may limit or close an account used with another program is known, a
 
 ## How it is meant to work
 
-- The token is kept in the system's keyring. Without one it is in `~/.config/bludcord/token`, which only you can read. Your password
-  never reaches bludcord: you type it into Discord's own page, in a browser.
-- The last messages of the open channel are kept unencrypted in `~/.cache/bludcord`, readable only by you. **Start where you left** in the
+- The token is kept in the system's keyring. Without one it is in `~/.config/krew/token`, which only you can read. Your password
+  never reaches Krew: you type it into Discord's own page, in a browser.
+- The last messages of the open channel are kept unencrypted in `~/.cache/krew`, readable only by you. **Start where you left** in the
   settings switches that off.
 - Pictures are only fetched from Discord and the GIF services it uses, so an address in a message does not tell its sender
   who read it.

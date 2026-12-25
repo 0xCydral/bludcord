@@ -187,7 +187,7 @@ void tidy()
     if (!d) return;
     while (auto e = readdir(d)) {
         int pid, n;
-        if (sscanf(e->d_name, "bludcord-av-%d-%d.film", &pid, &n) == 2 && kill(pid, 0) < 0 && errno == ESRCH)
+        if (sscanf(e->d_name, "krew-av-%d-%d.film", &pid, &n) == 2 && kill(pid, 0) < 0 && errno == ESRCH)
             unlinkat(dirfd(d), e->d_name, 0);
     }
     closedir(d);

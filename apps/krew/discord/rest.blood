@@ -1,0 +1,461 @@
+/// Everything asked of Discord one request at a time.
+namespace krew
+
+@derive(Copy, Eq, Show)
+pub enum Verb { Get, Post, Put, Patch, Delete }
+
+/// What a request is for, which decides how its answer is read.
+pub enum Tag {
+    /// Nothing to show unless it fails; the text then says what could not be done.
+    Do(str)
+    /// An answer that was written on a card.
+    Card { channel: u64, to: u64, text: str }
+    /// The same for something that is already shown as done; `fix` takes that back.
+    Fix { what: str, fix: Fix }
+    /// Not worth a word even when it fails.
+    Hush
+    Page { channel: u64, page: Page, asked: u64 }
+    Send { channel: u64, id: u64 }
+    Pins { channel: u64 }
+    /// What came before in the chain that was opened at `from`.
+    Chain { channel: u64, from: u64 }
+    /// Who chose a reaction.
+    Reactors { message: u64, emoji: Emoji }
+    Find { turn: u64 }
+    Threads { channel: u64 }
+    /// Opens a private conversation.
+    Talk
+    Profile { user: u64 }
+    /// A form that waits for the answer.
+    Form { turn: u64 }
+    /// What a shelf shows.
+    Stock { turn: u64, what: Stock }
+    /// The commands of bots in a server or a conversation.
+    Index { home: u64 }
+    Call(Errand)
+    Note { user: u64 }
+    /// What an invitation leads to.
+    Peek { code: str }
+    /// Mentions of the user over all servers, older than `before` when not 0.
+    Mentions { before: u64 }
+    /// The last messages of an unread channel that was looked at.
+    Preview { channel: u64 }
+    /// Puts one mention away.
+    DismissMention { id: u64 }
+    /// The first unread messages after a read mark.
+    UnreadAfter { channel: u64, after: u64 }
+    /// Settings proto `which`: 1 folders, 2 favourites.
+    ProtoRead { which: u8 }
+    ProtoSave { which: u8 }
+}
+
+/// How to take back what was shown before Discord agreed to it.
+pub enum Fix {
+    /// The message was not deleted. `beside` was next to it.
+    Keep { message: Message, beside: u64 }
+    /// It says `was` again, if it still says `now`.
+    Text { channel: u64, id: u64, was: str, now: str, edited: bool }
+    Pin { channel: u64, id: u64, on: bool }
+    React { channel: u64, id: u64, emoji: Emoji, add: bool }
+    /// Which answers were on before.
+    Vote { channel: u64, id: u64, was: Vec<(u64, bool)> }
+    Quiet { id: u64, quiet: Quiet }
+}
+
+pub struct Job {
+    pub tag: Tag
+    pub verb: Verb = .Get
+    pub path: str
+    pub body: str = ""
+    /// Files on this machine to send along.
+    pub files: Vec<str> = []
+    /// Those of them that go covered.
+    pub veils: Vec<str> = []
+    /// The name each file is sent under; the old name when shorter.
+    pub names: Vec<str> = []
+    /// Pictures that go inside the body, where `art_mark` stands for them.
+    pub arts: Vec<str> = []
+    /// Why, for the server's audit log.
+    pub why: str = ""
+    /// Plain fields beside one file, for the few requests that want that instead of JSON.
+    pub parts: Vec<(str, str)> = []
+}
+
+pub enum Reply {
+    Page { channel: u64, page: Page, asked: u64, messages: Vec<Message> }
+    Sent { channel: u64, id: u64, message: Message }
+    Pins { channel: u64, messages: Vec<Message> }
+    Chain { channel: u64, from: u64, messages: Vec<Message> }
+    Reactors { message: u64, emoji: Emoji, people: Vec<User> }
+    Found { turn: u64, messages: Vec<Message>, total: u64 }
+    Threads { channel: u64, threads: Vec<Channel>, firsts: Vec<Message> }
+    Talk { channel: Channel, people: Vec<User> }
+    Profile { user: u64, person: User, profile: Profile, people: Vec<User> }
+    Formed { turn: u64, what: Formed }
+    Stocked { turn: u64, what: Stock, slips: Vec<Slip>, people: Vec<User> }
+    Index { home: u64, commands: Vec<Command> }
+    Called { said: str, again: bool }
+    Note { user: u64, text: str }
+    Invite { code: str, guild: u64, name: str, online: u64, total: u64, channel: u64 }
+    Mentions { before: u64, messages: Vec<Message> }
+    Preview { channel: u64, messages: Vec<Message> }
+    MentionGone { id: u64 }
+    UnreadAfter { channel: u64, after: u64, messages: Vec<Message> }
+    Proto { which: u8, settings: str }
+    ProtoSaved { which: u8, settings: str, out_of_date: bool }
+    /// Discord refused a message for slow mode: how long to wait, in seconds.
+    Slow { channel: u64, id: u64, seconds: u64 }
+    Failed { tag: Tag, status: u16, why: str }
+}
+
+/// When each route may be used again, shared by the workers. The key "" stands for all.
+pub struct Gauge { until: Map<str, u64> = Map.new() }
+
+priv fn Gauge.note(mut g: Gauge, move route: str, until: u64, now: u64) {
+    if g.until.len() > 200 { g.until.retain { _, t => t > now } }
+    g.until.insert(move route, until)
+}
+
+pub fn all_digits(s: str) -> bool {
+    for b in std.bytes.of_str(s) { if !std.text.is_ascii_digit(b) { return false } }
+    s.len() > 0
+}
+
+/// The part of a path that Discord counts together: ids matter only for the channel or server,
+/// and which emoji a reaction is does not.
+pub fn route_of(verb: Verb, path: str) -> str {
+    let parts = path.split("?")[0].split("/")
+    let out = match verb { .Get => "get", .Post => "post", .Put => "put", .Patch => "patch", .Delete => "delete" }
+    for i in 0..parts.len() {
+        let p = parts[i]
+        let id = p.len() > 5 && all_digits(p)
+        out = if id && (i > 2 || parts[1] == "users") { "$out/:id" } else if i > 0 && parts[i - 1] == "reactions" { "$out/:emoji" } else { "$out/$p" }
+    }
+    out
+}
+
+pub fn rest_worker(site: Site, key: std.sync.Shared<std.sync.Mutex<Pass>>, jar: std.sync.Shared<std.sync.Mutex<http.CookieJar>>, jobs: std.sync.Channel<Job>, gauge: std.sync.Shared<std.sync.Mutex<Gauge>>, news: std.sync.Channel<News>) needs {
+    http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random, desk.Native,
+} {
+    loop {
+        let j = jobs.recv() catch { _ => return }
+        // A message with files that was called off before it left is never sent.
+        if j.tag is .Send { id, .. } {
+            let stop = key.with_mutex { mut p => p.cancelled.contains(id) }
+            if stop {
+                let _ = key.with_mutex { mut p => p.cancelled.remove(id) }
+                continue
+            }
+        }
+        let pass = key.with_mutex { mut p => p.clone() }
+        // Left over from an account that has signed out.
+        if pass.token == "" { continue }
+        let r = run_job(site, pass, jar, j, gauge, news)
+        if refused(r) {
+            // Discord may have given the account a new token while this one was on its way.
+            let now = key.with_mutex { mut p => p.clone() }
+            if now.turn == pass.turn && now.token != "" && now.token != pass.token {
+                pass = now
+                r = run_job(site, pass, jar, j, gauge, news)
+            }
+        }
+        if refused(r) {
+            // Discord no longer takes the token: asking more with it only looks worse. When it is no
+            // longer the one in use, whoever took its place has nothing to do with this.
+            let last = key.with_mutex { mut p => if p.token == pass.token && p.turn == pass.turn { p = Pass { turn: p.turn }; true } else { false } }
+            if last { tell(news, .Link(.Refused { why: "Discord no longer accepts this sign-in. Sign in again.", token: pass.token.clone() })) }
+            continue
+        }
+        // An answer to an account that has signed out is nobody's business any more.
+        let turn = key.with_mutex { mut p => p.turn }
+        if turn != pass.turn { continue }
+        match move r { .Some(x) => tell(news, .Reply(move x)), .None => {} }
+    }
+}
+
+priv fn refused(r: Option<Reply>) -> bool { if r is .Some(.Failed { status, .. }) { status == 401 } else { false } }
+
+priv fn run_job(site: Site, pass: Pass, jar: std.sync.Shared<std.sync.Mutex<http.CookieJar>>, j: Job, gauge: std.sync.Shared<std.sync.Mutex<Gauge>>, news: std.sync.Channel<News>) -> Option<Reply> needs {
+    http.Client, std.sys.Clock, std.sys.Fs, std.sys.Random, desk.Native,
+} {
+    let token = pass.token.clone()
+    let route = route_of(j.verb, j.path)
+    let version = if is_bot(token) { "v10" } else { "v9" }
+    let url = "${site.api}/$version${j.path}"
+    let why = "No connection to Discord"
+    for turn in 0..5 {
+        hold(gauge, route)
+        let req = request(url, pass, crumbs(jar, url, pass), j, news) catch { _ => return failed(j, 0, if j.files.len() + j.arts.len() > 0 { "The file could not be read" } else { "The request could not be made" }) }
+        let resp = http.Client.execute(req) catch { _ => {
+            // Asking twice could write twice, so only reading is tried again.
+            if !(j.verb is .Get) || turn >= 2 { return failed(j, 0, why) }
+            std.sys.Clock.sleep(std.time.millis(600))
+            continue
+        } }
+        note_limits(gauge, route, resp)
+        if !is_bot(token) { keep_crumbs(jar, url, resp) }
+        if resp.status == 429 {
+            if j.tag is .Send { channel, id } {
+                if slow_wait(resp) is .Some(seconds) { return .Some(.Slow { channel, id, seconds }) }
+            }
+            continue
+        }
+        // Discord is still sorting what is searched; it says for how long.
+        if resp.status == 202 && j.tag is .Find { .. } | .Threads { .. } | .Stock { .. } && turn < 4 { std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(std.num.max(wait_in(resp.header("retry-after")), 1_500_000_000), 5_000_000_000).to_i64() }); continue }
+        if resp.status >= 500 && j.verb is .Get && turn < 3 { std.sys.Clock.sleep(std.time.millis(800)); continue }
+        // Even an errand nobody is told about must say this one, so that the rest stop.
+        if resp.status == 401 && code_of(resp) != NEEDS_CODE { return .Some(.Failed { tag: j.tag.clone(), status: 401, why: reason(resp) }) }
+        if resp.status == 401 { return failed(j, 403, "Discord wants the code of your two-factor app for this, which only its own app can ask for") }
+        if resp.status >= 400 { return failed(j, resp.status, reason(resp)) }
+        return read_reply(j, resp)
+    }
+    failed(j, 429, "Discord asks to slow down")
+}
+
+/// A slow mode refusal (code 20016) names how long to wait, in seconds; other 429s are rate
+/// limits and are retried as before.
+pub fn slow_wait_body(body: [u8]) -> Option<u64> {
+    let doc = std.json.Doc.parse_bytes(body) catch { _ => return .None }
+    let n = doc.root()
+    if jnum(n, "code") != 20016 { return .None }
+    if jget(n, "retry_after") is .Some(v) {
+        let secs = v.as_f64() ?? 0.0
+        if secs > 0.0 { return .Some(std.num.max(secs.ceil().to_u64(), 1)) }
+    }
+    .Some(1)
+}
+
+priv fn slow_wait(resp: http.ClientResponse) -> Option<u64> { slow_wait_body(resp.body) }
+
+priv fn failed(j: Job, status: u16, why: str) -> Option<Reply> {
+    if j.tag is .Hush | .Note { .. } { .None } else { .Some(.Failed { tag: j.tag.clone(), status, why: why.clone() }) }
+}
+
+priv fn hold(gauge: std.sync.Shared<std.sync.Mutex<Gauge>>, route: str) needs { std.sys.Clock } {
+    loop {
+        let until = gauge.with_mutex { mut g => std.num.max(g.until.get_cloned("") ?? 0, g.until.get_cloned(route) ?? 0) }
+        let now = std.sys.Clock.now()
+        if now >= until { return }
+        std.sys.Clock.sleep(std.time.Duration { ns: std.num.min(until - now, SECOND).to_i64() })
+    }
+}
+
+priv fn wait_in(text: Option<str>) -> u64 {
+    let .Some(t) = text else { return 0 }
+    let v = std.num.parse_f64(t) catch { _ => return 0 }
+    if v > 0.0 && v < 3600.0 { (v * 1_000_000_000.0).to_u64() } else { 0 }
+}
+
+priv fn note_limits(gauge: std.sync.Shared<std.sync.Mutex<Gauge>>, route: str, resp: http.ClientResponse) needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if resp.status == 429 {
+        let ns = std.num.max(wait_in(resp.header("retry-after")), 300_000_000)
+        let all = (resp.header("x-ratelimit-global") ?? "") == "true"
+        gauge.with_mutex { mut g => g.note(if all { "" } else { route.clone() }, now + ns, now) }
+    } else if (resp.header("x-ratelimit-remaining") ?? "") == "0" {
+        let ns = wait_in(resp.header("x-ratelimit-reset-after"))
+        if ns > 0 { gauge.with_mutex { mut g => g.note(route.clone(), now + ns, now) } }
+    }
+}
+
+priv fn request(url: str, pass: Pass, cookie: str, j: Job, news: std.sync.Channel<News>) -> http.ClientRequest needs { std.sys.Fs, std.sys.Random, desk.Native } fails { http.InvalidHeader, std.sys.IoError, std.os.Errno } {
+    let r = match j.verb {
+        .Get => http.ClientRequest.get(url)
+        .Post => http.ClientRequest.post(url)
+        .Put => http.ClientRequest.put(url)
+        .Patch => http.ClientRequest.patch(url)
+        .Delete => http.ClientRequest.delete(url)
+    }
+    if is_bot(pass.token) {
+        r = (move r).with_header("Authorization", pass.token)?
+        r = (move r).with_header("User-Agent", agent(pass.token))?
+    } else {
+        for (k, v) in pass.face.asking(pass.token, j.verb) { r = (move r).with_header(k, v)? }
+        if cookie != "" { r = (move r).with_header("Cookie", cookie)? }
+    }
+    r = (move r).with_max_response_bytes(33_554_432)
+    if j.why != "" { r = (move r).with_header("X-Audit-Log-Reason", encoded(j.why))? }
+    let text = j.body.clone()
+    for i in 0..j.arts.len() { text = text.replace(art_mark(i), art_text(j.arts[i])?) }
+    if j.files.len() > 0 {
+        let (kind, body) = parcel(j, news)?
+        r = (move r).with_bytes_body(move body)
+        r = (move r).with_header("Content-Type", kind)?
+        r = (move r).with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 300_000, total_ms: 600_000, idle_ms: 60_000 })
+    } else if text != "" {
+        r = (move r).with_json_body(text)
+    } else if j.verb is .Post | .Put | .Patch {
+        r = (move r).with_json_body("{}")
+    }
+    r
+}
+
+/// The file's name without its folders, safe inside quotes.
+pub fn file_name(path: str) -> str {
+    let .Some(name) = std.path.file_name_view_in(std.path.host_flavor(), path) else { return "" }
+    "$name".replace("\"", "'").replace("\n", " ").replace("\r", " ")
+}
+
+/// The name a file goes under: the one chosen for it, else its own, with SPOILER_ before a covered one.
+pub fn job_file_name(j: Job, i: u64) -> str {
+    if i < j.names.len() && j.names[i] != "" { j.names[i].clone() } else { sent_name(j.files[i], j.veils) }
+}
+
+/// A message and its files in one body, as forms send them. Each file's bytes, as they are put
+/// into the body, are told to the window as the upload's progress.
+priv fn parcel(j: Job, news: std.sync.Channel<News>) -> (str, Vec<u8>) needs { std.sys.Fs, std.sys.Random, desk.Native } fails { std.sys.IoError, std.os.Errno } {
+    let mark = "krew"
+    for b in std.sys.Random.bytes(12)? { mark = "$mark${(b % 10).to_u64()}" }
+    let out: Vec<u8> = []
+    for (name, value) in j.parts { append(mut out, "--$mark\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n") }
+    if j.parts.len() == 0 { append(mut out, "--$mark\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n${j.body}\r\n") }
+    for i in 0..j.files.len() {
+        append(mut out, "--$mark\r\nContent-Disposition: form-data; name=\"${if j.parts.len() > 0 { "file" } else { "files[$i]" }}\"; filename=\"${job_file_name(j, i)}\"\r\nContent-Type: ${if j.parts.len() > 0 { mime_of(j.files[i]) } else { "application/octet-stream" }}\r\n\r\n")
+        let data = std.sys.Fs.read(j.files[i])?
+        if j.tag is .Send { id, .. } { tell(news, .Upload { id, file: i, bytes: data.len() }) }
+        out.append_copy(data)
+        append(mut out, "\r\n")
+    }
+    append(mut out, "--$mark--\r\n")
+    ("multipart/form-data; boundary=$mark", out)
+}
+
+pub fn mime_of(path: str) -> str {
+    std.mime.from_path(path) ?? "image/png"
+}
+
+/// A picture as the text that stands for it inside JSON.
+priv fn art_text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
+    let data = std.sys.Fs.read(path)?
+    "data:${mime_of(path)};base64,${std.enc.base64_str(data, .Standard)}"
+}
+
+priv fn append(mut out: Vec<u8>, text: str) { for b in std.bytes.of_str(text) { out.push(b) } }
+
+/// Discord's number for "this needs your two-factor code": the sign-in itself is still good.
+const NEEDS_CODE: u64 = 60_003
+
+priv fn code_of(resp: http.ClientResponse) -> u64 {
+    let doc = std.json.Doc.parse_bytes(resp.body) catch { _ => return 0 }
+    jnum(doc.root(), "code")
+}
+
+/// Discord's own words for a refusal, with the first detail it gives.
+priv fn reason(resp: http.ClientResponse) -> str {
+    let doc = std.json.Doc.parse_bytes(resp.body) catch { _ => return "Discord answered ${resp.status}" }
+    let n = doc.root()
+    let why = jstr(n, "message")
+    if jget(n, "captcha_key") is .Some(_) { return "Discord wants a captcha for this, which only its own app can show" }
+    if jget(n, "errors") is .Some(e) { let deep = first_error(e, 0); if deep != "" { why = deep } }
+    if why == "" { "Discord answered ${resp.status}" } else { why }
+}
+
+priv fn first_error(n: std.json.DocNode, depth: u64) -> str {
+    if depth > 8 { return "" }
+    if jget(n, "_errors") is .Some(list) { if list.at(0) is .Some(e) { return jstr(e, "message") } }
+    let found = ""
+    let it = n.fields()
+    while it.next(n) is .Some(f) { if found == "" && f.value.is_object() { found = first_error(f.value, depth + 1) } }
+    found
+}
+
+priv fn messages_in(n: std.json.DocNode) -> Vec<Message> {
+    let out: Vec<Message> = []
+    each(n) { m => out.push(message_of(m)) }
+    out
+}
+
+priv fn read_reply(j: Job, resp: http.ClientResponse) -> Option<Reply> {
+    if j.tag is .Do(_) | .Fix { .. } | .Hush | .Card { .. } { return .None }
+    if j.tag is .DismissMention { id } { return .Some(.MentionGone { id }) }
+    if j.tag is .Call(e) { return .Some(.Called { said: e.said.clone(), again: e.again }) }
+    // Some say yes without a word.
+    if j.tag is .Form { turn } && resp.body.len() == 0 { return .Some(.Formed { turn, what: Formed {} }) }
+    let doc = std.json.Doc.parse_bytes(resp.body) catch { _ => return failed(j, resp.status, "Discord's answer made no sense") }
+    let n = doc.root()
+    match j.tag {
+        .Do(_) | .Fix { .. } | .Hush | .Card { .. } | .Call(_) => .None
+        .Form { turn } => .Some(.Formed { turn, what: Formed { id: jid(n, "id"), code: jstr(n, "code"), guild: if jget(n, "guild") is .Some(g) { jid(g, "id") } else { 0 }, channel: if jget(n, "channel") is .Some(c) { jid(c, "id") } else { jid(n, "system_channel_id") } } })
+        .Stock { turn, what } => { let people: Vec<User> = []; let slips = slips_of(what, n, mut people); .Some(.Stocked { turn, what: what.clone(), slips, people }) }
+        .Index { home } => .Some(.Index { home, commands: commands_of(n) })
+        .Note { user } => .Some(.Note { user, text: jstr(n, "note") })
+        .Peek { code } => {
+            let g = jget(n, "guild")
+            .Some(.Invite { code: code.clone(), guild: if g is .Some(x) { jid(x, "id") } else { 0 }, name: if g is .Some(x) { jstr(x, "name") } else { "this group" }, online: jnum(n, "approximate_presence_count"), total: jnum(n, "approximate_member_count"), channel: if jget(n, "channel") is .Some(c) { jid(c, "id") } else { 0 } })
+        }
+        .Mentions { before } => .Some(.Mentions { before, messages: messages_in(n) })
+        .Preview { channel } => .Some(.Preview { channel, messages: messages_in(n) })
+        .UnreadAfter { channel, after } => .Some(.UnreadAfter { channel, after, messages: messages_in(n) })
+        .ProtoRead { which } => .Some(.Proto { which, settings: jstr(n, "settings") })
+        .ProtoSave { which } => .Some(.ProtoSaved { which, settings: jstr(n, "settings"), out_of_date: jbool(n, "out_of_date") })
+        .DismissMention { .. } => .None
+        .Reactors { message, emoji } => {
+            let people: Vec<User> = []
+            each(n) { u => people.push(user_of(u)) }
+            .Some(.Reactors { message, emoji: emoji.clone(), people })
+        }
+        .Page { channel, page, asked } => .Some(.Page { channel, page: page.clone(), asked, messages: messages_in(n) })
+        .Chain { channel, from } => .Some(.Chain { channel, from, messages: messages_in(n) })
+        .Send { channel, id } => .Some(.Sent { channel, id, message: message_of(n) })
+        .Pins { channel } => {
+            // The newer form wraps each message.
+            let out: Vec<Message> = []
+            if n.is_array() { out = messages_in(n) } else { jeach(n, "items") { i => if jget(i, "message") is .Some(m) { out.push(message_of(m)) } } }
+            .Some(.Pins { channel, messages: out })
+        }
+        .Find { turn } => {
+            let out: Vec<Message> = []
+            // Each hit comes with the messages around it.
+            jeach(n, "messages") { near => each(near) { m => if jbool(m, "hit") { out.push(message_of(m)) } } }
+            .Some(.Found { turn, messages: out, total: jnum(n, "total_results") })
+        }
+        .Threads { channel } => {
+            let threads: Vec<Channel> = []
+            let people: Vec<User> = []
+            let firsts: Vec<Message> = []
+            jeach(n, "threads") { t => threads.push(channel_of(t, 0, mut people)) }
+            jeach(n, "first_messages") { m => firsts.push(message_of(m)) }
+            .Some(.Threads { channel, threads, firsts })
+        }
+        .Talk => {
+            let people: Vec<User> = []
+            let channel = channel_of(n, 0, mut people)
+            .Some(.Talk { channel, people })
+        }
+        .Profile { user } => {
+            let person = User {}
+            let k = Profile {}
+            if jget(n, "user") is .Some(u) { person = user_of(u); k.bio = jstr(u, "bio"); k.accent = jnum(u, "accent_color").to_u32() }
+            if jget(n, "user_profile") is .Some(p) { k.bio = jstr(p, "bio"); k.pronouns = jstr(p, "pronouns"); if jnum(p, "accent_color") != 0 { k.accent = jnum(p, "accent_color").to_u32() } }
+            jeach(n, "mutual_guilds") { g => k.guilds.push((jid(g, "id"), jstr(g, "nick"))) }
+            let people: Vec<User> = []
+            jeach(n, "mutual_friends") { f => { let u = user_of(f); k.friends.push(u.id); people.push(u) } }
+            .Some(.Profile { user, person, profile: k, people })
+        }
+    }
+}
+
+/// Where a request goes, as a cookie sees it: the host without its port, and the path without the query.
+pub fn cookie_place(url: str) -> (str, str, bool) {
+    let https = url.starts_with("https://")
+    let rest = std.text.strip_prefix(url, if https { "https://" } else { "http://" }) catch { _ => url.clone() }
+    let at = rest.split("/")
+    let host = at[0].split(":")[0].clone()
+    let path = "/${std.text.join([at[i].clone() for i in 1..at.len()], "/")}".split("?")[0].clone()
+    (host, path, https)
+}
+
+/// The cookies a browser would send along: Discord's own, set by its earlier answers. A person's
+/// requests only; they are kept for this run alone, as in a private window.
+priv fn crumbs(jar: std.sync.Shared<std.sync.Mutex<http.CookieJar>>, url: str, pass: Pass) -> str needs { std.sys.Clock } {
+    if is_bot(pass.token) { return "" }
+    let (host, path, https) = cookie_place(url)
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    jar.with_mutex { mut j => j.cookie_header(host, path, https, now) ?? "" }
+}
+
+priv fn keep_crumbs(jar: std.sync.Shared<std.sync.Mutex<http.CookieJar>>, url: str, resp: http.ClientResponse) needs { std.sys.Clock } {
+    let (host, path, https) = cookie_place(url)
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    for c in resp.headers.get_all("set-cookie") { jar.with_mutex { mut j => let _ = j.store_set_cookie(host, path, https, c, now) } }
+}

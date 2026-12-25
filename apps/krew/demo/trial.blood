@@ -1,0 +1,192 @@
+/// The made-up account when it is not kind: names, numbers and texts at their worst, a great many servers that all
+/// want something, nothing at all, no line, someone who calls. `KREW_DEMO` in the environment says which; it is for tests and for looking at pages.
+namespace krew
+
+@derive(Copy, Eq, Show)
+pub enum Trial { None, Hard, Busy, Empty, Waiting, Offline, Ringing,
+    /// What is there to be shown: three screens and many windows, one screen, no answer, a desktop that asks itself; and what comes
+    /// of it: the window went, no room for the stream, no answer from Discord.
+    Crowd, Lone, Slow, Portal, Gone, Full, Deaf,
+    /// The account pays for something.
+    Basic, Nitro,
+    /// The evening at the shore (`tide.blood`).
+    Tide }
+
+pub fn Trial.of(name: str) -> Trial { match name { "hard" => .Hard, "busy" => .Busy, "empty" => .Empty, "waiting" => .Waiting, "offline" => .Offline, "ringing" => .Ringing, "crowd" => .Crowd, "lone" => .Lone, "slow" => .Slow, "portal" => .Portal, "gone" => .Gone, "full" => .Full, "deaf" => .Deaf, "basic" => .Basic, "nitro" => .Nitro, "tide" => .Tide, _ => .None } }
+
+const BARE: u64 = 7_100_001
+const WIDE: str = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW"
+const LONG_CHANNEL: str = "a-channel-whose-name-goes-on-for-as-long-as-discord-lets-it-which-is-one-hundred-characters-in-total"
+const LONG_SERVER: str = "The Society for Servers With Names That Are Exactly As Long As They May Be, Which Is Quite Long Here"
+
+/// So many more people, for a full call.
+const CROWD: u64 = 24
+
+priv fn hard_people() -> Vec<User> {
+    let all = demo_people()
+    all[1].global = WIDE
+    all[2].global = "🩸 Nox 🦇🕯️"
+    all[3].global = "مارين صانعة الأجهزة"
+    all[4].global = "i"
+    for i in 0..CROWD { all.push(User { id: (900_100 + i) << 22, name: "guest$i", global: if i % 5 == 0 { "A guest with a rather long name $i" } else { "Guest $i" }, avatar: if i % 3 == 0 { "" } else { "g$i" } }) }
+    all
+}
+
+/// The account as it starts, made so.
+pub fn Trial.start(t: Trial, now: i64, zone: i64) -> Event {
+    if t is .Tide { return tide_start(now, zone) }
+    let whole = demo_start(now)
+    let .Start(s) = whole else { return whole }
+    if t is .Empty {
+        let me = s.me.clone()
+        let room = Channel { id: BARE + 1, guild: BARE, name: "quiet" }
+        return .Start(Start { me: me.clone(), status: "online", session: "demo", guilds: [Arrival { guild: Guild { id: BARE, name: "Bare", owner: me.id, members: 1, roles: [Role { id: BARE, name: "@everyone", perms: VIEW | SEND | REACT }] }, channels: [room], members: [Member { user: me.id }] }] })
+    }
+    if t is .Busy { return .Start(busy_start(s, now)) }
+    if t is .Basic | .Nitro { let out = s.clone(); out.nitro = if t is .Nitro { 2 } else { 3 }; return .Start(out) }
+    if !(t is .Hard) { return .Start(s.clone()) }
+    let u = hard_people()
+    let first = s.guilds[0].clone()
+    first.guild.name = LONG_SERVER
+    first.guild.roles[1].name = "Keepers of the workbench and of everything that stands on it"
+    first.guild.roles[1].color = 0x050508
+    first.guild.roles[2].color = 0xFFFFFF
+    for c in mut first.channels {
+        if c.id == SHIP { c.name = LONG_CHANNEL; c.topic = "One hundred characters of name and then a topic that goes on as well, past anything that fits beside it on any screen anyone has." }
+    }
+    for i in 0..CROWD { let p = u[12 + i].clone(); first.members.push(Member { user: p.id, roles: if i % 4 == 0 { [502] } else { [] } }); if i < 23 { first.voices.push(Voice { user: p.id, guild: GARAGE, channel: 8_000_008, muted: i % 3 == 0, deaf: i % 7 == 0, live: i == 4 }) } }
+    let out = s.clone()
+    out.people = u.clone()
+    out.guilds = [first]
+    for i in 1..s.guilds.len() { out.guilds.push(s.guilds[i].clone()) }
+    let last = id_at(now - 60_000)
+    out.reads = [(SHIP, Read { last: id_at(now - 9 * 60_000), pings: 1 }), (8_000_003, Read { last: 1, pings: 9999 }), (8_000_004, Read { last: 1, pings: 99 }), (8_000_006, Read { last: 1, pings: 1 }), (DIRECT, Read { last: 1, pings: 9999 }), (DIRECT + 1, Read { last: 1, pings: 1 }), (DIRECT + 2, Read { last }), (DIRECT + 3, Read { last }), (BOOKS + 2_000_000, Read { last: 1, pings: 99 }), (7_000_004 + 2_000_000, Read { last: 1, pings: 9999 })]
+    .Start(out)
+}
+
+/// Someone who is in many servers, and has not looked into most of them for long.
+priv fn busy_start(s: Start, now: i64) -> Start {
+    let out = s.clone()
+    let names: [str; 22] = ["Night Bakery", "Loud Knitting", "Moss & Fern", "Tape Loops", "Second Breakfast", "The Long Table", "Pixel Allotment", "Harbour Radio", "Bent Forks", "Quiet Corner", "Rail Fans", "Dust Jackets", "Copper Kettle", "Late Trains", "Paper Boats", "Tin Roof", "Salt Marsh", "Low Tide", "Wrong Turns", "Spare Keys", "Warm Valves", "Lost Gloves"]
+    let first = out.guilds[0].clone()
+    let signs: [(u64, str); 7] = [(8_000_001, "📢¦announcements¦"), (SHIP, "💬¦show-and-tell¦"), (8_000_003, "📐¦schematics¦"), (8_000_004, "🔩¦parts-swap¦"), (8_000_006, "☕¦off-topic¦"), (8_000_007, "🎧¦music¦🎧"), (8_000_008, "🎮¦Soldering¦🎮")]
+    for c in mut first.channels { for (id, name) in signs { if c.id == id { c.name = name.clone() } } }
+    out.guilds[0] = move first
+    let last = id_at(now - 60_000)
+    let folders: Vec<Folder> = []
+    for i in 0..names.len() {
+        let id = 7_200_000 + i
+        out.guilds.push(small_guild(id, names[i], "n$i", ["general", "help"], if i % 5 == 3 { 0 } else { last }))
+        folders.push(Folder { guilds: [id] })
+        if i % 5 != 3 { out.reads.push((id + 2_000_000, Read { last: 1, pings: [10u64, 11, 1, 7, 3, 50, 0, 38, 4, 126][i % 10] })) }
+    }
+    for f in s.folders { folders.push(f.clone()) }
+    // The one that is open stands among the others.
+    let open = folders.len() - s.folders.len()
+    folders.swap(3, open)
+    out.folders = folders
+    out
+}
+
+/// One person who says much, a little at a time.
+priv fn busy_page(now: i64) -> Vec<Message> {
+    let u = demo_people()
+    let at = now / 60_000 * 60_000
+    let words: [str; 24] = ["save the preset", "keep it", "yes", "2", "it is not about the knob, I turn it with the small one and not with the stick", "then let us try the other", "go to the menu", "take that one out", "and add", "the other", "wait", "move it a bit", "move it in the picture", "back to the menu", "where it says trouble", "install", "repair", "one by one is better", "repair, and if it asks start again", "start again then", "here we go", "now, host it once more", "2", "😂"]
+    let out: Vec<Message> = []
+    for i in 0..words.len() { out.push(Message { id: id_at(at - DAY) + i, ..hard_said(u[4], at, 1_500 - i.to_i64() * 2, words[i]) }) }
+    out.push(hard_said(u[5], at, 700, "and my stream"))
+    out.push(Message { id: id_at(at - 699 * 60_000), ..hard_said(u[5], at, 699, "why are you two playing without me") })
+    out.push(hard_said(u[7], at, 30, "now I can"))
+    for (ago, text) in [(29i64, "hellooooo"), (27, "yes"), (26, "the one with the story, only that where you see it and touch it is now like a novel with pictures"), (24, "yes"), (22, "come on then"), (20, "nonono"), (12, "look, they finished it without you, come")] { out.push(hard_said(u[7], at, ago, text)) }
+    let call = hard_said(u[2], at, 4, "<@${u[0].id}> are you there? We start in ten minutes.")
+    call.mentions = [u[0].clone()]
+    out.push(call)
+    out
+}
+
+/// What the first channel holds then.
+priv fn hard_page(now: i64) -> Vec<Message> {
+    let u = hard_people()
+    let at = now / 60_000 * 60_000
+    let brick = ""
+    while brick.len() < 4_000 { brick.push("0123456789abcdef") }
+    let many: Vec<React> = []
+    let faces: [str; 20] = ["😍", "🔥", "🪵", "💪", "👀", "🎉", "🩸", "🦇", "🫀", "🧪", "🔧", "💡", "🌀", "🎛️", "🥁", "🧲", "🪛", "🧯", "📼", "🕯️"]
+    for i in 0..20 { many.push(React { emoji: Emoji { name: faces[i].clone() }, count: match i % 4 { 0 => 1, 1 => 99, 2 => 9999, _ => 12 }, mine: i % 6 == 0 }) }
+    let wide = Message { reacts: many, ..hard_said(u[1], at, 60, "A name of thirty-two wide letters, and twenty kinds of reactions under it.") }
+    let night = hard_said(u[2], at, 58, "The colour of this name is nearly black, <@${u[1].id}>.")
+    let day = hard_said(u[5], at, 56, "And this one is white. # not a heading\n# A heading\n## A smaller one\n- a point\n- another, with **bold**, *slanted*, __under__, ~~struck~~ and `code`\n  - and one below it\n1. first\n2. second\n> A quote that goes on for long enough to need a second line on most windows, because somebody had a lot to say about springs and none of it was short.\n-# and something said quietly")
+    let right = hard_said(u[3], at, 54, "مرحبا بالجميع، هذا النص يُكتب من اليمين إلى اليسار مع word في الوسط و 123.")
+    let wall = hard_said(u[4], at, 50, brick)
+    let long = hard_said(u[6], at, 40, "This is what a long message looks like when somebody sits down and writes one. It has several sentences, and they are not all of the same length. Some are short. Others take their time, go around a corner, pick up a thought on the way, and only then come to the point they were making, which is that a page of text has to be a place one likes to be in.\n\nA second paragraph follows the first. It says that the hum came from the regulator after all, that the ground was fine, and that nobody should ever again put the transformer next to the pickup. The measurements are in the thread, with pictures, and the values that worked are the ones from the old schematic.\n\nThe third is short.")
+    let card = hard_said(u[5], at, 36, "")
+    card.embeds = [Embed { kind: "rich", site: "A site with a very long name that does not end where one would think", title: "A title so long that it cannot stand on one line of a card, and has to go on below", url: "https://example.com", text: "Facts, too:", color: 0x020202, facts: [Fact { name: "One", value: "1", inline: true }, Fact { name: "Two", value: "2", inline: true }, Fact { name: "A third with a long name", value: "and a long value beside the two short ones", inline: true }], footer: "A footer" }]
+    let none = Message { poll: .Some(Poll { ask: "Nobody has voted here, and the question is long enough to go onto a second line: what now?", answers: [Answer { id: 1, text: "Nothing" }, Answer { id: 2, text: "An answer of fifty-five characters, which is all it gets" }] }), ..hard_said(u[1], at, 34, "") }
+    let some = Message { poll: .Some(Poll { ask: "One of 9999", answers: [Answer { id: 1, text: "Most", votes: 9998 }, Answer { id: 2, text: "One", votes: 1, mine: true }], done: true }), ..hard_said(u[1], at, 32, "") }
+    let came = Message { kind: 7, ..hard_said(u[4], at, 30, "") }
+    let went = Message { kind: 6, ..hard_said(u[5], at, 29, "") }
+    let gone = Message { kind: 19, reply: .Some(Quote { id: 5, gone: true }), ..hard_said(u[6], at, 8, "An answer to something that is gone") }
+    let call = Message { mentions: [u[0].clone()], ..hard_said(u[6], at, 6, "<@${u[0].id}> 🩸🩸🩸 and @everyone else: https://example.com/a/very/long/address/that/goes/on/and/on/and/on/until/it/has/to/break/somewhere/in/the/middle?with=questions&and=answers") }
+    let mine = hard_said(u[0], at, 5, "This one is mine.")
+    let lost = Message { delivery: .Failed("Discord could not be reached"), ..hard_said(u[0], at, 4, "And this one never arrived.") }
+    let way = Message { delivery: .Sending, ..hard_said(u[0], at, 3, "This one is still on its way.") }
+    [wide, night, day, right, wall, long, card, none, some, came, went, gone, call, mine, lost, way]
+}
+
+priv fn hard_said(who: User, at: i64, ago: i64, text: str) -> Message { Message { id: id_at(at - ago * 60_000), channel: SHIP, guild: GARAGE, author: who.clone(), text: text.clone(), at: at - ago * 60_000 } }
+
+/// Who sits beside the messages then.
+pub fn Trial.seats(t: Trial) -> Event {
+    if t is .Tide { return tide_seats() }
+    if !(t is .Hard) { return demo_seats() }
+    let u = hard_people()
+    let seats: Vec<Seat> = [.Head { role: 501, count: 2 }, .One { user: u[1].id }, .One { user: u[2].id }, .Head { role: 502, count: 9999 }]
+    for p in u { if p.id != u[1].id && p.id != u[2].id { seats.push(.One { user: p.id }) } }
+    seats.push(.Gap)
+    seats.push(.Gap)
+    .Seats { guild: GARAGE, list: "everyone", online: 34, total: 9999, moves: [.Sync { from: 0, to: 199, seats }], members: [], people: [], seen: [] }
+}
+
+/// Answers in the demo's place where it would be too kind.
+pub fn Trial.answer(t: Trial, j: Job, now: i64, zone: i64) -> Option<Vec<News>> {
+    if t is .Tide { match j.tag {
+        .Mentions { before } => return .Some([.Reply(.Mentions { before, messages: tide_calls(now, zone) })])
+        .Preview { channel } => return .Some([.Reply(.Preview { channel, messages: tide_peek(channel, now) })])
+        .DismissMention { id } => return .Some([.Reply(.MentionGone { id })])
+        _ => {}
+    } }
+    let .Page { channel, page, asked } = j.tag else { return .None }
+    if t is .Tide { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: if channel == ENGINE && page is .Latest { tide_talk(now, zone) } else { [] } })]) }
+    if t is .Empty { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
+    if t is .Busy && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: busy_page(now) })]) }
+    if t is .Hard && channel == SHIP && page is .Latest { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: hard_page(now) })]) }
+    if t is .Hard && channel == SHIP { return .Some([.Reply(.Page { channel, page: page.clone(), asked, messages: [] })]) }
+    .None
+}
+
+test "each trial is an account that starts" {
+    for name in ["hard", "busy", "empty", "waiting", "offline", "ringing", "tide", ""] {
+        let t = Trial.of(name)
+        let s = Store.new()
+        let _ = s.apply(t.start(1_767_323_045_678, 0), 1_767_323_045_678)
+        assert s.ready && s.order.len() > 0
+    }
+    assert Trial.of("hard") == .Hard && Trial.of("no such") == .None
+}
+
+test "a long and a wide name do not leave their place" {
+    provide { Meter.Fixed } {
+        let s = Store.new()
+        let now: i64 = 1_767_323_045_678
+        let _ = s.apply(Trial.Hard.start(now, 0), now)
+        let c = Widths {}
+        for m in hard_page(now) {
+            for wide in [430.0f32, PAGE] {
+                let k = lay_message(s, Scene { guild: GARAGE, now, cast: .Page }, mut c, m, wide, Top { day: "Today", fresh: true })
+                for w in k.words { assert w.x >= 0.0 && w.x + w.w <= wide + 1.0 && w.y + w.h <= k.h + 1.0 }
+                for p in k.plates { assert p.x >= 0.0 && p.x + p.w <= wide + 1.0 }
+            }
+        }
+    }
+}

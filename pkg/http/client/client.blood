@@ -240,7 +240,7 @@ priv const REQ_HDR_ACCEPT: u8 = 1u8
 priv const REQ_HDR_CONN: u8 = 2u8
 priv const REQ_HDR_EXPECT: u8 = 4u8
 priv const REQ_HDR_TRACE_SECRET: u8 = 8u8
-// bludcord: a caller that names its own User-Agent sends only that one.
+// Krew: a caller that names its own User-Agent sends only that one.
 priv const REQ_HDR_AGENT: u8 = 16u8
 
 @overflow(wrap)

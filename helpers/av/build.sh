@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds bludcord-av: ./build.sh OUTDIR [asan]
-# Leaves OUTDIR/bludcord-av and OUTDIR/libdave.so, which belong side by side.
+# Builds krew-av: ./build.sh OUTDIR [asan]
+# Leaves OUTDIR/krew-av and OUTDIR/libdave.so, which belong side by side.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 1 ] || { echo "usage: $0 OUTDIR [asan]" >&2; exit 1; }
@@ -32,10 +32,10 @@ need="opus libpulse libpipewire-0.3 libavformat libavcodec libswscale libswresam
 missing=
 for p in $need; do pkg-config --exists "$p" 2>/dev/null || missing="$missing $p"; done
 if [ -n "$missing" ]; then
-    echo "bludcord-av needs these libraries (with their headers):$missing" >&2
+    echo "krew-av needs these libraries (with their headers):$missing" >&2
     exit 1
 fi
-curl-config --protocols 2>/dev/null | grep -qx WSS || { echo "bludcord-av needs a libcurl with WebSockets (wss)" >&2; exit 1; }
+curl-config --protocols 2>/dev/null | grep -qx WSS || { echo "krew-av needs a libcurl with WebSockets (wss)" >&2; exit 1; }
 
 CXX=${CXX:-c++}
 flags="-std=c++20 -Wall -Wextra -Wno-missing-field-initializers -fno-plt -pthread"
@@ -67,8 +67,8 @@ if [ $bad != 0 ]; then echo again > "$obj/flags"; exit 1; fi
 
 strip=
 [ "$kind" = asan ] || strip=-s
-$CXX $flags $strip $objects -o "$out/bludcord-av.$$" "$dave/lib/libdave.so" $libs \
+$CXX $flags $strip $objects -o "$out/krew-av.$$" "$dave/lib/libdave.so" $libs \
     -Wl,--as-needed -Wl,-z,relro -Wl,-rpath,'$ORIGIN'
 cp -f "$dave/lib/libdave.so" "$out/libdave.so.$$"
 mv -f "$out/libdave.so.$$" "$out/libdave.so"
-mv -f "$out/bludcord-av.$$" "$out/bludcord-av"
+mv -f "$out/krew-av.$$" "$out/krew-av"

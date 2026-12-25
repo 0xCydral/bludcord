@@ -1,5 +1,5 @@
 #!/bin/sh
-# What Ubuntu 24.04 needs to build bludcord-av for Windows with llvm-mingw: run as root.
+# What Ubuntu 24.04 needs to build krew-av for Windows with llvm-mingw: run as root.
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq

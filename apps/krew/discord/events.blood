@@ -1,0 +1,396 @@
+/// What Discord's gateway tells, in this program's types.
+namespace krew
+
+@derive(Copy, Eq, Show)
+pub struct Voice { pub user: u64, pub guild: u64 = 0, pub channel: u64 = 0, pub muted: bool = false, pub deaf: bool = false, pub live: bool = false, pub camera: bool = false, pub hushed: bool = false, pub barred: bool = false, pub silenced: bool = false, pub deafened: bool = false, pub asks: i64 = 0 }
+
+/// A server with everything that arrives along with it.
+pub struct Arrival {
+    pub guild: Guild
+    pub channels: Vec<Channel> = []
+    pub members: Vec<Member> = []
+    pub people: Vec<User> = []
+    pub seen: Vec<(u64, Presence)> = []
+    pub voices: Vec<Voice> = []
+}
+
+/// The state of the whole account, sent once per session.
+pub struct Start {
+    pub me: User = User {}
+    pub nitro: u64 = 0
+    pub guilds: Vec<Arrival> = []
+    pub direct: Vec<Channel> = []
+    pub people: Vec<User> = []
+    pub reads: Vec<(u64, Read)> = []
+    pub quiet: Vec<(u64, Quiet)> = []
+    pub bonds: Vec<(u64, Bond)> = []
+    /// Those whose words the user does not want to see.
+    pub ignored: Vec<u64> = []
+    pub seen: Vec<(u64, Presence)> = []
+    pub folders: Vec<Folder> = []
+    pub status: str = ""
+    /// What the user says they are up to.
+    pub text: str = ""
+    pub session: str = ""
+    pub resume: str = ""
+    /// The settings proto 1 (base64), when READY carried it.
+    pub proto: str = ""
+}
+
+/// One change to the member list on the right.
+pub enum Shuffle {
+    /// Seats `from` to `to` are now these; fewer than that many means the list ends there.
+    Sync { from: u64, to: u64, seats: Vec<Seat> }
+    /// Seats `from` to `to` are no longer told about.
+    Forget { from: u64, to: u64 }
+    Insert { at: u64, seat: Seat }
+    Update { at: u64, seat: Seat }
+    Delete { at: u64 }
+}
+
+pub enum Event {
+    Start(Start)
+    Arrive(Arrival)
+    GuildEdit { guild: Guild }
+    /// One more event of a server is to come, or one less.
+    Planned { guild: u64, more: bool }
+    GuildGone { id: u64 }
+    /// The server is out of order for now.
+    GuildDown { id: u64 }
+    Emojis { guild: u64, emojis: Vec<Emoji>, bound: Vec<(u64, Vec<u64>)> = [] }
+    Stickers { guild: u64, stickers: Vec<Sticker> }
+    /// Someone changed the order or the folders of the servers, on whatever device.
+    Folders(Vec<Folder>)
+    /// A bot's answer to a button, list or command: that it came, that it failed, a form to fill in,
+    /// or what it suggests for what is being typed.
+    Answered { nonce: str, good: bool }
+    Modal(Modal)
+    Offers { nonce: str, choices: Vec<Choice> }
+    /// The way to a call, and the user's own place in it.
+    CallAt { guild: u64, channel: u64, endpoint: str, token: str }
+    Seated { session: str, guild: u64, channel: u64 }
+    Ring { channel: u64, who: Vec<u64>, over: bool, voices: Vec<Voice> }
+    Stream { key: str, server: u64, channel: u64, viewers: Vec<u64> }
+    StreamAt { key: str, endpoint: str, token: str }
+    StreamGone { key: str, why: str }
+    /// A sound someone in a call plays for all. `gain` goes to 100.
+    Played { channel: u64, user: u64, sound: u64, gain: u64 }
+    InThread { channel: u64, on: bool, tell: u64 = 3, hushed: bool = false }
+    RoleSet { guild: u64, role: Role }
+    RoleGone { guild: u64, id: u64 }
+    ChannelSet { channel: Channel, people: Vec<User> }
+    ChannelGone { id: u64 }
+    Said { message: Message, member: Option<Member> }
+    /// An edit names only what changed, so it keeps the JSON's answer to what was there.
+    Edited { message: Message, has_text: bool, has_files: bool, has_mentions: bool, has_embeds: bool, has_pinned: bool, has_parts: bool, has_flags: bool }
+    Unsaid { channel: u64, ids: Vec<u64> }
+    Reacted { channel: u64, message: u64, user: u64, emoji: Emoji, add: bool }
+    ReactsGone { channel: u64, message: u64, emoji: Option<Emoji> }
+    Voted { channel: u64, message: u64, user: u64, answer: u64, add: bool }
+    Typing { channel: u64, user: u64, person: Option<User> }
+    Seen { user: u64, presence: Presence }
+    MemberSet { guild: u64, member: Member, person: Option<User> }
+    MemberGone { guild: u64, user: u64 }
+    Members { guild: u64, members: Vec<Member>, people: Vec<User>, seen: Vec<(u64, Presence)> }
+    Seats { guild: u64, list: str, online: u64, total: u64, moves: Vec<Shuffle>, members: Vec<Member>, people: Vec<User>, seen: Vec<(u64, Presence)>, groups: Vec<(u64, u64)> = [] }
+    ReadTo { channel: u64, message: u64, pings: u64 }
+    /// All that is muted in a server, itself included; 0 stands for private conversations.
+    Muted { guild: u64, all: Vec<(u64, Quiet)> }
+    BondSet { user: u64, bond: Bond, person: Option<User>, ignored: bool = false }
+    Voiced(Voice)
+    /// The user, and what they pay for: 0 nothing, 1 Classic, 2 Nitro, 3 Basic.
+    Me { user: User, nitro: Option<u64> }
+}
+
+priv fn seen_of(n: std.json.DocNode) -> (u64, Presence) {
+    let id = if jget(n, "user") is .Some(u) { jid(u, "id") } else { jid(n, "user_id") }
+    (id, presence_of(n))
+}
+
+priv fn voice_of(n: std.json.DocNode, guild: u64) -> Voice {
+    Voice {
+        user: jid(n, "user_id"), guild, channel: jid(n, "channel_id"), muted: jbool(n, "self_mute") || jbool(n, "mute"),
+        deaf: jbool(n, "self_deaf") || jbool(n, "deaf"), live: jbool(n, "self_stream"), camera: jbool(n, "self_video"),
+        // Muted by someone else, and on a stage without the word.
+        hushed: jbool(n, "mute") || jbool(n, "deaf"), barred: jbool(n, "suppress"), silenced: jbool(n, "mute"), deafened: jbool(n, "deaf"), asks: jtime(n, "request_to_speak_timestamp"),
+    }
+}
+
+pub fn jnonce(n: std.json.DocNode) -> str { if jget(n, "nonce") is .Some(v) { v.as_str() ?? "${node_id(v)}" } else { "" } }
+
+pub fn arrival_of(n: std.json.DocNode, me: u64) -> Arrival {
+    let channels: Vec<Channel> = []
+    let members: Vec<Member> = []
+    let people: Vec<User> = []
+    let guild = guild_of(n, me, mut channels, mut members, mut people)
+    let a = Arrival { guild, channels, members, people }
+    jeach(n, "presences") { p => a.seen.push(seen_of(p)) }
+    jeach(n, "voice_states") { v => a.voices.push(voice_of(v, a.guild.id)) }
+    a
+}
+
+priv fn bond_of(n: u64) -> Bond { match n { 1 => .Friend, 2 => .Blocked, 3 => .Asking, 4 => .Asked, _ => .None } }
+
+/// Discord sends some lists bare and some as `{ "entries": [...] }`, by the client's age.
+priv fn entries(n: std.json.DocNode, key: str, body: |std.json.DocNode| -> ()) {
+    if jget(n, key) is .Some(v) {
+        if v.is_array() { each(v, body) } else { jeach(v, "entries", body) }
+    }
+}
+
+priv fn level_of(n: std.json.DocNode) -> u64 { if jget(n, "message_notifications") is .Some(v) { v.as_u64() ?? 3 } else { 3 } }
+priv fn mute_end(n: std.json.DocNode) -> i64 { if jget(n, "mute_config") is .Some(c) { jtime(c, "end_time") } else { 0 } }
+
+priv fn quiet_of(n: std.json.DocNode, mut out: Vec<(u64, Quiet)>) {
+    let guild = jid(n, "guild_id")
+    if guild != 0 { out.push((guild, Quiet { muted: jbool(n, "muted"), no_everyone: jbool(n, "suppress_everyone"), no_roles: jbool(n, "suppress_roles"), level: level_of(n), until: mute_end(n) })) }
+    jeach(n, "channel_overrides") { c => out.push((jid(c, "channel_id"), Quiet { muted: jbool(c, "muted"), level: level_of(c), until: mute_end(c) })) }
+}
+
+pub fn start_of(n: std.json.DocNode) -> Start {
+    let s = Start { session: jstr(n, "session_id"), resume: jstr(n, "resume_gateway_url") }
+    if jget(n, "user") is .Some(u) { s.me = user_of(u); s.nitro = jnum(u, "premium_type") }
+    let me = s.me.id
+    jeach(n, "users") { u => s.people.push(user_of(u)) }
+    // With DEDUPE_USER_OBJECTS each server's members come apart from it, in the same order.
+    let merged = jget(n, "merged_members")
+    let i: u64 = 0
+    jeach(n, "guilds") { g =>
+        let a = arrival_of(g, me)
+        if merged is .Some(mm) { if mm.at(i) is .Some(list) { each(list) { m => a.members.push(member_of(m)) } } }
+        s.guilds.push(a)
+        i += 1
+    }
+    jeach(n, "private_channels") { c => s.direct.push(channel_of(c, 0, mut s.people)) }
+    entries(n, "read_state") { r =>
+        // Other kinds of read state, such as events, share the list.
+        if jnum(r, "read_state_type") == 0 { s.reads.push((jid(r, "id"), Read { last: jid(r, "last_message_id"), pings: jnum(r, "mention_count") })) }
+    }
+    entries(n, "user_guild_settings") { q => quiet_of(q, mut s.quiet) }
+    jeach(n, "relationships") { r =>
+        s.bonds.push((jid(r, "id"), bond_of(jnum(r, "type"))))
+        if jbool(r, "user_ignored") { s.ignored.push(jid(r, "id")) }
+        if jget(r, "user") is .Some(u) { s.people.push(user_of(u)) }
+    }
+    jeach(n, "presences") { p => s.seen.push(seen_of(p)) }
+    let raw = jstr(n, "user_settings_proto")
+    s.proto = raw.clone()
+    let taste = taste_of(raw)
+    s.folders = taste.folders.clone()
+    s.status = taste.status.clone()
+    s.text = taste.text.clone()
+    if s.folders.len() == 0 {
+        if jget(n, "user_settings") is .Some(u) {
+            jeach(u, "guild_folders") { f => s.folders.push(Folder { id: jid(f, "id"), name: jstr(f, "name"), color: jnum(f, "color").to_u32(), guilds: jids(f, "guild_ids") }) }
+            if s.status == "" { s.status = jstr(u, "status") }
+        }
+    }
+    s
+}
+
+/// READY_SUPPLEMENTAL, the second half of the first message: who is online and in voice, and the
+/// members that goes with, per server in the order of its `guilds`.
+pub fn later_of(n: std.json.DocNode) -> Vec<Event> {
+    let out: Vec<Event> = []
+    let ids: Vec<u64> = []
+    jeach(n, "guilds") { g =>
+        let id = jid(g, "id")
+        ids.push(id)
+        jeach(g, "voice_states") { v => out.push(.Voiced(voice_of(v, id))) }
+    }
+    let presences = jget(n, "merged_presences")
+    if presences is .Some(p) { jeach(p, "friends") { f => let (user, presence) = seen_of(f); out.push(.Seen { user, presence }) } }
+    let merged = jget(n, "merged_members")
+    for i in 0..ids.len() {
+        let members: Vec<Member> = []
+        let seen: Vec<(u64, Presence)> = []
+        if merged is .Some(mm) { if mm.at(i) is .Some(list) { each(list) { m => members.push(member_of(m)) } } }
+        if presences is .Some(p) { if jget(p, "guilds") is .Some(gs) { if gs.at(i) is .Some(list) { each(list) { q => seen.push(seen_of(q)) } } } }
+        if members.len() > 0 || seen.len() > 0 { out.push(.Members { guild: ids[i], members, people: [], seen }) }
+    }
+    out
+}
+
+priv fn group_id(g: std.json.DocNode) -> u64 { match jstr(g, "id") { "online" => 0, "offline" => 1, _ => jid(g, "id") } }
+
+priv fn seat_of(n: std.json.DocNode, mut members: Vec<Member>, mut people: Vec<User>, mut seen: Vec<(u64, Presence)>) -> Option<Seat> {
+    if jget(n, "group") is .Some(g) {
+        return .Some(.Head { role: group_id(g), count: jnum(g, "count") })
+    }
+    let .Some(m) = jget(n, "member") else { return .None }
+    let one = member_of(m)
+    let user = one.user
+    if jget(m, "user") is .Some(u) { people.push(user_of(u)) }
+    if jget(m, "presence") is .Some(p) { seen.push((user, presence_of(p))) }
+    members.push(move one)
+    .Some(.One { user })
+}
+
+priv fn range_of(o: std.json.DocNode) -> (u64, u64) {
+    let .Some(r) = jget(o, "range") else { return (0, 99) }
+    let from = if r.at(0) is .Some(v) { v.as_u64() ?? 0 } else { 0 }
+    let to = if r.at(1) is .Some(v) { v.as_u64() ?? 0 } else { 0 }
+    (from, std.num.max(from, to))
+}
+
+priv fn seats_of(n: std.json.DocNode) -> Event {
+    let moves: Vec<Shuffle> = []
+    let members: Vec<Member> = []
+    let people: Vec<User> = []
+    let seen: Vec<(u64, Presence)> = []
+    jeach(n, "ops") { o =>
+        let at = jnum(o, "index")
+        match jstr(o, "op") {
+            "SYNC" => {
+                let (from, to) = range_of(o)
+                let seats: Vec<Seat> = []
+                jeach(o, "items") { i => if seat_of(i, mut members, mut people, mut seen) is .Some(s) { seats.push(s.clone()) } }
+                moves.push(.Sync { from, to, seats })
+            }
+            "INSERT" => if jget(o, "item") is .Some(i) { if seat_of(i, mut members, mut people, mut seen) is .Some(s) { moves.push(.Insert { at, seat: s.clone() }) } }
+            "UPDATE" => if jget(o, "item") is .Some(i) { if seat_of(i, mut members, mut people, mut seen) is .Some(s) { moves.push(.Update { at, seat: s.clone() }) } }
+            "DELETE" => moves.push(.Delete { at })
+            "INVALIDATE" => { let (from, to) = range_of(o); moves.push(.Forget { from, to }) }
+            _ => {}
+        }
+    }
+    // How many each heading has under it stands here, and not always with the heading itself.
+    let groups: Vec<(u64, u64)> = []
+    jeach(n, "groups") { g => groups.push((group_id(g), jnum(g, "count"))) }
+    .Seats { guild: jid(n, "guild_id"), list: jstr(n, "id"), online: jnum(n, "online_count"), total: jnum(n, "member_count"), moves, members, people, seen, groups }
+}
+
+priv fn react_of(n: std.json.DocNode, add: bool) -> Option<Event> {
+    let .Some(e) = jget(n, "emoji") else { return .None }
+    .Some(.Reacted { channel: jid(n, "channel_id"), message: jid(n, "message_id"), user: jid(n, "user_id"), emoji: emoji_of(e), add })
+}
+
+/// The event called `kind`, or none for the many this program has no use for.
+pub fn event_of(kind: str, n: std.json.DocNode, me: u64) -> Option<Event> {
+    match kind {
+        "READY" => .Some(.Start(start_of(n)))
+        "GUILD_CREATE" => .Some(.Arrive(arrival_of(n, me)))
+        "GUILD_SCHEDULED_EVENT_CREATE" => .Some(.Planned { guild: jid(n, "guild_id"), more: true })
+        "GUILD_SCHEDULED_EVENT_DELETE" => .Some(.Planned { guild: jid(n, "guild_id"), more: false })
+        "GUILD_UPDATE" => .Some(.GuildEdit { guild: arrival_of(n, me).guild })
+        // An unavailable server is down, not left.
+        "GUILD_DELETE" => if jbool(n, "unavailable") { .Some(.GuildDown { id: jid(n, "id") }) } else { .Some(.GuildGone { id: jid(n, "id") }) }
+        "GUILD_EMOJIS_UPDATE" => {
+            let bound: Vec<(u64, Vec<u64>)> = []
+            let emojis = emojis_of(n, mut bound)
+            .Some(.Emojis { guild: jid(n, "guild_id"), emojis, bound })
+        }
+        "GUILD_STICKERS_UPDATE" => {
+            let stickers: Vec<Sticker> = []
+            jeach(n, "stickers") { s => stickers.push(sticker_of(s)) }
+            .Some(.Stickers { guild: jid(n, "guild_id"), stickers })
+        }
+        "USER_SETTINGS_PROTO_UPDATE" => {
+            let .Some(s) = jget(n, "settings") else { return .None }
+            if jnum(s, "type") != 1 { return .None }
+            let folders = taste_of(jstr(s, "proto")).folders.clone()
+            // A partial one may be about something else.
+            if folders.len() == 0 { .None } else { .Some(.Folders(folders)) }
+        }
+        "INTERACTION_SUCCESS" | "INTERACTION_FAILURE" => .Some(.Answered { nonce: jnonce(n), good: kind == "INTERACTION_SUCCESS" })
+        "INTERACTION_MODAL_CREATE" => .Some(.Modal(modal_of(n)))
+        "APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE" => {
+            let choices: Vec<Choice> = []
+            jeach(n, "choices") { c => choices.push(offer_of(c)) }
+            .Some(.Offers { nonce: jnonce(n), choices })
+        }
+        "VOICE_SERVER_UPDATE" => .Some(.CallAt { guild: jid(n, "guild_id"), channel: jid(n, "channel_id"), endpoint: jstr(n, "endpoint"), token: jstr(n, "token") })
+        "CALL_CREATE" | "CALL_UPDATE" => {
+            let voices: Vec<Voice> = []
+            jeach(n, "voice_states") { v => { let x = voice_of(v, 0); if x.channel == 0 { x.channel = jid(n, "channel_id") }; voices.push(x) } }
+            .Some(.Ring { channel: jid(n, "channel_id"), who: jids(n, "ringing"), over: false, voices })
+        }
+        "CALL_DELETE" => .Some(.Ring { channel: jid(n, "channel_id"), who: [], over: true, voices: [] })
+        "STREAM_CREATE" | "STREAM_UPDATE" => .Some(.Stream { key: jstr(n, "stream_key"), server: jid(n, "rtc_server_id"), channel: jid(n, "rtc_channel_id"), viewers: jids(n, "viewer_ids") })
+        "STREAM_SERVER_UPDATE" => .Some(.StreamAt { key: jstr(n, "stream_key"), endpoint: jstr(n, "endpoint"), token: jstr(n, "token") })
+        "STREAM_DELETE" => .Some(.StreamGone { key: jstr(n, "stream_key"), why: jstr(n, "reason") })
+        "VOICE_CHANNEL_EFFECT_SEND" => {
+            let sound = jid(n, "sound_id")
+            // An emoji that only flies by has no sound.
+            if sound == 0 { return .None }
+            let gain = if jget(n, "sound_volume") is .Some(v) { v.as_f64() ?? 1.0 } else { 1.0 }
+            .Some(.Played { channel: jid(n, "channel_id"), user: jid(n, "user_id"), sound, gain: (std.num.min(std.num.max(gain, 0.0), 1.0) * 100.0).to_u64() })
+        }
+        "THREAD_MEMBER_UPDATE" => .Some(.InThread { channel: jid(n, "id"), on: true, tell: thread_level(jnum(n, "flags")), hushed: jbool(n, "muted") })
+        "THREAD_MEMBERS_UPDATE" => if jids(n, "removed_member_ids").contains(me) { .Some(.InThread { channel: jid(n, "id"), on: false }) } else {
+            let came: Option<Event> = .None
+            jeach(n, "added_members") { m => if jid(m, "user_id") == me { came = .Some(.InThread { channel: jid(n, "id"), on: true, tell: thread_level(jnum(m, "flags")), hushed: jbool(m, "muted") }) } }
+            came
+        }
+        "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
+            let .Some(r) = jget(n, "role") else { return .None }
+            .Some(.RoleSet { guild: jid(n, "guild_id"), role: role_of(r) })
+        }
+        "GUILD_ROLE_DELETE" => .Some(.RoleGone { guild: jid(n, "guild_id"), id: jid(n, "role_id") })
+        "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE" => {
+            let people: Vec<User> = []
+            let channel = channel_of(n, 0, mut people)
+            .Some(.ChannelSet { channel, people })
+        }
+        "CHANNEL_DELETE" | "THREAD_DELETE" => .Some(.ChannelGone { id: jid(n, "id") })
+        "MESSAGE_CREATE" => {
+            let m = message_of(n)
+            let member: Option<Member> = if jget(n, "member") is .Some(b) { .Some(Member { user: m.author.id, ..member_of(b) }) } else { .None }
+            .Some(.Said { message: m, member })
+        }
+        "MESSAGE_UPDATE" => .Some(.Edited {
+            message: message_of(n), has_text: jget(n, "content") is .Some(_), has_files: jget(n, "attachments") is .Some(_), has_mentions: jget(n, "mentions") is .Some(_),
+            has_embeds: jget(n, "embeds") is .Some(_), has_pinned: jget(n, "pinned") is .Some(_),
+            has_parts: jget(n, "components") is .Some(_), has_flags: jget(n, "flags") is .Some(_),
+        })
+        "MESSAGE_DELETE" => .Some(.Unsaid { channel: jid(n, "channel_id"), ids: [jid(n, "id")] })
+        "MESSAGE_DELETE_BULK" => .Some(.Unsaid { channel: jid(n, "channel_id"), ids: jids(n, "ids") })
+        "MESSAGE_REACTION_ADD" => react_of(n, true)
+        "MESSAGE_REACTION_REMOVE" => react_of(n, false)
+        "MESSAGE_REACTION_REMOVE_ALL" => .Some(.ReactsGone { channel: jid(n, "channel_id"), message: jid(n, "message_id"), emoji: .None })
+        "MESSAGE_REACTION_REMOVE_EMOJI" => {
+            let .Some(e) = jget(n, "emoji") else { return .None }
+            .Some(.ReactsGone { channel: jid(n, "channel_id"), message: jid(n, "message_id"), emoji: .Some(emoji_of(e)) })
+        }
+        "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE" => .Some(.Voted {
+            channel: jid(n, "channel_id"), message: jid(n, "message_id"), user: jid(n, "user_id"), answer: jnum(n, "answer_id"), add: kind == "MESSAGE_POLL_VOTE_ADD",
+        })
+        "TYPING_START" => {
+            let person: Option<User> = .None
+            if jget(n, "member") is .Some(m) { if jget(m, "user") is .Some(u) { person = .Some(user_of(u)) } }
+            .Some(.Typing { channel: jid(n, "channel_id"), user: jid(n, "user_id"), person })
+        }
+        "PRESENCE_UPDATE" => { let (user, presence) = seen_of(n); .Some(.Seen { user, presence }) }
+        "GUILD_MEMBER_ADD" | "GUILD_MEMBER_UPDATE" => {
+            let person: Option<User> = if jget(n, "user") is .Some(u) { .Some(user_of(u)) } else { .None }
+            .Some(.MemberSet { guild: jid(n, "guild_id"), member: member_of(n), person })
+        }
+        "GUILD_MEMBER_REMOVE" => {
+            let .Some(u) = jget(n, "user") else { return .None }
+            .Some(.MemberGone { guild: jid(n, "guild_id"), user: jid(u, "id") })
+        }
+        "GUILD_MEMBERS_CHUNK" => {
+            let members: Vec<Member> = []
+            let people: Vec<User> = []
+            let seen: Vec<(u64, Presence)> = []
+            jeach(n, "members") { m => if jget(m, "user") is .Some(u) { people.push(user_of(u)) }; members.push(member_of(m)) }
+            jeach(n, "presences") { p => seen.push(seen_of(p)) }
+            .Some(.Members { guild: jid(n, "guild_id"), members, people, seen })
+        }
+        "GUILD_MEMBER_LIST_UPDATE" => .Some(seats_of(n))
+        "MESSAGE_ACK" => .Some(.ReadTo { channel: jid(n, "channel_id"), message: jid(n, "message_id"), pings: jnum(n, "mention_count") })
+        "USER_GUILD_SETTINGS_UPDATE" => {
+            let all: Vec<(u64, Quiet)> = []
+            quiet_of(n, mut all)
+            .Some(.Muted { guild: jid(n, "guild_id"), all })
+        }
+        "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => {
+            let person: Option<User> = if jget(n, "user") is .Some(u) { .Some(user_of(u)) } else { .None }
+            .Some(.BondSet { user: jid(n, "id"), bond: bond_of(jnum(n, "type")), person, ignored: jbool(n, "user_ignored") })
+        }
+        "RELATIONSHIP_REMOVE" => .Some(.BondSet { user: jid(n, "id"), bond: .None, person: .None })
+        "VOICE_STATE_UPDATE" => .Some(.Voiced(voice_of(n, jid(n, "guild_id"))))
+        "USER_UPDATE" => .Some(.Me { user: user_of(n), nitro: if jget(n, "premium_type") is .Some(_) { .Some(jnum(n, "premium_type")) } else { .None } })
+        _ => .None
+    }
+}

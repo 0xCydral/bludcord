@@ -58,9 +58,9 @@ bool connect()
     loop = pa_threaded_mainloop_new();
     if (!loop) return false;
     pa_proplist* p = pa_proplist_new();
-    pa_proplist_sets(p, PA_PROP_APPLICATION_NAME, "bludcord");
+    pa_proplist_sets(p, PA_PROP_APPLICATION_NAME, "krew");
     pa_proplist_sets(p, PA_PROP_APPLICATION_ICON_NAME, "audio-headset");
-    context = pa_context_new_with_proplist(pa_threaded_mainloop_get_api(loop), "bludcord", p);
+    context = pa_context_new_with_proplist(pa_threaded_mainloop_get_api(loop), "krew", p);
     pa_proplist_free(p);
     if (!context) {
         drop_all();
@@ -209,7 +209,7 @@ bool official_discord(const pa_sink_input_info* i)
     return !strcasecmp(bin, "Discord") || !strcasecmp(bin, "DiscordCanary") || !strcasecmp(bin, "DiscordPTB");
 }
 
-// The sinks the person listens with: the server's default sink, the output chosen for bludcord (which
+// The sinks the person listens with: the server's default sink, the output chosen for Krew (which
 // may be a virtual sink, and then counts as heard too) and the sink our own playback is on. In a test
 // run only the sink the test names, never the desktop's.
 void heard_from_names()
@@ -223,7 +223,7 @@ void heard_from_names()
     };
     if (testing()) {
         // A test hears only the sink it names, or (with none named) the output it chose, never the desk.
-        const char* only = getenv("BLUDCORD_AV_TEST_SINK");
+        const char* only = getenv("KREW_AV_TEST_SINK");
         if (only && *only) heard_sinks.insert(uint32_t(atoi(only)));
         else if (!chosen_output.empty()) add(chosen_output.c_str());
         else add(default_sink.c_str());

@@ -24,7 +24,7 @@ test "keys are named in plain words where the keyboard cannot be asked" {
 }
 
 test "starting with Windows names the program in quotes and hidden" {
-    assert start_command("C:\\Program Files\\bludcord\\bludcord.exe") == "\"C:\\Program Files\\bludcord\\bludcord.exe\" --hidden"
+    assert start_command("C:\\Program Files\\krew\\krew.exe") == "\"C:\\Program Files\\krew\\krew.exe\" --hidden"
     assert only_windows(.Windows, "Keys") == ""
     assert only_windows(.Linux, "Keys") == "Keys is there only on Windows so far"
     assert only_windows(.MacOs, "Keys") == "Keys is there only on Windows so far"

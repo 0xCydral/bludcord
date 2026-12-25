@@ -96,7 +96,7 @@ void close();  // lets go of the server when nothing is open
 // What the sound of a share is taken from.
 struct DesktopWish {
     std::string source;  // the share's source: "w:<number>" a window, "m:<number>" a screen
-    std::string output;  // the output device bludcord uses; empty is the system's own
+    std::string output;  // the output device Krew uses; empty is the system's own
 };
 
 // Opens the desktop's sound for `wish`, or moves a running one to it. Only a live share's source and

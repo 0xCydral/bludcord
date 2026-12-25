@@ -1,0 +1,80 @@
+/// The names behind a reaction, and what is marked as meant for the user.
+namespace krew
+
+priv fn on_page() -> App needs { Meter } {
+    let a = App { now: NOW, w: 1240.0, h: 800.0, signed: true, link: .Up }
+    a.store = ready()
+    a.place = 100
+    a.open = 201
+    a.store.fill(201, .Latest, [Message { id: 5_001, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "hello", at: NOW, reacts: [React { emoji: Emoji { name: "👍" }, count: 3 }, React { emoji: Emoji { id: 77, name: "own" }, count: 1, mine: true }] }], 50)
+    a.arrange()
+    a
+}
+
+/// The middle of the message's reaction `n`, in the list.
+priv fn react_mid(a: App, n: u64) -> (f32, f32) {
+    let k: u64 = 0
+    for r in a.rows {
+        let .Some(m) = a.row_message(r) else { continue }
+        let .Some(l) = a.laid.get_view(m.id) else { continue }
+        for p in l.sheet.spots { if p.act is .React(_) { if k == n { return (p.x + p.w * 0.5, r.y + p.y + p.h * 0.5) }; k += 1 } }
+    }
+    (-1.0, -1.0)
+}
+
+priv fn names_asked(a: App) -> Vec<str> { [j.path.clone() for w in a.wishes if w is .Ask(j) && j.tag is .Reactors { .. }] }
+
+test "a rest on a reaction asks once for who chose it, and what happens next is kept up with" {
+    provide { Meter.Fixed } {
+        let a = on_page()
+        let up = Emoji { name: "👍" }
+        let (x, y) = react_mid(a, 0)
+        assert a.react_at(x, y) == ReactAt { message: 5_001, emoji: up.clone() }
+        a.look_at_react(a.react_at(x, y))
+        // On the way across nothing is asked.
+        a.look_at_react(ReactAt {})
+        a.now += 1_000
+        let _ = a.update(.Tick)
+        assert names_asked(a).len() == 0
+        a.look_at_react(a.react_at(x, y))
+        a.now += 1_000
+        let _ = a.update(.Tick)
+        assert names_asked(a) == ["/channels/201/messages/5001/reactions/%F0%9F%91%8D?limit=12&type=0"]
+        a.look_at_react(ReactAt {})
+        a.look_at_react(a.react_at(x, y))
+        a.now += 1_000
+        let _ = a.update(.Tick)
+        assert names_asked(a).len() == 1
+        a.hear(.Reply(.Reactors { message: 5_001, emoji: up.clone(), people: [User { id: 2, name: "ana" }, User { id: 44, name: "ben", global: "Ben" }] }))
+        let known = a.reactors.get_cloned(react_key(5_001, up)) ?? Reactors {}
+        assert a.reactors_said(known, 3, false, 100) == "Annie, Ben and 1 other"
+        assert a.reactors_said(known, 2, false, 100) == "Annie and Ben"
+        assert a.reactors_said(known, 3, true, 100) == "You, Annie and Ben"
+        a.hear(.Event(.Reacted { channel: 201, message: 5_001, user: 2, emoji: up.clone(), add: false }))
+        let less = a.reactors.get_cloned(react_key(5_001, up)) ?? Reactors {}
+        assert less.ids == [44]
+        assert a.reactors_said(Reactors {}, 4, false, 100) == "4 people"
+    }
+}
+
+test "the right button on a reaction lists everyone" {
+    provide { Meter.Fixed } {
+        let a = on_page()
+        let (x, y) = react_mid(a, 1)
+        let _ = a.update(.Log(ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x, y, rect: ui.Rect.new(0.0, 0.0, a.log_w, a.log_h), mods: ui.Mods {}, time_ns: 0 }))
+        assert a.over is .Shelf && a.shelf.stock == .Reacted { channel: 201, message: 5_001, emoji: Emoji { id: 77, name: "own" } }
+        assert a.shelf.also.len() == 1
+    }
+}
+
+test "what speaks to the user is told from the rest" {
+    let s = ready()
+    let m = Message { id: 1, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "x" }
+    assert !s.to_me(m)
+    assert s.to_me(Message { reply: .Some(Quote { id: 3, author: User { id: 1, name: "me" } }), ..m.clone() })
+    assert !s.to_me(Message { reply: .Some(Quote { id: 3, author: User { id: 2, name: "ana" } }), ..m.clone() })
+    assert s.to_me(Message { mentions: [User { id: 1, name: "me" }], ..m.clone() })
+    assert s.to_me(Message { everyone: true, ..m.clone() })
+    // One's own words are not addressed to oneself.
+    assert !s.to_me(Message { author: User { id: 1, name: "me" }, everyone: true, ..m.clone() })
+}

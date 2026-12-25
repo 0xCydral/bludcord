@@ -104,7 +104,7 @@ pub shareable extern service Native {
     priv fn window_attach() -> u64 = "desk_window_attach"
 }
 
-/// Says when something happened, where BLUDCORD_TIMES is set.
+/// Says when something happened, where KREW_TIMES is set.
 pub fn stamp(what: str) needs { Native } { let _ = Native.stamp(std.bytes.of_str(what)) }
 
 /// The folder that the program itself is in; "" when the system does not say.

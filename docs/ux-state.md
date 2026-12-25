@@ -1,6 +1,6 @@
 # What ux-state leaves for the page
 
-Everything here is in `apps/bludcord`: state and requests only, no drawing. Tests are in
+Everything here is in `apps/krew`: state and requests only, no drawing. Tests are in
 `state/ux_tests.blood`; the made-up Discord and `tools/end_to_end.py` cover clicks, inbox, where one
 left off, uploads and favourites.
 
@@ -198,7 +198,7 @@ left off, uploads and favourites.
 ## Trying it by script
 
 `do try filming` and `do try newer` show streamer mode and the word about a version in the made-up account. In a test
-`BLUDCORD_TEST_PROGRAMS` names a file with the programs that are to run, one a line; without it none does.
+`KREW_TEST_PROGRAMS` names a file with the programs that are to run, one a line; without it none does.
 
 
 `tools/end_to_end.py` uses `do …` script lines (`state/script.blood`) to reach what has no button
@@ -219,7 +219,7 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   high as three cards; `desk.slip_cut` leaves only the part with cards to the mouse. Its timer is its own, so the page is not drawn for it.
 - `desk.screen_busy()` is asked at most once a second, and only when something is told, stands there or was missed. Windows does not tell
   programs of its "do not disturb": no official way was found, only that a focus session runs, which is another thing.
-- With `BLUDCORD_TEST_SERVER` they stand off the screen, unless `BLUDCORD_TEST_CARDS` is set.
+- With `KREW_TEST_SERVER` they stand off the screen, unless `KREW_TEST_CARDS` is set.
 - In a script: `do try cards` as if this system had them and the window were behind another, `do tell private|long|called|picture|many|rich|
   emoji|wide|right|bare|call`, `do try clear`, `do around game` and `do around`, `do look N`, `do size N`, `do calm`; `near LINE` does a line in
   the window of the cards; `blur` and `focus` say whether somebody looks at the window (`near shot F`, `near move X Y`, `near click X Y`, `near focus`, `near type …`, `near key enter`).

@@ -124,7 +124,7 @@ uint64_t desk_film_close(uint64_t slot) {
 }
 
 uint64_t desk_film_open(uint64_t slot, const uint8_t *name, uint64_t len) {
-    static const char ours[] = "Local\\bludcord-av-";
+    static const char ours[] = "Local\\krew-av-";
     const uint64_t head = sizeof ours - 1;
     if (slot >= FILMS || !name || len <= head || len >= 4096 || memcmp(name, ours, (size_t)head) != 0) return 0;
     // Only one name of this program's own, and nothing that could lead out of its folder.
@@ -415,7 +415,7 @@ static DWORD WINAPI show_note(void *arg) {
     HWND  w = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, GetModuleHandleW(NULL), NULL);
     if (w) {
         NOTIFYICONDATAW d = { .cbSize = sizeof d, .hWnd = w, .uID = 1, .uFlags = NIF_ICON | NIF_TIP | NIF_INFO, .hIcon = icon, .dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME };
-        wcscpy(d.szTip, L"bludcord");
+        wcscpy(d.szTip, L"Krew");
         wcscpy(d.szInfoTitle, note->title);
         wcscpy(d.szInfo, note->body);
         Shell_NotifyIconW(NIM_ADD, &d);
@@ -454,7 +454,7 @@ uint64_t desk_notify(const uint8_t *title, uint64_t title_len, const uint8_t *bo
 
 // A hidden top-level window of the UI thread for the icon's clicks and the desktop's broadcasts.
 // Its messages are pumped by the thread that made it, the one that runs the program's window.
-#define TRAY_CLASS L"BludcordTrayWindow"
+#define TRAY_CLASS L"KrewTrayWindow"
 #define TRAY_CALL (WM_APP + 0x60)
 #define TRAY_LINES 4
 #define TRAY_LINE_MAX 64
@@ -492,7 +492,7 @@ static void instance_key(wchar_t *out, size_t cap) {
     DWORD   n = 128;
     if (!GetUserNameW(user, &n) || user[0] == 0) wcscpy(user, L"user");
     wchar_t tag[64] = L"";
-    DWORD   got = GetEnvironmentVariableW(L"BLUDCORD_TEST_TRAY", tag, 64);
+    DWORD   got = GetEnvironmentVariableW(L"KREW_TEST_TRAY", tag, 64);
     size_t  w = 0;
     if (got > 0 && got < 64 && !(got == 1 && tag[0] == L'0')) {
         for (DWORD i = 0; i < got && w < 40; i++) {
@@ -503,7 +503,7 @@ static void instance_key(wchar_t *out, size_t cap) {
     }
     tag[w] = 0;
     wchar_t all[256];
-    wcscpy(all, L"bludcord");
+    wcscpy(all, L"krew");
     if (w > 0) { wcscat(all, L"-test-"); wcscat(all, tag); }
     wcscat(all, L"-");
     wcscat(all, user);
@@ -520,7 +520,7 @@ static void tray_request(uint64_t what) {
 static bool tray_late(void) {
     static ULONGLONG first = 0;
     if (first == 0) first = GetTickCount64();
-    return GetTickCount64() - first < 4000 && GetEnvironmentVariableW(L"BLUDCORD_TEST_TRAY_LATE", NULL, 0) > 0;
+    return GetTickCount64() - first < 4000 && GetEnvironmentVariableW(L"KREW_TEST_TRAY_LATE", NULL, 0) > 0;
 }
 
 /// The timer that tries again as long as the icon is not there.
@@ -674,7 +674,7 @@ uint64_t desk_tray_start(const uint8_t *tip, uint64_t tip_len, const uint8_t *me
     }
     if (!class_ready) return 0;
     tray.taskbar = RegisterWindowMessageW(L"TaskbarCreated");
-    tray.show = RegisterWindowMessageW(L"BludcordTrayShow");
+    tray.show = RegisterWindowMessageW(L"KrewTrayShow");
     int cx = 16, cy = 16;
     icon_size(&cx, &cy);
     tray.icon = app_icon(cx, cy, &tray.icon_owned);
@@ -736,7 +736,7 @@ uint64_t desk_one_start(void) {
         CloseHandle(m);
         HWND w = NULL;
         for (int i = 0; i < 200 && !(w = FindWindowW(TRAY_CLASS, key)); i++) Sleep(10);
-        if (w) PostMessageW(w, RegisterWindowMessageW(L"BludcordTrayShow"), 0, 0);
+        if (w) PostMessageW(w, RegisterWindowMessageW(L"KrewTrayShow"), 0, 0);
         return 0;
     }
     // The handle stays open for as long as the program, which is the name's life.
@@ -820,13 +820,13 @@ uint64_t desk_emoji(const uint8_t *text, uint64_t len, uint64_t size, uint8_t *o
 
 // ---- what the program asks of Windows beside its window ----
 
-/// One line for the tests that watch what this program does, where BLUDCORD_TEST_UI names a file.
+/// One line for the tests that watch what this program does, where KREW_TEST_UI names a file.
 static void ui_log(const char *line) {
     static wchar_t path[1024];
     static bool    looked;
     if (!looked) {
         looked = true;
-        DWORD n = GetEnvironmentVariableW(L"BLUDCORD_TEST_UI", path, 1024);
+        DWORD n = GetEnvironmentVariableW(L"KREW_TEST_UI", path, 1024);
         if (n == 0 || n >= 1024) path[0] = 0;
     }
     if (!path[0]) return;
@@ -1176,7 +1176,7 @@ uint64_t desk_chime(const uint8_t *what, uint64_t len) {
     ui_log(which == 0 ? "chime message" : "chime live");
     // A test hears the wave from a file; no speaker of the computer is given a sound.
     wchar_t path[1024];
-    const DWORD n = GetEnvironmentVariableW(L"BLUDCORD_TEST_CHIME", path, 1024);
+    const DWORD n = GetEnvironmentVariableW(L"KREW_TEST_CHIME", path, 1024);
     if (n > 0 && n < 1024) {
         wchar_t file[1100];
         swprintf(file, 1100, L"%ls.%ls", path, which == 0 ? L"message" : L"live");
@@ -1524,12 +1524,12 @@ static const wchar_t RUN_KEY[] = L"Software\\Microsoft\\Windows\\CurrentVersion\
 /// The value's name; a test gives its own, so that the real one is never touched.
 static void run_value_name(wchar_t *out, size_t cap) {
     wchar_t tag[128];
-    const DWORD n = GetEnvironmentVariableW(L"BLUDCORD_TEST_RUN", tag, 128);
+    const DWORD n = GetEnvironmentVariableW(L"KREW_TEST_RUN", tag, 128);
     if (n > 0 && n < 128) {
         wcsncpy(out, tag, cap - 1);
         out[cap - 1] = 0;
     } else {
-        wcsncpy(out, L"bludcord", cap - 1);
+        wcsncpy(out, L"krew", cap - 1);
         out[cap - 1] = 0;
     }
 }

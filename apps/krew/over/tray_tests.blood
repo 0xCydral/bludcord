@@ -1,0 +1,165 @@
+/// The tray above the box for writing, and what may not be used of it.
+namespace krew
+
+priv fn tray_user() -> App needs { Meter } {
+    let a = App { now: NOW, w: 1240.0, h: 800.0 }
+    a.store = ready()
+    a.signed = true
+    a.link = .Up
+    a.place = 100
+    a.open = 201
+    let _ = a.store.guilds.modify(100) { mut g =>
+        g.emojis = [Emoji { id: 1, name: "own" }, Emoji { id: 2, name: "own_moves", animated: true }, Emoji { id: 3, name: "own_shut", shut: true }, Emoji { id: 4, name: "own_bound" }]
+        g.bound = [(4, [987])]
+        g.stickers = [Sticker { id: 11, name: "own sticker", format: 1 }, Sticker { id: 12, name: "own shut", format: 1, shut: true }]
+        for r in mut g.roles { if r.id == 100 { r.perms = r.perms | VIEW | SEND | WIDE_EMOJI | WIDE_STICKERS } }
+    }
+    a.store.guilds.insert(900, Guild { id: 900, name: "Elsewhere", emojis: [Emoji { id: 5, name: "far" }, Emoji { id: 6, name: "far_paid", managed: true }], stickers: [Sticker { id: 13, name: "far sticker", format: 1 }] })
+    if !a.store.order.contains(900) { a.store.order.push(900) }
+    a.arrange()
+    a
+}
+
+priv fn at_name(a: App, name: str) -> u64 { for i in 0..a.emoji_hits.len() { if a.emoji_hits[i].name == name { return i } }; 99_999 }
+
+test "what may be used follows Discord's rules" {
+    let g = Guild { id: 1, bound: [(9, [50])], mine: [51] }
+    let away = Guild { id: 2 }
+    let free = Rights { here: 1 }
+    assert lock_emoji(free, g, Emoji { name: "x" }) == .None
+    assert lock_emoji(free, g, Emoji { id: 8 }) == .None
+    assert lock_emoji(free, g, Emoji { id: 8, animated: true }) == .Nitro
+    assert lock_emoji(free, g, Emoji { id: 8, shut: true }) == .Lost
+    assert lock_emoji(free, g, Emoji { id: 9 }) == .Role
+    assert lock_emoji(free, away, Emoji { id: 8 }) == .Nitro
+    assert lock_emoji(free, away, Emoji { id: 8, managed: true }) == .None
+    assert lock_emoji(Rights { here: 1, bot: true }, away, Emoji { id: 8, animated: true }) == .None
+    for n in [1u8, 2, 3] { assert lock_emoji(Rights { here: 1, nitro: n }, away, Emoji { id: 8, animated: true }) == .None }
+    assert lock_emoji(Rights { here: 1, nitro: 2, wide: false }, away, Emoji { id: 8 }) == .Room
+    assert lock_emoji(Rights { here: 1, nitro: 2, wide: false }, g, Emoji { id: 8 }) == .None
+    // In a private conversation every server is another one.
+    assert lock_emoji(Rights { here: 0 }, g, Emoji { id: 8 }) == .Nitro
+    assert lock_sticker(free, g, Sticker { id: 3 }) == .None
+    assert lock_sticker(free, g, Sticker { id: 3, shut: true }) == .Lost
+    assert lock_sticker(free, away, Sticker { id: 3 }) == .Nitro
+    assert lock_sticker(Rights { here: 1, nitro: 1 }, away, Sticker { id: 3 }) == .Nitro
+    assert lock_sticker(Rights { here: 1, nitro: 3 }, away, Sticker { id: 3 }) == .None
+    assert lock_sticker(Rights { here: 1, nitro: 2, wide: false }, away, Sticker { id: 3 }) == .Room
+}
+
+test "Discord's words for it are read" {
+    let doc = std.json.Doc.parse("{\"id\":\"1\",\"emojis\":[{\"id\":\"5\",\"name\":\"a\"},{\"id\":\"6\",\"name\":\"b\",\"available\":false,\"managed\":true,\"roles\":[\"77\"]},{\"id\":\"7\",\"name\":\"c\",\"available\":true,\"roles\":[]}],\"stickers\":[{\"id\":\"8\",\"name\":\"d\",\"available\":false,\"format_type\":1}]}") catch { _ => { assert false; return } }
+    let bound: Vec<(u64, Vec<u64>)> = []
+    let all = emojis_of(doc.root(), mut bound)
+    assert [e.shut for e in all] == [false, true, false]
+    assert all[1].managed && !all[0].managed
+    assert bound.len() == 1 && bound[0].0 == 6 && bound[0].1 == [77]
+    jeach(doc.root(), "stickers") { s => assert sticker_of(s).shut }
+}
+
+test "what cannot be used stands at the end and is not written" {
+    provide { Meter.Fixed } {
+        let a = tray_user()
+        let _ = a.update(.Tray(.Emoji))
+        assert a.over is .Emoji { .. }
+        assert a.emoji_locks.len() == a.emoji_hits.len()
+        let smile = at_name(a, "😀")
+        for n in ["own", "far_paid"] { assert at_name(a, n) < smile && a.emoji_locks[at_name(a, n)] == .None }
+        for n in ["own_moves", "own_shut", "own_bound", "far"] { assert at_name(a, n) > smile && at_name(a, n) < 9_999 && a.emoji_locks[at_name(a, n)] != .None }
+        let _ = a.update(.TakeEmoji { n: at_name(a, "far"), stay: false })
+        assert a.edit.text == "" && a.over is .Emoji { .. } && a.toasts.len() == 1
+        assert a.prefs.handy.len() == 0
+        // With Shift it stays open, and without it closes.
+        let _ = a.update(.TakeEmoji { n: smile, stay: true })
+        assert a.edit.text == "😀" && a.over is .Emoji { .. }
+        let _ = a.update(.TakeEmoji { n: at_name(a, "own"), stay: false })
+        assert a.edit.text == "😀:own: " && a.over is .None
+        // Those come first the next time.
+        let _ = a.update(.Tray(.Emoji))
+        assert a.emoji_heads[0].1 == RECENT && a.emoji_hits[0].name == "own" && a.emoji_hits[1].name == "😀"
+        // And in a search too the locked ones are last.
+        let _ = a.update(.Emojis("far"))
+        assert a.emoji_hits[0].name == "far_paid"
+        assert a.emoji_locks[a.emoji_locks.len() - 1] == .Nitro
+    }
+}
+
+test "with Nitro nothing of that is locked" {
+    provide { Meter.Fixed } {
+        let a = tray_user()
+        a.store.nitro = 2
+        let _ = a.update(.Tray(.Emoji))
+        assert a.emoji_locks[at_name(a, "far")] == .None && a.emoji_locks[at_name(a, "own_moves")] == .None
+        assert a.emoji_locks[at_name(a, "own_shut")] == .Lost
+    }
+}
+
+test "from tab to tab with what is looked for" {
+    provide { Meter.Fixed } {
+        let a = tray_user()
+        let _ = a.update(.Tray(.Emoji))
+        let _ = a.update(.Emojis("own"))
+        let _ = a.update(.Tray(.Stickers))
+        assert a.tray_now() == .Some(.Stickers) && a.shelf.query == "own"
+        let names = [a.shelf.rows[p.0].label.clone() for p in a.shelf.view]
+        assert names == ["own sticker", "own shut"]
+        // The locked one only says why.
+        let sent = a.store.logs.len()
+        let _ = a.update(.Slip { n: a.shelf.view[1].0 })
+        assert a.tray_now() == .Some(.Stickers) && a.toasts.len() == 1 && a.store.logs.len() == sent
+        let _ = a.update(.Tray(.Gifs))
+        assert a.tray_now() == .Some(.Gifs) && a.shelf.query == "own"
+        // The same again closes it.
+        let _ = a.update(.Tray(.Gifs))
+        assert a.over is .None
+    }
+}
+
+test "a used sticker comes first the next time" {
+    provide { Meter.Fixed } {
+        let a = tray_user()
+        let _ = a.update(.Tray(.Stickers))
+        for i in 0..a.shelf.rows.len() { if a.shelf.rows[i].label == "own sticker" { let _ = a.update(.Slip { n: i }); break } }
+        assert a.over is .None && a.prefs.handy_stickers.len() == 1
+        let _ = a.update(.Tray(.Stickers))
+        assert a.shelf.rows[0].label == RECENT && a.shelf.rows[1].label == "own sticker"
+        assert a.shelf.rows[a.shelf.rows.len() - 1].lock == .Nitro
+    }
+}
+
+test "what was used last is kept between runs" {
+    let p = Prefs { handy: [Emoji { name: "😀" }, Emoji { id: 7, name: "a", animated: true }], handy_stickers: [Sticker { id: 9, name: "say \"hi\"", format: 3 }] }
+    let q = prefs_of(prefs_json(p))
+    assert q.handy == p.handy && q.handy_stickers == p.handy_stickers
+}
+
+test "the box has its tools, and few of them where it is narrow" {
+    provide { Meter.Fixed } {
+        let a = tray_user()
+        assert a.tools().contains(.Gifs) && a.tools().contains(.Stickers) && a.tools().contains(.Emoji)
+        let wide = a.box_w()
+        assert wide > 200.0
+        a.editing = 5
+        assert a.tools() == [.Emoji] && a.box_w() > wide
+        let _ = a.update(.Tray(.Gifs))
+        assert a.over is .None
+        a.editing = 0
+        for w in [760.0f32, 900.0, 1240.0, 2400.0] { for h in [480.0f32, 800.0] {
+            a.w = w; a.h = h
+            a.arrange()
+            let (x, y, t) = a.tray_at()
+            assert x >= 10.0 && x + SHELF_W <= w && y >= 10.0 && y + t <= h
+            assert a.box_w() > 100.0
+        } }
+    }
+}
+
+test "suggestions while typing offer only what can be used" {
+    provide { Meter.Fixed } {
+        let a = tray_user()
+        a.edit = Edit.of(":own")
+        a.suggest()
+        let names = [h.label.clone() for h in a.hints]
+        assert names.contains(":own:") && !names.contains(":own_shut:") && !names.contains(":own_moves:")
+    }
+}

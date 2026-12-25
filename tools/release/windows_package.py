@@ -3,7 +3,7 @@
 
     windows_package.py VERSION [--stage DIR] [--helper DIR]
 
-The stage holds bludcord.exe and bludcord-sticker.exe already made. The helper folder holds bludcord-av.exe,
+The stage holds krew.exe and krew-sticker.exe already made. The helper folder holds krew-av.exe,
 libdave.dll and licenses/ from the Linux job. Fonts and the program's licenses come from the checkout.
 """
 import argparse, os, re, shutil, sys, zipfile
@@ -11,10 +11,10 @@ import argparse, os, re, shutil, sys, zipfile
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Into the stage from the helper folder, with the names they keep there.
-HELPER_FILES = ["bludcord-av.exe", "libdave.dll"]
+HELPER_FILES = ["krew-av.exe", "libdave.dll"]
 # Into the stage with the names the releases have always used.
 LICENSES = {
-    "LICENSE": "bludcord.txt",
+    "LICENSE": "krew.txt",
     "pkg/LICENSE": "blood.txt",
     "pkg/THIRD-PARTY-NOTICES.md": "blood-third-party.txt",
     "pkg/UNICODE-LICENSE.txt": "UNICODE-LICENSE.txt",
@@ -24,7 +24,7 @@ LICENSES = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
-    parser.add_argument("--stage", default=os.path.join(root, "dist", "bludcord"))
+    parser.add_argument("--stage", default=os.path.join(root, "dist", "krew"))
     parser.add_argument("--helper", default=os.path.join(root, "dist", "helper"))
     args = parser.parse_args()
     version, stage, helper = args.version, os.path.abspath(args.stage), os.path.abspath(args.helper)
@@ -32,9 +32,9 @@ def main():
         sys.exit(f"windows_package: {version!r} is not a version")
 
     want = [
-        (os.path.join(stage, "bludcord.exe"), "bludcord.exe"),
-        (os.path.join(stage, "bludcord-sticker.exe"), "bludcord-sticker.exe"),
-        (os.path.join(helper, "bludcord-av.exe"), "helper/bludcord-av.exe"),
+        (os.path.join(stage, "krew.exe"), "krew.exe"),
+        (os.path.join(stage, "krew-sticker.exe"), "krew-sticker.exe"),
+        (os.path.join(helper, "krew-av.exe"), "helper/krew-av.exe"),
         (os.path.join(helper, "libdave.dll"), "helper/libdave.dll"),
     ]
     missing = [name for path, name in want if not os.path.isfile(path) or os.path.getsize(path) == 0]
@@ -64,7 +64,7 @@ def main():
             shutil.copyfile(entry.path, os.path.join(licenses, entry.name))
 
     outer = os.path.dirname(stage)
-    zip_path = os.path.join(outer, f"bludcord-{version}-windows-x86_64.zip")
+    zip_path = os.path.join(outer, f"krew-{version}-windows-x86_64.zip")
     part = zip_path + ".part"
     names = []
     with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:
@@ -73,9 +73,9 @@ def main():
             for name in sorted(files):
                 path = os.path.join(folder, name)
                 inner = os.path.relpath(path, stage).replace(os.sep, "/")
-                z.write(path, "bludcord/" + inner)
+                z.write(path, "krew/" + inner)
                 names.append(inner)
-    for required in ["bludcord.exe", "bludcord-sticker.exe", "bludcord-av.exe", "libdave.dll"]:
+    for required in ["krew.exe", "krew-sticker.exe", "krew-av.exe", "libdave.dll"]:
         if required not in names:
             os.remove(part)
             sys.exit(f"windows_package: {required} did not make it into the zip")
