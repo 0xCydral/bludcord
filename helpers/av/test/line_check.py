@@ -3,7 +3,7 @@
 Usage:
     python helpers/av/test/line_check.py BINARY FOLDER [--check] [--cases 10,5,2,step,free]
 """
-import argparse, json, os, shutil, subprocess, sys, time
+import argparse, json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from helper import Fail, Helper, tone
 from server import Line, Server
@@ -44,18 +44,51 @@ def _make_source(folder, w, h, fps):
     return None, d, "", {}
 
 
+def _start_cpu_load(secs):
+    """Keeps all CPU cores busy at normal priority for `secs` seconds."""
+    if not WINDOWS and shutil.which("stress-ng"):
+        return [subprocess.Popen(["stress-ng", "--cpu", "0", "--timeout", f"{int(secs)}s", "--quiet"])]
+    n = max(1, os.cpu_count() or 2)
+    code = f"import time; e=time.monotonic()+{float(secs)}; x=1\nwhile time.monotonic()<e:\n x=(x*1664525+1013904223)&0xFFFFFFFF"
+    return [subprocess.Popen([sys.executable, "-c", code]) for _ in range(n)]
+
+
+def _stop_cpu_load(procs):
+    for p in procs:
+        try:
+            p.terminate()
+        except Exception:
+            pass
+    for p in procs:
+        try:
+            p.wait(timeout=2)
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+
+
 def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_to_mbps=None, step_at=6.0,
-              w=2560, h=1440, fps=60, queue_s=0.300, delay_s=0.015):
+              w=2560, h=1440, fps=60, queue_s=0.300, delay_s=0.015, busy_cpu=False, random_pauses=False,
+              share=None, busy_at=None):
+    """`share`: the size and pace it is sent in, when not the window's own. `busy_at`: from then on every core is busy for 20 s."""
     case_dir = os.path.join(folder, f"line-{name}")
     if os.path.exists(case_dir):
         shutil.rmtree(case_dir, ignore_errors=True)
     os.makedirs(case_dir, exist_ok=True)
     win, desk, source, env_a = _make_source(folder, w, h, fps)
+    if random_pauses:
+        env_a = dict(env_a)
+        env_a["KREW_AV_TEST_PAUSE"] = "1"
     line = Line(rate_mbps * 1_000_000, queue=queue_s, delay=delay_s)
-    s = Server(dave=0, line=line, line_users={"1"})
+    s = Server(dave=0, line=line, line_users={"1"}, feedback_pause=(0.02, 0.15) if random_pauses else None)
     s.groups["900"] = 899
     a = b = None
+    stress = []
     try:
+        if busy_cpu:
+            stress = _start_cpu_load(duration + 6.0)
         a = Helper(binary, case_dir, name="sender", mic="tone:440", env=env_a, desk=desk)
         b = Helper(binary, case_dir, name="viewer", mic="quiet:")
         # Voice call sharing the same uplink as the screen share.
@@ -72,7 +105,8 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
              user="2", session="ss2", token="tok-2", group="899", own=False)
         b.wait(on="call", id="theirs", state="up", timeout=8)
 
-        args = {"id": "mine", "on": True, "w": w, "h": h, "fps": fps, "sound": False}
+        sw, sh_, sfps = share or (w, h, fps)
+        args = {"id": "mine", "on": True, "w": sw, "h": sh_, "fps": sfps, "sound": False}
         if source:
             args["source"] = source
         t_start = time.monotonic()
@@ -95,10 +129,16 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
             t_step = time.monotonic()
             s.call(lambda: line.set_rate(step_to_mbps * 1_000_000))
 
+        while time.monotonic() - t_start < settle:
+            time.sleep(0.02)
+        drawn = getattr(win, "drawn", 0)
+        shown = s.call(lambda: sum(x["frames"] for k, x in s.conn("900", "1").stats.items()))
         while time.monotonic() - t_start < duration:
+            if busy_at and not stress and time.monotonic() - t_start > busy_at: stress = _start_cpu_load(20)
             time.sleep(0.05)
         t_end = time.monotonic()
 
+        shown = s.call(lambda: sum(x["frames"] for k, x in s.conn("900", "1").stats.items())) - shown
         # Steady-state window stats (after `settle` seconds, or whole run if step/free).
         st = line.stats(since=t_start + settle, until=t_end)
         st_all = line.stats(since=t_start + 0.5, until=t_end)
@@ -144,16 +184,24 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
         heard = b.heard(max(0, heard_at - 48000 * 8 * 2))
         voice_pure = tone(heard, 440)[0] if len(heard) >= 4800 else 0.0
 
+        settled_bins = [x for x in bins if x["sec"] >= settle - 0.05]
+        min_1s_mbps = min((x["mbps"] for x in settled_bins), default=0.0)
         out = {
             "name": name,
             "line_mbps": rate_mbps,
             "step_to_mbps": step_to_mbps,
+            "busy_cpu": busy_cpu,
+            "random_pauses": random_pauses,
             "q_med_ms": round(st["q_med_ms"], 1),
             "q_p95_ms": round(st["q_p95_ms"], 1),
             "q_max_ms": round(st["q_max_ms"], 1),
             "rate_mbps": round(st["rate_bps"] / 1e6, 2),
             "video_mbps": round(st["video_bps"] / 1e6, 2),
             "util_pct": round(st["rate_bps"] / (rate_mbps * 1e6) * 100.0, 1),
+            "min_1s_mbps": round(min_1s_mbps, 2),
+            "encoder": next((e["name"] for e in reversed(a.events) if e["on"] == "encoder"), "?"),
+            "fps": round(shown / (duration - settle), 1),
+            "drawn": round((getattr(win, "drawn", 0) - drawn) / (duration - settle), 1),
             "loss_pct": round(st["loss"] * 100.0, 2),
             "voice_q_med_ms": round(st["voice_q_med_ms"], 1),
             "voice_q_p95_ms": round(st["voice_q_p95_ms"], 1),
@@ -168,11 +216,15 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
         }
         return out
     finally:
+        _stop_cpu_load(stress)
         for h_ in (a, b):
             if h_ is not None:
                 try: h_.close()
                 except Exception: pass
         s.close()
+        shutil.copyfile(os.path.join(case_dir, "sender.log"), os.path.join(folder, f"line-{name}.log"))
+        if os.environ.get("TRACE"):
+            print(*[l for l in open(os.path.join(case_dir, "sender.log"), errors="replace") if "line:" in l or os.environ["TRACE"] == "all"], sep="")
         if win is not None:
             win.close()
         if desk is not None:
@@ -180,43 +232,87 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
         shutil.rmtree(case_dir, ignore_errors=True)
 
 
-def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=False):
+def _not_drawn(folder, name):
+    """Whether Windows gave the helper no new pictures of the test window for two seconds or more. It draws on all the same,
+    but what lies outside of the screens is not always put together, for example beside a game over the whole screen. Then
+    there is nothing to send, and the run says nothing about the line."""
+    with open(os.path.join(folder, f"line-{name}.log"), errors="replace") as f:
+        pictures = [int(n) for n in re.findall(r"wait in it, (\d+) pictures", f.read())]
+    # The first seconds have few pictures anyway.
+    return any(max(pictures[i:i + 2]) <= 1 for i in range(4, len(pictures) - 1))
+
+
+def _run_drawn(binary, folder, name, *a, **k):
+    for again in range(4):
+        r = _run_case(binary, folder, name, *a, **k)
+        if not WINDOWS or not _not_drawn(folder, name): return r
+        print(f"{name}: Windows gave no pictures of the test window for a while ({r['rate_mbps']}M, window drew {r['drawn']}/s); once more", flush=True)
+    raise Fail(f"{name}: Windows gives no pictures of the test window")
+
+
+def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=False, runs=1):
     os.makedirs(folder, exist_ok=True)
     results = []
-    for c in cases:
-        if c == "10":
-            r = _run_case(binary, folder, "10m", 10.0, duration=14.0, settle=5.0)
-        elif c == "5":
-            r = _run_case(binary, folder, "5m", 5.0, duration=14.0, settle=5.0)
-        elif c == "2":
-            r = _run_case(binary, folder, "2m", 2.0, duration=14.0, settle=5.0)
-        elif c == "step":
-            r = _run_case(binary, folder, "10to3m", 10.0, duration=14.0, settle=8.0, step_to_mbps=3.0, step_at=6.0)
-        elif c == "free":
-            r = _run_case(binary, folder, "free25m", 25.0, duration=12.0, settle=8.0)
-        else:
-            raise ValueError(f"unknown case {c}")
-        results.append(r)
-        print(
-            f"{r['name']:8s} line={r['line_mbps']:4.1f}M  q(med/p95/max)={r['q_med_ms']:5.1f}/{r['q_p95_ms']:5.1f}/{r['q_max_ms']:5.1f} ms  "
-            f"rate={r['rate_mbps']:5.2f}M ({r['util_pct']:5.1f}%)  loss={r['loss_pct']:5.2f}%  "
-            f"voice_q(p95/max)={r['voice_q_p95_ms']:5.1f}/{r['voice_q_max_ms']:5.1f} ms  "
-            f"voice_pure={r['voice_pure']:.2f}"
-            + (f"  recover={r['recover_s']}s" if r['step_to_mbps'] is not None else "")
-            + (f"  ramp={r['ramp_to_ceiling_s']}s peak={r['peak_1s_mbps']}M" if c == "free" else ""),
-            flush=True,
-        )
-        time.sleep(0.5)
+    for run_i in range(runs):
+        for c in cases:
+            if c == "10":
+                r = _run_drawn(binary, folder, "10m", 10.0, duration=14.0, settle=5.0)
+            elif c == "5":
+                r = _run_drawn(binary, folder, "5m", 5.0, duration=14.0, settle=5.0)
+            elif c == "2":
+                r = _run_drawn(binary, folder, "2m", 2.0, duration=14.0, settle=5.0)
+            elif c == "step":
+                r = _run_drawn(binary, folder, "10to3m", 10.0, duration=14.0, settle=8.0, step_to_mbps=3.0, step_at=6.0)
+            elif c == "free":
+                r = _run_drawn(binary, folder, "free25m", 25.0, duration=12.0, settle=8.0)
+            elif c == "busy5":
+                r = _run_drawn(binary, folder, "busy5m", 5.0, duration=18.0, settle=5.0, busy_cpu=True)
+            elif c == "busy10":
+                r = _run_drawn(binary, folder, "busy10m", 10.0, duration=18.0, settle=5.0, busy_cpu=True)
+            elif c == "pause5":
+                r = _run_drawn(binary, folder, "pause5m", 5.0, duration=16.0, settle=5.0, random_pauses=True)
+            elif c == "pause10":
+                r = _run_drawn(binary, folder, "pause10m", 10.0, duration=16.0, settle=5.0, random_pauses=True)
+            elif c in ("hd30", "hd60"):    # a game in 1440p, sent as 720p, for a minute; the computer is busy in the middle of it
+                r = _run_drawn(binary, folder, c, 25.0, duration=60.0, settle=5.0, share=(1280, 720, int(c[2:])), busy_at=20.0)
+            else:
+                raise ValueError(f"unknown case {c}")
+            r["run"] = run_i + 1
+            results.append(r)
+            tag = f"{r['name']}#{run_i + 1}" if runs > 1 else r["name"]
+            print(
+                f"{tag:11s} line={r['line_mbps']:4.1f}M  q(med/p95/max)={r['q_med_ms']:5.1f}/{r['q_p95_ms']:5.1f}/{r['q_max_ms']:5.1f} ms  "
+                f"rate={r['rate_mbps']:5.2f}M ({r['util_pct']:5.1f}% min1s={r['min_1s_mbps']:4.2f}M)  loss={r['loss_pct']:5.2f}%  "
+                f"voice_q(p95/max)={r['voice_q_p95_ms']:5.1f}/{r['voice_q_max_ms']:5.1f} ms  "
+                f"voice_pure={r['voice_pure']:.2f}  fps={r['fps']} of {r['drawn']} by {r['encoder']}"
+                + (f"  recover={r['recover_s']}s" if r['step_to_mbps'] is not None else "")
+                + (f"  ramp={r['ramp_to_ceiling_s']}s peak={r['peak_1s_mbps']}M" if c == "free" else ""),
+                flush=True,
+            )
+            time.sleep(0.5)
     if verify:
         for r in results:
             if r["name"] in ("10m", "5m", "2m"):
                 if r["q_p95_ms"] >= 40.0:
                     raise Fail(f"{r['name']}: p95 queue {r['q_p95_ms']} ms >= 40 ms")
-                cap = min(r["line_mbps"], 8.0)
-                if r["rate_mbps"] < 0.70 * cap:
-                    raise Fail(f"{r['name']}: rate {r['rate_mbps']}M < 70% of {cap}M")
+                line_m = r["line_mbps"]
+                min_util = 0.75 if r["name"] in ("10m", "5m") else 0.70
+                if r["rate_mbps"] < min_util * line_m:
+                    raise Fail(f"{r['name']}: rate {r['rate_mbps']}M < {int(min_util*100)}% of {line_m}M")
+                if r["name"] in ("10m", "5m") and r["min_1s_mbps"] < 0.40 * line_m:
+                    raise Fail(f"{r['name']}: min 1s bin {r['min_1s_mbps']}M < 40% of {line_m}M; bins={r['bins']}")
                 if r["voice_q_p95_ms"] >= 40.0:
                     raise Fail(f"{r['name']}: voice p95 queue {r['voice_q_p95_ms']} ms >= 40 ms")
+                if r["voice_pure"] < 0.85:
+                    raise Fail(f"{r['name']}: voice broken ({r['voice_pure']})")
+            elif r["name"] in ("busy5m", "busy10m", "pause5m", "pause10m"):
+                if r["q_p95_ms"] >= 60.0:
+                    raise Fail(f"{r['name']}: p95 queue {r['q_p95_ms']} ms >= 60 ms")
+                line_m = r["line_mbps"]
+                if r["rate_mbps"] < 0.75 * line_m:
+                    raise Fail(f"{r['name']}: rate {r['rate_mbps']}M < 75% of {line_m}M; bins={r['bins']}")
+                if r["min_1s_mbps"] < 0.40 * line_m:
+                    raise Fail(f"{r['name']}: min 1s bin {r['min_1s_mbps']}M < 40% of {line_m}M; bins={r['bins']}")
                 if r["voice_pure"] < 0.85:
                     raise Fail(f"{r['name']}: voice broken ({r['voice_pure']})")
             elif r["name"] == "10to3m":
@@ -324,13 +420,14 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--extra", action="store_true")
     ap.add_argument("--cases", default="10,5,2,step,free")
+    ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--json", dest="json_out", default=None)
     args = ap.parse_args()
     if args.extra:
         res = run_extra_checks(os.path.abspath(args.binary), os.path.abspath(args.folder))
     else:
         res = run_suite(os.path.abspath(args.binary), os.path.abspath(args.folder),
-                        cases=[x for x in args.cases.split(",") if x], verify=args.check)
+                        cases=[x for x in args.cases.split(",") if x], verify=args.check, runs=args.runs)
     if args.json_out:
         with open(args.json_out, "w") as f:
             json.dump(res, f, indent=2)

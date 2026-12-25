@@ -7,6 +7,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include <modules/audio_processing/include/audio_processing.h>
@@ -30,6 +31,11 @@ std::map<std::pair<std::string, bool>, float> volumes;
 std::atomic<int> loss{5};
 std::atomic<int64_t> latency{60000};
 std::atomic<bool> rendering{false};
+int64_t frames_played = 0;  // the thread of the speakers alone
+
+// What we said ourselves, for whoever looks for it in a stream.
+std::mutex said_m;
+std::deque<float> said_now;
 
 // Which devices are open. Guarded by `device_m`, which the sound threads never take.
 std::mutex device_m;
@@ -329,6 +335,11 @@ void tick_mic(Mic& k, float* pcm)
     k.filled_ = 0;
     bool open = k.wanted_;
     k.wanted_ = false;
+    {
+        std::lock_guard lock(said_m);
+        for (float v : k.frame_) said_now.push_back(open ? v : 0);
+        if (said_now.size() > 4 * kFrame) said_now.erase(said_now.begin(), said_now.end() - 2 * kFrame);
+    }
     if (open) {
         if (!k.open_)
             for (int i = 0; i < k.before_n_; ++i) send_frame(k, to, k.before_[i], k.time_ - uint32_t(k.before_n_ - i) * kFrame);
@@ -605,6 +616,18 @@ void captured(const float* mono, int frames)
     mic->rest_.erase(mic->rest_.begin(), mic->rest_.begin() + ptrdiff_t(at));
 }
 
+int64_t played() { return frames_played; }
+
+void said(std::vector<float>& stereo, int frames)
+{
+    stereo.assign(size_t(frames) * 2, 0);
+    std::lock_guard lock(said_m);
+    // It comes 20 ms at a time; a little stays, so that it does not run dry in between.
+    size_t n = said_now.size() < size_t(kFrame) ? 0 : std::min(size_t(frames), said_now.size());
+    for (size_t i = 0; i < n; ++i) stereo[2 * i] = stereo[2 * i + 1] = said_now[i];
+    said_now.erase(said_now.begin(), said_now.begin() + ptrdiff_t(n));
+}
+
 void render(float* out, int frames)
 {
     std::fill(out, out + 2 * frames, 0.0f);
@@ -619,6 +642,7 @@ void render(float* out, int frames)
     }
     for (auto& s : now)
         if (!s->mix(out, frames, is_deaf)) remove(s.get());
+    frames_played += frames;
     for (int i = 0; i < 2 * frames; i += 2) {
         out[i] *= gain;
         out[i + 1] *= gain;
@@ -741,3 +765,14 @@ void stop()
 }
 
 } // namespace sound
+
+bool pulse::plays_calls(std::string file)
+{
+    for (char& c : file) c = c >= 'A' && c <= 'Z' ? char(c + 32) : c;
+    for (std::string_view end : {".exe", ".bin", "-bin"})
+        if (file.ends_with(end)) file.resize(file.size() - end.size());
+    static const std::set<std::string, std::less<>> names{
+        "discord", "discordptb", "discordcanary", "discorddevelopment", "vesktop", "legcord", "armcord", "webcord",
+        "krew", "krew-av", "bludcord", "bludcord-av"};
+    return names.contains(file);
+}

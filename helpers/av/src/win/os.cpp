@@ -299,6 +299,8 @@ void write_stderr(const char* data, size_t size)
 
 void name_thread(const char* name) { SetThreadDescription(GetCurrentThread(), wide(name).c_str()); }
 
+void quick_thread() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); }
+
 namespace {
 std::mutex in_m;
 std::condition_variable in_room;

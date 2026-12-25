@@ -152,6 +152,7 @@ pub fn App.open_chain(mut a: App, id: u64) {
     if m.channel != a.open { a.enter(m.channel) }
     a.close_chain()
     a.panel = .Chain
+    a.panel_of = a.open
     a.find_rest()
     a.find_hints.clear()
     a.slides[Pane.Side2.ix()] = 0.0
@@ -336,12 +337,14 @@ pub fn App.chain_touch(mut a: App, id: u64, edit: |mut Message| -> ()) {
 /// What Discord told of messages that are only here.
 pub fn App.chain_news(mut a: App, e: Event) {
     if !a.chain_on() { return }
+    let was = a.turn_to_panel()
     match e {
         .Said { message, .. } => a.chain_hear(message)
         .Edited { message, has_text, .. } => if has_text && message.channel == a.open { a.chain_touch(message.id) { mut m => m.text = message.text.clone(); m.edited = true } }
         .Unsaid { .. } => a.chain.turn += 1
         _ => {}
     }
+    a.turn_to(was)
 }
 
 pub fn App.chain_came(mut a: App, channel: u64, from: u64, got: Vec<Message>) {

@@ -191,7 +191,7 @@ pub fn App.settle(mut a: App, n: u64) {
         "letters" => { a.prefs.letters = e.on; a.measure_anew() }
         "calm" => a.prefs.calm = e.on
         "size" => a.prefs.size = e.num
-        "tight" => { a.prefs.tight = e.on; a.laid.clear() }
+        "tight" => { a.prefs.tight = e.on; a.laid.clear(); a.rest.laid.clear() }
         "stream" => a.stream_set(e.on)
         "stream_auto" => { a.prefs.stream_auto = e.on; a.film_at = 0; if !e.on && a.prefs.stream_self { a.stream_set(false); a.show_page_anew(.Stream) } }
         "hide_names" => a.prefs.hide_names = e.on

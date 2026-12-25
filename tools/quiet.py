@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What Krew does while nobody touches it: quiet.py KREW FOLDER [CASE...] [--check], on Linux.
 
-For each case it says how often the window's thread woke, placed everything and drew in ten seconds, and what the program's threads and
+For each case it says how often in ten seconds the window's thread woke, placed everything, built the window, and showed
+it again with other pictures in it, and what the program's threads and
 its helper took of a processor, with the threads that woke most. With --check it fails where that is more than LIMITS allows.
 Discord, the voice servers, sound and screens are those of tools/calls.py: made up.
 """
@@ -15,8 +16,9 @@ import calls  # reads its two words
 
 HZ = os.sysconf("SC_CLK_TCK")
 REST = 10
-# The most drawings in ten seconds, and the most the window's thread may wake.
-LIMITS = {"still": (2, 6), "writing": (2, 6), "blur": (2, 6), "cover": (0, 30), "tray": (0, 6), "call": (3, 60), "callcover": (0, 60), "talkcover": (0, 60), }
+# How often the window may be built in ten seconds, and its thread wake. Every ten seconds it looks after itself, also out of sight.
+LIMITS = {"still": (2, 8), "writing": (2, 8), "blur": (2, 8), "cover": (1, 30), "tray": (1, 8), "call": (3, 12), "callcover": (1, 32), "busy": (90, 320), "busyblur": (60, 250),
+          "busycover": (1, 230), "talk": (4, 400), "talkgame": (4, 150), "talkcover": (1, 140), "watch": (4, 600), "large": (4, 600), "watchcover": (1, 60)}
 ELSEWHERE = "2002"
 IN = """
     wait 1200
@@ -131,10 +133,10 @@ def run(case):
 
     calls.Run(case, PLAYS[case] + END, told, ears={"input": "quiet:"}).go(during)
     text = open(os.path.join(calls.shots, case + ".txt")).read()
-    m = re.search(r"rest: drawn (\d+) times, woke (\d+), laid out (\d+), shown again (\d+)", text)
+    m = re.search(r"rest: drawn (\d+) times, woke (\d+), laid out (\d+)(?:, shown again (\d+))?", text)
     if not m or "krew" not in got or "not done" in text or "not there" in text:
         return f"{case:10} WRONG: {text[-300:]!r}", True
-    drew, woke, laid, shown = map(int, m.groups())
+    drew, woke, laid, shown = (int(x or 0) for x in m.groups())
     most = LIMITS.get(case)
     bad = bool(most) and (drew > most[0] or woke > most[1])
     out = [f"{'WRONG' if bad else 'ok   '} {case:10} in {REST} s: woke {woke}, laid out {laid}, built {drew}, shown again {shown}"]

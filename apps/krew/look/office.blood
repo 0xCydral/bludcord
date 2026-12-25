@@ -189,7 +189,7 @@ pub fn office_rail(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f
     let _ = rail_place(mut v, a, s, "home", 0, 10.0, "Chat", home, a.home_calls(), .Add, .Home) { mut v, over => sign(mut v, "i", 0, if home || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 18.0, 6.0, 24.0, if home || over { s.iris } else { s.dim }) }
     let y = a.face_first()
     for id in a.faces {
-        let over = rail_place(mut v, a, s, "talker", id, y, a.store.title(id), a.open == id, a.store.pings(id), .Channel(id), .Open { id }) { mut v, _ => talk_face(a, s, mut v, id, 17.0, 5.0, 26.0) }
+        let over = rail_place(mut v, a, s, "talker", id, y, a.store.title(id), a.page_open() == id, a.store.pings(id), .Channel(id), .Open { id }) { mut v, _ => talk_face(a, s, mut v, id, 17.0, 5.0, 26.0) }
         if over { shut = a.store.title(id); beside = y - up }
         y += a.rung()
     }
@@ -282,11 +282,11 @@ pub fn office_group(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, shut: bool, y
 
 pub fn office_channel(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, y: f32) {
     let w = a.side_w() - 16.0
-    let here = id == a.open
+    let here = id == a.page_open()
     let news = a.store.unread(id)
     let pings = a.store.pings(id)
     let h: f32 = if deep { 29.0 } else { 32.0 }
-    tap_in(mut v, "line", id, 8.0, y + 1.0, w, h, ui.Style { opacity: a.room_pale(id), ..row_style(s, here) }, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
+    tap_in(mut v, "line", id, 8.0, y + 1.0, w, h, ui.Style { opacity: a.room_pale(id), ..if a.two() && id == a.aside_open() { ui.Style { bg: .Some(s.fade(s.ground, 0.65)), ..row_style(s, false) } } else { row_style(s, here) } }, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
         // Only what is not plain talk is told apart.
         let kind = channel_icon(a, id)
         let x: f32 = if deep { 68.0 } else { 52.0 }
@@ -326,7 +326,7 @@ pub fn office_talks(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
 pub fn office_talk(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) {
     let .Some(c) = a.store.channels.get_cloned(id) else { return }
     let w = a.side_w() - 16.0
-    let here = id == a.open
+    let here = id == a.page_open()
     let over = on(mut v, "talk", id)
     let news = a.store.unread(id) && !here
     let pings = a.store.pings(id)
@@ -367,8 +367,8 @@ pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
     let away = !(a.call.state is .Off) && a.call.channel != id && a.prefs.folded
     // From the right end inwards.
     let right = w - 46.0
-    if !a.store.bot { knob(mut v, s, "find", .Search, right, y - 2.0, 36.0, a.panel_now() is .Find, "", .Panel(.Find)); if on(mut v, "find", 0) { tip(mut v, s, "Search  $CTRL ${if c.kind is .Forum { "SHIFT F" } else { "F" }}", right - 16.0, y + 40.0) }; right -= 38.0 }
-    if !(c.kind is .Dm | .Forum) { knob(mut v, s, "people", .People, right, y - 2.0, 36.0, a.panel_now() is .People, "People", .Panel(.People)); right -= 38.0 }
+    if !a.store.bot { knob(mut v, s, "find", .Search, right, y - 2.0, 36.0, a.panel_now() is .Find && a.panel_here(), "", .Panel(.Find)); if on(mut v, "find", 0) { tip(mut v, s, "Search  $CTRL ${if c.kind is .Forum { "SHIFT F" } else { "F" }}", right - 16.0, y + 40.0) }; right -= 38.0 }
+    if !(c.kind is .Dm | .Forum) { knob(mut v, s, "people", .People, right, y - 2.0, 36.0, a.panel_now() is .People && a.panel_here(), "People", .Panel(.People)); right -= 38.0 }
     if a.in_call(c.id) { chat_knob(a, s, mut v, right, y - 2.0); right -= 38.0 }
     if away { knob(mut v, s, "tocall", .Live, right, y - 2.0, 36.0, true, "To the call", .InCall(.Goto)); right -= 38.0 }
     if phone {
@@ -380,9 +380,9 @@ pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
         }
         right -= 8.0
     }
-    let tabs: Vec<(str, Msg, bool)> = [(if c.guild == 0 { "Chat" } else { "Posts" }, .Bottom, !(a.panel is .Pins))]
+    let tabs: Vec<(str, Msg, bool)> = [(if c.guild == 0 { "Chat" } else { "Posts" }, .Bottom, !(a.panel is .Pins && a.panel_here()))]
     if threads { tabs.push(("Threads", .Do(.List(.Threads { channel: id, old: false })), false)) }
-    if !(c.kind is .Forum) { tabs.push(("Pinned", .Panel(.Pins), a.panel is .Pins)) }
+    if !(c.kind is .Forum) { tabs.push(("Pinned", .Panel(.Pins), a.panel is .Pins && a.panel_here())) }
     let all: f32 = 0.0
     for t in tabs { all += width_of(mut v, t.0, 14.0, ui.FACE_SEMIBOLD) + 18.0 }
     let name = cut(mut v, a.store.title(id), 18.0, ui.FACE_BOLD, std.num.max(right - 64.0 - all - 16.0, 70.0))

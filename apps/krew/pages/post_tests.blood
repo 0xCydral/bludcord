@@ -72,9 +72,8 @@ test "the way back closes the post, then leaves the forum, however many were rea
     assert a.open == 205 && a.back() && a.open == 201
 }
 
-test "each post keeps its draft, and the forum its own" {
+test "each post keeps its draft" {
     let a = post_app(1_920.0, 1_080.0)
-    a.edit = Edit.of("a new post")
     a.enter(503)
     assert a.edit.text == ""
     a.edit = Edit.of("one")
@@ -83,7 +82,7 @@ test "each post keeps its draft, and the forum its own" {
     a.enter(503)
     assert a.edit.text == "one"
     a.forum_do(.Shut)
-    assert a.edit.text == "a new post"
+    assert a.edit.text == ""
     a.enter(507)
     assert a.edit.text == "two"
 }

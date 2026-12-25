@@ -287,25 +287,23 @@ test "a new post in a forum is a form with title, text, files and the marks that
     assert a.over is .None && a.open == 700
 }
 
-test "the box at the foot asks for a mark where one is needed, and keeps what was written" {
+test "what was begun in the box that stood under a forum is in the form, and goes with the post" {
     let a = forum_full()
     a.edit = Edit.of("A title\nand the rest")
     a.files = ["one.png"]
-    a.send()
-    assert a.over is .Form && a.form.text("name") == "A title" && a.form.text("text") == "and the rest" && a.form.entries[3].text == "one.png" && a.form.wrong.contains("mark")
+    a.forum_do(.New)
+    assert a.over is .Form && a.form.text("name") == "A title" && a.form.text("text") == "and the rest" && a.form.entries[3].text == "one.png"
     assert a.edit.text != ""
     a.choose(2, "1")
     a.submit()
     a.formed(a.form.turn, Formed { id: 700 })
     assert a.edit.text == "" && a.files.len() == 0
-    // Without such a rule it goes out as it is.
-    let _ = a.store.channels.modify(205) { mut c => c.flags = 0 }
-    a.wishes.clear()
-    a.edit = Edit.of("Just a title")
-    a.send()
-    let body = ""
-    for w in a.wishes { if w is .Mail(j) { if j.tag is .Talk { body = j.body.clone() } } }
-    assert body.contains("\"name\":\"Just a title\"") && body.contains("\"content\":\"Just a title\"") && !body.contains("applied_tags")
+    // Without that the form is empty, and files dropped on a forum begin a post.
+    a.forum_do(.New)
+    assert a.form.text("name") == "" && a.form.entries[3].text == ""
+    a.over = .None
+    a.hear(.Dropped { paths: ["two.png"] })
+    assert a.over is .Form && a.form.entries[3].text == "two.png" && a.files.len() == 0
 }
 
 priv fn under(s: Store, open: u64, all: Vec<u64>) -> Vec<Line> {

@@ -123,6 +123,7 @@ class Conn:
         self.addr = self.cipher = self.writer = None
         self.number, self.sent = -1, []
         self.up = False
+        self.codecs, self.agreed, self.last_type = {}, "H264", None
         self.speaking, self.video, self.wants = [], None, {}
         self.said_video = []
         self.package, self.ready = None, set()
@@ -312,15 +313,18 @@ class Room:
             c.text(24, {"protocol_version": 1, "epoch": 1, "transition_id": self.transition + 1})
 
 class Server(asyncio.DatagramProtocol):
-    def __init__(self, dave=1, modes=MODES, beat=2000, line=None, line_users=None, twcc=True):
+    def __init__(self, dave=1, modes=MODES, beat=2000, line=None, line_users=None, twcc=True, feedback_pause=None):
         self.dave, self.modes, self.beat = dave, modes, beat
         self.line = line
         self.line_users = set(line_users) if line_users is not None else None
         self.twcc = twcc
+        self.feedback_pause = feedback_pause  # optional (min_s, max_s) random stalls in feedback/ping thread
         self.extra_ping_delay = 0.0  # optional extra delay (seconds) added to voice pings in tests
         self._by_addr = {}
         self.revoke_first, self.spoil = False, None
         self.loss, self.reorder = 0.0, 0.0
+        self.deaf_keys = 0       # so many key pictures are lost on the way to each viewer who comes
+        self.pauses = False      # tells who shows something when nobody watches any more, as Discord does
         self.refuse = None       # a close code for every identify
         self.silent = False      # take connections and say nothing
         self.rooms, self.sessions = {}, {}
@@ -459,7 +463,22 @@ class Server(asyncio.DatagramProtocol):
         if c.addr and self._by_addr.get(c.addr) is c:
             del self._by_addr[c.addr]
         for o in c.room.conns.values(): o.text(13, {"user_id": c.user})
+        self._agree(c.room)
         c.room.left(c.user)
+        if self.pauses: self._wants(c.room)
+
+    def _codec(self, c):
+        """What c should send: the first of its own that everybody else takes, as Discord's voice server picks it."""
+        others = [o for o in c.room.conns.values() if o is not c and o.codecs]
+        for x in sorted((x for x in c.codecs.values() if x["type"] == "video" and x.get("encode", True)), key=lambda x: x["priority"]):
+            if all(o.codecs.get(x["name"], {}).get("decode") for o in others): return x["name"]
+        return "H264"
+
+    def _agree(self, room):
+        for c in room.conns.values():
+            if c.up and c.codecs and self._codec(c) != c.agreed:
+                c.agreed = self._codec(c)
+                c.text(14, {"video_codec": c.agreed})
 
     def _command(self, c, op, d):
         room = c.room
@@ -474,13 +493,18 @@ class Server(asyncio.DatagramProtocol):
             self._by_addr[c.addr] = c
             c.up = True
             if room.version: c.binary(25, room.sender.package)
-            c.text(4, {"audio_codec": "opus", "video_codec": "H264", "media_session_id": "m", "mode": c.mode,
+            c.agreed = self._codec(c)
+            c.text(4, {"audio_codec": "opus", "video_codec": c.agreed, "media_session_id": "m", "mode": c.mode,
                        "secret_key": list(c.key), "dave_protocol_version": room.version}, False)
             c.text(11, {"user_ids": [o.user for o in room.conns.values() if o is not c]})
             for o in room.others(c):
                 o.text(11, {"user_ids": [c.user]})
                 if o.speaking: c.text(5, {"user_id": o.user, "ssrc": o.ssrc, "speaking": o.speaking[-1]})
                 if o.video and o.video["streams"]: c.text(12, {"user_id": o.user, **{k: v for k, v in o.video.items() if k != "rtx_ssrc"}})
+            self._agree(room)
+        elif op == 14:
+            c.codecs = {x["name"]: x for x in d["codecs"]}
+            self._agree(room)
         elif op == 5:
             c.speaking.append(d["speaking"])
             for o in room.others(c): o.text(5, {"user_id": c.user, "ssrc": c.ssrc, "speaking": d["speaking"]})
@@ -528,6 +552,8 @@ class Server(asyncio.DatagramProtocol):
                     return
                 arrive, q = res
                 extra = self.extra_ping_delay if c.room.name == "500" else 0.0
+                if self.feedback_pause and c.room.name == "500" and self.random.random() < 0.25:
+                    extra += self.random.uniform(self.feedback_pause[0], self.feedback_pause[1])
                 self.line.ping_rtts.append((now, (q + 2.0 * self.line.delay + extra) * 1000.0))
                 wait = max(0.0, arrive + self.line.delay + extra - now)
                 self.loop.call_later(wait, self.udp.sendto, reply, addr)
@@ -577,7 +603,7 @@ class Server(asyncio.DatagramProtocol):
         else:
             if ssrc == c.ssrc + 2:   # sent again: put back as it was
                 seq = struct.unpack_from(">H", body, ext)[0]
-                p = p[:1] + bytes([p[1] & 128 | 103]) + struct.pack(">HII", seq, ts, c.ssrc + 1) + p[12:]
+                p = p[:1] + bytes([p[1] & 128 | next((x["payload_type"] for x in c.codecs.values() if x.get("rtx_payload_type") == kind), 103)]) + struct.pack(">HII", seq, ts, c.ssrc + 1) + p[12:]
                 body = body[:ext] + body[ext + 2:]
                 ssrc = c.ssrc + 1
                 c.repaired = getattr(c, "repaired", 0) + 1
@@ -586,6 +612,7 @@ class Server(asyncio.DatagramProtocol):
         s = c.stats.setdefault(ssrc, {"first": seq, "last": seq, "got": 0, "frames": 0, "before": (0, 0), "have": set()})
         s["got"] += 1
         if kind != 120 and p[1] & 128: s["frames"] += 1
+        if kind in [x["payload_type"] for x in c.codecs.values() if x["type"] == "video"]: c.last_type = kind
         s["have"].add(seq)
         if kind != 120 and (seq - s["last"]) & 0xFFFF in range(2, 200):
             gone = [(s["last"] + 1 + i) & 0xFFFF for i in range(((seq - s["last"]) & 0xFFFF) - 1)]
@@ -643,7 +670,10 @@ class Server(asyncio.DatagramProtocol):
 
     async def _twcc_loop(self):
         while True:
-            await asyncio.sleep(0.05)
+            wait = 0.05
+            if self.feedback_pause and self.random.random() < 0.25:
+                wait += self.random.uniform(self.feedback_pause[0], self.feedback_pause[1])
+            await asyncio.sleep(wait)
             for room in list(self.rooms.values()):
                 for c in list(room.conns.values()):
                     if c.up and c.twcc:
@@ -678,10 +708,23 @@ class Server(asyncio.DatagramProtocol):
         for o in c.room.others(c):
             # What is wanted goes for sound as much as for pictures.
             if not o.wants.get(str(video or c.ssrc), o.wants.get("any", 100)): continue
+            if video and self._lost_key(o, clear, body): continue
             if self.loss and self.random.random() < self.loss: continue
             if self.reorder and self.random.random() < self.reorder:
                 self.loop.call_later(self.random.uniform(0.005, 0.035), self._send, o, clear, body)
             else: self._send(o, clear, body)
+
+    def _lost_key(self, o, clear, body):
+        """Loses the pictures a newcomer gets until so many key pictures are gone, and everything between them."""
+        if getattr(o, "keys_lost", 0) >= self.deaf_keys: return False
+        ext = 4 * struct.unpack_from(">H", clear, 14)[0] if clear[0] & 16 else 0
+        nal = body[ext] & 31 if len(body) > ext else 0
+        key = nal in (24, 7) or nal == 28 and body[ext + 1] & 31 == 5
+        time_ = clear[4:8]
+        if key: o.key_time = time_
+        # Gone once its last packet is.
+        if clear[1] & 128 and getattr(o, "key_time", None) == time_: o.keys_lost = getattr(o, "keys_lost", 0) + 1
+        return True
 
     def _rtcp(self, c, p):
         while len(p) >= 8:

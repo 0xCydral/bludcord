@@ -2725,7 +2725,7 @@ pub fn Runner.next<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
     mut r: ui.app.Runner<WinId, Msg>,
     mut state: S,
     shell: |S, mut ui.app.Shell<WinId, Msg>| -> (),
-    draw: |WinId, S, mut ui.View<Msg>| -> (),
+    draw: |WinId, mut S, mut ui.View<Msg>| -> (),
     update: |mut S, move Msg, mut ui.Cmds<Msg>| -> (),
 ) -> bool from {} needs { ui.WindowHost } {
     if r.should_exit() { return false }
@@ -2786,7 +2786,7 @@ pub fn Runner.next<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
                 let leased = r.take_slot(slot)
                 if move leased is .Some(lw) {
                     defer r.restore_slot(slot, move lw)
-                    draw(wid, state, mut lw.session.scene.draft)
+                    draw(wid, mut state, mut lw.session.scene.draft)
                 }
                 pump = r.after_draw()
             }
