@@ -49,8 +49,9 @@ def main():
         os.makedirs(pictures)
         shutil.copyfile(os.path.join(here, "product.json"), os.path.join(product, "product.json"))
         with open(os.path.join(product, "LICENSE.txt"), "w", encoding="utf-8", newline="\r\n") as f:
-            for name in (os.path.join(here, "licence-head.txt"), os.path.join(root, "LICENSE")):
-                f.write(open(name, encoding="utf-8").read())
+            # The window breaks the lines itself, so a paragraph is one line.
+            words = "\n\n".join(open(name, encoding="utf-8").read().strip() for name in (os.path.join(here, "licence-head.txt"), os.path.join(root, "LICENSE")))
+            f.write("\n\n".join(" ".join(p.split()) for p in words.split("\n\n") if p.strip()) + "\n")
         shutil.copyfile(icon, os.path.join(product, "app.ico"))
         shutil.copyfile(os.path.join(art, "setup.ico"), os.path.join(product, "setup.ico"))
         for n in PICTURES:

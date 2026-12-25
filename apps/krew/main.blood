@@ -26,7 +26,7 @@ pub fn main() -> u8 {
                 "--demo" => demo = true
                 "--hidden" => hidden = true
                 "--quit" => return desk.Native.quit_running(5_000).to_u8()
-                "--forget" => return if forget_all(Home.find()) { 0 } else { 1 }
+                "--forget" => return if forget_all(Home.bare()) { 0 } else { 1 }
                 "--version" => { tell_out("Krew ${VERSION}\n"); return 0 }
                 "--help" | "-h" => { tell_out("$HELP\n"); return 0 }
                 "--play" => if i + 1 < args.len() { script = std.sys.Fs.read_text(args[i + 1]) catch { _ => "" } }
