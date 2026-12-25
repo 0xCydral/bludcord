@@ -202,11 +202,10 @@ void untap(uint32_t index)
     taps.erase(it);
 }
 
-bool official_discord(const pa_sink_input_info* i)
+bool of_a_call(const pa_sink_input_info* i)
 {
     const char* bin = pa_proplist_gets(i->proplist, PA_PROP_APPLICATION_PROCESS_BINARY);
-    if (!bin) return false;
-    return !strcasecmp(bin, "Discord") || !strcasecmp(bin, "DiscordCanary") || !strcasecmp(bin, "DiscordPTB");
+    return bin && plays_calls(bin);
 }
 
 // The sinks the person listens with: the server's default sink, the output chosen for Krew (which
@@ -239,7 +238,7 @@ void on_player(pa_context* c, const pa_sink_input_info* i, int, void*)
 {
     if (!i || !tapping) return;
     const char* pid = pa_proplist_gets(i->proplist, PA_PROP_APPLICATION_PROCESS_ID);
-    bool allowed = i->client != pa_context_get_index(c) && !(pid && atoi(pid) == getpid()) && !official_discord(i);
+    bool allowed = i->client != pa_context_get_index(c) && !(pid && atoi(pid) == getpid()) && !of_a_call(i);
     auto it = taps.find(i->index);
     if (!allowed || !heard_sinks.contains(i->sink) || (it == taps.end() && taps.size() >= 32)) {
         if (it != taps.end()) untap(it->first);

@@ -307,6 +307,8 @@ pub enum Msg {
     Accept { user: u64 }
     Browse(str)
     Toastless { n: u64 }
+    /// Silences the sound of a stream, from the notice that the call is in it.
+    Untwice { user: u64 }
     Stop
     /// Ends the program now, whatever closing the window would do.
     Quit
@@ -445,7 +447,8 @@ pub struct Outgoing { channel: u64, wire: str, reply: Option<Quote> = .None, fil
 pub struct Hint { pub label: str, pub note: str, pub put: str, pub wire: str, pub pic: Option<Pic> = .None, pub user: u64 = 0, pub run: u64 = 0, pub path: str = "", pub tts: bool = false }
 
 @derive(Eq)
-pub struct Toast { pub text: str, pub bad: bool, pub until: i64 }
+/// `twice` is whose stream carries the call's voices a second time; that notice has a button to silence it.
+pub struct Toast { pub text: str, pub bad: bool, pub until: i64, pub twice: u64 = 0 }
 
 pub enum DoorState { Closed, Opening, Page(str), Code(str), Seen(str), Failed(str) }
 

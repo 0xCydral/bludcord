@@ -21,7 +21,7 @@
 #include <unistd.h>
 
 static int W = 640, H = 360, FPS = 30;
-static bool busy = false;
+static bool busy = false, still = false;
 static bool yes, early, waits;
 static std::vector<uint32_t> strip;
 static int strip_w = 0, strip_h = 0, frame_n = 0;
@@ -231,6 +231,8 @@ int main(int argc, char** argv)
     if (const char* fr = getenv("PORTAL_FPS")) FPS = atoi(fr) > 0 ? atoi(fr) : 30;
     busy = getenv("PORTAL_BUSY") && strcmp(getenv("PORTAL_BUSY"), "0") != 0;
     if (busy) init_busy();
+    still = getenv("PORTAL_STILL") != nullptr;  // a window in which nothing moves: a few pictures and then no more
+    int left = 3;
     signal(SIGUSR1, [](int) { finish = true; });
     pw_init(nullptr, nullptr);
     auto loop = pw_thread_loop_new("screen", nullptr);
@@ -264,7 +266,8 @@ int main(int argc, char** argv)
         while (sd_bus_process(bus, nullptr) > 0) {}
         sd_bus_wait(bus, step_us);
         pw_thread_loop_lock(loop);
-        if (pw_stream_get_state(stream, nullptr) == PW_STREAM_STATE_STREAMING) pw_stream_trigger_process(stream);
+        if (pw_stream_get_state(stream, nullptr) != PW_STREAM_STATE_STREAMING) left = 3;
+        else if (!still || left-- > 0) pw_stream_trigger_process(stream);
         pw_thread_loop_unlock(loop);
         if (finish.exchange(false))
             sd_bus_emit_signal(bus, session.c_str(), "org.freedesktop.portal.Session", "Closed", "a{sv}", 0);

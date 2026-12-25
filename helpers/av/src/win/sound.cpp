@@ -643,7 +643,7 @@ struct Player {
 
 struct Choice {
     std::vector<uint32_t> roots;
-    size_t discord = 0, own = 0, covered = 0, capped = 0;
+    size_t calls = 0, own = 0, covered = 0, capped = 0;
 };
 
 const ProcRow* row_of(const std::vector<ProcRow>& rows, uint32_t pid)
@@ -657,12 +657,6 @@ std::string exe_base(const std::string& path)
 {
     size_t slash = path.find_last_of("\\/");
     return slash == std::string::npos ? path : path.substr(slash + 1);
-}
-
-bool official_discord(const std::string& path)
-{
-    std::string b = exe_base(path);
-    return b == "discord.exe" || b == "discordptb.exe" || b == "discordcanary.exe";
 }
 
 // The topmost ancestor of `pid` that runs the same executable: a browser's window and sound live in
@@ -701,7 +695,7 @@ std::vector<uint32_t> subtree(const std::vector<ProcRow>& rows, uint32_t root)
     return out;
 }
 
-// 0: take it; 1: our own process or the tree of the program that started us; 2: official Discord.
+// 0: take it; 1: our own process or the tree of the program that started us; 2: a program for calls.
 int root_rule(const std::vector<ProcRow>& rows, uint32_t root, uint32_t self, uint32_t parent)
 {
     std::vector<uint32_t> own{self};
@@ -714,7 +708,7 @@ int root_rule(const std::vector<ProcRow>& rows, uint32_t root, uint32_t self, ui
     for (uint32_t p : tree)
         if (has(own, p)) return 1;
     for (uint32_t p : tree)
-        if (auto r = row_of(rows, p); r && official_discord(r->path)) return 2;
+        if (auto r = row_of(rows, p); r && plays_calls(exe_base(r->path))) return 2;
     return 0;
 }
 
@@ -799,7 +793,7 @@ void select_targets(const std::vector<ProcRow>& rows, const std::vector<std::pai
 }
 
 // The program trees a screen share takes: those playing on an output the person listens with, never
-// our own, the program that started us and its tree, or official Discord. A tree that holds a program
+// our own, the program that started us and its tree, or programs for calls. A tree that holds a program
 // playing only where the person does not listen is replaced by the clean smaller trees of the players
 // in it, and a player whose own tree is not clean is left out. Active players first, an ancestor
 // instead of its descendant, at most `most` together.
@@ -826,7 +820,7 @@ Choice choose_screen(const std::vector<ProcRow>& rows, const std::vector<Player>
             continue;
         }
         if (rule == 2) {
-            ++out.discord;
+            ++out.calls;
             continue;
         }
         bool active = false;
@@ -865,7 +859,7 @@ Choice choose_window(const std::vector<ProcRow>& rows, uint32_t window_pid, cons
         return out;
     }
     if (rule == 2) {
-        out.discord = 1;
+        out.calls = 1;
         return out;
     }
     auto bad = only_elsewhere(players);
@@ -1607,7 +1601,7 @@ void count_check()
     FILETIME c0, e0, k0, u0, c1, e1, k1, u1;
     GetProcessTimes(GetCurrentProcess(), &c0, &e0, &k0, &u0);
     int64_t began = now_us();
-    size_t taken = 0, discord = 0, own = 0, other = 0;
+    size_t taken = 0, calls = 0, own = 0, other = 0;
     for (int round = 0; round < 10; ++round) {
         if (round) {
             int64_t wait = began + int64_t(round) * 1000000 - now_us();
@@ -1658,7 +1652,7 @@ void count_check()
         }
         Choice choice = choose_screen(snap.rows, list, self, parent, kDesktopMost);
         taken = choice.roots.size();
-        discord = choice.discord;
+        calls = choice.calls;
         own = choice.own;
         std::set<uint32_t> taken_roots(choice.roots.begin(), choice.roots.end());
         std::set<uint32_t> other_roots;
@@ -1683,7 +1677,7 @@ void count_check()
     };
     double secs = double(now_us() - began) / 1e6;
     double cpu = ticks(k1, k0) + ticks(u1, u0);
-    say("sound count: taken=%zu excluded: discord=%zu own=%zu other-device=%zu", taken, discord, own, other);
+    say("sound count: taken=%zu excluded: calls=%zu own=%zu other-device=%zu", taken, calls, own, other);
     say("sound count: cpu=%.2f%% over %.1fs", cpu * 100.0 / std::max(secs, 0.001), secs);
 }
 
@@ -2011,13 +2005,23 @@ bool choose_test(std::string& why)
         fail("an ancestor was not taken once instead of its child");
     {
         auto c = choose_screen(rows, {H(301), H(310), H(320)}, self, parent);
-        if (!c.roots.empty() || c.discord != 3) fail("official Discord was not left out");
+        if (!c.roots.empty() || c.calls != 3) fail("official Discord was not left out");
     }
     {
         auto c = choose_screen(rows, {H(400)}, self, parent);
-        if (!c.roots.empty() || c.discord != 1) fail("a program that holds official Discord was not left out");
+        if (!c.roots.empty() || c.calls != 1) fail("a program that holds official Discord was not left out");
     }
     if (!win(301).empty()) fail("a Discord window was taken");
+    for (const char* name : {"discorddevelopment", "vesktop", "legcord", "armcord", "webcord", "bludcord", "bludcord-av", "krew", "krew-av"}) {
+        // A copy of its own, not of the tree that started us.
+        std::vector<ProcRow> with = rows;
+        with.push_back({2000, 10, "c:\\elsewhere\\" + std::string(name) + ".exe"});
+        with.push_back({2001, 2000, "c:\\elsewhere\\" + std::string(name) + ".exe"});
+        auto c = choose_screen(with, {H(2001), H(200)}, self, parent);
+        if (!same(c.roots, {200}) || c.calls != 1) fail("another program for calls was taken");
+        if (!choose_window(with, 2001, {}, self, parent).roots.empty()) fail("a window of another program for calls was taken");
+    }
+    if (!same(choose_screen(rows, {H(700)}, self, parent).roots, {700}) || plays_calls("krewel.exe")) fail("a program with a similar name was left out");
     {
         auto c = choose_screen(rows, {H(900), H(800), H(801), H(901), H(810)}, self, parent);
         if (!c.roots.empty() || c.own != 3) fail("our own process or the tree that started us was taken");

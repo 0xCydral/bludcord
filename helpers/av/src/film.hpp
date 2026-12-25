@@ -7,8 +7,9 @@
 
 extern "C" {
 #include <libavutil/frame.h>
-#include <libswscale/swscale.h>
 }
+
+#include "scale.hpp"
 
 class Film {
   public:
@@ -37,7 +38,7 @@ class Film {
     bool waiting_ = false;  // last_ has not been shown
     bool ready_ = true;     // the parent has taken what it was told of
     bool told_ = false;
-    SwsContext* sws_ = nullptr;
+    Scaler scaler_;
     std::string path_, old_path_;
     uint8_t* map_ = nullptr;
     size_t map_size_ = 0, room_ = 0;

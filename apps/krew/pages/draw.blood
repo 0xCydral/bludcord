@@ -843,12 +843,19 @@ priv fn draw_toasts(a: App, s: Skin, mut v: ui.View<Msg>) {
     for i in 0..a.toasts.len() {
         let t = a.toasts[a.toasts.len() - 1 - i].clone()
         let text = cut(mut v, t.text, 14.5, ui.FACE_MEDIUM, std.num.min(a.w - 120.0, 620.0))
-        let w = width_of(mut v, text, 14.5, ui.FACE_MEDIUM) + 60.0
+        let more = if t.twice != 0 { width_of(mut v, "Silence the stream", 13.5, ui.FACE_SEMIBOLD) + 24.0 } else { 0.0 }
+        let w = width_of(mut v, text, 14.5, ui.FACE_MEDIUM) + 60.0 + more
         let n = a.toasts.len() - 1 - i
         tap(mut v, "toast", n, (a.w - w) * 0.5, y, w, 40.0, s.notice(), .Toastless { n }) { mut v =>
             coat(mut v, s, .Sheet, w, 40.0)
             icon(mut v, "i", 0, if t.bad { .Warn } else { .Check }, 13.0, 10.5, 19.0, if t.bad { s.rose } else { s.foam })
-            tell_line(mut v, a, text, 41.0, 0.0, w, 40.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
+            tell_line(mut v, a, text, 41.0, 0.0, w - more, 40.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
+            if t.twice != 0 {
+                tap(mut v, "silence", 0, w - more - 6.0, 6.0, more, 28.0, s.make(.Button), .Untwice { user: t.twice }) { mut v =>
+                    coat(mut v, s, .Button, more, 28.0)
+                    say(mut v, "Silence the stream", 12.0, 0.0, more, 28.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.hi })
+                }
+            }
         }
         y += 48.0
     }
