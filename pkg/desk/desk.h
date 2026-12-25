@@ -21,6 +21,13 @@ void desk_shrink(const uint8_t *from, uint32_t w, uint32_t h, int64_t pitch, boo
 /// One film's header, the same on every system. Reads the newest picture of the `size` bytes mapped at
 /// `at`: its size as `w << 32 | h`, or 0. With room for it in `out`, also copies what is on it.
 uint64_t desk_film_picture(const uint8_t *at, uint64_t size, uint8_t *out, uint64_t cap);
+/// Points `pixels` straight at the newest picture inside `at`, without copying. Answers `w << 32 | h`, or 0.
+uint64_t desk_film_view(const uint8_t *at, uint64_t size, const uint8_t **pixels, uint64_t *bytes);
+/// Uploads the newest picture mapped at `at` straight to `host`'s `image` slot (or a new one when 0).
+/// Answers `(image << 32) | (w << 16) | h`, or 0.
+uint64_t desk_film_upload(const uint8_t *at, uint64_t size, uint64_t host, uint64_t image);
+/// Samples `sw` x `sh` RGBA pixels straight from the newest picture mapped at `at` into `out`.
+uint64_t desk_film_sample_from(const uint8_t *at, uint64_t size, uint64_t sw, uint64_t sh, uint8_t *out, uint64_t cap);
 
 /// Reading text aloud with the computer's voice. `say` waits until it ends, or until `stop` is called from another thread
 /// for its `turn` or a later one. In a test nothing is spoken and nothing is opened: what would be said is added to the file

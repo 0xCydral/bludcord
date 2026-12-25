@@ -51,6 +51,9 @@ What people who use Krew will notice, newest first.
 
 ## 0.5.0
 
+- **Watching a stream costs less.** A 1440p stream at 60 frames took about 20 ms of the window's time for each picture and now takes one or
+  two, so the program stays quick and a game beside it keeps more of its frames.
+- **Streams stay sharp when they are shown large.** A 720p stream over a 1440p screen keeps its edges and its small text instead of going soft.
 - **Older messages say what people are called in the server**, and show their colour there. Before, that was so only for whoever had
   written while Krew ran or stood in the list at the right.
 - **Channels and categories can be dragged into order**, in servers where you may change them: among others, into another category

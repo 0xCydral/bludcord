@@ -157,6 +157,16 @@ uint64_t desk_film_frame(uint64_t slot, uint8_t *out, uint64_t cap) {
     return desk_film_picture(film[slot].at, film[slot].size, out, cap);
 }
 
+uint64_t desk_film_show(uint64_t slot, uint64_t host, uint64_t image) {
+    if (slot >= FILMS || !film[slot].at) return 0;
+    return desk_film_upload(film[slot].at, film[slot].size, host, image);
+}
+
+uint64_t desk_film_sample(uint64_t slot, uint64_t sw, uint64_t sh, uint8_t *out, uint64_t cap) {
+    if (slot >= FILMS || !film[slot].at) return 0;
+    return desk_film_sample_from(film[slot].at, film[slot].size, sw, sh, out, cap);
+}
+
 // ---- programs ----
 
 static struct { bool used; HANDLE in, out, process, job; } kids[DESK_CHILDREN];
