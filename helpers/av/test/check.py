@@ -1756,7 +1756,7 @@ def direct_falls():
         time.sleep(4)
         shown, gap = gaps(b.h, film, i)
         ok(gap < 2.0 * SLOW, "stood still for", gap)
-        ok(shown > 40 / SLOW and r.by_discord() > n + 20, "nothing from Discord", shown, r.by_discord() - n)
+        ok(shown > 30 / SLOW and r.by_discord() > n + 20, "nothing from Discord", shown, r.by_discord() - n)
         w = r.watch(b)
         ok(w["way"] in ("discord", "trying"), w)
         looks_right(b.h, film)

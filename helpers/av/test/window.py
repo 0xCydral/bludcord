@@ -185,6 +185,7 @@ class TestWindow:
             while not self._stop.is_set():
                 if self.busy or self.animate:
                     frame += 1
+                    self.frames = frame
                     sx = (frame * 5) % pad
                     sy = (frame * 3) % pad
                     gdi32.BitBlt(dst_dc, 0, 0, W, H, src_dc, sx, sy, SRCCOPY)
