@@ -172,8 +172,11 @@ priv fn save_now(home: Home, mut a: App, mut saved: OnDisk) needs { std.sys.Fs }
 
 /// How long until the window has something new to show by itself.
 pub fn App.beat(a: App) -> i64 {
-    if a.hidden || !a.seen { return a.beat_of() }
-    std.num.min(a.beat_of(), std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
+    let next = a.beat_of()
+    // The helper is tried again then, also beside the clock.
+    if a.av_again != 0 { next = std.num.min(next, std.num.max(a.av_again - a.now, 0) * 1_000_000 + 1_000_000) }
+    if a.hidden || !a.seen { return next }
+    std.num.min(next, std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
 }
 
 priv fn App.beat_of(a: App) -> i64 {
@@ -512,7 +515,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Upload { id, file, bytes } => a.hear(.Upload { id, file, bytes })
                 .Av(x) => {
                     match x {
-                        .Gone => { av = .None; for c in a.canvases { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } }; a.canvases.clear(); paper = [] }
+                        .Gone | .Absent => { av = .None; for c in a.canvases { let _ = desk.Native.film_close(c.slot); let _ = r.with_window(FAR) { mut win => win.release_image(c.image) } }; a.canvases.clear(); paper = [] }
                         .Film { key, path } => {
                             let slot = a.canvas_slot(key)
                             if slot < SLOTS { let _ = desk.Native.film_open(slot, std.bytes.of_str(path)) }
@@ -655,7 +658,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Av(line) => if demo { for n in trial.av(line) ?? demo_av(line, a.store.me.id) { let _ = k.news.try_send(.Av(n.clone())) }; let _ = desk.Native.wake() } else {
                     if av is .None {
                         av = desk.Child.start([helper.clone()], .Input)
-                        if av is .Some(c) { let _ = k.av.try_send(c) } else { let _ = k.news.try_send(.Av(.Gone)); let _ = desk.Native.wake() }
+                        if av is .Some(c) { let _ = k.av.try_send(c) } else { let _ = k.news.try_send(.Av(.Absent)); let _ = desk.Native.wake() }
                     }
                     if av is .Some(c) { let _ = c.say(std.bytes.of_str("$line\n")) }
                 }

@@ -163,14 +163,75 @@ test "a helper that dies takes the call along, not the program" {
     a.shares.push(Share { key: "call:300:2", user: 2 })
     assert a.heard_av(.Gone)
     assert a.call.state is .Off && a.shares.len() == 0 && a.helper is .Off
-    // One that never spoke is missing, and is not started again after that.
+    // One that can not be started is missing, and is not tried again after that.
     let b = caller()
     b.av("devices", "")
-    let _ = b.heard_av(.Gone)
+    let _ = b.heard_av(.Absent)
     assert b.helper is .Missing
     let before = b.wishes.len()
     b.av("chime", "\"what\":\"ring\"")
     assert b.helper is .Missing && b.wishes.len() == before
+}
+
+test "a helper that falls over at its start is tried three times, and hears all that was said to it" {
+    let a = caller()
+    a.join(300)
+    let joining = !(a.call.state is .Off)
+    a.av("chime", "\"what\":\"ring\"")
+    for wait in [1_000i64, 3_000, 10_000] {
+        a.wishes.clear()
+        let _ = a.heard_av(.Gone)
+        assert a.helper is .Off && a.toasts.len() == 0 && a.call.state is .Off == !joining && a.beat() <= (wait + 1) * 1_000_000
+        // What is asked meanwhile waits too, and nothing starts it early.
+        a.av("chime", "\"what\":\"$wait\"")
+        a.now += wait - 1
+        a.call_tick()
+        assert av_lines(a, "chime").len() == 0 && a.helper is .Off
+        a.now += 1
+        a.call_tick()
+        assert a.helper is .Starting && av_lines(a, "output").len() == 1 && av_lines(a, "chime")[0].contains("ring")
+    }
+    assert av_lines(a, "chime").len() == 4
+    // The fourth time it is given up, and that is said.
+    let _ = a.heard_av(.Gone)
+    assert a.helper is .Missing && a.toasts.len() == 1 && a.call.state is .Off
+    // Once it speaks the count begins anew.
+    let b = caller()
+    b.av("devices", "")
+    let _ = b.heard_av(.Gone)
+    b.now += 1_000
+    b.call_tick()
+    let _ = b.heard_av(.Hello)
+    assert b.helper is .Up && b.av_falls == 0 && b.av_said.len() == 0
+}
+
+test "a helper that was let go of does not take along what is begun while it leaves" {
+    let a = caller()
+    a.av("devices", "")
+    let _ = a.heard_av(.Hello)
+    a.now += 3_600_000
+    a.av_rest()
+    assert a.helper is .Off
+    a.av("chime", "\"what\":\"ring\"")
+    a.wishes.clear()
+    let _ = a.heard_av(.Gone)
+    assert a.helper is .Starting && av_lines(a, "chime").len() == 1 && a.toasts.len() == 0
+}
+
+test "a helper that dies ends the share, the ringing and the recording" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.show.live = .Some(Sight { id: "window:1" })
+    a.over = .Screens
+    a.ringing.push((301, a.now))
+    a.rec = Recorder { on: true, channel: 300, path: "/tmp/voice-message-1.ogg" }
+    a.wishes.clear()
+    let _ = a.heard_av(.Gone)
+    assert a.show.live is .None && a.show.next is .None && a.over is .None && a.ringing.len() == 0 && !a.rec.on && a.rec.path == ""
+    let trashed = false
+    for w in a.wishes { if w is .Trash(p) { trashed = p == "/tmp/voice-message-1.ogg" } }
+    assert trashed && a.toasts.len() == 1
 }
 
 test "a screen is watched under the number of its own server" {

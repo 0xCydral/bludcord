@@ -669,6 +669,12 @@ pub struct App {
     /// The program for sound and moving pictures.
     pub helper: Helper = .Off
     pub av_busy: i64 = 0
+    /// What it was told since it was started, until it says hello: said again if it falls over before that. How often it did, when it
+    /// is started again (0: nothing waits), and whether it was let go of and may still be on its way out.
+    pub av_said: Vec<str> = []
+    pub av_falls: u64 = 0
+    pub av_again: i64 = 0
+    pub av_leaves: bool = false
     /// Whether this computer has a voice, and the /tts messages being read aloud.
     pub voice: bool = false
     pub speech: Speech = Speech {}

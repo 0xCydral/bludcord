@@ -12,6 +12,9 @@ What people who use Krew will notice, newest first.
   ignore or blocked, on Do not disturb, while you are deaf, or in streamer mode while it hides notifications.
 - When your settings, your drafts or the last messages cannot be saved, because the disk is full or the folder is locked, one line says so, and
   Krew tries again every 30 seconds until it works. Before, they were lost without a word.
+- When the program for sound and films ends right at its start, Krew tries it again up to three times, and the call or film one asked for goes
+  on by itself. Before, one such start was enough to be without sound until the next start of Krew.
+- When that program ends in the middle of a call, nothing of it stays behind: a share, the ringing and an unfinished voice message end with it.
 - Moving stickers made of thousands of frames no longer hold Krew up, and the drop that waits for Discord hops slowly while you are in another window.
 
 ## 0.5.0
