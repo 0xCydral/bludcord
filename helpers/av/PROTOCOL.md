@@ -13,11 +13,11 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 
 | `do` | fields | |
 |---|---|---|
-| `call` | `id`, `kind` (`voice`/`stream`), `endpoint`, `server`, `channel`, `user`, `session`, `token`, `group`, `own`, `direct_known` | Joins. `id` is ours to choose. `group` is the number of the encryption group (the channel, or for a stream its `rtc_server_id` less one). `own` is true for the user's own stream. `endpoint` may carry `ws://` in tests; otherwise it is a host for `wss://`. The same `id` again moves the call to the new server. `direct_known` (optional) is what the program remembered about who is who: `[{member, user, ok}]`, Overlan member number and Discord user id. |
+| `call` | `id`, `kind` (`voice`/`stream`), `endpoint`, `server`, `channel`, `user`, `session`, `token`, `group`, `own`, `rate`, `direct_known` | Joins. `rate` is the bitrate of the channel, which our voice gets; without it 64000. `id` is ours to choose. `group` is the number of the encryption group (the channel, or for a stream its `rtc_server_id` less one). `own` is true for the user's own stream. `endpoint` may carry `ws://` in tests; otherwise it is a host for `wss://`. The same `id` again moves the call to the new server. `direct_known` (optional) is what the program remembered about who is who: `[{member, user, ok}]`, Overlan member number and Discord user id. |
 | `hang` | `id` | Leaves. |
 | `mute` / `deaf` | `on` | The microphone / everything heard. |
 | `volume` | `user`, `stream`, `to` | 0 to 200 percent, for one person: their voice, or with `stream` true the sound of the screen they show. |
-| `input` | `device`, `gain`, `gate`, `clean`, `echo`, `hold` | `device` is "" for the system's own; `gain` and `gate` 0–100 (`gate` 0: automatic); `clean` and `echo` switch noise and echo removal; `hold` true: only while `talk` is on. |
+| `input` | `device`, `gain`, `gate`, `noise`, `echo`, `open`, `hold` | `device` is "" for the system's own; `gain` and `gate` 0–100 (`gate` 0: automatic); `noise` is how it is taken out, `strong`, `gentle` or `off` (without it `clean` true or false means `strong` or `off`); `echo` switches echo removal; `open` true: all is sent, and `gate` does not count; `hold` true: only while `talk` is on. |
 | `output` | `device`, `gain` | |
 | `talk` | `on` | For `hold`. |
 | `devices` | | Answered by `devices`. |
@@ -30,9 +30,11 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `seek` | `id`, `to` | Seconds. |
 | `loud` | `id`, `to` | 0–100. |
 | `stop` | `id` | |
+| `try` | `what` (`hear`, `play`, `stop`) | The user hears themselves as others would. `hear` takes in what is said, muted or not, and no call gets it meanwhile; `play` plays it back, which happens by itself after 10 seconds; `stop` ends it. |
 | `record` | `path` | Records the microphone into an Ogg Opus file. `path` must be under `$XDG_RUNTIME_DIR`, `/tmp` or `~/.cache/krew` on Linux, or under the system's temporary folder (`%TEMP%`, `%TMP%` or `%SystemRoot%\Temp`) on Windows: the helper can write nowhere else. |
 | `recorded` | `keep` | Ends that. |
 | `sound` | `url`, `gain` | Plays a short sound once (soundboard). |
+| `even` | `on` | Whether everybody's voice in a call is brought to about the same loudness, before `volume`. Off at the start. |
 | `chime` | `what` (`join`, `leave`, `mute`, `unmute`, `ring`, `off`, `message`, `live`) | Made up on the spot, no files. `ring` goes on until `off`. `message` is for something meant for the user, `live` for somebody showing their screen in the call. |
 | `seen` | `key` | The last picture of `key` has been taken; the next may be told. |
 | `direct_limits` | `most`, `relay`, `sound` | For screens shared directly: at most `most` Mbit/s for all who watch together (0: what the line has), and whether what goes through Overlan's server may be as much as between two members (`relay` false: 8 Mbit/s for each, 20 together). `sound`: kbit/s of the screen's sound, 64 to 448, 320 as it comes. |
@@ -54,7 +56,8 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `dark` | `key` | No more pictures. |
 | `time` | `id`, `at`, `of`, `held` | A player's place, four times a second and at each change. |
 | `end` | `id`, `why` | A player is done; `why` is empty unless it failed. |
-| `level` | `to` | The microphone's loudness 0–100, ten times a second, while recording or in a call. |
+| `level` | `to` | The microphone's loudness 0–100, ten times a second, while recording, trying the microphone or in a call. |
+| `try` | `what` (`plays`, `over`), `secs`, `heard` | `plays`: what was said is played back, so long. `over`: the microphone is the calls' again; `heard` false if nothing of it would have been sent. |
 | `voices` | `id`, `all` | `all` is `{"<user>": 0..100, ...}`, how loud each of the others in that call is right now as heard before the person's own loudness for them: smoothed (fast up, slower down), ten times a second while somebody in that call speaks, then once with every value 0 when it is quiet, and nothing at all while quiet. Normal speech is about 40 to 70. Voice calls only, not a stream (`kind` `stream`). |
 | `encoder` | `name`, `card` | What turns a share's pictures into H264, H265 or AV1 now, as `h264_nvenc` or `openh264`; `card` when it is the graphics card. Said at the start of a share and when it changes. |
 | `echo` | `id`, `user` | The sound of the stream `id`, shown by `user`, carries the call's voices a second time (others' or the person's own). Said at most once for each stream watched, some seconds after somebody spoke. Nothing is changed in the sound. |

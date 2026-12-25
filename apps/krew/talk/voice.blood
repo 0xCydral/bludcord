@@ -73,6 +73,8 @@ pub struct Ears {
     pub out_gain: u64 = 100
     pub gate: u64 = 0
     pub clean: bool = true
+    /// Everybody in a call is brought to about the same loudness before their own dial.
+    pub even: bool = false
     pub echo: bool = true
     /// How the user's screen is shown: so many lines at most (0 for all there are), so many pictures a second, and with the sound.
     pub fine: u64 = 1080
@@ -292,6 +294,7 @@ priv fn App.av_gear(mut a: App) {
         "{\"do\":\"output\",\"device\":${quoted(e.output)},\"gain\":${e.out_gain}}"
         "{\"do\":\"mute\",\"on\":${e.muted || e.deaf}}"
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
+        "{\"do\":\"even\",\"on\":${e.even}}"
         "{\"do\":\"talk\",\"on\":${hold && a.talk_on}}"
         "{\"do\":\"direct_limits\",\"most\":${e.straight_most},\"relay\":${e.straight_relay},\"sound\":${e.straight_sound}}"
     ]
@@ -531,10 +534,12 @@ priv fn App.connect(mut a: App) {
     if a.call.state is .Off || a.call.session == "" || a.call.endpoint == "" || a.call.token == "" { return }
     let c = Call { channel: a.call.channel, guild: a.call.guild, session: a.call.session.clone(), token: a.call.token.clone(), endpoint: a.call.endpoint.clone() }
     let server = if c.guild != 0 { c.guild } else { c.channel }
+    // What the channel allows, which is what its "Sound quality" says; private calls have 64 kbit/s.
+    let rate = if a.store.channels.get_view(c.channel) is .Some(x) { if x.rate > 0 { x.rate } else { 64_000 } } else { 64_000 }
     a.call.state = .Joining
     a.call.since = a.now
     a.looks.clear()
-    a.av("call", "\"id\":\"voice\",\"kind\":\"voice\",\"endpoint\":${quoted(c.endpoint)},\"server\":\"$server\",\"channel\":\"${c.channel}\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(c.session)},\"token\":${quoted(c.token)},\"group\":\"${c.channel}\",\"own\":false")
+    a.av("call", "\"id\":\"voice\",\"kind\":\"voice\",\"endpoint\":${quoted(c.endpoint)},\"server\":\"$server\",\"channel\":\"${c.channel}\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(c.session)},\"token\":${quoted(c.token)},\"group\":\"${c.channel}\",\"own\":false,\"rate\":$rate")
 }
 
 // ---- what Discord says about calls ----

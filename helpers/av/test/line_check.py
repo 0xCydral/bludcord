@@ -183,6 +183,9 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
         heard_at = b.heard_from()
         heard = b.heard(max(0, heard_at - 48000 * 8 * 2))
         voice_pure = tone(heard, 440)[0] if len(heard) >= 4800 else 0.0
+        # Of the last six seconds, the twentieths of a second in which the voice was not whole.
+        long = b.heard(max(0, heard_at - 48000 * 8 * 6))
+        gaps = sum(tone(long[i:i + 4800], 440)[0] < 0.95 for i in range(0, len(long) - 4800, 4800))
 
         settled_bins = [x for x in bins if x["sec"] >= settle - 0.05]
         min_1s_mbps = min((x["mbps"] for x in settled_bins), default=0.0)
@@ -209,6 +212,7 @@ def _run_case(binary, folder, name, rate_mbps, duration=12.0, settle=4.0, step_t
             "voice_rtt_p95_ms": round(st["voice_rtt_p95_ms"], 1),
             "voice_pings_ms": vpings,
             "voice_pure": round(voice_pure, 3),
+            "voice_gaps": gaps,
             "peak_1s_mbps": max((x["mbps"] for x in bins), default=0.0),
             "ramp_to_ceiling_s": ramp_s,
             "recover_s": round(recover_s, 2) if recover_s is not None else None,
@@ -284,7 +288,7 @@ def run_suite(binary, folder, cases=("10", "5", "2", "step", "free"), verify=Fal
                 f"{tag:11s} line={r['line_mbps']:4.1f}M  q(med/p95/max)={r['q_med_ms']:5.1f}/{r['q_p95_ms']:5.1f}/{r['q_max_ms']:5.1f} ms  "
                 f"rate={r['rate_mbps']:5.2f}M ({r['util_pct']:5.1f}% min1s={r['min_1s_mbps']:4.2f}M)  loss={r['loss_pct']:5.2f}%  "
                 f"voice_q(p95/max)={r['voice_q_p95_ms']:5.1f}/{r['voice_q_max_ms']:5.1f} ms  "
-                f"voice_pure={r['voice_pure']:.2f}  fps={r['fps']} of {r['drawn']} by {r['encoder']}"
+                f"voice_pure={r['voice_pure']:.2f}  gaps={r['voice_gaps']}  fps={r['fps']} of {r['drawn']} by {r['encoder']}"
                 + (f"  recover={r['recover_s']}s" if r['step_to_mbps'] is not None else "")
                 + (f"  ramp={r['ramp_to_ceiling_s']}s peak={r['peak_1s_mbps']}M" if c == "free" else ""),
                 flush=True,
