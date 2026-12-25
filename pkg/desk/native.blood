@@ -44,6 +44,8 @@ pub shareable extern service Native {
     fn tray_take() -> u64 = "desk_tray_take"
     fn tray_stop() -> u64 = "desk_tray_stop"
     fn one_start() -> u64 = "desk_one_start"
+    /// Ends the copy that runs from this file: 0 none ran, 1 it still runs, 10 it was beside the clock, 11 its window was open.
+    fn quit_running(ms: u64) -> u64 = "desk_quit_running"
 
     @target(os = "windows")
     priv fn secret_keep(name: [u8], secret: [u8]) -> u64 = "desk_secret_keep"
@@ -82,6 +84,14 @@ pub shareable extern service Native {
     priv fn task_flash(on: u64) -> u64 = "desk_task_flash"
     @target(os = "windows")
     priv fn tray_dot(on: u64) -> u64 = "desk_tray_dot"
+    /// How large the icons beside the clock and on the taskbar are, other pictures for both (none: the program's own again), and
+    /// whether Windows lets things move.
+    @target(os = "windows")
+    priv fn icon_sizes() -> u64 = "desk_icon_sizes"
+    @target(os = "windows")
+    priv fn icon_show(small: [u8], big: [u8]) -> u64 = "desk_icon_show"
+    @target(os = "windows")
+    priv fn animates() -> u64 = "desk_animates"
     /// Starting with Windows, as the registry itself has it.
     @target(os = "windows")
     priv fn start_get() -> u64 = "desk_start_get"
@@ -104,6 +114,21 @@ pub shareable extern service Native {
     /// Gives it the keyboard, or gives that back to whoever had it.
     @target(os = "windows")
     priv fn slip_keys(title: [u8], on: u64) -> u64 = "desk_slip_keys"
+    /// How Windows is set to write a day and an hour, as two patterns on lines of their own.
+    @target(os = "windows")
+    priv fn formats(mut out: [u8]) -> u64 = "desk_formats"
+    /// Whether a word is spelled right in any of the languages: 0 when there is no checker, 1 when it is, else 2 and how long the
+    /// suggestions in `out` are, one a line. And the user's own word.
+    @target(os = "windows")
+    priv fn spell(word: [u8], mut out: [u8]) -> u64 = "desk_spell"
+    @target(os = "windows")
+    priv fn spell_add(word: [u8]) -> u64 = "desk_spell_add"
+    /// Reading text aloud with the computer's voice, on a thread of its own.
+    fn speech_ready() -> u64 = "desk_speech_ready"
+    fn speech_say(text: [u8], loud: u64, tongue: u64, turn: u64, device: [u8]) -> u64 = "desk_speech_say"
+    fn speech_stop(turn: u64) -> u64 = "desk_speech_stop"
+    /// Windows: says the text into a file instead, and tells how many samples of it can be heard. 0 elsewhere.
+    fn speech_probe(text: [u8], tongue: u64, turn: u64) -> u64 = "desk_speech_probe"
     /// Lets the system part find the program's window.
     @target(os = "windows")
     priv fn window_attach() -> u64 = "desk_window_attach"

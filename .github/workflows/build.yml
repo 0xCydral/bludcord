@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [names phone stickers day, left page gone files pictures, acts wrong chain, shaky bot plays bots keeper]
+        part: [names phone stickers day, left page gone files pictures, acts wrong chain rail shift, shaky bot plays bots keeper]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { persist-credentials: false }
@@ -99,6 +99,13 @@ jobs:
           # Ubuntu's ImageMagick has a program for each thing it does instead of one for all.
           command -v magick >/dev/null || printf '#!/bin/sh\nif [ "$1" = compare ]; then exec "$@"; fi\nexec convert "$@"\n' | sudo install -m 755 /dev/stdin /usr/local/bin/magick
           tar -xzf krew-*-linux-x86_64.tar.gz && mkdir shots
+      - name: Start the browser once
+        # Its first start on a new machine takes many seconds, longer than the runs that sign in with it wait.
+        if: startsWith(matrix.part, 'left')
+        run: |
+          for _ in 1 2; do
+            time timeout 120 google-chrome-stable --headless=new --user-data-dir="$(mktemp -d)" --no-first-run --dump-dom about:blank
+          done
       - name: End to end
         # There is no graphics card, so everything gets more time.
         env: { SLOW: "2.5", PART: "${{ matrix.part }}" }
@@ -137,7 +144,7 @@ jobs:
         if: always()
         with: { name: shots-macos, path: shots, if-no-files-found: ignore, retention-days: 7 }
 
-  # There is no Blood for Windows yet, so Linux writes the code and Windows compiles it.
+  # Linux writes the code and Windows compiles it. Blood runs on Windows too by now (see windows.py --here), but Linux is quicker at it.
   windows-code:
     if: startsWith(github.ref, 'refs/tags/') || inputs.system == 'all' || inputs.system == 'windows'
     runs-on: ubuntu-24.04
@@ -268,4 +275,8 @@ jobs:
           cd out && ls -l
           [ "$(ls | wc -l)" = 3 ]
           sha256sum * > SHA256SUMS.txt
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "krew $version" --notes-file ../tools/release/NOTES.md *
+          # What is new stands first: Krew leads the people who have an older one here.
+          awk -v v="$version" '/^## /{on = ($0 == "## " v); next} on' ../CHANGELOG.md > ../new.md
+          grep -q '[^[:space:]]' ../new.md || { echo "::error::CHANGELOG.md has no part for $version"; exit 1; }
+          { echo "## What is new"; cat ../new.md; echo "## Which file"; echo; cat ../tools/release/NOTES.md; } > ../page.md
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "krew $version" --notes-file ../page.md *

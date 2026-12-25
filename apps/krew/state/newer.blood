@@ -59,7 +59,7 @@ pub fn draw_newer(a: App, s: Skin, mut v: ui.View<Msg>) {
             let t = cut(mut v, "Version $version is out", 13.5, ui.FACE_MEDIUM, w - 78.0)
             say(mut v, t, 34.0, 0.0, w - 72.0, 34.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.text } })
         }
-        knob(mut v, s, "put", .Cross, w - 35.0, 3.0, 30.0, false, "", .PutNewer)
+        knob(mut v, s, "put", .Cross, w - 35.0, 3.0, 30.0, false, "Not now", .PutNewer)
     }
     if on_newer(mut v) { tip_over(a, s, mut v, "Opens the page of releases in your browser", w * 0.5, a.h - foot - 36.0) }
 }

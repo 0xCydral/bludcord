@@ -1,0 +1,537 @@
+/// Forums: their posts, the search over them, the marks chosen and the order, and what Discord says.
+namespace krew
+
+/// How many posts Discord is asked for at once.
+pub const FORUM_PAGE: u64 = 25
+/// How often a forum is asked again that Discord is still sorting.
+const FORUM_TRIES: u64 = 8
+
+/// A post of a forum: its thread, the first words and who wrote them, and the first picture if it has one. `at` is what it was last
+/// ordered by, so that nothing moves away under the mouse while someone writes.
+pub struct Post { pub channel: u64, pub first: str = "", pub who: u64 = 0, pub pic: Option<File> = .None, pub at: u64 = 0 }
+
+/// The forum that was opened last. It stays while one of its posts is read, so that the way back leads to the same place.
+pub struct Forum {
+    pub of: u64 = 0
+    /// All that is known of its posts, whatever is looked for.
+    pub posts: Vec<Post> = []
+    /// Those Discord found for what is asked now. It knows more ways to write a word than `forum_fits`.
+    pub found: Vec<u64> = []
+    pub query: str = ""
+    /// Which question this is; an answer to an older one is dropped.
+    pub turn: u64 = 0
+    /// When Discord is asked, 0 for never, and from which post on. `again` is the same question once more.
+    pub due: i64 = 0
+    pub from: u64 = 0
+    pub again: bool = false
+    pub tries: u64 = 0
+    pub busy: bool = false
+    pub loaded: bool = false
+    pub more: bool = false
+    pub total: u64 = 0
+    /// Why there is no answer, in a sentence.
+    pub why: str = ""
+    /// The post the keys are on, and whether all marks are shown.
+    pub at: u64 = 0
+    pub wide: bool = false
+    /// The keyboard goes to the search over the posts, not to the one in what was written.
+    pub field: bool = false
+    /// The post that stands beside it, and whether it was opened just now. And how many posts stood in a row before, where the list was
+    /// then, and where that led: so that closing the post brings it back.
+    pub aside: u64 = 0
+    pub show: bool = false
+    pub was: Option<(u64, f32, f32)> = .None
+    /// The posts in the order shown, as `arrange_forum` left them, and where the bar's things stand.
+    pub list: Vec<u64> = []
+    pub lay: ForumLay = ForumLay {}
+}
+
+/// Where things stand in the bar over the posts, and how many posts stand in a row.
+pub struct ForumLay {
+    pub bar: f32 = 0.0
+    pub field_w: f32 = 0.0
+    pub orders: [f32; 2] = [0.0, 0.0]
+    pub order_x: f32 = 0.0
+    pub order_y: f32 = 0.0
+    /// The button for a new post: where, and how wide; without room it is a sign alone. 0 wide where none may be written.
+    pub new_x: f32 = 0.0
+    pub new_w: f32 = 0.0
+    /// The marks: which, where and how wide. Those without room are counted in `hidden`.
+    pub chips: Vec<(u64, f32, f32, f32)> = []
+    pub more: Option<(f32, f32, f32)> = .None
+    pub hidden: u64 = 0
+    pub cols: u64 = 1
+    pub card: f32 = 0.0
+}
+
+/// What can be done in a forum.
+@derive(Eq, Show)
+pub enum ForumDo {
+    Query(str)
+    /// A mark is chosen or let go.
+    Tag(u64)
+    /// True for the newest first, false for the last one written in.
+    Order(bool)
+    Move { dx: i64, dy: i64 }
+    Go
+    /// Asks once more after no answer.
+    Again
+    /// Lets go of the search and the marks.
+    All
+    /// Shows all marks, or one row of them.
+    Wide
+    New
+    /// Closes the post beside the forum, or gives it the page.
+    Shut
+    Whole
+}
+
+pub const BAR_ROW: f32 = 38.0
+pub const CHIP_H: f32 = 28.0
+pub const POST_H: f32 = 104.0
+pub const POST_GAP: f32 = 10.0
+/// The room at the edges of the page, over the first post, and for the word under the last.
+pub const FORUM_EDGE: f32 = 16.0
+pub const FORUM_TOP: f32 = 4.0
+pub const FORUM_FOOT: f32 = 48.0
+/// A post is no narrower than this where several stand in a row.
+const POST_LEAST: f32 = 620.0
+
+/// A post's first picture at the right of it, small.
+pub fn post_pic(f: File, g: Scene) -> Pic { net(if f.proxy != "" { f.proxy.clone() } else { f.url.clone() }, 96.0, 72.0, true, "", g) }
+
+pub fn Label.pictured(t: Label) -> bool { t.emoji.id != 0 || t.emoji.name != "" }
+
+/// Whether the forum shows the newest first; otherwise the last one that was written in.
+pub fn App.forum_newest(a: App, channel: u64) -> bool { (a.prefs.forum_order.get_cloned(channel) ?? 0) == 1 }
+
+/// The marks chosen in a forum. One the forum no longer has would hide everything without being seen.
+pub fn App.forum_tags(a: App, channel: u64) -> Vec<u64> {
+    let .Some(c) = a.store.channels.get_view(channel) else { return [] }
+    let out: Vec<u64> = []
+    for t in a.prefs.forum_tags.get_cloned(channel) ?? [] { for l in c.tags { if l.id == t { out.push(t) } } }
+    out
+}
+
+/// Whether fewer than all posts are asked for.
+pub fn App.forum_narrow(a: App) -> bool { std.text.trim(a.forum.query) != "" || a.forum_tags(a.forum.of).len() > 0 }
+
+pub fn Channel.pinned(c: Channel) -> bool { (c.flags & CHANNEL_PINNED) != 0 }
+
+/// How many messages of a post are new to the user: 0 when none are or when it is not known here.
+pub fn App.post_new(a: App, channel: u64) -> u64 {
+    if !a.store.unread(channel) { return 0 }
+    let .Some(r) = a.store.reads.get_view(channel) else { return 0 }
+    let .Some(l) = a.store.logs.get_view(channel) else { return 0 }
+    if !l.tail || l.msgs.len() == 0 || l.msgs[0].id > r.last && !l.top { return 0 }
+    let n: u64 = 0
+    for m in l.msgs { if m.id > r.last && m.delivery is .Sent { n += 1 } }
+    n
+}
+
+/// Letters without what stands over or under them, so that "cancion" finds "Canción".
+pub fn bare_letters(text: str) -> str {
+    let out = std.text.lower(text)
+    for (with, bare) in [("á", "a"), ("à", "a"), ("â", "a"), ("ä", "a"), ("ã", "a"), ("å", "a"), ("é", "e"), ("è", "e"), ("ê", "e"), ("ë", "e"), ("í", "i"), ("ì", "i"), ("î", "i"), ("ï", "i"), ("ó", "o"), ("ò", "o"), ("ô", "o"), ("ö", "o"), ("õ", "o"), ("ú", "u"), ("ù", "u"), ("û", "u"), ("ü", "u"), ("ñ", "n"), ("ç", "c"), ("Á", "a"), ("É", "e"), ("Í", "i"), ("Ó", "o"), ("Ú", "u"), ("Ü", "u"), ("Ñ", "n")] { if out.contains(with) { out = out.replace(with, bare) } }
+    out
+}
+
+/// Whether a title holds every word that is looked for, in any order.
+pub fn forum_fits(title: str, query: str) -> bool {
+    if std.text.trim(query) == "" { return true }
+    let name = bare_letters(title)
+    for w in bare_letters(query).split_whitespace() { if !name.contains(w) { return false } }
+    true
+}
+
+/// The posts the forum shows now: those here that fit what is typed and the marks chosen, pinned ones first, then in the order chosen.
+pub fn App.forum_shown(a: App) -> Vec<u64> {
+    let f = a.forum
+    let tags = a.forum_tags(f.of)
+    let newest = a.forum_newest(f.of)
+    let keyed: Vec<(u64, u64, u64)> = []
+    for p in f.posts {
+        let .Some(c) = a.store.channels.get_view(p.channel) else { continue }
+        if tags.len() > 0 {
+            let hit = false
+            for t in c.tagged { if tags.contains(t) { hit = true } }
+            if !hit { continue }
+        }
+        if !forum_fits(c.name, f.query) && !f.found.contains(p.channel) { continue }
+        keyed.push((if c.pinned() { 0 } else { 1 }, ALL - if newest { p.channel } else { p.at }, ALL - p.channel))
+    }
+    keyed.sort_by_key { k => (k.0, k.1, k.2) }
+    [ALL - k.2 for k in keyed]
+}
+
+pub fn App.forum_post(a: App, id: u64) -> Option<Post> { for p in a.forum.posts { if p.channel == id { return .Some(p.clone()) } }; .None }
+
+/// How far down post `i` stands in the list, and how tall the list is.
+pub fn App.post_y(a: App, i: u64) -> f32 { FORUM_TOP + (i / a.forum.lay.cols).to_f32() * (POST_H + POST_GAP) }
+pub fn App.forum_tall(a: App) -> f32 {
+    let rows = (a.forum.list.len() + a.forum.lay.cols - 1) / a.forum.lay.cols
+    FORUM_TOP + rows.to_f32() * (POST_H + POST_GAP) + if a.forum_last_word() != "" { FORUM_FOOT } else { 6.0 }
+}
+
+/// What stands under the last post: that more come, or why they do not.
+pub fn App.forum_last_word(a: App) -> str { if a.forum.why != "" { a.forum.why.clone() } else if a.forum.more && a.forum.loaded { "Looking for more…" } else { "" } }
+
+/// What a button takes with the space after it.
+priv fn apart(w: f32) -> f32 { if w > 0.0 { w + 8.0 } else { 0.0 } }
+
+/// Works out the bar and the posts in sight. Runs before every picture.
+pub fn App.arrange_forum(mut a: App) needs { Meter } {
+    if !a.forum_shows() { return }
+    let w = a.forum_w()
+    let home = a.forum_home()
+    let (cols, list) = (a.forum.lay.cols, a.forum.list.clone())
+    let l = ForumLay {}
+    let right = w - FORUM_EDGE
+    let (w1, w2) = (a.widths.of("Last active", 13.5, ui.FACE_SEMIBOLD) + 24.0, a.widths.of("Newest", 13.5, ui.FACE_SEMIBOLD) + 24.0)
+    l.orders = [w1, w2]
+    let order = w1 + w2 + 8.0
+    let may = a.store.can_send(home)
+    if may { l.new_w = std.f32.ceil(a.widths.of("New post", 14.0, ui.FACE_SEMIBOLD)) + 49.0 }
+    // Where it gets narrow the button is a sign alone, and then the order stands with the marks.
+    if may && right - FORUM_EDGE - apart(l.new_w) - order - 8.0 < 200.0 { l.new_w = BAR_ROW }
+    let below = right - FORUM_EDGE - apart(l.new_w) - order - 8.0 < 180.0
+    l.new_x = right - l.new_w
+    let free = right - apart(l.new_w)
+    let second = 8.0 + BAR_ROW + 10.0
+    let x = FORUM_EDGE
+    if below {
+        l.order_x = FORUM_EDGE
+        l.order_y = second
+        l.field_w = free - FORUM_EDGE
+        x += order + 8.0
+    } else {
+        l.order_x = free - order
+        l.order_y = 8.0
+        l.field_w = free - order - 8.0 - FORUM_EDGE
+    }
+    // The marks, over as many rows as they take; one row, and how many more there are, unless all are asked for.
+    let from = x
+    let y = second + if below { 5.0 } else { 0.0 }
+    let tags = if a.store.channels.get_view(home) is .Some(c) { c.tags.clone() } else { [] }
+    let ends: Vec<(u64, f32, f32, f32)> = []
+    for t in tags {
+        let k = std.f32.ceil(a.widths.of(t.name, 13.5, ui.FACE_MEDIUM)) + 20.0 + if t.pictured() { 21.0 } else { 0.0 }
+        if x + k > right && x > from { x = FORUM_EDGE; y += CHIP_H + 6.0 }
+        ends.push((t.id, x, y, k))
+        x += k + 6.0
+    }
+    let first = second + if below { 5.0 } else { 0.0 }
+    let foot = if ends.len() > 0 { y + CHIP_H } else if below { second + BAR_ROW } else { 8.0 + BAR_ROW }
+    if y > first {
+        let word = a.widths.of(if a.forum.wide { "Fewer" } else { "${tags.len()} more" }, 13.5, ui.FACE_MEDIUM) + 38.0
+        if a.forum.wide {
+            if x + word > right { x = FORUM_EDGE; y += CHIP_H + 6.0 }
+            l.more = .Some((x, y, word))
+            foot = y + CHIP_H
+        } else {
+            let kept: Vec<(u64, f32, f32, f32)> = []
+            for e in ends { if e.2 == first && e.1 + e.3 + 6.0 + word <= right { kept.push(e) } }
+            l.hidden = tags.len() - kept.len()
+            l.more = .Some((if kept.len() > 0 { kept[kept.len() - 1].1 + kept[kept.len() - 1].3 + 6.0 } else { from }, first, word))
+            ends = kept
+            foot = first + CHIP_H
+        }
+    }
+    l.chips = ends
+    l.bar = foot + 12.0
+    let wide = w - FORUM_EDGE * 2.0
+    l.cols = std.num.min(std.num.max(((wide + POST_GAP) / (POST_LEAST + POST_GAP)).to_u64(), 1), 3)
+    l.card = std.f32.floor((wide - (l.cols - 1).to_f32() * POST_GAP) / l.cols.to_f32())
+    a.forum.lay = l
+    a.forum.list = a.forum_shown()
+    if !a.forum.list.contains(a.forum.at) { a.forum.at = 0 }
+    a.keep_sight(cols, list)
+    a.limit(.Forum, a.forum_tall(), a.forum_h())
+    // The next posts are asked for before the end of the list is seen.
+    let i = Pane.Forum.ix()
+    if a.slides[i] + 300.0 > a.slide_most[i] { a.forum_next() }
+}
+
+// ---- asking Discord ----
+
+/// What is asked of Discord for a forum: the search by name, the marks, the order, and where to go on. Without a word on `archived` old
+/// posts come as well; `archived=true` would be the old ones alone.
+pub fn App.forum_path(a: App, offset: u64) -> str {
+    let f = a.forum
+    let q = ""
+    let name = clip_chars(std.text.trim(f.query), 100)
+    if name != "" { q = "&name=${encoded(name)}" }
+    // Several in one word with commas, as Discord's own page sends them.
+    let tags = a.forum_tags(f.of)
+    if tags.len() > 0 { q = "$q&tag=${std.text.join(["$t" for t in tags], ",")}" }
+    let sort = if a.forum_newest(f.of) { "creation_time" } else { "last_message_time" }
+    "/channels/${f.of}/threads/search?sort_by=$sort&sort_order=desc&limit=$FORUM_PAGE&tag_setting=match_some&offset=$offset$q"
+}
+
+priv fn App.forum_ask(mut a: App, offset: u64) {
+    a.forum.due = 0
+    a.forum.again = false
+    if a.store.bot { a.forum.busy = false; a.forum.loaded = true; return }
+    a.forum.busy = true
+    a.forum.why = ""
+    a.wish(.Ask(Job { tag: .Threads { channel: a.forum.of, offset, turn: a.forum.turn }, path: a.forum_path(offset) }))
+}
+
+/// Asks from the first post on. What stands there stays until the answer comes.
+pub fn App.forum_reload(mut a: App) {
+    a.forum.turn += 1
+    a.forum.from = 0
+    a.forum.tries = 0
+    a.forum.more = false
+    a.forum_ask(0)
+}
+
+/// Asks for the next stretch at the end of the list.
+pub fn App.forum_next(mut a: App) {
+    if a.forum.busy || !a.forum.more || a.forum.due != 0 || a.forum.why != "" || a.store.bot { return }
+    a.forum_ask(a.forum.from)
+}
+
+/// Opens a forum. The one that was open last is as it was, and asked for news.
+pub fn App.open_forum(mut a: App, channel: u64) {
+    if a.forum.of != channel {
+        a.forum = Forum { of: channel, turn: a.forum.turn }
+        a.slides[Pane.Forum.ix()] = 0.0
+    }
+    for p in mut a.forum.posts { if a.store.channels.get_view(p.channel) is .Some(c) { p.at = std.num.max(c.last, c.id) } }
+    if a.store.bot {
+        // A bot is told the open threads by the gateway; only the older ones have to be asked for.
+        a.forum_known()
+        a.forum.loaded = true
+        a.forum.turn += 1
+        a.wish(.Ask(Job { tag: .Threads { channel, offset: 0, turn: a.forum.turn }, path: "/channels/$channel/threads/archived/public?limit=50" }))
+        return
+    }
+    a.forum_reload()
+}
+
+/// Posts the gateway told of, which Discord's answer may leave out or never come to.
+priv fn App.forum_known(mut a: App) {
+    let new: Vec<Post> = []
+    a.store.channels.for_each { id, c => if c.kind is .Thread && c.parent == a.forum.of && !c.archived && a.forum_post(id) is .None { new.push(Post { channel: id, who: c.owner, at: std.num.max(c.last, id) }) } }
+    for p in move new { a.forum.posts.push(p.clone()) }
+}
+
+/// What Discord answered about a forum's posts.
+pub fn App.forum_got(mut a: App, channel: u64, offset: u64, turn: u64, threads: Vec<Channel>, firsts: Vec<Message>, total: u64, more: bool) {
+    if channel != a.forum.of || turn != a.forum.turn { return }
+    if offset == 0 { a.forum.found.clear() }
+    for t in threads {
+        let _ = a.store.apply(.ChannelSet { channel: Channel { parent: channel, ..t.clone() }, people: [] }, a.now)
+        let post = a.forum_post(t.id) ?? Post { channel: t.id, who: t.owner }
+        post.at = std.num.max(t.last, t.id)
+        for m in firsts { if m.channel == t.id { a.store.meet(m.author); a.forum_first(mut post, m) } }
+        a.forum.posts.retain { p => p.channel != t.id }
+        a.forum.posts.push(post)
+        a.forum.found.push(t.id)
+    }
+    a.forum_known()
+    a.forum.from = offset + threads.len()
+    // An answer without posts has nothing after it, whatever it says.
+    a.forum.more = more && threads.len() > 0 && !a.store.bot
+    a.forum.total = total
+    a.forum.busy = false
+    a.forum.loaded = true
+    a.forum.tries = 0
+    a.forum.why = ""
+}
+
+priv fn App.forum_first(a: App, mut p: Post, m: Message) {
+    p.first = flat_text(a.store, a.store.home_of(p.channel), m.text)
+    p.who = m.author.id
+    p.pic = .None
+    for f in m.files { if p.pic is .None && f.is_picture() { p.pic = .Some(f.clone()) } }
+}
+
+/// Discord is still sorting the server and says when to ask again.
+pub fn App.forum_later(mut a: App, channel: u64, offset: u64, turn: u64, seconds: u64) {
+    if channel != a.forum.of || turn != a.forum.turn { return }
+    a.forum.tries += 1
+    if a.forum.tries >= FORUM_TRIES { a.forum_refused(channel, turn, 202); return }
+    a.forum.due = a.now + (std.num.min(std.num.max(seconds, 1), 15) * 1000).to_i64()
+    a.forum.from = offset
+    a.forum.again = true
+}
+
+/// Discord did not answer: what is here stays, with one calm sentence.
+pub fn App.forum_refused(mut a: App, channel: u64, turn: u64, status: u16) {
+    if channel != a.forum.of || turn != a.forum.turn { return }
+    a.forum_known()
+    a.forum.busy = false
+    a.forum.loaded = true
+    a.forum.more = false
+    a.forum.why = match status {
+        202 => "Discord is still sorting this forum"
+        401 | 403 => "Discord does not let you look through the posts here"
+        429 => "Discord asks to wait a little"
+        _ => "Discord did not answer"
+    }
+}
+
+/// Asks once the time for it has come.
+pub fn App.forum_tick(mut a: App) {
+    if a.forum.due == 0 || a.now < a.forum.due { return }
+    // Who left the forum is not kept waiting for it; opening it again asks anew.
+    if !a.forum_shows() { a.forum.due = 0; a.forum.busy = false; return }
+    if a.forum.again { a.forum_ask(a.forum.from) } else { a.forum_reload() }
+}
+
+/// How long until then, for the loop that waits.
+pub fn App.forum_beat(a: App) -> i64 { std.num.min(std.num.max(a.forum.due - a.now, 5), 500) * 1_000_000 }
+
+/// What the gateway tells of the forum that is open: a new post, and the first words of one.
+pub fn App.forum_hear(mut a: App, e: Event) {
+    if a.forum.of == 0 { return }
+    match e {
+        .ChannelSet { channel, .. } => if channel.kind is .Thread && channel.parent == a.forum.of && a.forum.loaded && a.forum_post(channel.id) is .None {
+            a.forum.posts.push(Post { channel: channel.id, who: channel.owner, at: std.num.max(channel.last, channel.id) })
+        }
+        // The message a post begins with has its number.
+        .Said { message, .. } => if message.id == message.channel { for i in 0..a.forum.posts.len() { if a.forum.posts[i].channel == message.channel {
+            let p = a.forum.posts[i].clone()
+            a.forum_first(mut p, message)
+            a.forum.posts[i] = p
+        } } }
+        _ => {}
+    }
+}
+
+// ---- what the user does ----
+
+pub fn App.forum_do(mut a: App, what: ForumDo) {
+    if !a.forum_shows() { return }
+    let channel = a.forum_home()
+    match what {
+        .Shut => { let _ = a.close_post() }
+        .Whole => a.post_whole()
+        .Query(text) => {
+            if text == a.forum.query { return }
+            // Titles here are found at once; Discord is asked once typing pauses.
+            a.forum.query = text.clone()
+            a.forum.field = true
+            a.forum.found.clear()
+            a.forum.turn += 1
+            a.forum.busy = !a.store.bot
+            a.forum.more = false
+            a.forum.why = ""
+            a.forum.again = false
+            a.forum.at = 0
+            a.forum.due = if a.store.bot { 0 } else { a.now + 300 }
+            a.slides[Pane.Forum.ix()] = 0.0
+        }
+        .Tag(id) => {
+            let tags = a.forum_tags(channel)
+            if tags.contains(id) { tags.retain { t => t != id } } else { tags.push(id) }
+            if tags.len() == 0 { let _ = a.prefs.forum_tags.remove(channel) } else { a.prefs.forum_tags.insert(channel, tags) }
+            a.wish(.Save)
+            a.forum_anew()
+        }
+        .Order(newest) => {
+            if newest == a.forum_newest(channel) { return }
+            if newest { a.prefs.forum_order.insert(channel, 1) } else { let _ = a.prefs.forum_order.remove(channel) }
+            a.wish(.Save)
+            a.forum_anew()
+        }
+        .All => {
+            a.forum.query = ""
+            let _ = a.prefs.forum_tags.remove(channel)
+            a.wish(.Save)
+            a.forum.field = true
+            a.wish(.FocusField)
+            a.forum_anew()
+        }
+        .Again => a.forum_reload()
+        .Wide => a.forum.wide = !a.forum.wide
+        .New => if a.store.can_send(channel) { a.open_form(.NewPost { channel }) }
+        .Go => {
+            let at = if a.forum.at != 0 { a.forum.at } else if std.text.trim(a.forum.query) != "" && a.forum.list.len() > 0 { a.forum.list[0] } else { return }
+            a.enter(at)
+        }
+        .Move { dx, dy } => a.forum_move(dx, dy)
+    }
+}
+
+/// Another question than before, shown from its first post on.
+priv fn App.forum_anew(mut a: App) {
+    a.forum.found.clear()
+    a.forum.at = 0
+    a.slides[Pane.Forum.ix()] = 0.0
+    a.forum_reload()
+}
+
+/// With the keys from post to post; the list follows.
+priv fn App.forum_move(mut a: App, dx: i64, dy: i64) {
+    let n = a.forum.list.len().to_i64()
+    if n == 0 { return }
+    let cols = a.forum.lay.cols.to_i64()
+    let now: i64 = -1
+    for i in 0..a.forum.list.len() { if a.forum.list[i] == a.forum.at { now = i.to_i64() } }
+    // The first key takes the first post; up from the top row lets go of them.
+    let to = if now < 0 { if dx + dy > 0 { 0 } else { return } } else { now + dx + dy * cols }
+    if to < 0 { a.forum.at = 0; a.slides[Pane.Forum.ix()] = 0.0; return }
+    // From a full row down into one that is not full: its last post.
+    if to >= n { if now / cols == (n - 1) / cols { return }; to = n - 1 }
+    a.forum.at = a.forum.list[to.to_u64()]
+    let i = Pane.Forum.ix()
+    let y = a.post_y(to.to_u64())
+    if y - FORUM_TOP < a.slides[i] { a.slides[i] = y - FORUM_TOP }
+    if y + POST_H + POST_GAP > a.slides[i] + a.forum_h() { a.slides[i] = y + POST_H + POST_GAP - a.forum_h() }
+}
+
+/// Escape in a forum: first the post the keys are on is let go of, then the search is emptied. False when there was neither.
+pub fn App.forum_back(mut a: App) -> bool {
+    if a.forum.at != 0 { a.forum.at = 0; return true }
+    if a.forum.query == "" { return false }
+    a.forum.query = ""
+    a.forum_anew()
+    a.forum.field = true
+    a.wish(.FocusField)
+    true
+}
+
+/// What became of the search, in a word at the end of its field.
+pub fn App.forum_word(a: App) -> str {
+    let n = a.forum.list.len()
+    if !a.forum_narrow() || a.forum.why != "" && n == 0 { return "" }
+    if a.forum.busy { return "Looking…" }
+    let all = if a.forum.more { std.num.max(a.forum.total, n) } else { n }
+    if all == 1 { "1 post" } else { "$all posts" }
+}
+
+/// What the forum and the list of channels show of it, for tests.
+pub fn App.forum_seen(a: App) -> str {
+    let posts = std.text.join([quoted(a.store.title(id)) for id in a.forum.list], ",")
+    let under: Vec<str> = []
+    for l in a.list { match l { .Item { id, deep } => if deep { under.push(quoted(a.store.title(id))) }, .More { count, all, .. } => under.push(quoted(if all { "fewer" } else { "$count more" })), _ => {} } }
+    "{\"posts\":[$posts],\"under\":[${std.text.join(under, ",")}],\"word\":${quoted(a.forum_word())},\"why\":${quoted(a.forum.why)},\"at\":${quoted(if a.forum.at != 0 { a.store.title(a.forum.at) } else { "" })},\"beside\":${quoted(if a.post_beside() { a.store.title(a.open) } else { "" })},\"open\":${quoted(a.store.title(a.open))},\"w\":${a.chat_w().to_u64()},\"slide\":${a.slides[Pane.Forum.ix()].to_i64()},\"text\":${quoted(a.edit.text)}}"
+}
+
+/// Where something in the forum stands in the window, by its name, for scripts.
+pub fn App.forum_spot(a: App, name: str) -> Option<(f32, f32)> {
+    if !a.forum_shows() { return .None }
+    if a.post_spot(name) is .Some(at) { return .Some(at) }
+    if name == "Show all followed" {
+        let y = a.side_top() + SIDE_TOP - a.slides[Pane.Side.ix()]
+        for x in a.list { if x is .More { .. } { return .Some((RAIL + 100.0, y + 15.0)) }; y += a.line_h(x) }
+    }
+    let l = a.forum.lay
+    let (left, top) = (a.main_x(), a.lip() + a.head())
+    let (ox, oy) = (l.order_x, l.order_y)
+    if name == "Last active" { return .Some((left + ox + 4.0 + l.orders[0] * 0.5, top + oy + BAR_ROW * 0.5)) }
+    if name == "Newest" { return .Some((left + ox + 4.0 + l.orders[0] + l.orders[1] * 0.5, top + oy + BAR_ROW * 0.5)) }
+    if name == "New post" && l.new_w > 0.0 { return .Some((left + l.new_x + l.new_w * 0.5, top + 8.0 + BAR_ROW * 0.5)) }
+    if name == "More marks" { if l.more is .Some(m) { return .Some((left + m.0 + m.2 * 0.5, top + m.1 + CHIP_H * 0.5)) } }
+    if name == "Empty the search" { return .Some((left + FORUM_EDGE + l.field_w - 19.0, top + 8.0 + BAR_ROW * 0.5)) }
+    if name == "Show all posts" || name == "Try again" { if a.forum.list.len() == 0 { return .Some((left + a.forum_w() * 0.5, top + l.bar + a.forum_h() * 0.5 + 100.0)) } }
+    if name == "Try again" { return .Some((left + a.forum_w() * 0.5 + 100.0, top + l.bar + a.forum_tall() - FORUM_FOOT + 20.0 - a.slides[Pane.Forum.ix()])) }
+    if a.store.channels.get_view(a.forum_home()) is .Some(c) { for (id, x, y, w) in l.chips { for t in c.tags { if t.id == id && t.name == name { return .Some((left + x + w * 0.5, top + y + CHIP_H * 0.5)) } } } }
+    for i in 0..a.forum.list.len() { if a.store.title(a.forum.list[i]).starts_with(name) {
+        return .Some((left + FORUM_EDGE + (i % l.cols).to_f32() * (l.card + POST_GAP) + 120.0, top + l.bar + a.post_y(i) + 24.0 - a.slides[Pane.Forum.ix()]))
+    } }
+    .None
+}

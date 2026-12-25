@@ -329,8 +329,11 @@ priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near
         // An offer: what it is, and the one thing to do.
         let on = a.share_of(t.user) is .Some(_)
         let mid = std.f32.floor(t.h * 0.5)
+        // What it looked like a moment ago, darker, so that the words on it can be read.
+        let peep = !me && !on && draw_peep(mut v, a, t.user, 0.0, 0.0, t.w, t.h, 0.0)
+        if peep { plate(mut v, 0.0, 0.0, t.w, t.h, 0.0, fade(hue(0x050303), 0.80)) }
         if t.h > 150.0 {
-            icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 70.0, 30.0, s.dim)
+            if !peep { icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 70.0, 30.0, s.dim) }
             let line = cut(mut v, if me { "You are showing your screen" } else if on { "One moment" } else { "Shows their screen" }, 14.0, 0, t.w - 24.0)
             say(mut v, line, 0.0, mid - 32.0, t.w, 22.0, Pen { size: 14.0, color: s.text, mid: true })
         }
@@ -551,25 +554,32 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 /// What the button of the soundboard says while the mouse rests on it: who played the last three, and when.
 priv fn tip_board(a: App, s: Skin, mut v: ui.View<Msg>, mid: f32, top: f32) {
-    let rows: Vec<str> = []
+    let last: Vec<PlayedSound> = []
     let i = a.heard.len()
-    while i > 0 && rows.len() < 3 {
-        i -= 1
-        let h = a.heard[i].clone()
-        rows.push("${a.store.name_in(a.call.guild, h.user)}: ${h.name}  ·  ${short_ago(h.at, a.now)}")
-    }
-    if rows.len() == 0 { rows.push("Nothing played yet") }
-    let title = "Soundboard"
-    let w = width_of(mut v, title, 13.0, ui.FACE_SEMIBOLD)
-    let wide: f32 = 0.0
-    for r in rows { wide = std.num.max(wide, width_of(mut v, r, 13.0, ui.FACE_MEDIUM)) }
-    let w = std.num.max(w, wide) + 26.0
-    let h = 32.0 + rows.len().to_f32() * 19.0
-    let side = a.side_w() - 16.0
-    let x = std.num.min(std.num.max(mid - w * 0.5, 6.0), side - w - 6.0)
-    put(mut v, "tip", 0, RAIL + 8.0 + x, top - h - 8.0, w, h, ui.Style { bg: .Some(s.text), radius: 8.0, overlay: true, blocks_input: false, shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.4 }) { mut v =>
-        say(mut v, title, 13.0, 8.0, w - 26.0, 18.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.back })
-        for k in 0..rows.len() { tell_line(mut v, a, rows[k], 13.0, 25.0 + k.to_f32() * 19.0, w - 26.0, 18.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.back }) }
+    while i > 0 && last.len() < 3 { i -= 1; last.push(a.heard[i].clone()) }
+    if last.len() == 0 { tip_over(a, s, mut v, "Soundboard", mid + 8.0, top); return }
+    let w = a.side_w() - 16.0
+    let h = 40.0 + last.len().to_f32() * 40.0
+    put(mut v, "tipboard", 0, RAIL + 8.0, top - h - 8.0, w, h, ui.Style { overlay: true, blocks_input: false, ..s.make(.Slip) }) { mut v =>
+        coat(mut v, s, .Slip, w, h)
+        say(mut v, "Soundboard", 14.0, 9.0, w - 28.0, 20.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.hi })
+        say(mut v, "played last", 14.0, 9.0, w - 28.0, 20.0, Pen { size: 12.5, color: s.dim, end: true })
+        for k in 0..last.len() {
+            let p = last[k].clone()
+            put(mut v, "row", k, 14.0, 34.0 + k.to_f32() * 40.0, w - 28.0, 36.0, ui.Style { blocks_input: false }) { mut v =>
+                face(mut v, a, s, "f", 0, a.store.user(p.user), 0.0, 3.0, 30.0, AVATAR)
+                let when = short_ago(p.at, a.now)
+                let tw = std.f32.ceil(width_of(mut v, when, 12.5, 0)) + 8.0
+                let who = cut(mut v, a.store.name_in(a.call.guild, p.user), 14.0, ui.FACE_SEMIBOLD, w - 70.0 - tw)
+                tell_line(mut v, a, who, 40.0, 0.0, w - 68.0 - tw, 18.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text })
+                say(mut v, when, 0.0, 0.0, w - 28.0, 18.0, Pen { size: 12.5, color: s.dim, end: true })
+                let signed = p.emoji != "" || p.emoji_id != 0
+                if signed { sound_sign(mut v, a, p, 40.0, 19.0, 15.0, 1.0) }
+                let left: f32 = if signed { 60.0 } else { 40.0 }
+                let name = cut(mut v, "${p.name}${if p.silent { ", silent here" } else { "" }}", 13.0, 0, w - 32.0 - left)
+                tell_line(mut v, a, name, left, 18.0, w - 28.0 - left, 18.0, Pen { size: 13.0, color: s.dim })
+            }
+        }
     }
 }
 

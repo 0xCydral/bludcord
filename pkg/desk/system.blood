@@ -107,6 +107,21 @@ pub fn tray_dot(on: bool) -> bool needs { Native } {
     match std.os.target() { .Windows => Native.tray_dot(if on { 1 } else { 0 }) != 0, _ => false }
 }
 
+/// How many pixels wide the icon beside the clock is, and that on the taskbar button. Nothing where there are none.
+pub fn icon_sizes() -> Option<(u64, u64)> needs { Native } {
+    match std.os.target() { .Windows => { let n = Native.icon_sizes(); .Some((n & 0xffffffff, n >> 32)) }, _ => .None }
+}
+
+/// Shows other pictures there, in red, green, blue and how much is there; with none the program's own icon again.
+pub fn icon_show(small: [u8], big: [u8]) needs { Native } {
+    match std.os.target() { .Windows => { let _ = Native.icon_show(small, big) }, _ => {} }
+}
+
+/// Whether the system lets things move.
+pub fn animates() -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.animates() != 0, _ => true }
+}
+
 /// Whether the program starts with Windows, read from its own place in the registry.
 pub fn start_with_windows() -> bool needs { Native } {
     match std.os.target() { .Windows => Native.start_get() != 0, _ => false }
@@ -119,6 +134,32 @@ pub fn set_start_with_windows(on: bool) -> bool needs { Native } {
 
 /// What is written in the registry to start the program: its path in quotes, and `--hidden`.
 pub fn start_command(exe: str) -> str { "\"$exe\" --hidden" }
+
+/// The patterns in which the user has Windows write a day and an hour, such as `dd/MM/yyyy` and `HH:mm`; empty elsewhere.
+pub fn formats() -> (str, str) needs { Native } {
+    let out: Vec<u8> = Vec.filled(256, 0)
+    let n = match std.os.target() { .Windows => Native.formats(mut out), _ => 0 }
+    if n == 0 || n > 256 { return ("", "") }
+    let two = std.text.from_utf8_lossy(out.view_of()[0..n]).split("\n")
+    if two.len() < 2 { ("", "") } else { (two[0].clone(), two[1].clone()) }
+}
+
+/// What the system's own checker of spelling says of a word. It stays with the task that asked first.
+@derive(Eq, Show)
+pub enum Spelled { NoChecker, Right, Wrong(Vec<str>) }
+
+pub fn spell(word: str) -> Spelled needs { Native } {
+    let out: Vec<u8> = Vec.filled(1024, 0)
+    let n = match std.os.target() { .Windows => Native.spell(std.bytes.of_str(word), mut out), _ => 0 }
+    if n == 0 { return .NoChecker }
+    if n == 1 || n > 1026 { return .Right }
+    .Wrong([w.clone() for w in std.text.from_utf8_lossy(out.view_of()[0..(n - 2)]).split("\n") if w != ""])
+}
+
+/// Puts a word into the user's own dictionary, which their other programs use too.
+pub fn spell_add(word: str) -> bool needs { Native } {
+    match std.os.target() { .Windows => Native.spell_add(std.bytes.of_str(word)) != 0, _ => false }
+}
 
 /// Milliseconds since the last mouse or keyboard input anywhere on this computer; 0 where it cannot be told.
 pub fn idle_ms() -> u64 needs { Native } {

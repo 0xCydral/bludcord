@@ -59,6 +59,14 @@ pub fn App.remember(mut a: App, guild: u64, channel: u64) {
     a.trail = move t
 }
 
+/// What is opened next takes the place of `channel` on the way instead of standing after it.
+pub fn App.trail_instead(mut a: App, channel: u64) {
+    let at = a.trail.at
+    if a.trail_skip || at == 0 || at >= a.trail.places.len() || a.trail.places[at].channel != channel { return }
+    a.trail.places.truncate(at)
+    a.trail.at = at - 1
+}
+
 priv fn App.show_place(mut a: App, p: Place) {
     a.trail_skip = true
     if p.channel == 0 {

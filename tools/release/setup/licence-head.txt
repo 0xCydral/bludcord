@@ -1,0 +1,8 @@
+Krew is a free client for Discord. It is not made by Discord, and Discord has nothing to do with it.
+Discord does not allow other programs for its accounts and may close an account that uses one.
+
+Krew and the parts it is made of are free software. Their licences are in the folder "licenses" beside the program.
+Krew's own follows.
+
+----------------------------------------------------------------------------------------------------
+

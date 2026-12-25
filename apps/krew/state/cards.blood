@@ -158,6 +158,7 @@ pub fn App.telling(a: App) -> Telling { if a.prefs.telling is .Cards && !a.cards
 
 /// A message that is worth telling of came, and the window is not in front.
 pub fn App.tell(mut a: App, m: Message, ping: bool) {
+    if !(a.telling() is .Nothing) && a.store.status != "dnd" { a.stir_tray() }
     match a.telling() {
         .Nothing => {}
         .System => if a.store.status != "dnd" { let (title, body) = a.told_plainly(a.store.told_by(m), a.words_of(m)); a.wish(.Notify { title, body, channel: m.channel, message: m.id }) }

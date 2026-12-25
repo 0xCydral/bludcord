@@ -79,7 +79,8 @@ pub fn png_film(d: [u8], w: u32, h: u32, cover: bool, most: u64) -> Option<Film>
             if !moves { return .None }
             let part = big_half(body, 20)
             let whole = big_half(body, 22)
-            let ms = part * 1000 / if whole == 0 { 100 } else { whole }
+            // One without a wait stays for a moment all the same, or a film of thousands of them would never fill up.
+            let ms = std.num.max(part * 1000 / if whole == 0 { 100 } else { whole }, 10)
             cels.push(Cel { w: big(body, 4), h: big(body, 8), x: big(body, 12), y: big(body, 16), wait: ms, after: body[24], over: body[25] == 1 })
         }
         // The picture before the first frame is for those who can not play the rest.
@@ -95,7 +96,11 @@ pub fn png_film(d: [u8], w: u32, h: u32, cover: bool, most: u64) -> Option<Film>
     let board: Vec<u8> = Vec.filled(room, 0)
     let film = Film {}
     let gap: u32 = 0
+    let opened: u64 = 0
     for c in cels {
+        // Each is work, also those that are joined.
+        if opened >= STICKER_FRAMES * 2 { break }
+        opened += 1
         if c.w == 0 || c.h == 0 || c.w > cw || c.h > ch || c.x > cw - c.w || c.y > ch - c.h { return .None }
         let alone = lone_png(head, shared, c)
         let img = image.decode(alone, image.Caps { max_pixels: most }) catch { _ => return .None }

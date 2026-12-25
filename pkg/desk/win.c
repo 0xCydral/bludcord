@@ -24,6 +24,7 @@
 #include <math.h>
 #include <mmsystem.h>
 #include <shellapi.h>
+#include <spellcheck.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,8 @@
 #include <wincodec.h>
 #include <wincred.h>
 #include <winreg.h>
+#include <objbase.h>
+#include <sapi.h>
 
 uint64_t desk_wake(void);
 
@@ -204,10 +207,14 @@ static void end_job(HANDLE *job) {
 
 uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
     wchar_t *all = wide(words, len);
-    // Every letter could need a slash before it.
-    wchar_t *line = all ? calloc(2 * (size_t)len + 512, sizeof *line) : NULL;
-    if (!line) { free(all); return 0; }
+    if (!all) return 0;
     const int count = MultiByteToWideChar(CP_UTF8, 0, (const char *)words, (int)len, NULL, 0);
+    // Every letter could need a slash before it, every word has two quotes and a space, and the pipes stand after the first.
+    size_t many = 0;
+    for (int i = 0; i < count; i += (int)wcslen(all + i) + 1) many++;
+    const size_t room = 2 * (size_t)count + 3 * many + 128 + 1;
+    wchar_t     *line = calloc(room, sizeof *line);
+    if (!line) { free(all); return 0; }
     size_t    n = 0, after_program = 0;
     for (int i = 0; i < count; i += (int)wcslen(all + i) + 1) {
         if (n) line[n++] = L' ';
@@ -234,7 +241,7 @@ uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
         if (at == DESK_AT_PIPES) {
             wchar_t    pipes[128];
             const int  added = swprintf(pipes, 128, L" --remote-debugging-io-pipes=%llu,%llu", (unsigned long long)(uintptr_t)in[1], (unsigned long long)(uintptr_t)out[1]);
-            if (added > 0 && after_program > 0 && n + (size_t)added < 2 * (size_t)len + 512) {
+            if (added > 0 && after_program > 0 && n + (size_t)added < room) {
                 memmove(line + after_program + added, line + after_program, (n - after_program + 1) * sizeof(wchar_t));
                 memcpy(line + after_program, pipes, (size_t)added * sizeof(wchar_t));
                 n += (size_t)added;
@@ -243,15 +250,15 @@ uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
         // Only these are handed on, whatever else the program has open.
         HANDLE         mine[3] = { in[1], out[1], none };
         STARTUPINFOEXW how = {0};
-        SIZE_T         room = 0;
-        InitializeProcThreadAttributeList(NULL, 1, 0, &room);
-        how.lpAttributeList = malloc(room);
+        SIZE_T         need = 0;
+        InitializeProcThreadAttributeList(NULL, 1, 0, &need);
+        how.lpAttributeList = malloc(need);
         how.StartupInfo.cb = sizeof how;
         how.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         how.StartupInfo.hStdInput = at == DESK_AT_PIPES ? none : in[1];
         how.StartupInfo.hStdOutput = at == DESK_AT_PIPES ? none : out[1];
         how.StartupInfo.hStdError = none;
-        good = how.lpAttributeList && InitializeProcThreadAttributeList(how.lpAttributeList, 1, 0, &room);
+        good = how.lpAttributeList && InitializeProcThreadAttributeList(how.lpAttributeList, 1, 0, &need);
         // Without the system's own folder not even its libraries are found.
         wchar_t   around[300] = L"SystemRoot=";
         const int root = (int)wcslen(around);
@@ -475,6 +482,7 @@ static struct {
     HICON   icon;
     bool    icon_owned;
     HICON   icon_dot;
+    HICON   frame;
     bool    dot;
     bool    added;
     UINT    taskbar;
@@ -488,6 +496,7 @@ static volatile LONG tray_pending;
 
 /// The icon beside the clock as it looks now: with the small red dot when something is unread.
 static HICON tray_icon_now(void) {
+    if (tray.frame) return tray.frame;
     if (tray.dot && !tray.icon_dot && tray.icon) {
         int cx = 16, cy = 16;
         icon_size(&cx, &cy);
@@ -723,6 +732,8 @@ uint64_t desk_tray_stop(void) {
     }
     if (tray.icon_owned && tray.icon) DestroyIcon(tray.icon);
     if (tray.icon_dot) DestroyIcon(tray.icon_dot);
+    if (tray.frame) DestroyIcon(tray.frame);
+    tray.frame = NULL;
     tray.icon = NULL;
     tray.icon_dot = NULL;
     tray.icon_owned = false;
@@ -751,6 +762,44 @@ uint64_t desk_one_start(void) {
     }
     // The handle stays open for as long as the program, which is the name's life.
     return 1;
+}
+
+/// Whether a window of that program can be seen: else it is beside the clock.
+typedef struct { DWORD id; bool open; } OpenSearch;
+
+static BOOL CALLBACK open_seen(HWND w, LPARAM arg) {
+    OpenSearch *s = (OpenSearch *)arg;
+    DWORD       id = 0;
+    GetWindowThreadProcessId(w, &id);
+    if (id != s->id || !IsWindowVisible(w)) return TRUE;
+    s->open = true;
+    return FALSE;
+}
+
+/// Asks the copy that runs from this very file to quit, as its menu beside the clock does, and waits `ms`; after that it is ended by
+/// force. 0 when none ran, 1 when it still runs, 10 when it was beside the clock, 11 when its window was open. A copy from another folder,
+/// say one that is being tried, is left alone.
+uint64_t desk_quit_running(uint64_t ms) {
+    wchar_t own[1024], path[1024];
+    if (!GetModuleFileNameW(NULL, own, 1024)) return 0;
+    uint64_t said = 0;
+    for (HWND w = NULL, next = FindWindowExW(NULL, NULL, TRAY_CLASS, NULL); (w = next) != NULL;) {
+        next = FindWindowExW(NULL, w, TRAY_CLASS, NULL);
+        OpenSearch s = { 0 };
+        GetWindowThreadProcessId(w, &s.id);
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE, FALSE, s.id);
+        DWORD  n = 1024;
+        if (!p) continue;
+        if (QueryFullProcessImageNameW(p, 0, path, &n) && _wcsicmp(path, own) == 0) {
+            EnumWindows(open_seen, (LPARAM)&s);
+            PostMessageW(w, WM_COMMAND, 4, 0);
+            bool gone = WaitForSingleObject(p, (DWORD)ms) == WAIT_OBJECT_0;
+            if (!gone && TerminateProcess(p, 1)) gone = WaitForSingleObject(p, 2000) == WAIT_OBJECT_0;
+            said = !gone ? 1 : s.open ? 11 : 10;
+        }
+        CloseHandle(p);
+    }
+    return said;
 }
 
 // ---- emoji ----
@@ -1205,7 +1254,7 @@ uint64_t desk_chime(const uint8_t *what, uint64_t len) {
 
 static const GUID taskbar_clsid = { 0x56fdf344, 0xfd6d, 0x11d0, { 0x95, 0x8a, 0x00, 0x60, 0x97, 0xc9, 0xa0, 0x90 } };
 static const GUID taskbar_iid = { 0xea1afb91, 0x9e28, 0x4b86, { 0x90, 0xe9, 0x9e, 0x9f, 0x8a, 0x5e, 0xef, 0xaf } };
-#define TB_CALL(p, place, back, ...) ((back(STDMETHODCALLTYPE *)(void *, __VA_ARGS__))(*(void ***)(p))[place])
+#define TB_CALL(p, place, back, ...) ((back(STDMETHODCALLTYPE *)(void * __VA_OPT__(,) __VA_ARGS__))(*(void ***)(p))[place])
 
 static void *taskbar_list;
 static HICON  overlay_icon;
@@ -1221,18 +1270,68 @@ static void release_taskbar(void) {
     }
 }
 
+/// The real taskbar. Programs that look after icons beside the clock have windows by the same name, and those come first.
+static HWND taskbar_window(void) {
+    HWND w = NULL;
+    while ((w = FindWindowExW(NULL, w, L"Shell_TrayWnd", NULL)) != NULL) if (GetPropW(w, L"TaskbandHWND")) return w;
+    return FindWindowW(L"Shell_TrayWnd", NULL);
+}
+
+// For the tests: with KREW_TEST_TASKBAR=N the first N tries fail, and after them a made-up taskbar takes everything.
+static ULONG   STDMETHODCALLTYPE made_count(void *it) { (void)it; return 1; }
+static HRESULT STDMETHODCALLTYPE made_takes(void *it) { (void)it; return S_OK; }
+static void *made_places[21];
+static void *made_taskbar = made_places;
+
+static int taskbar_door(void) {
+    static int left = -2;
+    if (left == -2) {
+        wchar_t     say[16];
+        const DWORD n = GetEnvironmentVariableW(L"KREW_TEST_TASKBAR", say, 16);
+        left = n > 0 && n < 16 ? _wtoi(say) : -1;
+        for (int i = 0; i < 21; i++) made_places[i] = i == 1 || i == 2 ? (void *)made_count : (void *)made_takes;
+    }
+    if (left > 0) return left--;
+    return left;
+}
+
+static void taskbar_refused(const char *step, HRESULT hr) {
+    char    line[400], who[260] = "";
+    HWND    first = FindWindowW(L"Shell_TrayWnd", NULL);
+    // Windows asks the first window by that name, whoever has it, and refuses when it is not the taskbar.
+    if (first && first != taskbar_window()) {
+        DWORD   id = 0, n = 260;
+        wchar_t path[260] = L"";
+        GetWindowThreadProcessId(first, &id);
+        HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (p) {
+            if (QueryFullProcessImageNameW(p, 0, path, &n)) {
+                const wchar_t *name = wcsrchr(path, L'\\');
+                WideCharToMultiByte(CP_UTF8, 0, name ? name + 1 : path, -1, who, sizeof who - 1, NULL, NULL);
+            }
+            CloseHandle(p);
+        }
+    }
+    snprintf(line, sizeof line, "taskbar %s hr=%08lx%s%s", step, (unsigned long)hr, who[0] ? " in its place: " : "", who);
+    ui_log(line);
+}
+
 static void *get_taskbar(void) {
     if (taskbar_list) return taskbar_list;
-    if (!ui_ensure_attached()) return NULL;
+    if (!ui_ensure_attached()) { taskbar_refused("window", E_FAIL); return NULL; }
+    const int door = taskbar_door();
+    if (door > 0) { taskbar_refused("door", E_FAIL); return NULL; }
+    if (door == 0) return taskbar_list = &made_taskbar;
     void   *list = NULL;
     HRESULT hr = CoCreateInstance(&taskbar_clsid, NULL, CLSCTX_INPROC_SERVER, &taskbar_iid, &list);
     if (hr == CO_E_NOTINITIALIZED) {
         CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
         hr = CoCreateInstance(&taskbar_clsid, NULL, CLSCTX_INPROC_SERVER, &taskbar_iid, &list);
     }
-    if (FAILED(hr) || !list) return NULL;
+    if (FAILED(hr) || !list) { taskbar_refused("create", hr); return NULL; }
     hr = TB_CALL(list, 3, HRESULT)(list);
     if (FAILED(hr)) {
+        taskbar_refused("init", hr);
         IUnknown_Release((IUnknown *)list);
         return NULL;
     }
@@ -1363,6 +1462,37 @@ static HICON badge_icon(int cx, int cy, const wchar_t *label) {
     return icon;
 }
 
+static void apply_overlay(void);
+
+/// The badge is wanted and not there: it is tried again, soon at first. One try takes less than a millisecond.
+static UINT_PTR overlay_timer;
+static unsigned overlay_tries;
+
+static void CALLBACK overlay_due(HWND w, UINT msg, UINT_PTR id, DWORD at) {
+    (void)w; (void)msg; (void)at;
+    KillTimer(NULL, id);
+    overlay_timer = 0;
+    if (overlay_have) apply_overlay();
+}
+
+static void overlay_again(bool missing) {
+    static const UINT waits[] = { 500, 1000, 2000, 5000, 15000 };
+    if (!missing) {
+        if (overlay_timer) KillTimer(NULL, overlay_timer);
+        overlay_timer = 0;
+        overlay_tries = 0;
+        return;
+    }
+    // A badge that changes meanwhile was tried just now, and the next time stays as it is.
+    if (overlay_timer) return;
+    const UINT wait = waits[overlay_tries < 5 ? overlay_tries : 4];
+    overlay_timer = SetTimer(NULL, 0, wait, overlay_due);
+    if (overlay_tries < 5) overlay_tries++;
+    char line[64];
+    snprintf(line, sizeof line, "overlay again in %u", wait);
+    ui_log(line);
+}
+
 static void apply_overlay(void) {
     const bool want = overlay_have != 0;
     void *list = want ? get_taskbar() : taskbar_list;
@@ -1397,6 +1527,9 @@ static void apply_overlay(void) {
     if (!want) snprintf(line, sizeof line, "overlay none");
     else snprintf(line, sizeof line, "overlay %ls %dx%d red=%d white=%d hr=%08lx", desc ? desc : L"", cx, cy, overlay_red, overlay_white, (unsigned long)hr);
     ui_log(line);
+    // What does not take the icon is not asked again: the next try fetches it anew.
+    if (want && FAILED(hr)) release_taskbar();
+    overlay_again(want && FAILED(hr));
 }
 
 /// The icon on the taskbar button: 0 nothing, 1 the small red dot, 2 the number in `text` ("9+" above nine).
@@ -1439,6 +1572,7 @@ uint64_t desk_task_flash(uint64_t on) {
 /// Explorer or the taskbar button began anew: the old taskbar object and icon went with it.
 static void taskbar_again(void) {
     release_taskbar();
+    overlay_again(false);
     if (overlay_have) apply_overlay();
     if (flash_wanted && ui_window) flash_send(true);
 }
@@ -1453,7 +1587,61 @@ uint64_t desk_tray_dot(uint64_t on) {
     return 1;
 }
 
-/// The same small red dot, put on a copy of the icon: bottom right, smoothed at twice its size.
+/// An icon of so many pixels, each blue, green, red and how much of it is there.
+static HICON icon_of(const uint8_t *px, int cx, int cy) {
+    BITMAPINFO out;
+    memset(&out, 0, sizeof out);
+    out.bmiHeader.biSize = sizeof out.bmiHeader;
+    out.bmiHeader.biWidth = cx;
+    out.bmiHeader.biHeight = -cy;
+    out.bmiHeader.biPlanes = 1;
+    out.bmiHeader.biBitCount = 32;
+    out.bmiHeader.biCompression = BI_RGB;
+    void   *bits = NULL;
+    HDC     screen = GetDC(NULL);
+    HBITMAP color = screen ? CreateDIBSection(screen, &out, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    if (screen) ReleaseDC(NULL, screen);
+    HICON icon = NULL;
+    if (color && bits) {
+        memcpy(bits, px, (size_t)cx * cy * 4);
+        HBITMAP mask = CreateBitmap(cx, cy, 1, 1, NULL);
+        ICONINFO ii;
+        memset(&ii, 0, sizeof ii);
+        ii.fIcon = TRUE;
+        ii.hbmMask = mask;
+        ii.hbmColor = color;
+        if (mask) icon = CreateIconIndirect(&ii);
+        if (mask) DeleteObject(mask);
+    }
+    if (color) DeleteObject(color);
+    return icon;
+}
+
+/// The small red dot at the bottom right of such a picture.
+static void put_dot(uint8_t *px, int cx, int cy) {
+    const double radius = (cx < cy ? cx : cy) * 0.30;
+    const double ox = cx - radius - 0.5, oy = cy - radius - 0.5;
+    for (int y = 0; y < cy; y++) {
+        for (int x = 0; x < cx; x++) {
+            const double dx = x + 0.5 - ox, dy = y + 0.5 - oy;
+            double       sa = radius + 0.5 - sqrt(dx * dx + dy * dy);
+            if (sa <= 0.0) continue;
+            if (sa > 1.0) sa = 1.0;
+            uint8_t *p = px + ((size_t)y * cx + x) * 4;
+            const double da = p[3] / 255.0;
+            const double oa = sa + da * (1.0 - sa);
+            if (oa <= 0.0) continue;
+            const double sr = 237.0, sg = 66.0, sb = 69.0;
+            const double dr = p[2], dg = p[1], db = p[0];
+            p[0] = (uint8_t)((sb * sa + db * da * (1.0 - sa)) / oa + 0.5);
+            p[1] = (uint8_t)((sg * sa + dg * da * (1.0 - sa)) / oa + 0.5);
+            p[2] = (uint8_t)((sr * sa + dr * da * (1.0 - sa)) / oa + 0.5);
+            p[3] = (uint8_t)(oa * 255.0 + 0.5);
+        }
+    }
+}
+
+/// The same small red dot, put on a copy of the icon.
 static HICON dotted_icon(HICON base, int cx, int cy) {
     ICONINFO info;
     memset(&info, 0, sizeof info);
@@ -1477,54 +1665,73 @@ static HICON dotted_icon(HICON base, int cx, int cy) {
     DeleteObject(info.hbmMask);
     DeleteObject(info.hbmColor);
     if (!px || lines != cy) { free(px); return NULL; }
-    const double radius = (cx < cy ? cx : cy) * 0.30;
-    const double ox = cx - radius - 0.5, oy = cy - radius - 0.5;
-    for (int y = 0; y < cy; y++) {
-        for (int x = 0; x < cx; x++) {
-            const double dx = x + 0.5 - ox, dy = y + 0.5 - oy;
-            double       sa = radius + 0.5 - sqrt(dx * dx + dy * dy);
-            if (sa <= 0.0) continue;
-            if (sa > 1.0) sa = 1.0;
-            uint8_t *p = px + ((size_t)y * cx + x) * 4;
-            const double da = p[3] / 255.0;
-            const double oa = sa + da * (1.0 - sa);
-            if (oa <= 0.0) continue;
-            const double sr = 237.0, sg = 66.0, sb = 69.0;
-            const double dr = p[2], dg = p[1], db = p[0];
-            p[0] = (uint8_t)((sb * sa + db * da * (1.0 - sa)) / oa + 0.5);
-            p[1] = (uint8_t)((sg * sa + dg * da * (1.0 - sa)) / oa + 0.5);
-            p[2] = (uint8_t)((sr * sa + dr * da * (1.0 - sa)) / oa + 0.5);
-            p[3] = (uint8_t)(oa * 255.0 + 0.5);
-        }
-    }
-    BITMAPINFO out;
-    memset(&out, 0, sizeof out);
-    out.bmiHeader.biSize = sizeof out.bmiHeader;
-    out.bmiHeader.biWidth = cx;
-    out.bmiHeader.biHeight = -cy;
-    out.bmiHeader.biPlanes = 1;
-    out.bmiHeader.biBitCount = 32;
-    out.bmiHeader.biCompression = BI_RGB;
-    void *bits = NULL;
-    screen = GetDC(NULL);
-    HBITMAP color = screen ? CreateDIBSection(screen, &out, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
-    if (screen) ReleaseDC(NULL, screen);
-    HICON icon = NULL;
-    if (color && bits) {
-        memcpy(bits, px, (size_t)cx * cy * 4);
-        HBITMAP mask = CreateBitmap(cx, cy, 1, 1, NULL);
-        ICONINFO ii;
-        memset(&ii, 0, sizeof ii);
-        ii.fIcon = TRUE;
-        ii.hbmMask = mask;
-        ii.hbmColor = color;
-        if (mask) icon = CreateIconIndirect(&ii);
-        if (mask) DeleteObject(mask);
-    }
-    if (color) DeleteObject(color);
+    put_dot(px, cx, cy);
+    HICON icon = icon_of(px, cx, cy);
     free(px);
     ui_log(icon ? "traydot icon ok" : "traydot icon failed");
     return icon;
+}
+
+// ---- the icon while the blood in it moves ----
+
+static HICON    task_frame, task_still;
+static unsigned moved_times;
+
+/// How large the icon beside the clock is, and that of the taskbar button (in the upper half).
+uint64_t desk_icon_sizes(void) {
+    int cx = 16, cy = 16;
+    icon_size(&cx, &cy);
+    UINT dpi = ui_window ? GetDpiForWindow(ui_window) : 0;
+    if (dpi < 48) dpi = 96;
+    return (uint64_t)cx | (uint64_t)GetSystemMetricsForDpi(SM_CXICON, dpi) << 32;
+}
+
+/// Whether Windows itself lets things move.
+uint64_t desk_animates(void) {
+    BOOL on = TRUE;
+    return SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0) && !on ? 0 : 1;
+}
+
+static HICON frame_of(const uint8_t *rgba, uint64_t len, bool dot) {
+    int side = 0;
+    while ((uint64_t)side * side * 4 < len) side++;
+    if (side < 4 || side > 256 || (uint64_t)side * side * 4 != len) return NULL;
+    uint8_t *px = malloc(len);
+    if (!px) return NULL;
+    for (uint64_t i = 0; i < len; i += 4) { px[i] = rgba[i + 2]; px[i + 1] = rgba[i + 1]; px[i + 2] = rgba[i]; px[i + 3] = rgba[i + 3]; }
+    if (dot) put_dot(px, side, side);
+    HICON icon = icon_of(px, side, side);
+    free(px);
+    return icon;
+}
+
+/// Another picture beside the clock and on the taskbar button; with nothing the program's own icon stands there again.
+uint64_t desk_icon_show(const uint8_t *near_clock, uint64_t near_len, const uint8_t *on_bar, uint64_t bar_len) {
+    const bool still = near_len == 0 && bar_len == 0;
+    if (tray.hwnd) {
+        HICON was = tray.frame;
+        tray.frame = still ? NULL : frame_of(near_clock, near_len, tray.dot);
+        if (was || tray.frame) tray_refresh_icon();
+        if (was) DestroyIcon(was);
+    }
+    if (!ui_window) ui_ensure_attached();
+    if (ui_window) {
+        HICON next = still ? NULL : frame_of(on_bar, bar_len, false);
+        HICON had = (HICON)SendMessageW(ui_window, WM_GETICON, ICON_BIG, 0);
+        // The window's own may have become another one meanwhile, for another screen.
+        if (had != task_frame) task_still = had;
+        if (next) SendMessageW(ui_window, WM_SETICON, ICON_BIG, (LPARAM)next);
+        else if (task_frame && had == task_frame) SendMessageW(ui_window, WM_SETICON, ICON_BIG, (LPARAM)task_still);
+        if (task_frame) DestroyIcon(task_frame);
+        task_frame = next;
+    }
+    if (still) {
+        char line[64];
+        snprintf(line, sizeof line, "icon still after %u", moved_times);
+        ui_log(line);
+        moved_times = 0;
+    } else if (moved_times++ == 0) ui_log("icon moves");
+    return 1;
 }
 
 // ---- starting with Windows ----
@@ -1580,6 +1787,105 @@ uint64_t desk_start_set(uint64_t on) {
     return desk_start_get();
 }
 
+// ---- how dates are written ----
+
+/// The user's own short date and short time, each on a line.
+uint64_t desk_formats(uint8_t *out, uint64_t cap) {
+    wchar_t all[170], day[80], hour[80];
+    if (!out || !GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTDATE, day, 80) || !GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME, hour, 80)) return 0;
+    swprintf(all, 170, L"%ls\n%ls", day, hour);
+    const int got = WideCharToMultiByte(CP_UTF8, 0, all, -1, (char *)out, (int)cap, NULL, NULL);
+    return got <= 1 ? 0 : (uint64_t)(got - 1);
+}
+
+// ---- spelling ----
+
+// Windows' own checker, in the languages the user has: those of Windows and of their keyboards, and Spanish and English. All of it
+// belongs to the one task that asks.
+#define SPELL_MOST 6
+static const GUID     SPELL_CLASS = { 0x7AB36653, 0x1796, 0x484B, { 0xBD, 0xFA, 0xE7, 0x4F, 0x1D, 0xB7, 0xC1, 0xDC } };
+static const GUID     SPELL_FACTORY = { 0x8E018A9D, 0x2415, 0x4677, { 0xBF, 0x08, 0x79, 0x4E, 0xA6, 0x1F, 0x94, 0xBB } };
+static ISpellChecker *spell_in[SPELL_MOST];
+static wchar_t        spell_tongue[SPELL_MOST][4];
+static int            spell_count = -1;
+
+/// One for each language, whatever the country.
+static void spell_try(ISpellCheckerFactory *f, const wchar_t *name) {
+    BOOL there = FALSE;
+    if (!name[0] || !name[1] || spell_count >= SPELL_MOST) return;
+    for (int i = 0; i < spell_count; i++) if (_wcsnicmp(spell_tongue[i], name, 2) == 0) return;
+    if (FAILED(f->lpVtbl->IsSupported(f, name, &there)) || !there) return;
+    if (FAILED(f->lpVtbl->CreateSpellChecker(f, name, &spell_in[spell_count]))) return;
+    wcsncpy(spell_tongue[spell_count], name, 3);
+    spell_tongue[spell_count++][3] = 0;
+}
+
+static void spell_open(void) {
+    ISpellCheckerFactory *f = NULL;
+    wchar_t               name[LOCALE_NAME_MAX_LENGTH], many[512];
+    HKL                   keys[16];
+    ULONG                 n = 0, room = 512;
+    spell_count = 0;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(CoCreateInstance(&SPELL_CLASS, NULL, CLSCTX_INPROC_SERVER, &SPELL_FACTORY, (void **)&f)) || !f) return;
+    if (GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &n, many, &room)) for (const wchar_t *p = many; *p; p += wcslen(p) + 1) spell_try(f, p);
+    if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH)) spell_try(f, name);
+    const int layouts = GetKeyboardLayoutList(16, keys);
+    for (int i = 0; i < layouts; i++) if (LCIDToLocaleName(MAKELCID(LOWORD((DWORD_PTR)keys[i]), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0)) spell_try(f, name);
+    static const wchar_t *const both[] = { L"es-ES", L"es-MX", L"es-CO", L"en-US", L"en-GB" };
+    for (int i = 0; i < 5; i++) spell_try(f, both[i]);
+    f->lpVtbl->Release(f);
+}
+
+static int spell_word(const uint8_t *word, uint64_t len, wchar_t *w) {
+    if (!word || len == 0 || len > 200) return 0;
+    const int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)word, (int)len, w, 127);
+    w[n > 0 ? n : 0] = 0;
+    return n;
+}
+
+uint64_t desk_spell(const uint8_t *word, uint64_t len, uint8_t *out, uint64_t cap) {
+    wchar_t w[128], all[512] = L"";
+    if (spell_count < 0) spell_open();
+    if (spell_count == 0 || !out) return 0;
+    if (!spell_word(word, len, w)) return 1;
+    for (int i = 0; i < spell_count; i++) {
+        IEnumSpellingError *errors = NULL;
+        ISpellingError     *one = NULL;
+        if (FAILED(spell_in[i]->lpVtbl->Check(spell_in[i], w, &errors)) || !errors) return 1;
+        const HRESULT wrong = errors->lpVtbl->Next(errors, &one);
+        if (one) one->lpVtbl->Release(one);
+        errors->lpVtbl->Release(errors);
+        if (wrong != S_OK) return 1;
+    }
+    // The first of each language, then the second of each, five in all.
+    IEnumString *from[SPELL_MOST] = { NULL };
+    int          got = 0;
+    for (int i = 0; i < spell_count; i++) if (FAILED(spell_in[i]->lpVtbl->Suggest(spell_in[i], w, &from[i]))) from[i] = NULL;
+    for (int turn = 0; turn < 5 && got < 5; turn++) for (int i = 0; i < spell_count && got < 5; i++) {
+        LPOLESTR s = NULL;
+        if (!from[i] || from[i]->lpVtbl->Next(from[i], 1, &s, NULL) != S_OK || !s) continue;
+        wchar_t line[130];
+        swprintf(line, 130, L"%.126ls\n", s);
+        CoTaskMemFree(s);
+        // Two languages may know the same word.
+        const wchar_t *at = wcsstr(all, line);
+        if ((at && (at == all || at[-1] == L'\n')) || wcslen(all) + wcslen(line) >= 512) continue;
+        wcscat(all, line);
+        got++;
+    }
+    for (int i = 0; i < spell_count; i++) if (from[i]) from[i]->lpVtbl->Release(from[i]);
+    const int n = got ? WideCharToMultiByte(CP_UTF8, 0, all, (int)wcslen(all), (char *)out, (int)cap, NULL, NULL) : 0;
+    return 2 + (uint64_t)(n > 0 ? n : 0);
+}
+
+uint64_t desk_spell_add(const uint8_t *word, uint64_t len) {
+    wchar_t w[128];
+    if (spell_count < 0) spell_open();
+    if (spell_count == 0 || !spell_word(word, len, w)) return 0;
+    return SUCCEEDED(spell_in[0]->lpVtbl->Add(spell_in[0], w)) ? 1 : 0;
+}
+
 // ---- idle ----
 
 /// Milliseconds since the last mouse or keyboard input anywhere on this computer.
@@ -1613,7 +1919,7 @@ uint64_t desk_screen_busy(void) {
 
 uint64_t desk_clock_room(uint8_t *out, uint64_t cap) {
     if (cap < 20) return 0;
-    HWND        bar = FindWindowW(L"Shell_TrayWnd", NULL);
+    HWND        bar = taskbar_window();
     const POINT zero = { 0, 0 };
     HMONITOR    on = bar ? MonitorFromWindow(bar, MONITOR_DEFAULTTOPRIMARY) : MonitorFromPoint(zero, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi = { .cbSize = sizeof mi };
@@ -1679,4 +1985,148 @@ uint64_t desk_slip_keys(const uint8_t *title, uint64_t len, uint64_t on) {
     // Whoever has gone on to another window by themselves stays there.
     if (!win || front != win || !to || !IsWindow(to)) return 0;
     return SetForegroundWindow(to) ? 1 : 0;
+}
+
+// ---- reading aloud ----
+// SAPI's own voice, on the thread of whoever asks, which waits. All of it is let go after each message: what reads aloud once a day
+// takes no memory the rest of the time.
+
+static bool com_enter(bool *leave) {
+    const HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    *leave = SUCCEEDED(hr);
+    return SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE;
+}
+
+/// Walks SAPI's voices or outputs until `fits` takes one, which the caller lets go.
+static ISpObjectToken *speech_token(const wchar_t *category, bool (*fits)(ISpObjectToken *, const void *), const void *arg) {
+    ISpObjectTokenCategory *cat = NULL;
+    IEnumSpObjectTokens    *all = NULL;
+    ISpObjectToken         *found = NULL;
+    if (FAILED(CoCreateInstance(&CLSID_SpObjectTokenCategory, NULL, CLSCTX_INPROC_SERVER, &IID_ISpObjectTokenCategory, (void **)&cat))) return NULL;
+    if (SUCCEEDED(ISpObjectTokenCategory_SetId(cat, category, FALSE)) && SUCCEEDED(ISpObjectTokenCategory_EnumTokens(cat, NULL, NULL, &all)) && all) {
+        ISpObjectToken *tok = NULL;
+        while (!found && IEnumSpObjectTokens_Next(all, 1, &tok, NULL) == S_OK && tok) {
+            if (fits(tok, arg)) found = tok;
+            else ISpObjectToken_Release(tok);
+            tok = NULL;
+        }
+        IEnumSpObjectTokens_Release(all);
+    }
+    ISpObjectTokenCategory_Release(cat);
+    return found;
+}
+
+/// Whether a voice speaks a language, whichever country's: its attribute has numbers such as "409;9".
+static bool speaks(ISpObjectToken *tok, const void *arg) {
+    ISpDataKey *about = NULL;
+    LPWSTR      tag = NULL;
+    bool        yes = false;
+    if (FAILED(ISpObjectToken_OpenKey(tok, L"Attributes", &about)) || !about) return false;
+    if (SUCCEEDED(ISpDataKey_GetStringValue(about, L"Language", &tag)) && tag) {
+        for (wchar_t *p = tag, *end; !yes && *p; p = *end ? end + 1 : end) yes = (wcstoul(p, &end, 16) & 0x3FF) == *(const unsigned long *)arg;
+        CoTaskMemFree(tag);
+    }
+    ISpDataKey_Release(about);
+    return yes;
+}
+
+/// The system's own voice when it speaks the language, else one that does, else the system's own.
+static void speech_voice_for(ISpVoice *voice, uint64_t tongue) {
+    if (!tongue) return;
+    const unsigned long want = tongue == 2 ? LANG_SPANISH : LANG_ENGLISH;
+    ISpObjectToken     *own = NULL;
+    const bool          good = SUCCEEDED(ISpVoice_GetVoice(voice, &own)) && own && speaks(own, &want);
+    if (own) ISpObjectToken_Release(own);
+    if (good) return;
+    ISpObjectToken *tok = speech_token(SPCAT_VOICES, speaks, &want);
+    if (!tok) return;
+    ISpVoice_SetVoice(voice, tok);
+    ISpObjectToken_Release(tok);
+}
+
+/// SAPI's outputs carry the device's own id at the end of theirs.
+static bool is_output(ISpObjectToken *tok, const void *arg) {
+    const wchar_t *want = arg;
+    LPWSTR         id = NULL;
+    if (FAILED(ISpObjectToken_GetId(tok, &id)) || !id) return false;
+    const size_t n = wcslen(id), w = wcslen(want);
+    const bool   yes = n >= w && _wcsicmp(id + n - w, want) == 0;
+    CoTaskMemFree(id);
+    return yes;
+}
+
+/// The output chosen for calls, or without it the default one.
+static void speech_output_for(ISpVoice *voice, const uint8_t *device, uint64_t len) {
+    wchar_t        *want = len ? wide(device, len) : NULL;
+    ISpObjectToken *tok = want && wcschr(want, L'{') ? speech_token(SPCAT_AUDIOOUT, is_output, want) : NULL;
+    if (tok) {
+        ISpVoice_SetOutput(voice, (IUnknown *)tok, TRUE);
+        ISpObjectToken_Release(tok);
+    }
+    free(want);
+}
+
+/// Whether there is a voice at all. Only the list is looked at: this is asked at every start.
+uint64_t speech_ready_here(void) {
+    static const HKEY roots[] = { HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER };
+    for (int i = 0; i < 2; i++) {
+        HKEY  key = NULL;
+        DWORD n = 0;
+        if (RegOpenKeyExW(roots[i], L"SOFTWARE\\Microsoft\\Speech\\Voices\\Tokens", 0, KEY_READ, &key) != ERROR_SUCCESS) continue;
+        const LONG r = RegQueryInfoKeyW(key, NULL, NULL, NULL, &n, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+        RegCloseKey(key);
+        if (r == ERROR_SUCCESS && n > 0) return 1;
+    }
+    return 0;
+}
+
+/// Says the words until they end or their turn does: into `file` when there is one, and no speaker is touched then.
+static bool speech_aloud(const uint8_t *text, uint64_t len, uint64_t loud, uint64_t tongue, uint64_t turn, const uint8_t *device, uint64_t devlen, const wchar_t *file) {
+    bool       leave = false, said = false;
+    ISpVoice  *voice = NULL;
+    ISpStream *into = NULL;
+    wchar_t   *words = loud ? wide(text, len) : NULL;
+    if (!words) return false;
+    if (com_enter(&leave)) {
+        bool good = SUCCEEDED(CoCreateInstance(&CLSID_SpVoice, NULL, CLSCTX_ALL, &IID_ISpVoice, (void **)&voice)) && voice;
+        if (good && file) {
+            const WAVEFORMATEX how = { .wFormatTag = WAVE_FORMAT_PCM, .nChannels = 1, .nSamplesPerSec = 22050, .nAvgBytesPerSec = 44100, .nBlockAlign = 2, .wBitsPerSample = 16 };
+            good = SUCCEEDED(CoCreateInstance(&CLSID_SpStream, NULL, CLSCTX_ALL, &IID_ISpStream, (void **)&into)) && into &&
+                   SUCCEEDED(ISpStream_BindToFile(into, file, SPFM_CREATE_ALWAYS, &SPDFID_WaveFormatEx, &how, 0)) && SUCCEEDED(ISpVoice_SetOutput(voice, (IUnknown *)into, TRUE));
+        } else if (good) speech_output_for(voice, device, devlen);
+        if (good) {
+            speech_voice_for(voice, tongue);
+            ISpVoice_SetVolume(voice, (USHORT)(loud > 100 ? 100 : loud));
+            // As text, never as SAPI's XML. Its turn may have ended while the voice was fetched.
+            said = !speech_over(turn) && SUCCEEDED(ISpVoice_Speak(voice, words, SPF_IS_NOT_XML | SPF_ASYNC, NULL));
+            while (said && ISpVoice_WaitUntilDone(voice, 15) == S_FALSE && !speech_over(turn)) {}
+            ISpVoice_Speak(voice, NULL, SPF_PURGEBEFORESPEAK, NULL);
+        }
+        if (voice) ISpVoice_Release(voice);
+        if (into) { ISpStream_Close(into); ISpStream_Release(into); }
+        if (leave) CoUninitialize();
+    }
+    free(words);
+    return said;
+}
+
+uint64_t speech_say_here(const uint8_t *text, uint64_t len, uint64_t loud, uint64_t tongue, uint64_t turn, const uint8_t *device, uint64_t devlen) {
+    return speech_aloud(text, len, loud, tongue, turn, device, devlen, NULL);
+}
+
+/// Says the text into a file of its own, which goes again, and counts the samples in it that can be heard.
+uint64_t desk_speech_probe(const uint8_t *text, uint64_t len, uint64_t tongue, uint64_t turn) {
+    wchar_t  path[MAX_PATH + 1], dir[MAX_PATH - 14];
+    uint64_t heard = 0;
+    if (!GetTempPathW(MAX_PATH - 14, dir) || !GetTempFileNameW(dir, L"krw", 0, path)) return 0;
+    if (speech_aloud(text, len, 100, tongue, turn, NULL, 0, path)) {
+        FILE   *f = _wfopen(path, L"rb");
+        int16_t one[512];
+        if (f && fseek(f, 44, SEEK_SET) == 0)
+            for (size_t n; (n = fread(one, sizeof *one, 512, f)) > 0;)
+                for (size_t i = 0; i < n; i++) heard += one[i] > 500 || one[i] < -500;
+        if (f) fclose(f);
+    }
+    DeleteFileW(path);
+    return heard;
 }

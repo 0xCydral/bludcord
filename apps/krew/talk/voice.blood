@@ -113,6 +113,7 @@ pub struct PlayedSound { pub user: u64 = 0, pub guild: u64 = 0, pub sound: u64 =
 
 /// How long who played what stays in sight, in milliseconds.
 pub const BOARD_SHOW: i64 = 4_000
+const BOARD_FADE: i64 = 200
 /// The most sounds kept for the list on the button.
 const BOARD_KEEP: u64 = 8
 
@@ -154,7 +155,9 @@ pub enum CallDo {
 /// What the helper says.
 pub enum AvNews {
     Hello
+    /// It ended. Or it could not be started at all.
     Gone
+    Absent
     Call { id: str, state: str, secure: bool, why: str, code: i64 }
     Ping { ms: i64 }
     /// `to` is how loud, from 0 to 1, where the helper says so.
@@ -239,12 +242,30 @@ pub fn av_news(line: str) -> Option<AvNews> {
 /// An order: `what` and more fields, as JSON writes them.
 pub fn App.av(mut a: App, what: str, more: str) {
     if a.helper is .Missing { return }
+    let line = "{\"do\":\"$what\"${if more == "" { "" } else { ",$more" }}}"
+    a.av_busy = a.now
+    // It fell over at its start: this waits with the rest for the next try.
+    if a.av_again != 0 { a.av_said.push(line); return }
     if !a.helper.runs() {
         a.helper = .Starting
+        a.av_said.clear()
         a.av_gear()
     }
+    if a.helper is .Starting { a.av_said.push(line.clone()) }
+    a.wish(.Av(line))
+}
+
+/// How long to wait before the first, second and third new try with a helper that ends before it says hello, in milliseconds.
+const AV_TRIES: [i64; 3] = [1_000, 3_000, 10_000]
+
+/// Starts it anew when that is due, and says again what it did not live to hear.
+pub fn App.av_retry(mut a: App) {
+    if a.av_again == 0 || a.now < a.av_again { return }
+    a.av_again = 0
+    a.helper = .Starting
     a.av_busy = a.now
-    a.wish(.Av("{\"do\":\"$what\"${if more == "" { "" } else { ",$more" }}}"))
+    a.av_gear()
+    for l in a.av_said.clone() { a.wish(.Av(l.clone())) }
 }
 
 /// The devices, and how loud everyone is.
@@ -274,7 +295,7 @@ pub fn App.gear_changed(mut a: App) {
 pub fn App.av_rest(mut a: App) {
     if !a.helper.runs() { return }
     if !(a.call.state is .Off) || a.tune.id != "" || a.reel.id != "" || a.rec.on || a.rec.path != "" || a.ringing.len() > 0 || a.clips.len() > 0 { a.av_busy = a.now; return }
-    if a.now - a.av_busy > AV_REST { a.helper = .Off; a.wish(.AvOff) }
+    if a.now - a.av_busy > AV_REST { a.helper = .Off; a.av_leaves = true; a.wish(.AvOff) }
 }
 
 // ---- joining and leaving ----
@@ -355,6 +376,11 @@ pub fn App.hang_up(mut a: App, tell: bool) {
     a.av("hang", "\"id\":\"voice\"")
     a.av("chime", "\"what\":\"leave\"")
     if tell { a.tell_place(0, 0) }
+    a.call_over()
+}
+
+/// Nothing of a call stays on the page: no pictures, no share, nothing large.
+priv fn App.call_over(mut a: App) {
     a.call = Call {}
     a.heard.clear()
     a.looks.clear()
@@ -443,6 +469,28 @@ pub fn App.heard_now(a: App) -> Option<PlayedSound> {
         if a.now - h.at < BOARD_SHOW { return .Some(h) }
     }
     .None
+}
+
+/// Whether that sound was played in the call a moment ago.
+pub fn App.sound_plays(a: App, sound: u64) -> bool { a.heard.any { h => h.sound == sound && a.now - h.at < BOARD_SHOW } }
+
+/// How much of a plate is there: it comes and goes softly.
+pub fn App.plate_part(a: App, at: i64) -> f32 {
+    if a.prefs.calm { return 1.0 }
+    let gone = std.num.max(a.now - at, 0)
+    std.num.min(ui.clamp01(gone.to_f32() / BOARD_FADE.to_f32()), ui.clamp01((BOARD_SHOW - gone).to_f32() / BOARD_FADE.to_f32()))
+}
+
+/// How long until a plate changes, in nanoseconds.
+pub fn App.board_beat(a: App) -> Option<i64> {
+    let best: Option<i64> = .None
+    for h in a.heard {
+        let gone = a.now - h.at
+        if gone >= BOARD_SHOW { continue }
+        let next = if a.prefs.calm { BOARD_SHOW - gone } else if gone < BOARD_FADE || gone >= BOARD_SHOW - BOARD_FADE { 16 } else { BOARD_SHOW - BOARD_FADE - gone }
+        best = .Some(std.num.min(best ?? 10_000, std.num.max(next, 1)))
+    }
+    match best { .Some(ms) => .Some(ms * 1_000_000), .None => .None }
 }
 
 pub fn App.board_live(a: App) -> bool { a.heard_now() is .Some(_) }
@@ -594,6 +642,7 @@ pub fn App.call_tick(mut a: App) {
     let late: Vec<u64> = [r.0 for r in a.ringing if a.now - r.1 > RINGS]
     for c in late { a.hush_ring(c); a.call_missed(c) }
     a.rest_clips()
+    a.av_retry()
     a.av_rest()
 }
 
@@ -671,7 +720,7 @@ pub fn App.call_do(mut a: App, what: CallDo) {
             if a.prefs.ears.deaf { a.prefs.ears.deaf = false; a.prefs.ears.muted = false } else { a.prefs.ears.muted = !a.prefs.ears.muted }
             a.told_ears(a.prefs.ears.muted)
         }
-        .Ears => { a.prefs.ears.deaf = !a.prefs.ears.deaf; a.told_ears(a.prefs.ears.deaf) }
+        .Ears => { a.prefs.ears.deaf = !a.prefs.ears.deaf; if a.prefs.ears.deaf { a.speech_stop() }; a.told_ears(a.prefs.ears.deaf) }
         .Camera => {
             if !(a.call.state is .Up) { return }
             if !a.call.camera && a.call.guild != 0 && !a.store.can(a.call.channel, STREAM) { a.fail("You may not show anything in this call"); return }
@@ -775,12 +824,29 @@ pub fn App.open_gear(mut a: App, g: Gear, x: f32) {
 /// True when there is something new to show.
 pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
     match n {
-        .Hello => { a.helper = .Up; false }
-        .Gone => {
-            // Never there at all, or gone in the middle of something.
-            if a.helper is .Starting { a.helper = .Missing; a.fail(no_av(std.os.target(), "Sound and films")) }
+        .Hello => { a.helper = .Up; a.av_falls = 0; a.av_said.clear(); false }
+        .Gone | .Absent => {
+            let absent = n is .Absent
+            // The one that was let go of is gone at last. Whoever wanted it meanwhile gets a new one at once.
+            if a.av_leaves && !absent {
+                a.av_leaves = false
+                if a.helper is .Starting { a.helper = .Off; a.av_again = a.now; a.av_retry() }
+                return false
+            }
+            a.av_leaves = false
+            // It fell over before it said hello, as it does when something else holds its file for a moment. Nothing was begun yet, so
+            // nothing is lost: all of it waits for the next try.
+            if a.helper is .Starting && !absent && a.av_falls < AV_TRIES.len() {
+                a.helper = .Off
+                a.av_again = a.now + AV_TRIES[a.av_falls]
+                a.av_falls += 1
+                return false
+            }
+            if a.helper is .Starting || absent { a.helper = .Missing; a.fail(no_av(std.os.target(), "Sound and films")) }
             else if !(a.call.state is .Off) { a.fail("The sound program ended, and the call with it") }
             if !(a.helper is .Missing) { a.helper = .Off }
+            a.av_said.clear()
+            a.av_again = 0
             a.talk_on = false
             a.talk_held = false
             a.talk_until = 0
@@ -788,9 +854,14 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             a.looks.clear()
             // Whatever it fell over is not given to it again at once.
             for c in mut a.clips { c.wrong = true }
-            if !(a.call.state is .Off) { a.call = Call {}; a.tell_place(0, 0) }
+            if !(a.call.state is .Off) { a.tell_place(0, 0); a.call_over() } else { a.show_over(); if a.over is .Screens { a.over = .None } }
+            // Nobody hears it ring any more.
+            a.ringing.clear()
+            a.ring_cards()
             let link = a.reel.url.clone()
             a.tune = Tune {}
+            // What was recorded up to here has no end and can not be sent.
+            if a.rec.path != "" { a.wish(.Trash(a.rec.path.clone())) }
             a.rec = Recorder {}
             a.mic_test = ""
             if a.reel.id != "" { a.reel.id = ""; a.reel.wrong = "It cannot be played here"; if a.helper is .Missing { a.reel = Reel {}; a.over = .None; a.browse(link) } }

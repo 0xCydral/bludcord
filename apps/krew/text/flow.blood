@@ -109,6 +109,8 @@ pub enum Act {
     Copy(str)
     Retry
     Drop
+    /// Ends the reading aloud of a /tts message.
+    Silence
 }
 
 @derive(Eq, Show)
@@ -320,6 +322,7 @@ pub struct Scene {
     pub guild: u64 = 0
     pub now: i64 = 0
     pub zone: i64 = 0
+    pub dates: Dates = Dates {}
     /// How many pixels one point has, so pictures come sharp.
     pub scale: f32 = 1.0
     pub cdn: str = ""
@@ -327,6 +330,8 @@ pub struct Scene {
     /// Whether messages stand close to each other, and how far in the first line of the words begins.
     pub tight: bool = false
     pub in_by: f32 = 0.0
+    /// The message being read aloud now, 0 for none: it shows a small speaker before its text.
+    pub reading: u64 = 0
 }
 
 /// Where messages stand: on the page, in the narrower lists beside it, or in Teams' bubbles.
@@ -490,7 +495,7 @@ priv fn Setter.span(mut t: Setter, mut c: Widths, s: Store, g: Scene, sp: Span, 
         }
         .Everyone(name) => t.chip(mut c, name, Hand { ink: .Called, face: ui.FACE_MEDIUM, ..k }, .Call, .None)
         .Command(name) => t.chip(mut c, "/$name", Hand { ink: .Mention, face: ui.FACE_MEDIUM, ..k }, .Mention, .None)
-        .Time { at, style } => t.chip(mut c, told(at, style, g.now, g.zone), k, .Bit, .None)
+        .Time { at, style } => t.chip(mut c, told(at, style, g.now, g.local()), k, .Bit, .None)
         .Emoji(e) => {
             t.room(emoji)
             t.sheet.pics.push(Shown { x: t.x, y: t.y + (t.lh - emoji) * 0.5, w: emoji, h: emoji, what: .Pic(emoji_pic(e, emoji, g)), veil: l.veil, moves: e.animated })

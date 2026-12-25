@@ -163,14 +163,75 @@ test "a helper that dies takes the call along, not the program" {
     a.shares.push(Share { key: "call:300:2", user: 2 })
     assert a.heard_av(.Gone)
     assert a.call.state is .Off && a.shares.len() == 0 && a.helper is .Off
-    // One that never spoke is missing, and is not started again after that.
+    // One that can not be started is missing, and is not tried again after that.
     let b = caller()
     b.av("devices", "")
-    let _ = b.heard_av(.Gone)
+    let _ = b.heard_av(.Absent)
     assert b.helper is .Missing
     let before = b.wishes.len()
     b.av("chime", "\"what\":\"ring\"")
     assert b.helper is .Missing && b.wishes.len() == before
+}
+
+test "a helper that falls over at its start is tried three times, and hears all that was said to it" {
+    let a = caller()
+    a.join(300)
+    let joining = !(a.call.state is .Off)
+    a.av("chime", "\"what\":\"ring\"")
+    for wait in [1_000i64, 3_000, 10_000] {
+        a.wishes.clear()
+        let _ = a.heard_av(.Gone)
+        assert a.helper is .Off && a.toasts.len() == 0 && a.call.state is .Off == !joining && a.beat() <= (wait + 1) * 1_000_000
+        // What is asked meanwhile waits too, and nothing starts it early.
+        a.av("chime", "\"what\":\"$wait\"")
+        a.now += wait - 1
+        a.call_tick()
+        assert av_lines(a, "chime").len() == 0 && a.helper is .Off
+        a.now += 1
+        a.call_tick()
+        assert a.helper is .Starting && av_lines(a, "output").len() == 1 && av_lines(a, "chime")[0].contains("ring")
+    }
+    assert av_lines(a, "chime").len() == 4
+    // The fourth time it is given up, and that is said.
+    let _ = a.heard_av(.Gone)
+    assert a.helper is .Missing && a.toasts.len() == 1 && a.call.state is .Off
+    // Once it speaks the count begins anew.
+    let b = caller()
+    b.av("devices", "")
+    let _ = b.heard_av(.Gone)
+    b.now += 1_000
+    b.call_tick()
+    let _ = b.heard_av(.Hello)
+    assert b.helper is .Up && b.av_falls == 0 && b.av_said.len() == 0
+}
+
+test "a helper that was let go of does not take along what is begun while it leaves" {
+    let a = caller()
+    a.av("devices", "")
+    let _ = a.heard_av(.Hello)
+    a.now += 3_600_000
+    a.av_rest()
+    assert a.helper is .Off
+    a.av("chime", "\"what\":\"ring\"")
+    a.wishes.clear()
+    let _ = a.heard_av(.Gone)
+    assert a.helper is .Starting && av_lines(a, "chime").len() == 1 && a.toasts.len() == 0
+}
+
+test "a helper that dies ends the share, the ringing and the recording" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.show.live = .Some(Sight { id: "window:1" })
+    a.over = .Screens
+    a.ringing.push((301, a.now))
+    a.rec = Recorder { on: true, channel: 300, path: "/tmp/voice-message-1.ogg" }
+    a.wishes.clear()
+    let _ = a.heard_av(.Gone)
+    assert a.show.live is .None && a.show.next is .None && a.over is .None && a.ringing.len() == 0 && !a.rec.on && a.rec.path == ""
+    let trashed = false
+    for w in a.wishes { if w is .Trash(p) { trashed = p == "/tmp/voice-message-1.ogg" } }
+    assert trashed && a.toasts.len() == 1
 }
 
 test "a screen is watched under the number of its own server" {
@@ -312,8 +373,51 @@ test "sounds kept at hand stand first in the shelf" {
         assert a.shelf.view.len() == 1 && a.shelf.view[0].0 == 1
         // The shelf leaves room for the track at its top.
         a.seek_shelf("")
-        assert a.shelf_head() == 156.0
+        assert a.shelf_head() == 138.0
+        // It only grows downwards, and a search leaves it as high as it is.
+        a.h = 900.0
+        let (y, room) = (a.shelf_y(), a.shelf_room())
+        a.seek_shelf("nothing")
+        assert a.shelf.view.len() == 0 && a.shelf_room() == room && a.shelf_y() == y
+        a.shelf.whole = 400.0
+        assert a.shelf_room() == 400.0 && a.shelf_y() == y
     }
+}
+
+test "the sounds of a server and Discord's own stand under their names, and those at hand above them" {
+    provide { Meter.Fixed } {
+        let a = caller()
+        a.over = .Shelf
+        a.shelf = Shelf { stock: .Sounds { channel: 300 }, tiles: true, turn: 4 }
+        a.stocked(4, .Sounds { channel: 300 }, [Slip { label: "ding", value: "3", icon: .Speaker, note: "🔔", emoji: Emoji { name: "🔔" }, w: 154.0, h: 44.0 }], [])
+        // One kind alone needs no name.
+        assert [a.shelf.rows[v.0].label.clone() for v in a.shelf.view] == ["ding"]
+        a.stocked(4, .Sounds { channel: 300 }, [Slip { label: "quack", value: "1", color: 1, icon: .Speaker, emoji: Emoji { id: 77, name: "duck" }, w: 154.0, h: 44.0 }], [])
+        let names = [a.shelf.rows[v.0].label.clone() for v in a.shelf.view]
+        assert names.len() == 4 && names[1] == "quack" && names[2] == "From Discord" && names[3] == "ding"
+        // Its own picture is fetched, and is known where somebody plays it.
+        assert a.shelf.rows[a.shelf.view[1].0].pic is .Some(_)
+        assert a.board_emoji(a.store.home_of(300), 1).id == 77
+        a.deed(.SoundFav { id: 3 })
+        assert [a.shelf.rows[v.0].label.clone() for v in a.shelf.view][0] == "At hand" && a.shelf.view.len() == 4
+        a.seek_shelf("d")
+        for v in a.shelf.view { assert !a.shelf.rows[v.0].head }
+    }
+}
+
+test "a plate comes and goes softly, and wakes the program no more than that needs" {
+    let a = caller()
+    assert a.board_beat() is .None
+    a.heard.push(PlayedSound { user: 2, sound: 7, at: a.now })
+    assert a.plate_part(a.now) == 0.0 && a.board_beat() == .Some(16_000_000) && a.sound_plays(7) && !a.sound_plays(8)
+    a.now += 1_000
+    assert a.plate_part(a.now - 1_000) == 1.0 && a.board_beat() == .Some(2_800_000_000)
+    a.now += 2_900
+    assert a.plate_part(a.now - 3_900) == 0.5 && a.board_beat() == .Some(16_000_000)
+    a.prefs.calm = true
+    assert a.plate_part(a.now - 3_900) == 1.0 && a.board_beat() == .Some(100_000_000)
+    a.now += 200
+    assert a.board_beat() is .None && !a.sound_plays(7)
 }
 
 test "a voice and the screen beside it are as loud as each was set" {

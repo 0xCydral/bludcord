@@ -1,0 +1,222 @@
+/// The small things of every day: what is met beside messages.
+namespace krew
+
+const DAILY_ANA: u64 = 21
+const DAILY_BEN: u64 = 22
+const DAILY_CLEO: u64 = 23
+
+priv fn among_friends() -> App {
+    let a = App { signed: true, w: 1240.0, h: 800.0 }
+    a.store.me = User { id: 1, name: "me" }
+    let people: Vec<User> = [User { id: DAILY_ANA, name: "ana_b", global: "Ana" }, User { id: DAILY_BEN, name: "ben" }, User { id: DAILY_CLEO, name: "cleo" }]
+    let _ = a.store.apply(.Start(Start { me: User { id: 1, name: "me" }, people, bonds: [(DAILY_ANA, .Friend), (DAILY_BEN, .Friend), (DAILY_CLEO, .Asking)], pals: [(DAILY_BEN, "Benno")]
+        seen: [(DAILY_ANA, Presence { status: .Online })], direct: [Channel { id: 300, kind: .Dm, people: [DAILY_ANA], last: 5 }, Channel { id: 301, kind: .Dm, people: [DAILY_BEN], last: 4 }] }), 0)
+    a
+}
+
+priv fn daily_menu(a: App) -> Vec<str> { if a.over is .Menu { items, .. } { [i.label.clone() for i in items] } else { [] } }
+/// What a line of the open menu does.
+priv fn daily_deed(a: App, label: str) -> Option<Deed> {
+    if a.over is .Menu { items, .. } { for i in items { if i.label == label { return .Some(i.deed.clone()) } } }
+    .None
+}
+
+test "a friend is found by any of their names, also when they are away" {
+    provide { Meter.Fixed } {
+        let a = among_friends()
+        assert a.friends() == [DAILY_ANA] && a.tab_count(.Online) == 1 && a.tab_count(.All) == 2 && a.tab_count(.Waiting) == 1
+        let _ = a.update(.FriendName("benn"))
+        assert a.friends() == [DAILY_BEN]
+        let _ = a.update(.FriendName("BEN"))
+        assert a.friends() == [DAILY_BEN]
+        let _ = a.update(.FriendName("ana_"))
+        assert a.friends() == [DAILY_ANA]
+        // Enter goes to them and asks nobody to be a friend.
+        a.wishes.clear()
+        let _ = a.update(.FriendEnter)
+        assert a.open == 300 && a.friend_name == ""
+        for w in a.wishes { if w is .Ask(j) { assert !j.path.contains("relationships") } }
+        // A name nobody has is asked for.
+        a.enter(0)
+        let _ = a.update(.FriendName("dora"))
+        a.wishes.clear()
+        let _ = a.update(.FriendEnter)
+        let asked = false
+        for w in a.wishes { if w is .Ask(j) { if j.path == "/users/@me/relationships" && j.body.contains("\"dora\"") { asked = true } } }
+        assert asked
+    }
+}
+
+test "what the user calls a friend stands in private and not in a server" {
+    let a = among_friends()
+    assert a.store.title(301) == "Benno" && a.store.name_in(0, DAILY_BEN) == "Benno" && a.store.name_in(77, DAILY_BEN) == "ben"
+    a.store.call_pal(DAILY_ANA, "Anita")
+    assert a.store.title(300) == "Anita"
+    // Discord says what it is now; without one it is their own again.
+    let _ = a.store.apply(.BondSet { user: DAILY_ANA, bond: .Friend, person: .None }, 0)
+    assert a.store.title(300) == "Ana"
+    let _ = a.store.apply(.BondSet { user: DAILY_BEN, bond: .Friend, person: .None, pal: "B" }, 0)
+    assert a.store.title(301) == "B"
+}
+
+test "the menu of a private chat has what one does about a person, and asks before what hurts" {
+    provide { Meter.Fixed } {
+        let a = among_friends()
+        let _ = a.update(.MenuAt { what: .Channel(300), x: 100.0, y: 100.0 })
+        let all = daily_menu(a)
+        assert all[0] == "Profile"
+        for want in ["Mark as read", "Mute", "Note", "What you call them", "In common", "Copy", "Close", "Remove friend", "Block"] { assert all.contains(want) }
+        assert all[all.len() - 1] == "Block"
+        a.wishes.clear()
+        if daily_deed(a, "Block") is .Some(d) { let _ = a.update(.Do(d)) }
+        assert a.over is .Ask { .. } && a.wishes.len() == 0
+        let _ = a.update(.MenuAt { what: .User(DAILY_CLEO), x: 100.0, y: 100.0 })
+        let asking = daily_menu(a)
+        assert asking[0] == "Profile" && asking.contains("Accept as a friend") && asking.contains("Refuse") && !asking.contains("Remove friend")
+        // One's own menu has nothing of that.
+        let _ = a.update(.MenuAt { what: .User(1), x: 100.0, y: 100.0 })
+        assert !daily_menu(a).contains("Block") && !daily_menu(a).contains("Note")
+    }
+}
+
+test "while streaming the menu does not hand out the name of an account" {
+    provide { Meter.Fixed } {
+        let a = among_friends()
+        a.prefs.stream = true
+        let _ = a.update(.MenuAt { what: .User(DAILY_ANA), x: 100.0, y: 100.0 })
+        // Without it only the id is left to copy, and stands for itself.
+        assert !daily_menu(a).contains("Copy username") && !daily_menu(a).contains("Copy") && daily_menu(a).contains("Copy id")
+    }
+}
+
+/// Two servers; in the first a category with a muted channel, one with news, a full call, and a muted one that calls the user.
+priv fn two_servers() -> App {
+    let a = among_friends()
+    let all: Vec<Role> = [Role { id: 70, name: "@everyone", perms: VIEW | SEND | HISTORY | CONNECT }]
+    let rooms: Vec<Channel> = [Channel { id: 700, guild: 70, kind: .Category, name: "Rooms" }, Channel { id: 701, guild: 70, kind: .Text, name: "news", parent: 700, last: 9, position: 1 }
+        Channel { id: 702, guild: 70, kind: .Text, name: "noise", parent: 700, last: 9, position: 2 }, Channel { id: 703, guild: 70, kind: .Text, name: "calls", parent: 700, last: 9, position: 3 }, Channel { id: 704, guild: 70, kind: .Voice, name: "talk", parent: 700, position: 4, limit: 3 }]
+    let other: Vec<Role> = [Role { id: 80, name: "@everyone", perms: VIEW | SEND }]
+    let _ = a.store.apply(.Start(Start { me: User { id: 1, name: "me" }, people: [User { id: DAILY_ANA, name: "ana_b", global: "Ana" }], direct: [Channel { id: 300, kind: .Dm, people: [DAILY_ANA], last: 5 }]
+        guilds: [Arrival { guild: Guild { id: 70, name: "One", owner: 9, roles: all }, channels: rooms }, Arrival { guild: Guild { id: 80, name: "Two", owner: 9, roles: other }, channels: [Channel { id: 801, guild: 80, kind: .Text, name: "general", last: 9 }] }]
+        reads: [(701, Read { last: 3 }), (702, Read { last: 3 }), (703, Read { last: 3, pings: 1 }), (801, Read { last: 3 }), (300, Read { last: 2, pings: 2 })] }), 0)
+    a.store.quiet.insert(702, Quiet { muted: true })
+    a.store.quiet.insert(703, Quiet { muted: true })
+    a
+}
+
+priv fn in_list(a: App, id: u64) -> bool { for l in a.list { if l is .Item { id: x, .. } { if x == id { return true } } }; false }
+
+test "a private chat that waits stands above the servers until it is read" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.go(70)
+        a.arrange()
+        assert a.faces == [300] && a.rail_first() == 76.0 + a.rung()
+        let _ = a.update(.Open { id: 300 })
+        assert a.store.mark_read(300)
+        a.go(70)
+        a.arrange()
+        assert a.faces == [] && a.rail_first() == 76.0
+        // In Teams' look it stands there too.
+        let b = two_servers()
+        b.prefs.skin = OFFICE
+        b.go(70)
+        b.arrange()
+        assert b.faces == [300]
+    }
+}
+
+test "muted channels can be left out of the list, but not what calls the user or is open" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.go(70)
+        a.arrange()
+        assert in_list(a, 702)
+        let _ = a.update(.Do(.HideMuted { guild: 70 }))
+        a.arrange()
+        assert !in_list(a, 702) && in_list(a, 703) && in_list(a, 701)
+        a.enter(702)
+        a.arrange()
+        assert in_list(a, 702)
+        let _ = a.update(.Do(.HideMuted { guild: 70 }))
+        a.enter(701)
+        a.arrange()
+        assert in_list(a, 702)
+    }
+}
+
+test "one server, or all there is, can be marked as read at once" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.go(70)
+        let _ = a.update(.ReadPlace)
+        assert !a.store.unread(701) && !a.store.unread(703) && a.store.unread(801) && a.store.unread(300)
+        let _ = a.update(.Do(.ReadWorld))
+        assert !a.store.unread(801) && !a.store.unread(300)
+    }
+}
+
+test "keys go from server to server and fold all categories" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.arrange()
+        assert a.place == 0
+        let _ = a.update(.Hop { by: 1 })
+        let first = a.place
+        a.arrange()
+        let _ = a.update(.Hop { by: 1 })
+        assert first != 0 && a.place != 0 && a.place != first
+        a.arrange()
+        let _ = a.update(.Hop { by: 1 })
+        assert a.place == 0
+        let _ = a.update(.Hop { by: -1 })
+        assert a.place != 0
+        let _ = a.update(.Do(.FoldAll { guild: 70, on: true }))
+        assert a.prefs.shut == [700]
+        let _ = a.update(.Do(.FoldAll { guild: 70, on: false }))
+        assert a.prefs.shut == []
+    }
+}
+
+test "the menu of what is muted says for how long" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.now = 1767323045678
+        a.store.quiet.insert(702, Quiet { muted: true, until: a.now + 3_600_000 })
+        let _ = a.update(.MenuAt { what: .Channel(702), x: 10.0, y: 10.0 })
+        assert daily_menu(a).contains("Unmute · 04:04")
+    }
+}
+
+test "the list of a server comes up where one left it, and tells of a call out of sight" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        a.go(70)
+        a.h = 260.0
+        a.arrange()
+        let i = Pane.Side.ix()
+        assert a.slide_most[i] > 40.0
+        // The one that calls is the third under the category: below what is seen.
+        let by = a.side_calls()
+        assert by > 0.0
+        a.slides[i] = 40.0
+        a.go(80)
+        a.arrange()
+        assert a.slides[i] == 0.0 && a.side_calls() == 0.0
+        a.go(70)
+        a.arrange()
+        assert a.slides[i] == 40.0
+    }
+}
+
+test "signing out asks, and a picture stays while it is saved" {
+    provide { Meter.Fixed } {
+        let a = two_servers()
+        let shots: Vec<Still> = [Still { url: "https://cdn.discordapp.com/a.png", name: "a.png", w: 100, h: 80 }]
+        a.over = .View { shots: [shots[0].clone()], at: 0 }
+        let _ = a.update(.Do(.CopyPicture(shots[0].clone())))
+        assert a.over is .View { .. }
+        let _ = a.update(.Do(sure("Sign out?", "", "Sign out", .SignOut)))
+        assert a.over is .Ask { .. } && a.signed
+    }
+}

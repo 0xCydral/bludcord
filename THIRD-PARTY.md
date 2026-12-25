@@ -7,7 +7,7 @@ letters beside the letters.
 
 | | from | licence |
 |---|---|---|
-| `pkg/ui`, `pkg/http`, `pkg/abi` | [Blood](https://github.com/anomalyco/blood) 0.0.19, changed; [pkg/README.md](pkg/README.md) says how | MIT, and [what Blood has from others](pkg/THIRD-PARTY-NOTICES.md) |
+| `pkg/ui`; `http`, `abi`, `html`, `image`, `schedule` and `tls` are fetched | [Blood](https://github.com/anomalyco/blood) 0.0.23; `pkg/ui` is changed, [pkg/README.md](pkg/README.md) says how | MIT, and [what Blood has from others](pkg/THIRD-PARTY-NOTICES.md) |
 | `assets/fonts/*.ttf` | Open Mono Kinky in two cuts, the condensed one set wider apart | SIL Open Font License 1.1 |
 | `assets/fonts/text/` | IBM Plex Sans, by IBM, cut down to Latin, Greek and Cyrillic and called Blud Text | SIL Open Font License 1.1 |
 | `assets/fonts/teams/` | Selawik, by Microsoft, with a slanted cut under another name | SIL Open Font License 1.1 |

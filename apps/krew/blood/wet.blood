@@ -123,7 +123,7 @@ pub fn flow_into(a: f32, b: f32, k: f32) -> f32 { let h = std.num.max(k - (a - b
 // ---- what is painted once ----
 
 /// The button that hangs up, the beads for one, two and three signs, and the light around who speaks.
-pub struct Wets { pub home: Wet = Wet {}, pub breath: Sheen = Sheen {}, pub bye: Sheen = Sheen {}, pub one: Sheen = Sheen {}, pub two: Sheen = Sheen {}, pub more: Sheen = Sheen {}, pub halo: Sheen = Sheen {} }
+pub struct Wets { pub breath: Sheen = Sheen {}, pub bye: Sheen = Sheen {}, pub one: Sheen = Sheen {}, pub two: Sheen = Sheen {}, pub more: Sheen = Sheen {}, pub halo: Sheen = Sheen {} }
 
 pub const BYE_W: f32 = 64.0
 pub const BYE_H: f32 = 46.0
@@ -161,7 +161,6 @@ pub fn App.settle_wets(mut a: App) -> bool {
     }
     a.paint_halo()
     a.paint_breath()
-    a.paint_home()
     true
 }
 
@@ -247,28 +246,6 @@ priv fn App.paint_breath(mut a: App) {
 pub fn draw_breath(a: App, mut v: ui.View<Msg>) {
     if a.wets.breath.image.is_none() { return }
     put(mut v, "breath", 0, 0.0, 0.0, BREATH_W, BREATH_H, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w: BREATH_W, h: BREATH_H }, a.wets.breath.image) }
-}
-
-/// The drop itself, small, as the way home.
-priv fn App.paint_home(mut a: App) {
-    let s = skin_of(a.prefs.skin)
-    let p = Pet {}
-    // As in the program's sign: its tip to the lower left, its face upright.
-    p.stand(25.0, 200.0, 13.0, 0.0)
-    p.d.turn = 3.927
-    p.d.x = 24.6
-    p.d.y = 21.6
-    p.d.shape(1000.0)
-    p.coat = Coat {}
-    p.coat.drape(p.d)
-    let look = Poise { fx: 24.6, fy: 20.8, fr: 16.5, tilt: 0.0, yaw: 0.0, pitch: 0.0, floor: 1000.0, above: 40.0, breath: 0.0, eyes: .Open, open: 1.0, ..p.look(s.love, eyes_of(s)) }
-    a.wets.home.paint(p.coat, look, ui.Rect.new(0.0, 0.0, 46.0, 46.0), std.num.clamp(a.scale, 1.0, 3.0))
-}
-
-pub fn draw_home(a: App, mut v: ui.View<Msg>) {
-    let w = a.wets.home
-    if w.image.is_none() { return }
-    put(mut v, "wet", 0, w.at.x, w.at.y, w.at.w, w.at.h, ui.Style { blocks_input: false }) { mut v => v.image("p", ui.Size { w: w.at.w, h: w.at.h }, w.image) }
 }
 
 /// The button that hangs up; it gives way a little while it is pressed.

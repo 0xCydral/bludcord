@@ -49,6 +49,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
         }
         .Habits => {
             f.entries.push(flag("people", "List of people", "Beside a server's messages", p.people))
+            if a.spell.there { f.entries.push(flag("spell", "Check spelling", "In the languages of Windows, Spanish and English at once", p.spell)) }
             f.entries.push(flag("past", "Start where you left", "Keeps the last page on this disk", p.past))
             if windows {
                 f.entries.push(flag("keep", "Keep running when closed", "Quit it from the icon beside the clock", p.keep))
@@ -71,6 +72,9 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
                 f.entries.push(flag("badge", "Badge for what is unread", "On the taskbar button and beside the clock", p.badge))
                 f.entries.push(flag("flash", "Flashing taskbar button", "Until you look", p.flash))
             }
+            let tts = pick("tts", "Read /tts messages aloud", [("In the channel I look at", "here"), ("In every channel", "all"), ("Never", "none")], match p.tts { 0 => "here", 1 => "all", _ => "none" })
+            if !a.voice { tts.hint = "No voice reads aloud on this computer" }
+            f.entries.push(tts)
         }
         .Voice => {
             f.entries.push(pick("input", "Microphone", device_picks(a.devices.inputs, e.input), e.input))
@@ -88,7 +92,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(heading("What you hear"))
             f.entries.push(pick("output", "Speakers", device_picks(a.devices.outputs, e.output), e.output))
             f.entries.push(slide("out_gain", "How loud you hear others", "", e.out_gain, Sweep {}, "%"))
-            f.entries.push(slide("board", "Soundboard", "Sounds people play in calls", e.board, Sweep {}, "%"))
+            f.entries.push(slide("board", "How loud the soundboard is", "Sounds people play in calls", e.board, Sweep {}, "%"))
             f.entries.push(heading("What others see"))
             f.entries.push(pick("camera", "Camera", device_picks(a.devices.cameras, e.camera), e.camera))
         }
@@ -112,7 +116,8 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
         }
         .About => {
             if a.prefs.newer && newer_than(p.newer_is, VERSION) { f.entries.push(way("Version ${p.newer_is.replace("v", "")} is out", "What is new in it, and how to get it", "Look", .Web(RELEASES))) }
-            f.entries.push(Entry { label: "Krew ${VERSION}, a client for Discord written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
+            f.entries.push(Entry { kind: .Sign })
+            f.entries.push(Entry { label: "A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
             f.entries.push(way("Its source and what is new", "Opens in your browser", "Open", .Web(HOME_PAGE)))
             f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub once a day, and says nothing of you", p.newer))
         }
@@ -123,13 +128,16 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
 pub const HOME_PAGE: str = "https://github.com/0xCydral/krew"
 
 /// Every key, in groups; a line without words begins one.
-const KEYS: [(str, str, str); 40] = [
+const KEYS: [(str, str, str); 50] = [
     ("Going somewhere", "", "")
     ("", "Go to a server, channel or person", "Ctrl K")
     ("", "Back, forward", "Alt Left, Alt Right")
     ("", "Next channel", "Alt Up, Alt Down")
     ("", "Next unread channel", "Alt Shift Up, Alt Shift Down")
-    ("", "Search", "Ctrl F")
+    ("", "Next server", "Ctrl Alt Up, Ctrl Alt Down")
+    ("", "Search what was written", "Ctrl F")
+    ("", "The same, from a forum too", "Ctrl Shift F")
+    ("", "What is pinned", "Ctrl P")
     ("", "Inbox", "Ctrl I")
     ("", "Put the list of channels away, or back", "Ctrl L")
     ("", "A server or folder up or down, on its sign", "Ctrl Up, Ctrl Down")
@@ -137,10 +145,17 @@ const KEYS: [(str, str, str); 40] = [
     ("Reading", "", "")
     ("", "Up and down a page", "PageUp, PageDown")
     ("", "To the newest message, and mark as read", "Esc")
+    ("", "Mark all of the server as read", "Shift Esc")
+    ("In a forum", "", "")
+    ("", "Search its posts", "Ctrl F")
+    ("", "From post to post, in an empty box or the search", "Up, Down")
+    ("", "Open the marked one, or the first that was found", "Enter")
+    ("", "Close the post beside it", "Esc")
     ("Writing", "", "")
     ("", "Send", "Enter")
     ("", "New line", "Shift Enter")
-    ("", "Edit your last message", "Up")
+    ("", "Edit your last message, in an empty box", "Up")
+    ("", "Reply to the last message, or one above", "Shift Up")
     ("", "GIFs, stickers, emoji", "Ctrl G, Ctrl S, Ctrl E")
     ("", "Take one and keep it open for more", "Shift Click")
     ("", "Pick files, in an empty box", "Ctrl U")
@@ -184,6 +199,7 @@ pub fn App.settle(mut a: App, n: u64) {
         "hide_told" => a.prefs.hide_told = e.on
         "newer" => a.prefs.newer = e.on
         "people" => a.prefs.people = e.on
+        "spell" => a.prefs.spell = e.on
         "past" => { a.prefs.past = e.on; if !e.on { a.wish(.NoPast) } }
         "keep" => a.prefs.keep = e.on
         "starts" => a.wish(.StartWith(e.on))
@@ -195,6 +211,10 @@ pub fn App.settle(mut a: App, n: u64) {
         "flash" => { a.prefs.flash = e.on; if !e.on { a.flashing = false } }
         "chime" => a.prefs.chime = e.on
         "badge" => a.prefs.badge = e.on
+        "tts" => {
+            a.prefs.tts = match first { "here" => 0u8, "all" => 1, _ => 2 }
+            if a.prefs.tts == 2 { a.speech_stop() }
+        }
         "input" => { a.prefs.ears.input = first; gear = true }
         "output" => { a.prefs.ears.output = first; gear = true }
         "camera" => a.prefs.ears.camera = first
@@ -305,10 +325,10 @@ pub fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             let called = cut(mut v, if a.demo { "made-up account" } else if a.account(me.name) == "" { "account hidden" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 13.0, 0, lw - 82.0)
             say(mut v, called, 62.0, foot + 17.0, lw - 76.0, 18.0, Pen { size: 13.0, color: s.dim })
         }
-        word_button(mut v, a, s, "out", 0, "Sign out", 20.0, foot + 48.0, lw - 40.0, 36.0, if s.blood { s.raise } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(.SignOut))
+        word_button(mut v, a, s, "out", 0, "Sign out", 20.0, foot + 48.0, lw - 40.0, 36.0, if s.blood { s.raise } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(sure("Sign out?", "To come back you need your phone, or your password.", "Sign out", .SignOut)))
         say(mut v, title.clone(), lw + 28.0, 18.0, 300.0, 36.0, Pen { size: s.title(28.0), face: ui.FACE_BOLD, color: s.text })
         if a.form.wrong != "" { say(mut v, a.form.wrong, lw + 200.0, 18.0, w - lw - 262.0, 36.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: s.gold, end: true }) }
-        knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "", .Close)
+        knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "Close  Esc", .Close)
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: lw + 4.0, top: SET_TOP } })
         draw_entries(a, s, mut v, w - lw - 4.0, a.form_room())
         v.end(move hold)
@@ -395,6 +415,11 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
             let small = cut(mut v, e.hint, 13.0, 0, w - 130.0)
             say(mut v, small, x, y + 29.0, w - 130.0, 18.0, Pen { size: 13.0, color: s.dim })
             if e.deed is .Some(d) { word_button(mut v, a, s, "way", i, e.text, x + w - 112.0, y + 11.0, 112.0, 36.0, s.raise, s.text, .Do(d.clone())) }
+        }
+        .Sign => {
+            draw_sign_large(a, mut v, a.sign.x - x - 44.0, a.sign.y - y - 58.0)
+            say(mut v, "KREW", x + 112.0, y + 26.0, w - 120.0, 44.0, Pen { size: 38.0, face: FACE_TALL, color: s.hi })
+            say(mut v, "Version $VERSION", x + 113.0, y + 69.0, w - 120.0, 20.0, Pen { size: 14.0, color: s.dim })
         }
         .Caps => {
             say(mut v, e.label, x, y, w - 200.0, 32.0, Pen { size: 14.5, color: s.text })

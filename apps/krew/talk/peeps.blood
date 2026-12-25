@@ -1,0 +1,140 @@
+/// The small picture Discord keeps of a screen someone shows, for before one watches it. It is asked for only while its place is in
+/// sight, and again every minute. No stream is opened for it, and it is not kept on this disk.
+namespace krew
+
+/// `next` is when to ask again. `was` stands there until the newer one has come.
+pub struct Peep { pub url: str = "", pub was: str = "", pub next: i64 = 0, pub turn: u64 = 0, pub told: bool = false }
+
+/// Someone in a list or a row of whom the picture is shown beside, and where they stand in the window.
+@derive(Copy, Eq, Show)
+pub struct PeepAt { pub user: u64 = 0, pub x: f32 = 0.0, pub y: f32 = 0.0, pub below: bool = false }
+
+const PEEP_MS: i64 = 60_000
+const PEEP_W: f32 = 304.0
+const PEEP_H: f32 = 171.0
+
+/// Whether someone shows their screen, other than the user.
+pub fn App.is_live(a: App, user: u64) -> bool { user != a.store.me.id && !a.store.bot && if a.store.voices.get_view(user) is .Some(v) { v.live } else { false } }
+
+/// Whose picture is in sight now.
+pub fn App.peeps_seen(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if a.hidden || !a.seen || a.cold { return out }
+    for t in a.tiles { if t.what is .Screen && t.w > 0.0 && !t.seat && a.is_live(t.user) && a.share_of(t.user) is .None && !out.contains(t.user) { out.push(t.user) } }
+    if a.over is .Card { user, .. } { if a.is_live(user) && !out.contains(user) { out.push(user) } }
+    if a.over is .None && a.is_live(a.peep_at.user) && !out.contains(a.peep_at.user) { out.push(a.peep_at.user) }
+    out
+}
+
+/// Asks for the pictures that are in sight and older than a minute.
+pub fn App.arrange_peeps(mut a: App) {
+    for user in a.peeps_seen() {
+        let .Some(v) = a.store.voices.get_cloned(user) else { continue }
+        let p = a.peeps.get_cloned(user) ?? Peep {}
+        if a.now >= p.next {
+            p.next = a.now + PEEP_MS
+            let key = if v.guild != 0 { "guild:${v.guild}:${v.channel}:$user" } else { "call:${v.channel}:$user" }
+            a.wish(.Ask(Job { tag: .Peep { user }, path: "/streams/$key/preview" }))
+            a.peeps.insert(user, p.clone())
+        }
+        for url in [p.url.clone(), p.was.clone()] { if url != "" { a.want(peep_pic(url, a.scene())) } }
+    }
+}
+
+/// Discord's answer. The address may be the same each time, so the picture is told apart by how often it came.
+pub fn App.peep_got(mut a: App, user: u64, url: str) {
+    if !a.is_live(user) { let _ = a.peeps.remove(user); return }
+    let p = a.peeps.get_cloned(user) ?? Peep {}
+    p.told = true
+    if url != "" {
+        p.turn += 1
+        if a.frame_of(peep_pic(p.url, a.scene())) is .Some(_) { p.was = p.url.clone() }
+        p.url = "$url$PEEP${p.turn}"
+    }
+    a.peeps.insert(user, move p)
+}
+
+pub fn peep_pic(url: str, g: Scene) -> Pic { .Net { url: url.clone(), w: px(640.0, std.num.min(g.scale, 1.5)), h: px(360.0, std.num.min(g.scale, 1.5)), cover: false } }
+
+/// Draws the newest there is, whole. False when there is none.
+pub fn draw_peep(mut v: ui.View<Msg>, a: App, user: u64, x: f32, y: f32, w: f32, h: f32, radius: f32) -> bool {
+    let .Some(p) = a.peeps.get_view(user) else { return false }
+    if p.url != "" && picture(mut v, a, "peep", 0, peep_pic(p.url, a.scene()), x, y, w, h, radius) { return true }
+    p.was != "" && picture(mut v, a, "peep", 0, peep_pic(p.was, a.scene()), x, y, w, h, radius)
+}
+
+/// What the mouse does on someone who shows their screen, besides what else is heard there: resting on them shows the picture.
+pub fn peep_hear(a: App, user: u64, below: bool, ev: ui.InputEvent) -> Option<ui.Reply<Msg>> {
+    if !a.is_live(user) { return .None }
+    match ev.kind {
+        .Move => if a.peep_at.user != user { .Some(.Send(.Peep(PeepAt { user, x: if below { ev.rect.x } else { ev.rect.x + ev.rect.w + 12.0 }, y: if below { ev.rect.y + ev.rect.h + 8.0 } else { ev.rect.y } - a.barred, below }))) } else { .None }
+        .Leave => .Some(.Send(.Peep(PeepAt {})))
+        _ => .None
+    }
+}
+
+/// The picture beside whoever the mouse rests on.
+pub fn draw_peep_card(a: App, s: Skin, mut v: ui.View<Msg>) {
+    let at = a.peep_at
+    if !(a.over is .None) || a.carry is .Some(_) || !a.is_live(at.user) { return }
+    let w = PEEP_W + 16.0
+    let h = PEEP_H + 50.0
+    let x = std.num.max(std.num.min(at.x, a.w - w - 8.0), 8.0)
+    let y = std.num.max(std.num.min(if at.below { at.y } else { at.y - h * 0.5 + 16.0 }, a.h - h - 8.0), 8.0)
+    put(mut v, "peeps", 0, x, y, w, h, ui.Style { overlay: true, blocks_input: false, clip_children: true, ..s.make(.Sheet) }) { mut v =>
+        coat(mut v, s, .Sheet, w, h)
+        peep_or_word(a, s, mut v, at.user, 8.0, 8.0, PEEP_W, PEEP_H)
+        let name = cut(mut v, "${a.store.name_in(a.guild(), at.user)}’s screen", 14.0, ui.FACE_SEMIBOLD, PEEP_W - 60.0)
+        tell_line(mut v, a, name, 12.0, PEEP_H + 13.0, PEEP_W, 32.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text })
+        let _ = sign_word(mut v, "Live", w - 12.0, PEEP_H + 29.0, s.love, s.on_wet)
+    }
+}
+
+/// The picture, or one calm sentence in its place.
+pub fn peep_or_word(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f32, w: f32, h: f32) {
+    plate(mut v, x, y, w, h, 10.0, hue(0x0a0808))
+    if draw_peep(mut v, a, user, x, y, w, h, 10.0) { return }
+    let told = if a.peeps.get_view(user) is .Some(p) { p.told } else { false }
+    icon(mut v, "scr", 0, .Screen, x + w * 0.5 - 13.0, y + h * 0.5 - 30.0, 26.0, hue(0x9b9191))
+    say(mut v, if told { "No picture of it yet" } else { "One moment" }, x, y + h * 0.5 + 6.0, w, 22.0, Pen { size: 13.5, color: hue(0xb6adac), mid: true })
+}
+
+test "the picture of a screen is asked for only in sight, once a minute, and no stream with it" {
+    let a = App { signed: true, now: 1_000_000 }
+    a.store.me = User { id: 1, name: "me" }
+    a.store.voices.insert(5, Voice { user: 5, guild: 70, channel: 704, live: true })
+    a.store.voices.insert(6, Voice { user: 6, guild: 70, channel: 704 })
+    a.store.voices.insert(1, Voice { user: 1, guild: 70, channel: 704, live: true })
+    a.arrange_peeps()
+    assert a.wishes.len() == 0
+    a.peep_at = PeepAt { user: 5 }
+    a.arrange_peeps()
+    a.arrange_peeps()
+    let asked = 0u64
+    for w in a.wishes { match w { .Ask(j) => { assert j.path == "/streams/guild:70:704:5/preview"; asked += 1 }, .Say(_) | .Av(_) => assert false, _ => {} } }
+    assert asked == 1
+    // One's own, and who shows nothing, have none.
+    for u in [1u64, 6] { a.peep_at = PeepAt { user: u }; assert a.peeps_seen().len() == 0 }
+    a.peep_at = PeepAt { user: 5 }
+    a.peep_got(5, "https://cdn.discordapp.com/x.png")
+    let first = (a.peeps.get_cloned(5) ?? Peep {}).url
+    a.wishes.clear()
+    a.now += 61_000
+    // Nobody looks at the window: nothing is asked.
+    a.seen = false
+    a.arrange_peeps()
+    assert a.wishes.len() == 0
+    a.seen = true
+    a.arrange_peeps()
+    let again = false
+    for w in a.wishes { if w is .Ask(_) { again = true } }
+    assert again
+    a.peep_got(5, "https://cdn.discordapp.com/x.png")
+    assert (a.peeps.get_cloned(5) ?? Peep {}).url != first
+    // No answer is no error, and leaves the one there was.
+    let there = (a.peeps.get_cloned(5) ?? Peep {}).url
+    a.peep_got(5, "")
+    assert (a.peeps.get_cloned(5) ?? Peep {}).url == there
+    a.store.voices.insert(5, Voice { user: 5, guild: 70, channel: 704 })
+    assert a.peeps_seen().len() == 0
+}
