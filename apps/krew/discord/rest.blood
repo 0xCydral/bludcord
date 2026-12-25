@@ -49,6 +49,8 @@ pub enum Tag {
     ProtoSave { which: u8 }
     /// The sounds of a server's soundboard, or Discord's own.
     BoardSounds { guild: u64, defaults: bool }
+    /// The small picture of a screen someone shows.
+    Peep { user: u64 }
 }
 
 /// How to take back what was shown before Discord agreed to it.
@@ -106,6 +108,7 @@ pub enum Reply {
     Proto { which: u8, settings: str }
     ProtoSaved { which: u8, settings: str, out_of_date: bool }
     BoardSounds { guild: u64, defaults: bool, sounds: Vec<BoardSound> }
+    Peep { user: u64, url: str }
     /// Discord refused a message for slow mode: how long to wait, in seconds.
     Slow { channel: u64, id: u64, seconds: u64 }
     Failed { tag: Tag, status: u16, why: str }
@@ -231,6 +234,8 @@ pub fn slow_wait_body(body: [u8]) -> Option<u64> {
 priv fn slow_wait(resp: http.ClientResponse) -> Option<u64> { slow_wait_body(resp.body) }
 
 priv fn failed(j: Job, status: u16, why: str) -> Option<Reply> {
+    // Without a picture its place says so.
+    if j.tag is .Peep { user } { return .Some(.Peep { user, url: "" }) }
     if j.tag is .Hush | .Note { .. } | .BoardSounds { .. } { .None } else { .Some(.Failed { tag: j.tag.clone(), status, why: why.clone() }) }
 }
 
@@ -391,6 +396,7 @@ priv fn read_reply(j: Job, resp: http.ClientResponse) -> Option<Reply> {
         .UnreadAfter { channel, after } => .Some(.UnreadAfter { channel, after, messages: messages_in(n) })
         .ProtoRead { which } => .Some(.Proto { which, settings: jstr(n, "settings") })
         .ProtoSave { which } => .Some(.ProtoSaved { which, settings: jstr(n, "settings"), out_of_date: jbool(n, "out_of_date") })
+        .Peep { user } => .Some(.Peep { user, url: jstr(n, "url") })
         .BoardSounds { guild, defaults } => {
             let sounds: Vec<BoardSound> = []
             if n.is_array() { each(n) { s => sounds.push(board_sound_of(s)) } } else { jeach(n, "items") { s => sounds.push(board_sound_of(s)) } }

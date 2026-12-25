@@ -19,6 +19,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
         if !a.prefs.folded { draw_side(a, s, mut v); draw_call_card(a, s, mut v); draw_newer(a, s, mut v); if !s.office { draw_me(a, s, mut v) } }
         draw_main(a, s, mut v)
         draw_corner(a, s, mut v)
+        draw_peep_card(a, s, mut v)
         draw_over(a, s, mut v)
         draw_ringing(a, s, mut v)
         draw_carry(a, s, mut v)
@@ -503,7 +504,7 @@ priv fn voice_line(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, y: f32) {
     let w = a.side_w() - 16.0 - 36.0
     let talks = a.call.talking.contains(user) && a.in_call(k.channel)
     let over = on(mut v, "voice", user)
-    tap_in(mut v, "voice", user, 44.0, y, w, 32.0, soft(s, 0.0), .Card { user, x: a.main_x(), y: y - a.slides[Pane.Side.ix()] + a.side_top() }, { move ev => menu_reply(a, .Side, .User(user), move ev) }) { mut v =>
+    tap_in(mut v, "voice", user, 44.0, y, w, 32.0, soft(s, 0.0), .Card { user, x: a.main_x(), y: y - a.slides[Pane.Side.ix()] + a.side_top() }, { move ev => if peep_hear(a, user, false, ev) is .Some(r) { r } else { menu_reply(a, .Side, .User(user), move ev) } }) { mut v =>
         face(mut v, a, s, "f", 0, a.store.user(user), 4.0, 4.0, 24.0, AVATAR)
         if talks { outline_round(mut v, 0.5, 0.5, 31.0, 31.0, 15.5, 2.0, s.rose) }
         let right = w - 8.0

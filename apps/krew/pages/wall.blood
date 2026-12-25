@@ -329,8 +329,11 @@ priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near
         // An offer: what it is, and the one thing to do.
         let on = a.share_of(t.user) is .Some(_)
         let mid = std.f32.floor(t.h * 0.5)
+        // What it looked like a moment ago, darker, so that the words on it can be read.
+        let peep = !me && !on && draw_peep(mut v, a, t.user, 0.0, 0.0, t.w, t.h, 0.0)
+        if peep { plate(mut v, 0.0, 0.0, t.w, t.h, 0.0, fade(hue(0x050303), 0.80)) }
         if t.h > 150.0 {
-            icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 70.0, 30.0, s.dim)
+            if !peep { icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 70.0, 30.0, s.dim) }
             let line = cut(mut v, if me { "You are showing your screen" } else if on { "One moment" } else { "Shows their screen" }, 14.0, 0, t.w - 24.0)
             say(mut v, line, 0.0, mid - 32.0, t.w, 22.0, Pen { size: 14.0, color: s.text, mid: true })
         }

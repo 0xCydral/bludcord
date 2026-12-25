@@ -44,6 +44,9 @@ What people who use Krew will notice, newest first.
 - The list of channels of each server comes up where you left it. A channel out of sight that calls you is told of at the edge of the list, and
   a click goes there.
 - Signing out asks first.
+- **A small picture of a shared screen before you watch it**: in its place in the call, on the card of whoever shows it, and beside
+  them in the list of channels while the mouse rests there. Discord renews it about once a minute; it is fetched only while you see its
+  place, and starts no stream.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.

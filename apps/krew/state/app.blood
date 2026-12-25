@@ -240,6 +240,8 @@ pub enum Msg {
     TakeEmoji { n: u64, stay: bool }
     EmojiGroup { n: u64 }
     MenuAt { what: Target, x: f32, y: f32 }
+    /// The mouse rests on someone who shows their screen, or left them.
+    Peep(PeepAt)
     Card { user: u64, x: f32, y: f32 }
     Settings
     Fold
@@ -737,6 +739,9 @@ pub struct App {
     pub rail: Vec<Rung> = []
     /// Private chats in which something is unread, above the servers.
     pub rail_talks: Vec<u64> = []
+    /// Pictures of the screens others show, and whose is shown beside the mouse.
+    pub peeps: Map<u64, Peep> = Map.new()
+    pub peep_at: PeepAt = PeepAt {}
     /// How far the list of each server was scrolled when one left it.
     side_at: Map<u64, f32> = Map.new()
     /// What the open channel is about, laid out, while all of it is shown.
@@ -994,6 +999,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_slides()
     a.arrange_about()
     a.arrange_corner()
+    a.arrange_peeps()
     a.want_around()
     a.run_clips()
 }

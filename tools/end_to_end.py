@@ -6,7 +6,7 @@
 Its settings, cache and saved files go to a temporary folder. SLOW=2 gives it twice the time for everything, for
 machines without a graphics card.
 """
-import base64, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, threading, time, urllib.request
 
 here = os.path.dirname(os.path.abspath(__file__))
 WINDOWS = os.name == "nt"
@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -1218,7 +1218,30 @@ def main():
             shot 7.png
         """, token="test-token", controls=[(1.8, {"say": "psst, look", "in": "3001"}), (14.5, {"say": "to all"})])
 
-    all_ = [threading.Thread(target=f) for f in (daily, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    def peeps():
+        # Two show their screens in a call one is not in: the mouse on them asks for a small picture, of one there is none.
+        seat = lambda who: {"event": "VOICE_STATE_UPDATE", "d": {"guild_id": "2000", "channel_id": "2004", "user_id": who, "session_id": "s" + who, "self_stream": True, "self_mute": False, "self_deaf": False}}
+        out["peeps"] = Run("peeps", """
+            wait 1500
+            click 40 105
+            wait 1800
+            shot 1.png
+            move 220 219
+            wait 100
+            move 222 221
+            wait 1200
+            shot 2.png
+            move 220 251
+            wait 100
+            move 222 253
+            wait 900
+            shot 3.png
+            move 700 500
+            wait 500
+            shot 4.png
+        """, token="test-token", controls=[(2.0, seat("1000002")), (2.4, seat("1000003"))])
+
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1554,6 +1577,19 @@ def main():
         check("daily: blocking asks, and does it once that is answered", blocks == [{"type": 2}] and differ("daily", "4", "6", "400x160+420+300") > 0.02, blocks)
         bulk = [i["channel_id"] for l in c.rest("POST", "/read-states/ack-bulk") for i in l["body"]["read_states"]]
         check("daily: one key marks a server as read", bulk == ["2001"], bulk)
+
+    if "peeps" in out:
+        c = out["peeps"]
+        asked = [l["path"].split("/streams/")[1] for l in c.lines if l.get("rest") == "GET" and "/streams/" in l["path"]]
+        got = [l for l in c.lines if l.get("cdn") == "/cdn/peeps/ana.png"]
+        spot = "300x160+370+140"
+        check("peeps: asks for each screen once, while the mouse is on it", asked == ["guild:2000:2004:1000002/preview", "guild:2000:2004:1000003/preview"], asked)
+        check("peeps: the picture is fetched and shown beside them", len(got) == 1 and differ("peeps", "1", "2", spot) > 0.1, (len(got), differ("peeps", "1", "2", spot)))
+        check("peeps: where there is none its place says so", differ("peeps", "2", "3", spot) > 0.1 and differ("peeps", "1", "3", spot) > 0.02, differ("peeps", "2", "3", spot))
+        check("peeps: gone with the mouse", differ("peeps", "1", "4", spot) < 0.02, differ("peeps", "1", "4", spot))
+        check("peeps: no stream is opened for it", not any(l.get("gateway") == 20 for l in c.lines))
+        kept = [f for d, _, fs in os.walk(os.path.join(c.home, "cache")) for f in fs]
+        check("peeps: and it is not kept on the disk", not [f for f in kept if f == hashlib.sha256(f"http://127.0.0.1:{c.port}/cdn/peeps/ana.png".encode()).hexdigest()[:32]], kept)
 
     if "drafts" in out:
         c = out["drafts"]

@@ -346,7 +346,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
     // What moves already, but had to make way, comes back with a click.
     let film = here && (t.what is .Camera || screen && a.share_of(t.user) is .Some(_))
     let deed: Msg = if film { .Lens(.Alone { user: t.user, screen }) } else if screen && here && !me { .InCall(.Watch(t.user)) } else { .Card { user: t.user, x: a.main_x() + t.x + 12.0, y: a.head() + t.y + 20.0 } }
-    tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { radius: if s.office { 6.0 } else { 10.0 }, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.08)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if talks { s.foam } else { ui.Color.clear() }), clip_children: true }, deed, { move ev => menu_reply(a, .Log, .User(t.user), move ev) }) { mut v =>
+    tap_in(mut v, "tile", i, t.x, t.y, t.w, t.h, ui.Style { radius: if s.office { 6.0 } else { 10.0 }, bg: .Some(ground), hover_bg: .Some(mix(ground, s.text, 0.08)), border_w: if s.office { 2.0 } else { 0.0 }, border: .Some(if talks { s.foam } else { ui.Color.clear() }), clip_children: true }, deed, { move ev => if peep_hear(a, if screen { t.user } else { 0 }, true, ev) is .Some(r) { r } else { menu_reply(a, .Log, .User(t.user), move ev) } }) { mut v =>
         if screen { if !s.office { plate(mut v, 0.0, 0.0, SEAT_H, SEAT_H, 0.0, mix(s.raise, s.text, 0.06)) }; icon(mut v, "scr", 0, .Screen, 10.0, 10.0, 20.0, s.dim) } else { face(mut v, a, s, "f", 0, a.store.user(t.user), if s.office { 0.0 } else { 5.0 }, if s.office { 0.0 } else { 5.0 }, if s.office { SEAT_H } else { SEAT_H - 10.0 }, AVATAR) }
         glass(mut v, s, t.w, t.h, 10.0, 0.16, 0.05)
         // In a line there is no room for more than a red edge around who speaks.
@@ -396,7 +396,9 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, up:
         // An offer: what it is, whose, and the one thing to do.
         let on = a.share_of(t.user) is .Some(_)
         let mid = t.h * 0.5
-        if t.h > 150.0 { icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 66.0, 30.0, fade(bone, 0.8)) }
+        let peep = !me && !on && draw_peep(mut v, a, t.user, 0.0, 0.0, t.w, t.h, 0.0)
+        if peep { plate(mut v, 0.0, 0.0, t.w, t.h, 0.0, fade(hue(0x050303), 0.80)) }
+        if t.h > 150.0 && !peep { icon(mut v, "scr", 0, .Screen, t.w * 0.5 - 15.0, mid - 66.0, 30.0, fade(bone, 0.8)) }
         if t.h > 150.0 { let line = cut(mut v, if me { "You are showing your screen" } else if on { "One moment" } else { "Shows their screen" }, 14.0, 0, t.w - 24.0); say(mut v, line, 0.0, mid - 30.0, t.w, 22.0, Pen { size: 14.0, color: bone, mid: true }) }
         let label = if me { "Stop showing" } else if on { "Fetching…" } else { "Watch" }
         if here { word_button(mut v, a, s, "watch", 0, label, t.w * 0.5 - 60.0, if t.h > 150.0 { mid + 2.0 } else { (t.h - foot - 32.0) * 0.5 + 4.0 }, 120.0, if t.h > 150.0 { 36.0 } else { 32.0 }, if me { s.love } else if on { s.raise } else { s.iris }, if on && !me { s.text } else { s.back }, if me { .Showing(.Stop) } else { .InCall(if on { .Unwatch(t.user) } else { .Watch(t.user) }) }) }

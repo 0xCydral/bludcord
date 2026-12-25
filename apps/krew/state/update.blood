@@ -184,6 +184,8 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.packs.clear()
     a.rail.clear()
     a.rail_talks.clear()
+    a.peeps.clear()
+    a.peep_at = PeepAt {}
     a.side_at.clear()
     a.session = ""
     a.own_status = ""
@@ -337,6 +339,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
         }
         .Mentions { before, messages } => a.inbox_got(before, messages)
         .Preview { channel, messages } => a.inbox_preview_got(channel, messages)
+        .Peep { user, url } => a.peep_got(user, url)
         .BoardSounds { guild, defaults, sounds } => a.board_got(guild, defaults, sounds)
         .MentionGone { id } => a.store.inbox_forget([id])
         .UnreadAfter { channel, after, messages } => a.left_after(channel, after, messages)
@@ -523,6 +526,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         // What lies over the page is left first.
         .Back => if a.over is .None { let _ = a.back() } else { a.close_top(); if a.open != 0 { a.wish(.FocusBox) } }
         .Forward => if a.over is .None { let _ = a.forward() }
+        .Peep(at) => a.peep_at = at
         .Walk { by, news } => a.step_channel(by, news)
         .Hop { by } => a.step_server(by)
         .Leaf { by } => { a.glide += a.log_h * by; if by > 0.0 { let _ = a.holds.modify(a.open) { mut h => h.stick = false } } }

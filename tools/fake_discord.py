@@ -765,6 +765,9 @@ class Handler(BaseHTTPRequestHandler):
         if p[-1] == "search":
             hits = [m for m in channels[GENERAL] if unquote(q.get("content", "")) in m["content"]]
             return self.answer(200, {"total_results": len(hits), "messages": [[m] for m in hits[:25]]})
+        if p[0] == "streams" and p[-1] == "preview":
+            # A picture of one's screen, always at the same address; of Ben's there is none.
+            return self.answer(200, {"url": f"{BASE}/cdn/peeps/ana.png?ex=1&is=1&hm=1"}) if p[1].endswith(":" + ANA["id"]) else self.answer(404, {"message": "Unknown Stream", "code": 10049})
         if p[-1] == "typing":
             return self.answer(204)
         if p[-1] == "profile":

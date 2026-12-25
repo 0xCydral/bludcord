@@ -171,7 +171,7 @@ pub fn tide_picture(url: str, w: u32, h: u32) -> Option<Film> needs { desk.Nativ
     let face = url.find("/tide-") ?? url.len()
     let sheet = face < url.len()
     if !sheet && !url.starts_with("demo:tide/") { return .None }
-    let name = if sheet { "faces" } else { part(url, 10, url.len()) }
+    let name = if sheet { "faces" } else { part(url, 10, url.find(PEEP) ?? url.len()) }
     let data: Vec<u8> = std.sys.Fs.read("${desk.program_dir()}/demo/$name.jpg") catch { _ => return .None }
     let img = image.decode(data, image.Caps { max_pixels: 4_000_000 }) catch { _ => return .None }
     if !sheet { return match move sized(img, w, h, true) { .Some(p) => .Some(Film { frames: [move p], waits: [0] }), .None => .None } }

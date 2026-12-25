@@ -192,7 +192,9 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     let common = info.guilds.len() + info.friends.len()
     let note = if mine { a.own_status.clone() } else { a.notes.get_cloned(user) ?? "" }
     let extra = (if common > 0 && !mine { 26.0 } else { 0.0 }) + if note != "" { 26.0 } else { 0.0 } + if mine { 44.0 } else { 0.0 }
-    let h = 222.0 + extra + (if g != 0 { if a.store.member(g, user) is .Some(m) { if m.joined != 0 { 17.0 } else { 0.0 } } else { 0.0 } } else { 0.0 }) + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
+    // Who shows their screen: a small picture of it, where the window has the room.
+    let live = a.is_live(user) && a.h > 640.0
+    let h = 222.0 + extra + (if live { 178.0 } else { 0.0 }) + (if g != 0 { if a.store.member(g, user) is .Some(m) { if m.joined != 0 { 17.0 } else { 0.0 } } else { 0.0 } } else { 0.0 }) + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
     floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), CARD_W, h, 17.0, { move ev => still(move ev) }) { mut v =>
         // The light of their own picture, unless they chose a colour.
         plate(mut v, 0.0, 0.0, CARD_W, 92.0, 0.0, mix(s.card, tint, if s.blood { 0.42 } else { 0.55 }))
@@ -224,6 +226,23 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
         say(mut v, since, 18.0, cy + 45.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint })
         if here != 0 { say(mut v, "In this server since ${date_of(here, a.zone)}", 18.0, cy + 62.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint }); cy += 17.0 }
         cy += 72.0
+        if live {
+            let at = a.store.voices.get_cloned(user) ?? Voice { user }
+            let here = a.in_call(at.channel) && a.call.state is .Up
+            let near = on(mut v, "live", 0)
+            tap(mut v, "live", 0, 18.0, cy, 296.0, 166.0, ui.Style { radius: 10.0, clip_children: true }, if here { .InCall(.Watch(user)) } else { .Do(.Enter { channel: at.channel }) }) { mut v =>
+                peep_or_word(a, s, mut v, user, 0.0, 0.0, 296.0, 166.0)
+                glass(mut v, s, 296.0, 166.0, 10.0, 0.0, 0.10)
+                let _ = sign_word(mut v, "Live", 288.0, 18.0, s.love, s.on_wet)
+                if near {
+                    let word = if here { "Watch" } else { "To the call" }
+                    let ww = width_of(mut v, word, 13.5, ui.FACE_SEMIBOLD) + 24.0
+                    plate(mut v, 148.0 - ww * 0.5, 126.0, ww, 30.0, 9.0, fade(hue(0x0c090a), 0.94))
+                    say(mut v, word, 148.0 - ww * 0.5, 126.0, ww, 30.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: hue(0xf7f4ee), mid: true })
+                }
+            }
+            cy += 178.0
+        }
         if p.doing != "" { let t = cut(mut v, p.doing, 14.0, ui.FACE_MEDIUM, 296.0); tell_line(mut v, a, t, 18.0, cy, 296.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.foam }); cy += 24.0 }
         if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 300.0, 21.0, Pen { size: 14.5, color: s.text }); cy += 21.0 }; cy += 12.0 }
         if role_rows > 0.0 { let _ = place_roles(mut v, a, s, roles, shown_roles, cy); cy += role_rows + 12.0 }
