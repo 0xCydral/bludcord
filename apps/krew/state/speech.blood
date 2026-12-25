@@ -1,11 +1,12 @@
 /// Discord's own /tts read aloud: who is read, what is said, the order and the ending.
 namespace krew
 
-/// One message being read aloud: "NAME said WORDS".
+/// One message being read aloud: "NAME said WORDS", and in which language those words are.
 @derive(Eq, Show)
-pub struct Saying { pub id: u64 = 0, pub channel: u64 = 0, pub text: str = "" }
+pub struct Saying { pub id: u64 = 0, pub channel: u64 = 0, pub who: u64 = 0, pub text: str = "", pub tongue: u64 = 0 }
 
-pub struct Speech { pub queue: Vec<Saying> = [], pub now: Option<Saying> = .None }
+/// `turn` counts what was handed to the voice, so that an end reaches what it is meant for and nothing after it.
+pub struct Speech { pub queue: Vec<Saying> = [], pub now: Option<Saying> = .None, pub turn: u64 = 0 }
 
 /// How many messages may wait behind the one being read.
 pub const SPEECH_WAIT: u64 = 5
@@ -14,26 +15,46 @@ pub const SPEECH_LETTERS: u64 = 300
 
 /// Whether Discord's own /tts can be written here: where the right 4096 is, and in private chats.
 pub fn App.tts_offered(a: App) -> bool {
-    a.open != 0 && a.store.can_send(a.open) && a.store.can(a.open, SEND_TTS)
+    a.open != 0 && !a.is_forum() && a.store.can_send(a.open) && a.store.can(a.open, SEND_TTS)
 }
 
 /// Whether what is typed is Discord's /tts followed by its words.
 pub fn App.tts_command(a: App, text: str) -> bool {
-    a.tts_offered() && a.editing == 0 && a.files.len() == 0 && (text == "/tts" || text.starts_with("/tts "))
+    (text == "/tts" || text.starts_with("/tts ")) && a.editing == 0 && a.files.len() == 0 && a.tts_offered()
 }
 
-/// Whether a message that just came is read aloud here.
-pub fn App.reads_tts(a: App, m: Message) -> bool {
-    if !m.tts || !a.voice || m.id == 0 || a.prefs.tts >= 2 { return false }
-    if m.author.id == a.store.me.id && m.author.id != 0 { return false }
-    if a.prefs.tts == 0 && m.channel != a.open { return false }
-    if a.store.status == "dnd" || a.prefs.ears.deaf { return false }
-    if hush_here(a.store, m.channel) { return false }
-    if a.prefs.ears.hushed.contains(m.author.id) { return false }
-    if a.store.bond(m.author.id) is .Blocked { return false }
+/// Whether somebody's words in a channel are read aloud here, as things are now.
+pub fn App.may_speak(a: App, channel: u64, who: u64) -> bool {
+    if !a.voice || a.prefs.tts >= 2 { return false }
+    if a.prefs.tts == 0 && channel != a.open { return false }
+    if a.store.status == "dnd" || a.prefs.ears.deaf || hush_here(a.store, channel) { return false }
+    if a.store.shuns(who) || a.prefs.ears.hushed.contains(who) { return false }
+    // A stranger's first words wait among the requests.
+    if a.store.channels.get_view(channel) is .Some(c) { if c.stranger { return false } }
     // While notifications are hidden on a stream, nothing is read aloud either.
-    if a.prefs.stream && a.prefs.hide_told { return false }
-    true
+    !(a.prefs.stream && a.prefs.hide_told)
+}
+
+/// Whether a message that just came is read aloud here. One's own is too, as at Discord's.
+pub fn App.reads_tts(a: App, m: Message) -> bool { m.tts && m.id != 0 && m.is_talk() && a.may_speak(m.channel, m.author.id) }
+
+const ENGLISH: str = " the is are was were be to of and in that it for on with as at this not but have has you i im hello hi hey thanks please what how where when who why today good night morning yes do does did can will would my your we they she there here just very all about guys "
+const SPANISH: str = " el la los las de que y en un una es por para con se del al lo como pero si hola gracias buenos buenas dias tardes noches quiero tiene tengo estoy esta este eso todo todos nada aqui donde cuando porque tambien ahora hoy manana muy bien hay sin mi tu su yo vamos ya te le nos amigo amigos soy eres jaja "
+
+/// Which language words are in, by a few common ones: 1 English, 2 Spanish, 0 when that does not tell.
+pub fn tongue_of(text: str) -> u64 {
+    let plain = std.text.lower(text)
+    let spanish: u64 = 0
+    for c in ["ñ", "Ñ", "¿", "¡"] { if plain.contains(c) { spanish += 1 } }
+    for p in [("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u"), ("Á", "a"), ("É", "e"), ("Í", "i"), ("Ó", "o"), ("Ú", "u"), ("ñ", "n"), ("Ñ", "n"), ("¿", " "), ("¡", " "), ("\n", " "), ("'", "")] { plain = plain.replace(p.0, p.1) }
+    for c in [",", ".", "!", "?", ";", ":", "(", ")", "\"", "-", "/"] { plain = plain.replace(c, " ") }
+    let english: u64 = 0
+    for w in plain.split(" ") {
+        if w == "" { continue }
+        if ENGLISH.contains(" $w ") { english += 1 }
+        if SPANISH.contains(" $w ") { spanish += 1 }
+    }
+    if spanish > english { 2 } else if english > spanish { 1 } else { 0 }
 }
 
 priv fn said_add(mut out: str, piece: str) {
@@ -102,7 +123,9 @@ pub fn said_words(s: Store, m: Message) -> str {
 }
 
 priv fn App.speech_start(mut a: App, item: Saying) {
-    a.wish(.Speak { id: item.id, text: item.text.clone(), loud: a.prefs.ears.out_gain, device: a.prefs.ears.output.clone() })
+    a.speech.turn += 1
+    a.speech.now = .Some(item.clone())
+    a.wish(.Speak(SpeakJob { id: item.id, turn: a.speech.turn, text: item.text.clone(), tongue: item.tongue, loud: a.prefs.ears.out_gain, device: a.prefs.ears.output.clone() }))
 }
 
 /// Offers a new message to be read aloud. It waits behind what is read now, at most five waiting.
@@ -110,29 +133,34 @@ pub fn App.speech_hear(mut a: App, m: Message) {
     if !a.reads_tts(m) { return }
     let text = said_words(a.store, m)
     if text == "" { return }
-    let item = Saying { id: m.id, channel: m.channel, text }
-    if a.speech.now is .None {
-        a.speech.now = .Some(item.clone())
-        a.speech_start(item)
-    } else if a.speech.queue.len() < SPEECH_WAIT {
-        a.speech.queue.push(item)
-    }
+    let item = Saying { id: m.id, channel: m.channel, who: m.author.id, text, tongue: tongue_of(m.text) }
+    if a.speech.now is .None { a.speech_start(item) } else if a.speech.queue.len() < SPEECH_WAIT { a.speech.queue.push(item) }
 }
 
-/// The voice ended what it was reading: the next waiting one starts.
+/// The voice ended what it was reading: the next one that may still be read starts.
 pub fn App.speech_done(mut a: App, id: u64) {
     let .Some(s) = a.speech.now else { return }
     if s.id != id { return }
     a.speech.now = .None
-    if a.speech.queue.len() > 0 {
-        let next = a.speech.queue.remove(0) catch { _ => Saying {} }
-        if next.id != 0 { a.speech.now = .Some(next.clone()); a.speech_start(next) }
+    while a.speech.queue.len() > 0 {
+        let next = a.speech.queue.remove(0) catch { _ => return }
+        if a.may_speak(next.channel, next.who) { a.speech_start(next); return }
     }
+}
+
+/// Ends what may no longer be read: somebody was muted, the channel left, streamer mode came on. Asked at each turn of the window.
+pub fn App.speech_check(mut a: App) {
+    let .Some(s) = a.speech.now else { return }
+    let s = s.clone()
+    if a.may_speak(s.channel, s.who) { return }
+    a.wish(.SpeechStop(a.speech.turn))
+    a.speech_done(s.id)
 }
 
 /// Ends what is being read now, and what waits behind it.
 pub fn App.speech_stop(mut a: App) {
-    let had = a.speech.now is .Some(_) || a.speech.queue.len() > 0
-    a.speech = Speech {}
-    if had { a.wish(.SpeechStop) }
+    if a.speech.now is .None { return }
+    a.speech.now = .None
+    a.speech.queue.clear()
+    a.wish(.SpeechStop(a.speech.turn))
 }

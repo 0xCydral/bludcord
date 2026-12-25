@@ -18,7 +18,7 @@ priv fn tts_said(id: u64, channel: u64, who: u64, text: str, tts: bool) -> Event
 
 priv fn speaks_in(a: App) -> Vec<u64> {
     let out: Vec<u64> = []
-    for w in a.wishes { if w is .Speak { id, .. } { out.push(id) } }
+    for w in a.wishes { if w is .Speak(j) { out.push(j.id) } }
     out
 }
 
@@ -40,10 +40,12 @@ test "only Discord's own /tts is read, and only where it is allowed" {
     // The same message again from the gateway is not read twice.
     a.hear(.Event(tts_said(7001, 201, 2, "hello", true)))
     assert a.speech.queue.len() == 0 && speaks_in(a).len() == 1
-    // What the user sent with another program comes back as their own: not read.
+    // One's own is heard too, once, wherever it was written.
     a.speech_done(7001)
     a.hear(.Event(tts_said(7002, 201, 1, "mine", true)))
-    assert a.speech.now is .None && a.speech.queue.len() == 0
+    a.hear(.Event(tts_said(7002, 201, 1, "mine", true)))
+    assert a.speech.now is .Some(s) && s.id == 7002 && a.speech.queue.len() == 0
+    a.speech_done(7002)
     // Never from history.
     a.store.fill(201, .Latest, [Message { id: 7003, channel: 201, guild: 100, author: User { id: 2, name: "ana" }, text: "from history", tts: true }], 50)
     assert a.speech.now is .None
@@ -85,6 +87,9 @@ test "only Discord's own /tts is read, and only where it is allowed" {
     a.prefs.ears.hushed = []
     a.store.bonds.insert(3, .Blocked)
     a.hear(.Event(tts_said(7012, 201, 3, "blocked", true)))
+    assert a.speech.now is .None
+    let _ = a.store.apply(.BondSet { user: 4, bond: .Friend, person: .None, ignored: true }, 0)
+    a.hear(.Event(tts_said(7017, 201, 4, "ignored", true)))
     assert a.speech.now is .None
     // Do not disturb and deaf.
     a.store.status = "dnd"
@@ -136,7 +141,7 @@ test "read in order, five waiting at most, one at a time, and leaving ends what 
     a.enter(204)
     assert a.speech.now is .None && a.speech.queue.len() == 0
     let stopped = false
-    for w in a.wishes { if w is .SpeechStop { stopped = true } }
+    for w in a.wishes { if w is .SpeechStop(_) { stopped = true } }
     assert stopped
     // In every channel it was not only read there, so leaving does not end it.
     let b = talker()
@@ -146,7 +151,7 @@ test "read in order, five waiting at most, one at a time, and leaving ends what 
     b.enter(204)
     assert b.speech.now is .Some(s) && s.id == 7110
     let stopped_b = false
-    for w in b.wishes { if w is .SpeechStop { stopped_b = true } }
+    for w in b.wishes { if w is .SpeechStop(_) { stopped_b = true } }
     assert !stopped_b
 }
 
@@ -173,7 +178,7 @@ test "a click on the speaker ends the reading, and the speaker is shown only whi
     a.act(7200, .Silence)
     assert a.speech.now is .None && a.speech.queue.len() == 0
     let stopped = false
-    for w in a.wishes { if w is .SpeechStop { stopped = true } }
+    for w in a.wishes { if w is .SpeechStop(_) { stopped = true } }
     assert stopped
 }
 
@@ -280,7 +285,7 @@ test "the setting reads /tts aloud here, everywhere or never, and says when ther
     a.settle(at.to_u64())
     assert a.prefs.tts == 2 && a.speech.now is .None
     let stopped = false
-    for w in a.wishes { if w is .SpeechStop { stopped = true } }
+    for w in a.wishes { if w is .SpeechStop(_) { stopped = true } }
     assert stopped
     // The choice survives a round trip through prefs.
     for mode in 0..3 {
@@ -288,4 +293,57 @@ test "the setting reads /tts aloud here, everywhere or never, and says when ther
         assert prefs_of(prefs_json(p)).tts == mode.to_u8()
     }
     assert prefs_of("{}").tts == 0
+}
+
+test "the voice's language goes by the words, not by who said them" {
+    assert tongue_of("hola, ¿cómo estás?") == 2 && tongue_of("Mañana vamos todos") == 2 && tongue_of("buenos días") == 2
+    assert tongue_of("hello there, how are you") == 1 && tongue_of("Is this on?") == 1
+    assert tongue_of("ok") == 0 && tongue_of("") == 0
+    let a = talker()
+    a.hear(.Event(tts_said(7400, 201, 2, "hola amigos", true)))
+    let tongue: u64 = 9
+    for w in a.wishes { if w is .Speak(j) { tongue = j.tongue } }
+    assert a.speech.now is .Some(s) && s.text == "Annie said hola amigos" && tongue == 2
+}
+
+test "an end reaches what it is meant for, and what may no longer be read ends by itself" {
+    let a = talker()
+    a.prefs.tts = 1
+    a.hear(.Event(tts_said(7500, 201, 2, "one", true)))
+    a.hear(.Event(tts_said(7501, 204, 3, "two", true)))
+    a.speech_check()
+    assert a.speech.now is .Some(s) && s.id == 7500
+    // Somebody muted while they are read: theirs ends, the next is read.
+    a.wishes.clear()
+    a.hush_voice(2, true)
+    a.speech_check()
+    assert a.speech.now is .Some(s) && s.id == 7501
+    let (ended, began): (u64, u64) = (0, 0)
+    for w in a.wishes { if w is .SpeechStop(t) { ended = t }; if w is .Speak(j) { began = j.turn } }
+    assert ended == 1 && began == 2
+    // What waits is asked again before it is read.
+    a.hear(.Event(tts_said(7502, 201, 3, "three", true)))
+    a.prefs.stream = true
+    a.prefs.hide_told = true
+    a.speech_done(7501)
+    assert a.speech.now is .None && a.speech.queue.len() == 0
+}
+
+test "the page lays a message anew when its reading begins and when it ends" {
+    let a = talker()
+    provide { Meter.Fixed } {
+        a.hear(.Event(tts_said(7600, 201, 2, "listen", true)))
+        a.arrange()
+        assert speakers(a, 7600) == 1
+        a.speech_done(7600)
+        a.arrange()
+        assert speakers(a, 7600) == 0
+    }
+}
+
+priv fn speakers(a: App, id: u64) -> u64 {
+    let .Some(k) = a.laid.get_view(id) else { return 99 }
+    let n: u64 = 0
+    for p in k.sheet.spots { if p.act is .Silence { n += 1 } }
+    n
 }

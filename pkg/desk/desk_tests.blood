@@ -91,7 +91,12 @@ test "a program is spoken to through the pipes of a browser" {
     }
 }
 
-test "the voice makes sound in a file without a speaker" {
+test "the voice makes sound in a file, without a speaker, and none once its turn was ended" {
     if !(std.os.target() is .Windows) { return }
-    provide { Native } { assert speech_probe() }
+    provide { Native } {
+        let words = std.bytes.of_str("Ana said hello there")
+        assert Native.speech_probe(words, 1, 1) > 1000
+        speech_stop(2)
+        assert Native.speech_probe(words, 1, 2) < 1000
+    }
 }

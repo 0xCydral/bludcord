@@ -274,6 +274,7 @@ priv fn App.effect(mut a: App, move x: Effect) {
                 a.watch()
             }
         }
+        .Echoed(message) => a.speech_hear(message)
         .Heard { message, ping, loud } => {
             a.speech_hear(message.clone())
             if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
@@ -1242,12 +1243,13 @@ pub fn App.send(mut a: App) {
     if a.open == 0 { return }
     if a.side { a.send_beside(text); return }
     // Discord's own /tts: the words after it go as an ordinary message marked to be read aloud.
-    if a.tts_command(text) {
-        a.send_tts(text)
-        return
+    let tts = a.tts_command(text)
+    if tts {
+        text = std.text.trim(part(text, 4, text.len()))
+        if text == "" { return }
     }
     // A command on its own that matches one is run, not written.
-    if text.starts_with("/") && a.editing == 0 && a.files.len() == 0 && a.hint_commands() {
+    if !tts && text.starts_with("/") && a.editing == 0 && a.files.len() == 0 && a.hint_commands() {
         let h = a.hints[a.hint_at].clone()
         if "/${h.path}" == text { a.start_command(h.run, h.path); return }
         a.hints.clear()
@@ -1283,7 +1285,7 @@ pub fn App.send(mut a: App) {
     a.mark = 0
     let ping = a.reply_ping
     a.reply_ping = true
-    a.post(wire, reply, files, ping)
+    a.post(wire, reply, files, ping, tts)
     a.veils.clear()
     a.to_bottom()
 }
@@ -1337,29 +1339,6 @@ pub fn App.send_off(mut a: App, move note: Message, move body: str, move out: Ou
         for k in done { let _ = a.unsent.remove(k) }
     }
     a.unsent.insert(id, move out)
-}
-
-/// Sends the words of Discord's own /tts as a message marked to be read aloud. Answers, drafts and
-/// the box's ways work as ever; no files go with it.
-priv fn App.send_tts(mut a: App, text: str) {
-    let words = a.wired(std.text.trim(part(text, 5, text.len())))
-    if words == "" { return }
-    if !a.store.can_send(a.open) { a.fail("Writing here is not allowed"); return }
-    if a.slow_hold(a.open) { return }
-    if char_count(words) > 2_000 { a.fail("Too long by ${char_count(words) - 2_000} characters: Discord takes 2000"); return }
-    let reply: Option<Quote> = if a.reply_to != 0 { let m = a.find_message(a.reply_to); .Some(Quote { id: m.id, author: m.author.clone(), text: m.text.clone() }) } else { .None }
-    a.edit = Edit {}
-    a.hints.clear()
-    a.reply_to = 0
-    a.typed_at = 0
-    a.stands.clear()
-    let _ = a.drafts.remove(a.open)
-    a.mark = 0
-    let ping = a.reply_ping
-    a.reply_ping = true
-    a.post(words, reply, [], ping, true)
-    a.veils.clear()
-    a.to_bottom()
 }
 
 /// Sends a sticker by itself.

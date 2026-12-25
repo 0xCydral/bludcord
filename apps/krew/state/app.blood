@@ -41,8 +41,9 @@ pub enum Wish {
     Av(str)
     AvOff
     /// Reads a message aloud with the computer's voice, and stops what is being read.
-    Speak { id: u64, text: str, loud: u64, device: str }
-    SpeechStop
+    Speak(SpeakJob)
+    /// `turn` is the last that is to end.
+    SpeechStop(u64)
     /// A short sound the system plays itself, when the helper is not there.
     Chime(str)
     /// Writes the program's place to start with Windows, or takes it away.
@@ -340,7 +341,7 @@ pub struct Hold { pub stick: bool = true, pub id: u64 = 0, pub y: f32 = 0.0 }
 
 /// `day` and `minute` are when it was laid out, as far as it matters: a message says "Yesterday"
 /// from midnight on, and may say how long ago something was.
-pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, top: Top, day: i64 = 0, minute: i64 = 0 }
+pub struct Laid { pub sheet: Sheet, rev: u64, epoch: u64, width: f32, top: Top, day: i64 = 0, minute: i64 = 0, read: bool = false }
 
 @derive(Copy, Eq, Show)
 pub struct Seen {
@@ -1011,13 +1012,13 @@ priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel
         let minute = if counts_time(l.msgs[i]) { g.now / 60_000 } else { 0 }
         let h: f32 = -1.0
         if laid.get_view(id) is .Some(k) {
-            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.top == tops[i] && k.day == day && k.minute == minute { h = k.sheet.own; deep.push(k.sheet.deep) }
+            if k.rev == l.msgs[i].rev && k.epoch == s.epoch && k.width == wide && k.top == tops[i] && k.day == day && k.minute == minute && k.read == (id == g.reading) { h = k.sheet.own; deep.push(k.sheet.deep) }
         }
         if h < 0.0 {
             let sheet = lay_message(s, g, mut widths, l.msgs[i], wide, tops[i])
             h = sheet.own
             deep.push(sheet.deep)
-            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, top: tops[i].clone(), day, minute })
+            laid.insert(id, Laid { sheet, rev: l.msgs[i].rev, epoch: s.epoch, width: wide, top: tops[i].clone(), day, minute, read: id == g.reading })
         }
         out.ids.push(id)
         own.push(h)

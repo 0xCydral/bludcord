@@ -78,7 +78,8 @@ pub enum News {
 pub enum Helper { Off, Starting, Up, Missing }
 
 /// One message for the voice that reads aloud.
-pub struct SpeakJob { pub id: u64 = 0, pub text: str = "", pub loud: u64 = 100, pub device: str = "" }
+@derive(Eq, Show)
+pub struct SpeakJob { pub id: u64 = 0, pub turn: u64 = 0, pub tongue: u64 = 0, pub text: str = "", pub loud: u64 = 100, pub device: str = "" }
 
 pub fn Helper.runs(h: Helper) -> bool { h is .Starting | .Up }
 

@@ -250,7 +250,7 @@ class Run:
                 env.update(PATH=f"{tools}:{env['PATH']}", XDG_CONFIG_HOME=os.path.join(self.home, "config"), XDG_CACHE_HOME=os.path.join(self.home, "cache"), XDG_DOWNLOAD_DIR=os.path.join(self.home, "saved"))
             if name == "tts":
                 # Never a speaker here: what the voice would say goes into this file.
-                env["KREW_TEST_SPEECH"] = os.path.join(self.home, "speech.txt")
+                env.update(KREW_TEST_SPEECH=os.path.join(self.home, "speech.txt"), KREW_TEST_SPEECH_HOLD=str(3000 * SLOW))
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
@@ -1110,7 +1110,8 @@ def main():
         """, token="test-token")
 
     def tts():
-        # /tts written here goes as words marked to be read aloud; a /tts message from someone else is read aloud into the test's speech file.
+        # /tts written here goes as words marked to be read aloud and is read here once; Ana's waits behind it, shows the speaker,
+        # and a click on that ends it. What the voice says goes into a file, and each takes three seconds.
         out["tts"] = Run("tts", """
             wait 1800
             click 40 105
@@ -1120,15 +1121,24 @@ def main():
             shot 1.png
             key enter
             wait 300
+            shot 2.png
             type hello there
+            wait 200
+            shot 3.png
             key enter
-            wait 900
+            wait 700
             type plain words
             key enter
-            wait 900
-            wait 5000
-        """, token="test-token", controls=[(5.4, {"say": "read **this** please", "with": {"tts": True}}),
-                                            (7.4, {"say": "from pictures", "in": "2002", "with": {"tts": True}})])
+            wait 3200
+            shot 4.png
+            click 416 698
+            wait 500
+            move 700 200
+            wait 200
+            shot 5.png
+            wait 1800
+        """, token="test-token", controls=[(6.0, {"say": "read **this** please", "with": {"tts": True}}),
+                                            (9.6, {"say": "from pictures", "in": "2002", "with": {"tts": True}})])
 
     def favs():
         # Favourites read from proto 2; a change keeps unknown bytes, is refused once as stale, then read anew and sent with the newer version.
@@ -1539,10 +1549,8 @@ def main():
               and any(b["content"] == "plain words" and b.get("tts") is False for b in mine), sent)
         speech_path = os.path.join(c.home, "speech.txt")
         speech = open(speech_path, encoding="utf-8").read().splitlines() if os.path.exists(speech_path) else []
-        check("tts: a message marked tts from someone else is read aloud with the name said",
-              len(speech) == 1 and speech[0].startswith("Ana") and speech[0].endswith(" said read this please"), speech)
-        check("tts: own messages and other channels are not read",
-              not any("hello there" in x or "plain words" in x or "from pictures" in x for x in speech), speech)
+        check("tts: one's own is read once, then the other's, and the click on its speaker ends that; other channels are quiet",
+              speech == ["Me said hello there", "Ana \U0001f331 said read this please", "(ended)"], speech)
 
     if "uploads" in out:
         c = out["uploads"]

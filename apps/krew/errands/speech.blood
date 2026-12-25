@@ -4,7 +4,7 @@ namespace krew
 pub fn speech_worker(speaks: std.sync.Channel<SpeakJob>, news: std.sync.Channel<News>) needs { desk.Native } {
     loop {
         let j = speaks.recv() catch { _ => return }
-        desk.speech_say(j.text, j.loud, j.device)
+        desk.speech_say(j.text, j.loud, j.tongue, j.turn, j.device)
         tell(news, .Spoken(j.id))
     }
 }

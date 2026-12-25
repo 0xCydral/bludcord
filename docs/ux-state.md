@@ -212,31 +212,18 @@ left off, uploads and favourites.
 
 ## 11. Discord's own /tts
 
-- `Prefs.tts` is 0 "In the channel I look at" (the default), 1 "In every channel", 2 "Never"; the
-  Notifications page (`over/pages.blood`) has one entry, key `tts`, label "Read /tts messages aloud",
-  whose hint says there is no voice when `a.voice` is false. `a.voice` is set at start from
-  `desk.speech_ready()`, never for the demo. `App.tts_offered()` asks for `SEND_TTS` (4096) and
-  `can_send`; `App.tts_command(text)` is true for `/tts` or `/tts words` in the main box with no files
-  and not editing, and `App.send` then sends the wired words through `App.post(..., true)`.
-  `Hint.tts` on the first hint "/tts" (note "Discord", above the bots' commands); `take_hint` puts
-  `/tts ` into the box, and no hints are offered once `/tts ` has words.
-- Hearing: only `Effect.Heard` (a gateway `MESSAGE_CREATE` of someone else, once) offers a message whose
-  `Message.tts` is true; `App.reads_tts` also asks for not muted here (channel or server), not hushed
-  for you (`Ears.hushed`), not blocked, not Do not disturb, not `deaf`, not streamer mode with
-  `hide_told`, and for the open channel when `Prefs.tts == 0`. `App.spoken_text` turns a message into
-  words (links "a link", emoji by name, spoilers "hidden words", code "code", mentions by name), and
-  `App.said_words` is "NAME said WORDS" clipped to 300 letters. `a.speech` holds `now` and `queue`
-  (at most 5 waiting, one at a time); each starts with `Wish.Speak { id, text, loud, device }` where
-  `loud` is `Ears.out_gain` and `device` is `Ears.output`. `News.Spoken(id)` finishes it and starts the
-  next. `App.speech_stop()` (`Wish.SpeechStop`) clears both; a click on the speaker is `Act.Silence`,
-  leaving the channel stops when `Prefs.tts == 0`, and DND, deaf, sign-out and quitting stop too.
-  `Scene.reading` is the id being read: the sheet puts a small `.Speaker` before that message's text
-  and a `.Silence` spot on it.
-- Voice: `pkg/desk` has `speech_ready`, `speech_say(text, loud, device)` (blocks until it ends or
-  `speech_stop`), `speech_stop` and `speech_probe` (Windows test: SAPI renders into a temporary wave
-  file and checks it holds sound, no speaker opened). `errands/speech.blood`'s `speech_worker` runs
-  them one at a time in its own task. Under `KREW_AV_TEST` nothing is opened or spoken: the text
-  that would be said is added as a line to the file `KREW_TEST_SPEECH` names.
+- `Prefs.tts`: 0 "In the channel I look at", 1 "In every channel", 2 "Never"; one entry on the page Notifications. `App.voice` says whether
+  this computer has a voice, else the entry's hint says so. `App.tts_offered()` asks for the right `SEND_TTS`; `App.tts_command(text)` is
+  true for `/tts` and its words in the main box, without files, and `App.send` then sends the words with `tts`. While it is, the box
+  shows `/tts` in the colour of links and, before the first word, what is to follow.
+- Hearing: only a message that just came (`Effect.Heard`, one's own as `Effect.Echoed`) is offered to `App.speech_hear`. `App.may_speak(channel,
+  who)` has all the reasons not to, and is asked again before each and, in `App.speech_check`, while one is read. `App.speech` has `now` and
+  at most five in `queue`. `Wish.Speak(SpeakJob)` starts one, `News.Spoken(id)` ends it, `Wish.SpeechStop(turn)` ends that turn and all before.
+- On the page: `Scene.reading` is the message being read, and part of what a laid out message is remembered by (`Laid.read`). Its speaker
+  stands in the gap left of the words, so nothing moves; where there is no gap (bubbles, tight, beside a call) the words make room.
+- The voice is in `pkg/desk` (`speech.blood`, `win.c`, `posix.c`), on the thread of `speech_worker`. In a test (`KREW_AV_TEST`,
+  `KREW_TEST_SERVER`, `KREW_TEST_SPEECH`) nothing is heard: the words go into the file `KREW_TEST_SPEECH` names, for as long as
+  `KREW_TEST_SPEECH_HOLD` says in milliseconds.
 
 - Saving: `save_prefs`, `save_past` and `save_drafts` tell whether they wrote it. `run.blood` changes
   `saved` / `past_of` only when a write worked; `keep_due` and `keep_result` in `errands/keep.blood`

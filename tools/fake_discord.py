@@ -715,6 +715,8 @@ class Handler(BaseHTTPRequestHandler):
                 m = message(p[1], ME, o["content"], nonce=o.get("nonce"), attachments=[
                     {"id": new_id(), "filename": n, "size": 70, "url": f"{BASE}/cdn/attachments/{p[1]}/9/{i}.png", "proxy_url": f"{BASE}/cdn/attachments/{p[1]}/9/{i}.png",
                      "width": 320, "height": 200, "content_type": "image/png"} for i, n in enumerate(names)])
+                if o.get("tts"):
+                    m["tts"] = True
                 if o.get("sticker_ids"):
                     m["sticker_items"] = [{"id": i, "name": "Wave", "format_type": 1} for i in o["sticker_ids"]]
                 if o.get("poll"):

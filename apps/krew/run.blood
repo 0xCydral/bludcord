@@ -426,6 +426,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         if over != a.dragging { a.dragging = over; fresh = true }
         let paths = ui.dropped_files()
         if paths.len() > 0 { a.note_sizes(paths.clone()); a.hear(.Dropped { paths }); fresh = true }
+        a.speech_check()
         if a.tick >= past_at && a.keeps_past() {
             past_at = a.tick + PAST_EVERY
             let now = a.past_ends()
@@ -665,8 +666,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                     if av is .Some(c) { let _ = c.say(std.bytes.of_str("$line\n")) }
                 }
                 .AvOff => if av is .Some(c) { c.hush() }
-                .Speak { id, text, loud, device } => { let _ = k.speaks.try_send(SpeakJob { id, text: text.clone(), loud, device: device.clone() }) }
-                .SpeechStop => if !demo { desk.speech_stop() }
+                .Speak(j) => { let _ = k.speaks.try_send(j.clone()) }
+                .SpeechStop(turn) => if !demo { desk.speech_stop(turn) }
                 .Chime(what) => if !demo { let _ = desk.chime(what.clone()) }
                 .StartWith(on) => { a.starts = desk.set_start_with_windows(on); fresh = true }
                 .Trash(path) => std.sys.Fs.remove(path) catch { _ => {} }
@@ -807,7 +808,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         }
     }
     // The window is gone at once. A short text on its way gets two seconds to arrive; uploads are not waited for.
-    if !demo { desk.speech_stop() }
+    if !demo { desk.speech_stop(a.speech.turn) }
     r.close()
     if !demo {
         let by = std.sys.Clock.now() + 2_000_000_000

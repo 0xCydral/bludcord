@@ -34,6 +34,8 @@ pub enum Effect {
     Fresh
     /// Someone wrote; `ping` when it is addressed to the signed-in user, `loud` when a notice is wanted.
     Heard { message: Message, ping: bool, loud: bool }
+    /// The user's own /tts came back, wherever they wrote it.
+    Echoed(Message)
     ChannelLost { id: u64 }
     GuildLost { id: u64 }
 }
@@ -858,7 +860,7 @@ priv fn Store.said(mut s: Store, message: Message, member: Option<Member>, now: 
     s.typing.retain { t => !(t.channel == channel && t.user == m.author.id) && t.until > now }
     // Without the newest page the message would sit next to a gap.
     s.logs.modify(channel) { mut l => if l.tail { l.put(m.clone()) } else if l.busy { l.late.push(m.clone()) } }
-    if mine || again { [] } else { [.Heard { loud: s.tells(m, ping), message: move m, ping }] }
+    if again { [] } else if mine { if m.tts { [.Echoed(move m)] } else { [] } } else { [.Heard { loud: s.tells(m, ping), message: move m, ping }] }
 }
 
 priv fn Roll.shuffle(mut r: Roll, m: Shuffle) {
