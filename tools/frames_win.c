@@ -3,6 +3,7 @@
 //   frames.exe SECONDS X Y W H [WORK]        -> {"pictures": n, "average": ms, "worst1": ms, "worst": ms}
 // worst1 is the average of the slowest hundredth.
 #define COBJMACROS
+#define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi1_3.h>
