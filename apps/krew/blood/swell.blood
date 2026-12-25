@@ -72,7 +72,7 @@ pub fn App.swell_turn(mut a: App) -> bool {
         let moved = a.swells[i].x != t.x || a.swells[i].y != t.y || a.swells[i].w != t.w || a.swells[i].h != t.h || a.gem.other(a.swells[i].on)
         a.swells[i].x = t.x; a.swells[i].y = t.y; a.swells[i].w = t.w; a.swells[i].h = t.h; a.swells[i].film = film
         // Calm: it stands where it would end, and does not move.
-        if a.prefs.calm {
+        if a.stands_still() {
             let still = if talks { swell_for(SWELL_PLAIN, t.h, film) } else { 0.0 }
             if a.swells[i].level == still && !moved { continue }
             a.swells[i].level = still
@@ -111,7 +111,7 @@ pub fn App.swell_turn(mut a: App) -> bool {
 }
 
 /// Whether anyone's still moves.
-pub fn App.swells_move(a: App) -> bool { if a.prefs.calm { return false }; a.swells.len() > 0 && !a.hidden && a.seen }
+pub fn App.swells_move(a: App) -> bool { if a.stands_still() { return false }; a.swells.len() > 0 && !a.hidden && a.seen }
 
 /// At the floor of someone's place, `w` by `h`; `base_y` is where the place begins in the window.
 pub fn draw_swell(a: App, mut v: ui.View<Msg>, user: u64, w: f32, h: f32, base_y: f32) {
@@ -130,6 +130,17 @@ test "it takes fewer steps where drawing cannot keep up, and all of them again a
     a.call.talking = []
     for _ in 0u64..60 { a.tick += 128_000_000; let _ = a.swell_turn() }
     assert a.swells.len() == 0 && !a.swell_few
+}
+
+test "beside a game it only stands there, and goes away with the voice" {
+    let a = App { signed: true, open: 9, game: true, tick: 1_000_000_000, call: Call { state: .Up, channel: 9, talking: [7], louds: [(7, 1.0)] }, tiles: [Tile { user: 7, w: 273.0, h: 130.0 }] }
+    assert a.swell_turn() && a.swells.len() == 1 && !a.swells_move() && a.blood_beat() is .None
+    for _ in 0u64..20 { a.tick += 33_000_000; assert !a.swell_turn() }
+    a.stir_sign(60.0)
+    assert !a.sign.slosh.moves && a.sign_beat() is .None
+    a.call.talking = []
+    a.tick += 33_000_000
+    assert a.swell_turn() && a.swells.len() == 0 && !a.swell_turn()
 }
 
 test "it follows the voice, never over a face, and goes away in silence" {

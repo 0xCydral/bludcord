@@ -11,6 +11,10 @@ What people who use Krew will notice, newest first.
 - `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts
   Krew again as it was. `krew --forget` takes the sign-in, drafts and last messages from this computer; removing Krew does that too.
 - Quitting saves settings and drafts before anything else, and the window is gone at once.
+- Krew costs far less while it only stands there, above all beside a game: the window is no longer built anew for every step of the blood, for every
+  picture of a stream, or for what is said where you are not looking. Out of sight it does nothing at all.
+- While a game or a film has the whole screen nothing in Krew moves by itself. A stream you watch goes on.
+- The blood in Krew's sign sways at most every half minute, also in servers where messages never stop.
 - In a call where nobody speaks Krew sleeps: it no longer hears ten times a second how loud your room is, unless you look at the level.
 - Quitting never takes long any more: once everything is saved, Krew is gone within a third of a second, whatever hangs. Only a short message on its
   way gets two seconds. If something did hang, `quit.log` in Krew's cache folder says what.

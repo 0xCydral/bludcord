@@ -17,6 +17,7 @@ HZ = os.sysconf("SC_CLK_TCK")
 REST = 10
 # The most drawings in ten seconds, and the most the window's thread may wake.
 LIMITS = {"still": (2, 6), "writing": (2, 6), "blur": (2, 6), "cover": (0, 30), "tray": (0, 6), "call": (3, 60), "callcover": (0, 60), "talkcover": (0, 60), }
+ELSEWHERE = "2002"
 IN = """
     wait 1200
     click 40 105
@@ -43,7 +44,11 @@ PLAYS = {
     "tray": IN + "blur\ndo tray",
     "call": IN + JOIN,
     "callcover": IN + JOIN + "blur\ndo cover",
+    "busy": IN + "blur\nfocus\nmove 700 420",
+    "busyblur": IN + "move 700 420\nblur",
+    "busycover": IN + "blur\ndo cover",
     "talk": IN + JOIN,
+    "talkgame": IN + JOIN + "blur\ndo game",
     "talkcover": IN + JOIN + "blur\ndo cover",
     "watch": IN + JOIN + "pick Watch\nwait 2500\nmove 700 620",
     "large": IN + JOIN + "pick Watch\nwait 2500\nclick 660 170\nwait 900\nclick 660 300\nclick 660 300\nwait 1500\nmove 660 420\nblur",
@@ -71,6 +76,24 @@ def between(a, b, seconds):
     return sum(r[0] for r in rows), sum(r[1] for r in rows), rows
 
 
+def chatter(r):
+    """What servers say all the time and nobody looks at: twenty things a second, for people and a channel that are not on the page."""
+    at = int((time.time() - 1420070400) * 1000) << 22
+    try:
+        for i in range(1200):
+            who = {"id": str(1000100 + i % 40), "username": f"other{i % 40}", "global_name": None, "discriminator": "0", "avatar": None}
+            if i % 4 == 0:
+                r.event("TYPING_START", channel_id=ELSEWHERE, guild_id="2000", user_id=who["id"], timestamp=int(time.time()), member={"user": who, "roles": []})
+            elif i % 4 == 2:
+                r.event("MESSAGE_CREATE", id=str(at + (i << 22)), channel_id=ELSEWHERE, guild_id="2000", author=who, content=f"word {i}", timestamp="2026-01-01T00:00:00+00:00", type=0,
+                        edited_timestamp=None, tts=False, mention_everyone=False, mentions=[], mention_roles=[], attachments=[], embeds=[], pinned=False, member={"roles": []})
+            else:
+                r.event("PRESENCE_UPDATE", guild_id="2000", user={"id": who["id"]}, status=("online", "idle")[i // 40 % 2], activities=[], client_status={})
+            time.sleep(0.05)
+    except OSError:
+        pass
+
+
 def run(case):
     from server import Server  # noqa: F401  (calls has set the path)
     talk, watch = case.startswith("talk"), case.startswith("watch") or case == "large"
@@ -94,6 +117,8 @@ def run(case):
             if watch:
                 r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
                 a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        if case.startswith("busy"):
+            threading.Thread(target=chatter, args=(r,), daemon=True).start()
         said = os.path.join(calls.shots, case + ".txt")
         calls.until(lambda: "begin" in open(said).read(), 40)
         time.sleep(0.5)
@@ -106,13 +131,13 @@ def run(case):
 
     calls.Run(case, PLAYS[case] + END, told, ears={"input": "quiet:"}).go(during)
     text = open(os.path.join(calls.shots, case + ".txt")).read()
-    m = re.search(r"rest: drawn (\d+) times, woke (\d+), laid out (\d+)", text)
-    if not m or "krew" not in got:
+    m = re.search(r"rest: drawn (\d+) times, woke (\d+), laid out (\d+), shown again (\d+)", text)
+    if not m or "krew" not in got or "not done" in text or "not there" in text:
         return f"{case:10} WRONG: {text[-300:]!r}", True
-    drew, woke, laid = map(int, m.groups())
+    drew, woke, laid, shown = map(int, m.groups())
     most = LIMITS.get(case)
     bad = bool(most) and (drew > most[0] or woke > most[1])
-    out = [f"{'WRONG' if bad else 'ok   '} {case:10} in {REST} s: woke {woke}, laid out {laid}, drew {drew}"]
+    out = [f"{'WRONG' if bad else 'ok   '} {case:10} in {REST} s: woke {woke}, laid out {laid}, built {drew}, shown again {shown}"]
     for p, (share, wakes, rows) in ((k, v) for k, v in got.items() if k != "krew"):
         out.append(f"        {'krew' if p == got['krew'] else 'helper':7} {share:5.1f} % of a processor, {wakes:5.0f} wake-ups/s: " + ", ".join(f"{n} {w:.0f}/s {s:.1f} %" for s, w, n in rows[:5] if w > 0.5))
     return "\n".join(out), bad
