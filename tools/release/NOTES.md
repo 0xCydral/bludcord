@@ -7,7 +7,7 @@
 | `…-macos-arm64.zip` | Macs with Apple's own processors, macOS 15 or newer. It is not signed with an Apple account, so macOS stops it the first time: allow it in System Settings, Privacy & Security, or run `xattr -dr com.apple.quarantine krew.app`. |
 | `…-windows-x86_64.zip` | Windows 10 or 11. It is not signed, so SmartScreen warns the first time: More info, Run anyway. Keep the folder together. |
 
-`SHA256SUMS.txt` has the sums of the three.
+`SHA256SUMS.txt` has the sums of them all.
 
 - **Calls, screen sharing and voice messages work on Linux and Windows** for now; films open in the browser on macOS.
 - The Linux and Windows builds need a processor with AVX2 (Intel from 2013, AMD from 2015; not every Pentium or Celeron).
