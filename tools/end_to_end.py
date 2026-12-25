@@ -800,6 +800,8 @@ def main():
             right 1100 272
             wait 300
             shot 3.png
+            pick In this server
+            wait 300
             pick Ban
             wait 400
             pick Reason
@@ -1369,7 +1371,9 @@ def main():
     def daily():
         # A private chat that waits stands above the servers; its menu names a friend anew and blocks only after a question; one key reads a server.
         out["daily"] = Run("daily", """
-            wait 1500
+            wait 1200
+            click 40 105
+            wait 300
             shot 0.png
             wait 700
             move 700 300
@@ -1948,7 +1952,7 @@ def main():
         rail, tip = "60x56+6+70", "140x34+72+78"
         check("daily: who writes in private comes up above the servers", differ("daily", "0", "1", rail) > 0.05, differ("daily", "0", "1", rail))
         check("daily: the mouse on it says who that is", differ("daily", "1", "2", tip) > 0.1, differ("daily", "1", "2", tip))
-        check("daily: a click opens the chat, and it leaves the rail", any("/channels/3001/messages" in l["path"] for l in c.lines if l.get("rest") == "GET") and differ("daily", "0", "3", rail) < 0.12, differ("daily", "0", "3", rail))
+        check("daily: a click opens the chat, and it leaves the rail", any("/channels/3001/messages" in l["path"] for l in c.lines if l.get("rest") == "GET") and differ("daily", "1", "3", rail) > 0.05 and differ("daily", "0", "3", "30x30+21+90") < 0.05, (differ("daily", "1", "3", rail), differ("daily", "0", "3", "30x30+21+90")))
         named = [l["body"] for l in c.rest("PATCH", "/relationships/1000002")]
         check("daily: a friend is called what one likes", named == [{"nickname": "Sprout"}], named)
         check("daily: and is found by that name", differ("daily", "4", "5", "500x40+400+140") < 0.02 and not c.rest("POST", "/users/@me/relationships"), differ("daily", "4", "5", "500x40+400+140"))

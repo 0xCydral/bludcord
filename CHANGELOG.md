@@ -2,31 +2,40 @@
 
 What people who use Krew will notice, newest first.
 
-## Unreleased
+## 0.6.0
 
-- **Discord's own `/tts`.** `/tts` and some words send a message that is read aloud to everyone who has the channel open, in a call or not. It
-  stands first in the list one gets by typing `/`, where the server allows it, and in private chats. What others and you send that way is read by
-  this computer's own voice, in Spanish or English as the words are where such a voice is installed, as loud as you hear others in calls and on the
-  same output. A small speaker stands beside the message while it is read, and a click on it ends that. **Read /tts messages aloud** under
-  Notifications says where: in the channel you look at, in every channel, or never. Nothing is read from what you muted, from people you muted,
-  ignore or blocked, on Do not disturb, while you are deaf, or in streamer mode while it hides notifications.
-- When your settings, your drafts or the last messages cannot be saved, because the disk is full or the folder is locked, one line says so, and
-  Krew tries again every 30 seconds until it works. Before, they were lost without a word.
-- When the program for sound and films ends right at its start, Krew tries it again up to three times, and the call or film one asked for goes
-  on by itself. Before, one such start was enough to be without sound until the next start of Krew.
-- When that program ends in the middle of a call, nothing of it stays behind: a share, the ringing and an unfinished voice message end with it.
-- Moving stickers made of thousands of frames no longer hold Krew up, and the drop that waits for Discord hops slowly while you are in another window.
+What you notice first:
 
-## 0.5.2
+- **Watching a stream is smooth, also beside a game.** Each picture of a large stream costs Krew a tenth of what it did, and a small stream shown
+  large keeps its edges and its small text.
+- **The search is there everywhere**, in forums and private chats too: the whole server or only this channel, with filters you click on and off. Ctrl+K
+  finds posts, threads, people and settings by any word of their name.
+- **See a shared screen before you watch it.** A small picture stands in its place in the call, on the person's card, and beside their name while
+  the mouse rests there.
+- **Wrong words get a fine line** on Windows, in Spanish and English at once. A right click has what you may have meant.
+- **Who wrote to you in private stands above the servers**, with their face, until you have read it.
+- **`/tts` reads a message aloud** to everyone who has the channel open. Under Notifications you say where you want to hear that, or never.
+- **The soundboard** says how loud it is, has a star on each sound you like, and shows with their faces who played what.
+- **Friends** are found by any of their names, and you can give them names of your own ("What you call them").
+- **Older messages show names and colours** as the server has them, and in servers of your own you drag channels into order.
+- **Krew's sign is alive**: the blood in it sways when a message for you comes, and lies still again.
 
-- **The search is there in forums too**, behind the magnifier in the head of the page or with Ctrl+Shift+F. Ctrl+F goes to the search over the posts.
-- One click changes between the whole server and the open channel, forum or post. A private chat is searched for itself, and says so.
-- Filters are chips: a click lets go of one, and the search is asked anew at once. Each message found says where it is from, a post with its
-  forum. What was found stays beside the page while you go from one to the next.
-- Ctrl+K finds posts and threads by any words of their title, old ones through Discord, people of the open server, and every line of the settings: type
-  "noise" and Enter shows the switch.
-- While Discord is still sorting a server the search says so and asks again by itself. What it refuses is one sentence with a way to try again.
-- Several marks of a forum at once are asked for the way Discord's own page does, so that all of their posts come.
+And besides:
+
+- Everybody has one menu wherever you meet them. Removing a friend, blocking and signing out ask first.
+- The right mouse button on Krew's sign marks everything as read; Shift+Esc does it for the open server. A category can be marked or folded with
+  all others, and a server can hide its muted channels. What is muted says until when.
+- A click on what a channel is about shows all of it. A name that is cut is shown whole under the mouse, and the mouse on a time shows the day.
+- Each list of channels comes up where you left it, and says when you are mentioned farther up or down. A voice channel with few places says how full
+  it is.
+- A picture you look at has buttons to save, copy and open it. **Copy link** copies the link in a message.
+- Every sign says what it does when the mouse rests on it. A right click where you write cuts, copies and pastes.
+- Dates and hours are written as Windows is set to. Shift+Up replies to the last message, Ctrl+Alt+Up and Down go from server to server, Ctrl+P opens
+  what is pinned; Ctrl+/ has all keys.
+- The card of a person opens beside where you clicked, says since when they are there, and a click copies the name of their account.
+- When the program for sound falls over at its start it is tried again, and the call goes on by itself. What cannot be saved is said, and tried again.
+- Huge moving stickers no longer hold Krew up, a hidden link hides its preview too, and channels that need a role stay after connecting again.
+- On Linux the screen can be shared again where the desktop refused it.
 
 ## 0.5.1
 
@@ -40,36 +49,9 @@ What people who use Krew will notice, newest first.
 - **The small picture of a call stays where you put it.** It can stand anywhere in the window, and is pulled larger or smaller at its corners. Krew
   remembers both. A double click on one of its corners puts it back.
 - Krew has an icon of its own: a glass speech bubble, half full of blood.
-- And the blood in it moves. On the page for signing in, while everything is fetched, on the page About and at the top of the servers it
-  sways when the mouse comes near or a message for you arrives, as liquid does, and comes to rest again. With **Calm** it lies still.
-- Leaving a channel while the drops under **New** were still coming no longer keeps the window drawing 60 times a second.
-- The soundboard's shelf: its slider says **How loud**, the sounds stand under their server's name and under "From Discord", and those at
-  hand above them. A star on each sound keeps it at hand with a click. A sound lights up while somebody plays it, sounds with a picture of
-  the server's own show it, and the shelf is only as high as its sounds need.
-- Resting the mouse on the button of the soundboard shows who played the last three, with their faces. What was played comes and goes softly
-  on their place, with a sign when it was silent for you.
 
 ## 0.5.0
 
-- **Watching a stream costs less.** A 1440p stream at 60 frames took about 20 ms of the window's time for each picture and now takes one or
-  two, so the program stays quick and a game beside it keeps more of its frames.
-- **Streams stay sharp when they are shown large.** A 720p stream over a 1440p screen keeps its edges and its small text instead of going soft.
-- **Older messages say what people are called in the server**, and show their colour there. Before, that was so only for whoever had
-  written while Krew ran or stood in the list at the right.
-- **Channels and categories can be dragged into order**, in servers where you may change them: among others, into another category
-  or out of all. A channel keeps its own rights, unless you say that it should take over those of its new category. Whoever may
-  change channels also sees empty categories. Escape, or letting go beside the list, leaves everything as it was.
-- Who wrote to you in private, or in a group, stands with their face above the servers until you have read it.
-- The card of a person opens beside the face or name you clicked, no longer always at the same height; one's own opens above one's
-  own line.
-- **Copy link** in a message's menu copies the link in the message, the one under the mouse if there are several. The link to the
-  message itself is now **Copy message link**.
-- The preview of a link that is hidden as a spoiler is hidden with it.
-- Channels that take a role no longer go missing after Krew has connected again.
-- When Discord refuses a new order of servers, or a favourite, it goes back to how it was, and one line says why.
-- What you drag scrolls its list on by itself while you hold it at an end.
-- On Linux the desktop no longer refuses to share the screen with "The desktop has no way to share the screen". Closing its question
-  without choosing anything does not say so either, and stopping while it is open holds nothing up.
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
   the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
   of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.
@@ -83,42 +65,6 @@ What people who use Krew will notice, newest first.
 - **Drafts keep everything.** What you were writing stays in its channel, with its files, their names, marks and descriptions, and the
   message it answered; it comes back after a restart too. A file that went away meanwhile is left out and one line says so. Signing
   out lets go of them.
-- **Every sign says what it does** when the mouse rests on it: those on a message, beside a friend, in the box for writing and the
-  crosses that close something. The label stands beside its sign and no longer covers it.
-- The mouse on the time of a message shows its day and date.
-- A name that is cut in the list of channels, among your conversations or beside the messages is shown whole under the mouse, as is
-  that of the server.
-- A right click on the server's name opens its menu, as a click does.
-- **People**, wherever you meet them, have one menu: profile, note, what is in common, adding or removing them as a friend, blocking,
-  and the name of their account to copy. The menu of a private chat has it too; before, it could only mark as read, mute and close.
-- **Call a friend what you like** ("What you call them"). The name stands in private chats and in the list of friends, and only you see it.
-- Removing a friend and blocking someone ask first.
-- The field on the page of friends finds a friend by any of their names, also those who are away, and Enter opens the chat with them. The
-  tabs say how many people they have.
-- The card of a person says since when they are on Discord and in this server, and a click on the name of their account copies it.
-- A menu that is higher than a small window puts what does not fit behind "More".
-- **Private chats in which something waits stand above the servers**, with who writes and how much, until they are read.
-- What a channel is about opens whole with a click, with its lines and links; it is in the menu of the channel too.
-- A right click on the sign at the top left marks everything as read, in all servers and private chats. Shift+Esc does it for the open server.
-- The menu of a server can leave its muted channels out of the list; one that calls you is there all the same. That of a category folds
-  every category or opens them, and marks what is in it as read.
-- What is muted says until when. In the menu of a channel "Delete" stands at the end, away from what one uses every day.
-- A voice channel with room for only so many says how full it is.
-- Ctrl+Alt+Up and Ctrl+Alt+Down go from server to server, and Ctrl+P opens what is pinned. The keys for the next channel and for a page
-  up or down work where there is no box to write in too.
-- A picture that is looked at has buttons to save it, to copy it and to open it in the browser, and stays open meanwhile.
-- The list of channels of each server comes up where you left it. A channel out of sight that calls you is told of at the edge of the list, and
-  a click goes there.
-- Signing out asks first.
-- **A small picture of a shared screen before you watch it**: in its place in the call, on the card of whoever shows it, and beside
-  them in the list of channels while the mouse rests there. Discord renews it about once a minute; it is fetched only while you see its
-  place, and starts no stream.
-- **Words that are spelled wrong get a fine line** on Windows, by its own checker, in the languages it is set up for and always in Spanish and
-  English at once: a word is wrong only when none of them knows it. Names, links, code, commands and laughter are left alone. A right click has
-  what may have been meant, "Add to dictionary" and "Ignore". A switch is under Habits; nothing you write leaves the computer for it.
-- A right click in the box for writing cuts, copies and pastes.
-- **Dates and hours are written as Windows is set to**: which comes first, the signs between, and 12 or 24 hours.
-- Shift+Up in an empty box replies to the last message, and once more to the one above it.
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.

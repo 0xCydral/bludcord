@@ -1507,10 +1507,14 @@ pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>, li
         if !dm && m.thread is .None && a.store.can(here, PUBLIC_THREADS) { all.push(Item { label: "Start a thread", icon: .Thread, deed: .Thread { id } }) }
         all.push(Item { label: "Mark unread from here", icon: .Bell, deed: .Unread { id } })
         if m.text != "" { all.push(Item { label: "Copy text", icon: .Copy, deed: .CopyText { id } }) }
-        for i in link_items(m, link) { all.push(i.clone()) }
+        let linked = link_items(m, link)
+        for i in linked { all.push(i.clone()) }
         for i in pic.0 { all.push(i.clone()) }
-        all.push(Item { label: "Copy message link", icon: .Chat, deed: .CopyLink { id } })
+        // Beside a link that is in the message its own would be mistaken for that.
+        let own = Item { label: "Copy message link", icon: .Link, deed: .CopyLink { id } }
+        if linked.len() == 0 { all.push(own.clone()) }
         let more: Vec<Item> = [i.clone() for i in pic.1]
+        if linked.len() > 0 { more.push(own) }
         if m.reacts.len() > 0 { more.push(Item { label: "Who reacted", icon: .People, deed: .More([Item { label: "${r.emoji.name}  ${r.count}", icon: .Smile, deed: .List(.Reacted { channel: here, message: id, emoji: r.emoji.clone() }) } for r in m.reacts]) }) }
         if m.poll is .Some(p) {
             more.push(Item { label: "Who voted", icon: .Poll, deed: .More([Item { label: x.text.clone(), icon: .People, deed: .List(.Voters { channel: here, message: id, answer: x.id }) } for x in p.answers]) })
@@ -1523,6 +1527,7 @@ pub fn App.menu_message(mut a: App, id: u64, x: f32, y: f32, on: Option<u64>, li
         let news = if a.store.channels.get_view(here) is .Some(c) { c.kind is .News } else { false }
         if news && (mine || rule) && (m.flags & FLAG_CROSSPOSTED) == 0 { more.push(Item { label: "Publish", icon: .News, deed: .Call(Errand { path: "/channels/$here/messages/$id/crosspost", body: "{}", what: "The message could not be published", said: "Published to everyone who follows this channel" }) }) }
         for c in a.commands_on(3) { more.push(Item { label: c.name(), icon: .Bot, deed: .Bid { id: c.id, target: id } }) }
+
         more.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
         all.push(Item { label: "More", icon: .Dots, deed: .More(more) })
         if mine || rule && !dm { all.push(Item { label: "Delete", icon: .Trash, deed: .Erase { id }, hot: true }) }
@@ -1621,6 +1626,12 @@ priv fn App.account_item(a: App, id: u64) -> Vec<Item> {
     [Item { label: "Copy username", icon: .Copy, deed: .Copy(name) }]
 }
 
+/// What few want and seldom: behind one line, if there is more than one of it.
+priv fn behind(label: str, sign: Icon, items: Vec<Item>) -> Vec<Item> {
+    if items.len() < 2 { return [i.clone() for i in items] }
+    [Item { label: label.clone(), icon: sign, deed: .More([i.clone() for i in items]) }]
+}
+
 priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
     let all: Vec<Item> = []
     match what {
@@ -1640,8 +1651,10 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
                 let inside: Vec<Deed> = []
                 for x in a.store.inside.get_cloned(c.guild) ?? [] { if a.store.channels.get_view(x) is .Some(k) { if k.parent == id && a.store.unread(x) { inside.push(.ReadAll { channel: x }) } } }
                 all.push(Item { label: "Mark as read", icon: .Check, deed: .Each(inside) })
-                all.push(Item { label: "Fold every category", icon: .Right, deed: .FoldAll { guild: c.guild, on: true } })
-                all.push(Item { label: "Open every category", icon: .Down, deed: .FoldAll { guild: c.guild, on: false } })
+                // The one of both that does more here.
+                let open: u64 = 0
+                for x in a.store.inside.get_cloned(c.guild) ?? [] { if a.store.is_group(x) && !a.prefs.shut.contains(x) { open += 1 } }
+                all.push(if open > 0 { Item { label: "Fold every category", icon: .Right, deed: .FoldAll { guild: c.guild, on: true } } } else { Item { label: "Open every category", icon: .Down, deed: .FoldAll { guild: c.guild, on: false } } })
             } else { all.push(Item { label: "Mark as read", icon: .Check, deed: .ReadAll { channel: id } }) }
             for q in a.quiet_items(c.guild, id) { all.push(q.clone()) }
             if c.kind is .Text | .News | .Forum { all.push(Item { label: "Threads", icon: .Thread, deed: .List(.Threads { channel: id, old: false }) }) }
@@ -1652,11 +1665,13 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
                 all.push(Item { label: "Rename", icon: .Edit, deed: .Fill(.Name { channel: id }) })
                 all.push(Item { label: "Bring people in", icon: .Plus, deed: .List(.AddPeople { channel: id }) })
             }
-            if c.guild != 0 { all.push(Item { label: "Copy link", icon: .Link, deed: .Copy("https://discord.com/channels/${c.guild}/$id") }) }
+            // A category has no page of its own.
+            if c.guild != 0 && !(c.kind is .Category) { all.push(Item { label: "Copy link", icon: .Link, deed: .Copy("https://discord.com/channels/${c.guild}/$id") }) }
             let bonds = a.bond_items(who)
             for i in bonds { if !i.hot { all.push(i.clone()) } }
-            if who != 0 { for i in a.account_item(who) { all.push(i.clone()) } }
-            all.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
+            let copies: Vec<Item> = if who != 0 { a.account_item(who) } else { [] }
+            copies.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
+            for i in behind("Copy", .Copy, copies) { all.push(i.clone()) }
             if c.kind is .Dm { all.push(Item { label: "Close", icon: .Cross, deed: .CloseTalk { channel: id } }) }
             for i in bonds { if i.hot { all.push(i.clone()) } }
             // What cannot be taken back stands at the end.
@@ -1702,10 +1717,11 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
                 let apps: Vec<Item> = [Item { label: c.name(), icon: .Bot, deed: .Bid { id: c.id, target: id } } for c in a.commands_on(2)]
                 if apps.len() > 0 { all.push(Item { label: "Apps", icon: .Bot, deed: .More(apps) }) }
             } else if a.open != 0 { all.push(Item { label: "Mention", icon: .People, deed: .Mention { user: id } }) }
-            for i in a.account_item(id) { all.push(i.clone()) }
-            all.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
             for i in a.voice_rule(id) { all.push(i.clone()) }
-            for i in a.rule_items(g, id) { all.push(i.clone()) }
+            for i in behind("In this server", .Shield, a.rule_items(g, id)) { all.push(i.clone()) }
+            let copies = a.account_item(id)
+            copies.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
+            for i in behind("Copy", .Copy, copies) { all.push(i.clone()) }
             for i in bonds { if i.hot { all.push(i.clone()) } }
             a.learn_commands()
         }

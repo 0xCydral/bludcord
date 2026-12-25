@@ -65,7 +65,7 @@ test "the menu of a private chat has what one does about a person, and asks befo
         let _ = a.update(.MenuAt { what: .Channel(300), x: 100.0, y: 100.0 })
         let all = daily_menu(a)
         assert all[0] == "Profile"
-        for want in ["Mark as read", "Mute", "Note", "What you call them", "In common", "Copy username", "Copy id", "Close", "Remove friend", "Block"] { assert all.contains(want) }
+        for want in ["Mark as read", "Mute", "Note", "What you call them", "In common", "Copy", "Close", "Remove friend", "Block"] { assert all.contains(want) }
         assert all[all.len() - 1] == "Block"
         a.wishes.clear()
         if daily_deed(a, "Block") is .Some(d) { let _ = a.update(.Do(d)) }
@@ -84,7 +84,8 @@ test "while streaming the menu does not hand out the name of an account" {
         let a = among_friends()
         a.prefs.stream = true
         let _ = a.update(.MenuAt { what: .User(DAILY_ANA), x: 100.0, y: 100.0 })
-        assert !daily_menu(a).contains("Copy username")
+        // Without it only the id is left to copy, and stands for itself.
+        assert !daily_menu(a).contains("Copy username") && !daily_menu(a).contains("Copy") && daily_menu(a).contains("Copy id")
     }
 }
 
@@ -108,15 +109,18 @@ priv fn in_list(a: App, id: u64) -> bool { for l in a.list { if l is .Item { id:
 test "a private chat that waits stands above the servers until it is read" {
     provide { Meter.Fixed } {
         let a = two_servers()
+        a.go(70)
         a.arrange()
         assert a.faces == [300] && a.rail_first() == 76.0 + a.rung()
         let _ = a.update(.Open { id: 300 })
         assert a.store.mark_read(300)
+        a.go(70)
         a.arrange()
         assert a.faces == [] && a.rail_first() == 76.0
         // In Teams' look it stands there too.
         let b = two_servers()
         b.prefs.skin = OFFICE
+        b.go(70)
         b.arrange()
         assert b.faces == [300]
     }

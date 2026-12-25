@@ -2,7 +2,7 @@ namespace krew
 
 test "who wrote to the user stands above the servers until it is read" {
     provide { Meter.Fixed } {
-        let a = App { now: 1_800_000_000_000, signed: true, w: 1240.0, h: 800.0 }
+        let a = App { now: 1_800_000_000_000, signed: true, w: 1240.0, h: 800.0, place: 7 }
         a.store.ready = true
         let bare = a.rail_first()
         for (id, last, pings) in [(11u64, 900u64, 2u64), (12, 950, 0), (13, 990, 1)] {
@@ -17,5 +17,12 @@ test "who wrote to the user stands above the servers until it is read" {
         let _ = a.store.mark_read(13)
         a.arrange()
         assert a.faces == [11] && a.rail_first() == bare + a.rung()
+        // At home the list beside the rail has them; folded away, it does not.
+        a.place = 0
+        a.arrange()
+        assert a.faces == [] && a.home_calls() == 2
+        a.prefs.folded = true
+        a.arrange()
+        assert a.faces == [11]
     }
 }
