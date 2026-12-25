@@ -88,6 +88,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(heading("What you hear"))
             f.entries.push(pick("output", "Speakers", device_picks(a.devices.outputs, e.output), e.output))
             f.entries.push(slide("out_gain", "How loud you hear others", "", e.out_gain, Sweep {}, "%"))
+            f.entries.push(slide("board", "Soundboard", "Sounds people play in calls", e.board, Sweep {}, "%"))
             f.entries.push(heading("What others see"))
             f.entries.push(pick("camera", "Camera", device_picks(a.devices.cameras, e.camera), e.camera))
         }
@@ -199,6 +200,7 @@ pub fn App.settle(mut a: App, n: u64) {
         "camera" => a.prefs.ears.camera = first
         "in_gain" => { a.prefs.ears.in_gain = e.num; gear = true }
         "out_gain" => { a.prefs.ears.out_gain = e.num; gear = true }
+        "board" => a.prefs.ears.board = std.num.min(e.num, 100)
         "gate" => { a.prefs.ears.gate = e.num; gear = true }
         "clean" => { a.prefs.ears.clean = e.on; gear = true }
         "echo" => { a.prefs.ears.echo = e.on; gear = true }

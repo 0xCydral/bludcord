@@ -275,7 +275,10 @@ pub fn demo_answer(j: Job, me: User, now: i64) -> Vec<News> {
         }
         .Form { turn } => [.Reply(.Formed { turn, what: Formed { id: id_at(now), code: "m4d3up" } })]
         .Stock { turn, what } => {
-            let doc = std.json.Doc.parse(demo_stock(what, now)) catch { _ => return [] }
+            let json = if what is .Sounds { .. } && j.path.starts_with("/guilds/") { "{\"items\":[{\"sound_id\":\"1\",\"name\":\"quack\",\"emoji_name\":\"🦆\"},{\"sound_id\":\"2\",\"name\":\"airhorn\",\"emoji_name\":\"🔊\"}]}" }
+                else if what is .Sounds { .. } { "[{\"sound_id\":\"3\",\"name\":\"ba-dum\",\"emoji_name\":\"🥁\"}]" }
+                else { demo_stock(what, now) }
+            let doc = std.json.Doc.parse(json) catch { _ => return [] }
             let people: Vec<User> = []
             let slips = slips_of(what, doc.root(), mut people)
             [.Reply(.Stocked { turn, what: what.clone(), slips, people })]
@@ -294,6 +297,10 @@ pub fn demo_answer(j: Job, me: User, now: i64) -> Vec<News> {
             [.Reply(.Reactors { message, emoji: emoji.clone(), people: [u[1 + (from + i) % 8].clone() for i in 0..5] })]
         }
         .Do(_) | .Fix { .. } | .Hush => []
+        .BoardSounds { guild, defaults } => {
+            let sounds: Vec<BoardSound> = if defaults { [BoardSound { id: 3, name: "ba-dum", emoji: Emoji { name: "🥁" } }] } else { [BoardSound { id: 1, name: "quack", emoji: Emoji { name: "🦆" } }, BoardSound { id: 2, name: "airhorn", emoji: Emoji { name: "🔊" } }] }
+            [.Reply(.BoardSounds { guild, defaults, sounds })]
+        }
         .Mentions { .. } | .Preview { .. } | .DismissMention { .. } | .UnreadAfter { .. } | .ProtoRead { .. } | .ProtoSave { .. } | .Card { .. } => []
     }
 }
@@ -371,7 +378,7 @@ priv fn demo_stock(what: Stock, now: i64) -> str {
         .Voters { .. } => "{\"users\":[${person_json(u[2])},${person_json(u[4])}]}"
         .Audit { .. } => "{\"users\":[${person_json(u[1])},${person_json(u[4])}],\"audit_log_entries\":[{\"id\":\"${id_at(now - 3_600_000)}\",\"user_id\":\"${u[1].id}\",\"target_id\":\"${u[4].id}\",\"action_type\":24,\"changes\":[{\"key\":\"nick\",\"new_value\":\"Speaker person\"}]},{\"id\":\"${id_at(now - DAY)}\",\"user_id\":\"${u[1].id}\",\"target_id\":\"$SHIP\",\"action_type\":11,\"changes\":[],\"reason\":\"spring cleaning\"}]}"
         .Threads { channel, .. } => "{\"threads\":[{\"id\":\"8000030\",\"type\":11,\"name\":\"oscillator drift\",\"parent_id\":\"$channel\",\"message_count\":12}]}"
-        .Sounds { .. } => "[{\"sound_id\":\"1\",\"name\":\"quack\",\"emoji_name\":\"🦆\"},{\"sound_id\":\"2\",\"name\":\"airhorn\",\"emoji_name\":\"🔊\"}]"
+        .Sounds { .. } => "[{\"sound_id\":\"3\",\"name\":\"ba-dum\",\"emoji_name\":\"🥁\"}]"
         _ => "[]"
     }
 }

@@ -74,6 +74,15 @@ def share(path, colour, box=None):
     return sum(all(abs(a - b) < 60 for a, b in zip(s, colour)) for s in spots) / len(spots)
 
 
+def changed(one, two, box):
+    """How much of a part of two pictures differs."""
+    w, h, first = pixels(one)
+    _, _, second = pixels(two)
+    x0, y0, x1, y1 = box
+    spots = [(x, y) for y in range(y0, y1, 3) for x in range(x0, x1, 3)]
+    return sum(any(abs(a - b) > 24 for a, b in zip(first(x, y), second(x, y))) for x, y in spots) / len(spots)
+
+
 class Run:
     """One run of the program with servers of its own. `told` answers what it says to the gateway."""
 
@@ -784,6 +793,71 @@ def loudness():
     return r
 
 
+def board():
+    """Someone plays a sound in the call: it is heard, who and what is seen, and muted it is silent but still shown."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        r.ana()
+        r.check("goes to the voice server", until(lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns, 8))
+        heard = until(lambda: tone(r.own_sound(96000), 880)[0] > 0.2, 14)
+        r.check("hears the sound someone plays", heard, tone(r.own_sound(96000), 880))
+        r.check("the sound ends", until(lambda: tone(r.own_sound(48000), 880)[0] < 0.03, 6), tone(r.own_sound(48000), 880))
+        r.check("the call still goes on", ME in r.voice.rooms[HALL].conns)
+        silent = not until(lambda: tone(r.own_sound(48000), 880)[0] > 0.05, 11)
+        r.check("a sound from someone muted here is not heard", silent, tone(r.own_sound(48000), 880))
+
+    r = Run("board", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 4500
+        shot 1.png
+        do played 701
+        wait 350
+        shot 2.png
+        move 296 704
+        wait 500
+        shot 3.png
+        move 600 400
+        wait 4300
+        shot 4.png
+        right 800 150
+        wait 400
+        shot 5.png
+        pick Mute their sounds
+        wait 300
+        shot 6.png
+        key esc
+        wait 300
+        do played 701
+        wait 500
+        shot 7.png
+    """, told).go(during)
+    shot = lambda n: os.path.join(shots, f"board-{n}.png")
+    tile, panel, line = (665, 78, 770, 112), (110, 656, 250, 682), (95, 208, 280, 230)
+    tip, menu = (170, 570, 350, 632), (960, 370, 1040, 425)
+    seen = (changed(shot(1), shot(2), tile), changed(shot(1), shot(2), panel), changed(shot(1), shot(2), line))
+    r.check("who played what is seen on their place, beside their name and in the panel", seen[0] > 0.03 and seen[1] > 0.02 and seen[2] > 0.01, seen)
+    r.check("the last three are told on the button", changed(shot(2), shot(3), tip) > 0.02, changed(shot(2), shot(3), tip))
+    gone = (changed(shot(1), shot(4), tile), changed(shot(1), shot(4), panel))
+    r.check("after four seconds it is gone again", gone[0] < 0.01 and gone[1] < 0.01, gone)
+    r.check("their menu has it, and ticks it", changed(shot(5), shot(6), menu) > 0.01, changed(shot(5), shot(6), menu))
+    dim = (changed(shot(4), shot(7), tile), changed(shot(4), shot(7), panel), changed(shot(4), shot(7), line))
+    r.check("a muted sound is still seen, paler", dim[0] > 0.02 and dim[1] > 0.01 and dim[2] > 0.01, dim)
+    kept = json.load(open(os.path.join(r.home, "config", "krew", "prefs.json")))["ears"]
+    r.check("muting their sounds is kept", kept.get("boardless") == [ANA], kept.get("boardless"))
+    return r
+
+
 def ring():
     """Someone calls; the call is taken from its card."""
     def told(r, op, d):
@@ -944,7 +1018,7 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board}
 if WINDOWS:
     runs["push"] = push
 

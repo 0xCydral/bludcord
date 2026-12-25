@@ -167,6 +167,9 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.emoji_heads.clear()
     a.emoji_locks.clear()
     a.posts.clear()
+    a.heard.clear()
+    a.board_sounds.clear()
+    a.board_asked.clear()
     a.files.clear()
     a.veils.clear()
     a.form = Form {}
@@ -330,6 +333,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
         }
         .Mentions { before, messages } => a.inbox_got(before, messages)
         .Preview { channel, messages } => a.inbox_preview_got(channel, messages)
+        .BoardSounds { guild, defaults, sounds } => a.board_got(guild, defaults, sounds)
         .MentionGone { id } => a.store.inbox_forget([id])
         .UnreadAfter { channel, after, messages } => a.left_after(channel, after, messages)
         .Proto { which, settings } => a.proto_got(which, settings)
@@ -1745,6 +1749,11 @@ pub fn App.deed(mut a: App, d: Deed) {
             a.hush_voice(user, !a.prefs.ears.hushed.contains(user))
             if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.hushed.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
         }
+        .Boardless { user } => {
+            a.hush_board(user, !a.prefs.ears.boardless.contains(user))
+            if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.boardless.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
+        }
+        .SoundFav { id } => { a.star_sound(id); if was is .Shelf || a.under { a.over = .Shelf; a.sift() } }
         .Device { key, id } => {
             match key { "input" => a.prefs.ears.input = id.clone(), "output" => a.prefs.ears.output = id.clone(), _ => a.prefs.ears.camera = id.clone() }
             a.wish(.Save)

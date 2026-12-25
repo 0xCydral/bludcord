@@ -353,6 +353,7 @@ priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near
     name_plate(mut v, a, s, "name", text, sign, edge, t.h - edge - high, high, side)
     if !(a.call.state is .Up) && me && here { name_plate(mut v, a, s, "joins", "Joining…", .None, edge, edge, high, side) }
     glass(mut v, s, t.w, t.h, 14.0, if screen { 0.35 } else { 0.30 }, 0.10)
+    if a.heard_of(t.user) is .Some(h) { sound_plate(mut v, a, s, h, edge, edge) }
     if !shown { return }
     lens_note(mut v, a, t.user, screen, t.w, t.h)
     if !near {
@@ -503,6 +504,8 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = a.side_w() - 16.0
     let top = a.h - ME_H - VOICE_H
     let told: (str, f32) = ("", 0.0)
+    // Where the button of the soundboard stands, while the mouse is on it.
+    let board_at: Option<f32> = .None
     put(mut v, "callcard", 0, RAIL + 8.0, top, w, VOICE_H, s.make_half(.Panel, true)) { mut v =>
         coat_half(mut v, s, .Panel, w, VOICE_H, true)
         let up = a.call.state is .Up
@@ -511,9 +514,12 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
             icon(mut v, "i", 0, .Signal, 8.0, 13.0, 18.0, if up { s.foam } else { s.gold })
             say(mut v, match a.call.state { .Up => "Voice connected", .Again => "Trying again…", _ => "Joining…" }, 34.0, 4.0, w - 110.0, 18.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.hi })
             let c = a.call.channel
-            let home = if a.call.guild != 0 { " / ${std.text.lower(a.store.guild_name(a.call.guild))}" } else { "" }
-            let name = cut(mut v, "${a.store.title(c)}$home", 13.0, 0, w - 122.0)
-            tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: s.faint })
+            // Who played what stands in place of the channel's name for a moment, wherever one looks.
+            let h = a.heard_now()
+            let name = if h is .Some(k) { cut(mut v, "${a.store.name_in(a.call.guild, k.user)}: ${k.name}", 13.0, 0, w - 122.0) }
+                else { let home = if a.call.guild != 0 { " / ${std.text.lower(a.store.guild_name(a.call.guild))}" } else { "" }; cut(mut v, "${a.store.title(c)}$home", 13.0, 0, w - 122.0) }
+            let ink = if h is .Some(k) { if k.silent { s.faint } else { s.text } } else { s.faint }
+            tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: ink })
         }
         if over && up { told = ("${if a.call.ms > 0 { "${a.call.ms} ms, " } else { "" }}${if a.call.secure { "encrypted end to end" } else { "not end to end" }}", 124.0) }
         let clean = a.prefs.ears.clean
@@ -536,10 +542,35 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
             press(mut v, "b", i, x, 56.0, k, 32.0, s, if lit { .Lead } else { .Button }, move msg) { mut v =>
                 icon(mut v, "i", 0, sign, std.f32.floor(k * 0.5) - 10.0, 6.0, 20.0, if lit { s.back } else { s.hi })
             }
-            if near { told = (name.clone(), x + k * 0.5 + 8.0) }
+            if near { if i == 2 { board_at = .Some(x + k * 0.5) } else { told = (name.clone(), x + k * 0.5 + 8.0) } }
         }
     }
     if told.0 != "" { tip_over(a, s, mut v, told.0, told.1, top) }
+    if board_at is .Some(mid) { tip_board(a, s, mut v, mid, top) }
+}
+
+/// What the button of the soundboard says while the mouse rests on it: who played the last three, and when.
+priv fn tip_board(a: App, s: Skin, mut v: ui.View<Msg>, mid: f32, top: f32) {
+    let rows: Vec<str> = []
+    let i = a.heard.len()
+    while i > 0 && rows.len() < 3 {
+        i -= 1
+        let h = a.heard[i].clone()
+        rows.push("${a.store.name_in(a.call.guild, h.user)}: ${h.name}  ·  ${short_ago(h.at, a.now)}")
+    }
+    if rows.len() == 0 { rows.push("Nothing played yet") }
+    let title = "Soundboard"
+    let w = width_of(mut v, title, 13.0, ui.FACE_SEMIBOLD)
+    let wide: f32 = 0.0
+    for r in rows { wide = std.num.max(wide, width_of(mut v, r, 13.0, ui.FACE_MEDIUM)) }
+    let w = std.num.max(w, wide) + 26.0
+    let h = 32.0 + rows.len().to_f32() * 19.0
+    let side = a.side_w() - 16.0
+    let x = std.num.min(std.num.max(mid - w * 0.5, 6.0), side - w - 6.0)
+    put(mut v, "tip", 0, RAIL + 8.0 + x, top - h - 8.0, w, h, ui.Style { bg: .Some(s.text), radius: 8.0, overlay: true, blocks_input: false, shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.4 }) { mut v =>
+        say(mut v, title, 13.0, 8.0, w - 26.0, 18.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.back })
+        for k in 0..rows.len() { tell_line(mut v, a, rows[k], 13.0, 25.0 + k.to_f32() * 19.0, w - 26.0, 18.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.back }) }
+    }
 }
 
 test "what is watched stands large, the others in a row under it, as wide together" {

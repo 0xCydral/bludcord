@@ -94,7 +94,23 @@ pub struct Ears {
     pub shown: Map<u64, u64> = Map.new()
     /// Those whose voice is silent here, however loud it is otherwise.
     pub hushed: Vec<u64> = []
+    /// How loud sounds played in calls are heard, in percent. 0 is silent.
+    pub board: u64 = 100
+    /// Those whose soundboard sounds are silent here.
+    pub boardless: Vec<u64> = []
 }
+
+/// A sound of a server's soundboard, or one of Discord's own.
+@derive(Eq, Show)
+pub struct BoardSound { pub id: u64 = 0, pub name: str = "", pub emoji: Emoji = Emoji {} }
+
+/// A sound someone played in the call, for the plate that says who and what.
+pub struct PlayedSound { pub user: u64 = 0, pub guild: u64 = 0, pub sound: u64 = 0, pub name: str = "", pub emoji: str = "", pub emoji_id: u64 = 0, pub at: i64 = 0, pub silent: bool = false }
+
+/// How long who played what stays in sight, in milliseconds.
+pub const BOARD_SHOW: i64 = 4_000
+/// The most sounds kept for the list on the button.
+const BOARD_KEEP: u64 = 8
 
 pub struct Devices { pub inputs: Vec<Choice> = [], pub outputs: Vec<Choice> = [], pub cameras: Vec<Choice> = [] }
 
@@ -333,6 +349,7 @@ pub fn App.hang_up(mut a: App, tell: bool) {
     a.av("chime", "\"what\":\"leave\"")
     if tell { a.tell_place(0, 0) }
     a.call = Call {}
+    a.heard.clear()
     a.looks.clear()
     a.sent.clear()
     a.trues.clear()
@@ -350,6 +367,90 @@ pub fn App.hush_all(mut a: App) {
     a.end_reel()
     a.end_record(false)
     a.drop_clips()
+}
+
+// ---- the soundboard ----
+
+/// Asks Discord once per server, and once for its own sounds, for the names of the soundboard.
+priv fn App.board_ask(mut a: App, guild: u64) {
+    if guild != 0 && !a.board_asked.contains(guild) {
+        a.board_asked.push(guild)
+        a.wish(.Ask(Job { tag: .BoardSounds { guild, defaults: false }, path: "/guilds/$guild/soundboard-sounds" }))
+    }
+    if !a.board_asked.contains(0) {
+        a.board_asked.push(0)
+        a.wish(.Ask(Job { tag: .BoardSounds { guild: 0, defaults: true }, path: "/soundboard-default-sounds" }))
+    }
+}
+
+/// What Discord answered with: the server's own sounds, or its own (under 0).
+pub fn App.board_got(mut a: App, guild: u64, defaults: bool, move sounds: Vec<BoardSound>) {
+    let key = if defaults { 0 } else { guild }
+    a.board_sounds.insert(key, move sounds)
+    // A sound that was played before the names came is named now, and its emoji filled in.
+    for i in 0..a.heard.len() {
+        let h = a.heard[i].clone()
+        if h.guild == key || defaults && h.name == "a sound" {
+            let name = a.board_name(h.guild, h.sound)
+            if name != "a sound" { a.heard[i].name = name }
+            if h.emoji == "" && h.emoji_id == 0 {
+                let em = a.board_emoji(h.guild, h.sound)
+                if em.name != "" || em.id != 0 { a.heard[i].emoji = em.name; a.heard[i].emoji_id = em.id }
+            }
+        }
+    }
+}
+
+/// The name of a sound of this server, or of Discord's own; "a sound" when it is not known.
+pub fn App.board_name(a: App, guild: u64, sound: u64) -> str {
+    for g in [guild, 0] {
+        if a.board_sounds.get_view(g) is .Some(all) { for i in 0..all.len() { let s = all[i]; if s.id == sound { return s.name.clone() } } }
+    }
+    "a sound"
+}
+
+pub fn App.board_emoji(a: App, guild: u64, sound: u64) -> Emoji {
+    for g in [guild, 0] {
+        if a.board_sounds.get_view(g) is .Some(all) { for i in 0..all.len() { let s = all[i]; if s.id == sound { return s.emoji.clone() } } }
+    }
+    Emoji {}
+}
+
+/// The sound someone in the call played a moment ago, if it is still in sight.
+pub fn App.heard_of(a: App, user: u64) -> Option<PlayedSound> {
+    let i = a.heard.len()
+    while i > 0 {
+        i -= 1
+        let h = a.heard[i].clone()
+        if h.user == user && a.now - h.at < BOARD_SHOW { return .Some(h) }
+    }
+    .None
+}
+
+/// The newest sound played in the call, if it is still in sight.
+pub fn App.heard_now(a: App) -> Option<PlayedSound> {
+    let i = a.heard.len()
+    while i > 0 {
+        i -= 1
+        let h = a.heard[i].clone()
+        if a.now - h.at < BOARD_SHOW { return .Some(h) }
+    }
+    .None
+}
+
+pub fn App.board_live(a: App) -> bool { a.heard_now() is .Some(_) }
+
+/// Silences someone's soundboard sounds here, or lets them be heard again.
+pub fn App.hush_board(mut a: App, user: u64, on: bool) {
+    a.prefs.ears.boardless.retain { u => u != user }
+    if on { a.prefs.ears.boardless.push(user) }
+    a.wish(.Save)
+}
+
+/// Keeps a sound at hand in the shelf, or lets it go.
+pub fn App.star_sound(mut a: App, id: u64) {
+    if a.prefs.sound_favs.contains(id) { a.prefs.sound_favs.retain { x => x != id } } else { a.prefs.sound_favs.push(id) }
+    a.wish(.Save)
 }
 
 /// Discord names the user's session and the call's server apart from each other, in either order.
@@ -426,10 +527,19 @@ pub fn App.call_news(mut a: App, e: Event) {
                 return
             }
         }
-        .Played { channel, user, sound, gain } => {
-            if !(a.call.state is .Up) || channel != a.call.channel || a.prefs.ears.deaf { return }
-            let loud = gain * (a.prefs.ears.loud.get_cloned(user) ?? 100) / 100
-            if loud > 0 { a.av("sound", "\"url\":${quoted("${a.site.cdn}/soundboard-sounds/$sound")},\"gain\":${std.num.min(loud, 100)}") }
+        .Played { channel, user, sound, gain, emoji } => {
+            if !(a.call.state is .Up) || channel != a.call.channel { return }
+            let guild = a.call.guild
+            a.board_ask(guild)
+            let name = a.board_name(guild, sound)
+            let em = if emoji.name != "" || emoji.id != 0 { emoji.clone() } else { a.board_emoji(guild, sound) }
+            let e = a.prefs.ears
+            let loud = gain * (e.loud.get_cloned(user) ?? 100) * e.board / 10_000
+            // What is silent here is still shown, paler, so that one knows who did it.
+            let silent = e.deaf || e.board == 0 || loud == 0 || e.hushed.contains(user) || e.boardless.contains(user)
+            a.heard.push(PlayedSound { user, guild, sound, name, emoji: em.name.clone(), emoji_id: em.id, at: a.now, silent })
+            while a.heard.len() > BOARD_KEEP { let _ = (try a.heard.remove(0)).ok() }
+            if !silent { a.av("sound", "\"url\":${quoted("${a.site.cdn}/soundboard-sounds/$sound")},\"gain\":${std.num.min(loud, 100)}") }
         }
         .Voiced(v) => {
             if v.user == a.store.me.id { return }
@@ -630,6 +740,7 @@ pub fn App.own_ear_items(a: App, id: u64) -> Vec<Item> {
         out.push(Item { label: "Stop watching", icon: .ScreenOff, deed: .InCall(.Unwatch(id)) })
     } else if v.live { out.push(Item { label: "Watch their screen", icon: .Screen, deed: .InCall(.Watch(id)) }) }
     out.push(Item { label: "Mute for me", icon: .Quiet, deed: .Hushed { user: id }, tick: .Some(a.prefs.ears.hushed.contains(id)) })
+    out.push(Item { label: "Mute their sounds", icon: .Note, deed: .Boardless { user: id }, tick: .Some(a.prefs.ears.boardless.contains(id)) })
     out
 }
 
@@ -643,6 +754,7 @@ pub fn App.open_gear(mut a: App, g: Gear, x: f32) {
     let now = if mic { a.prefs.ears.input.clone() } else { a.prefs.ears.output.clone() }
     let way = if mic { "input" } else { "output" }
     let all: Vec<Item> = [Item { label: if mic { "How loud others hear you" } else { "How loud you hear others" }, icon: if mic { .Mic } else { .Ear }, deed: .Page(.Voice), dial: .Some(if mic { .Mic } else { .Ear }) }]
+    if !mic { all.push(Item { label: "Soundboard", icon: .Note, deed: .Page(.Voice), dial: .Some(.Board) }) }
     if mic && !(a.call.state is .Up) { all.push(Item { label: if a.mic_test != "" { "Stop trying it" } else { "Try the microphone" }, icon: if a.mic_test != "" { .Stop } else { .Play }, deed: .MicTest }) }
     for (label, value) in device_picks(if mic { a.devices.inputs } else { a.devices.outputs }, now) { if all.len() < FEW + 2 { all.push(Item { label: label.clone(), icon: if value == now { .Check } else { .Dot }, deed: .Device { key: way.clone(), id: value.clone() } }) } }
     all.push(Item { label: "Voice and video", icon: .Gear, deed: .Page(.Voice) })

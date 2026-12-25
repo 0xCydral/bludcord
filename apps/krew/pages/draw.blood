@@ -452,8 +452,18 @@ priv fn voice_line(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, y: f32) {
         if k.deaf { icon(mut v, "deaf", 0, .DeafOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if k.muted { icon(mut v, "mute", 0, .MicOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if a.prefs.ears.hushed.contains(user) { icon(mut v, "hushed", 0, .Quiet, right - 16.0, 8.0, 16.0, s.dim); right -= 24.0 }
-        let name = cut(mut v, a.store.name_in(a.place, user), 14.5, ui.FACE_MEDIUM, right - 36.0)
-        tell_line(mut v, a, name, 36.0, 0.0, right - 32.0, 32.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: if talks || over { s.hi } else { s.dim } })
+        let h = a.heard_of(user)
+        let room = right - 36.0
+        let sound = if h is .Some(x) { if x.emoji != "" { "${x.emoji} ${x.name}" } else { x.name.clone() } } else { "" }
+        let sw: f32 = if sound != "" { std.num.min(width_of(mut v, sound, 13.0, 0) + 8.0, room * 0.46) } else { 0.0 }
+        let name = cut(mut v, a.store.name_in(a.place, user), 14.5, ui.FACE_MEDIUM, room - sw)
+        let ink = if talks || over { s.hi } else { s.dim }
+        tell_line(mut v, a, name, 36.0, 0.0, room - sw + 4.0, 32.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: ink })
+        if h is .Some(x) && sw > 26.0 {
+            let nw = width_of(mut v, name, 14.5, ui.FACE_MEDIUM)
+            let t = cut(mut v, sound, 13.0, 0, right - 36.0 - nw - 6.0)
+            tell_line(mut v, a, t, 36.0 + nw + 6.0, 0.0, right - 36.0 - nw - 2.0, 32.0, Pen { size: 13.0, color: if x.silent { s.faint } else { s.text } })
+        }
     }
 }
 

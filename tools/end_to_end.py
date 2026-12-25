@@ -81,9 +81,8 @@ def skip(what, why):
     skipped.append(what)
 
 
-def moved(a, b, where):
+def diff_images(one, two, where):
     """ImageMagick's normalized RMSE between two crops, or Pillow on Windows."""
-    one, two = os.path.join(shots, f"pictures-{a}.png"), os.path.join(shots, f"pictures-{b}.png")
     if WINDOWS:
         from PIL import Image, ImageChops, ImageStat    # pip install pillow
         m = re.fullmatch(r"(\d+)x(\d+)\+(\d+)\+(\d+)", where)
@@ -94,6 +93,16 @@ def moved(a, b, where):
         return (sum(v * v for v in parts) / len(parts)) ** 0.5 / 255.0
     out = subprocess.run(["magick", "compare", "-metric", "RMSE", "-extract", where, one, two, "null:"], capture_output=True, text=True).stderr
     return float(out.split("(")[-1].rstrip(") \n") or 0)
+
+
+def moved(a, b, where):
+    """The difference between two pictures of the `pictures` run."""
+    return diff_images(os.path.join(shots, f"pictures-{a}.png"), os.path.join(shots, f"pictures-{b}.png"), where)
+
+
+def differ(name, a, b, where):
+    """The difference between two pictures of the run `name`."""
+    return diff_images(os.path.join(shots, f"{name}-{a}.png"), os.path.join(shots, f"{name}-{b}.png"), where)
 
 
 def free_port():
@@ -883,6 +892,46 @@ def main():
         # The desktop's own notice is clicked: the message opens.
         out["noticed"] = Run("noticed", "wait 1500\nclick 40 105\nwait 500\nblur\nwait 4500\nshot 1.png", token="test-token", controls=[(3.5, {"say": "open me", "in": "3001"})])
 
+    def board():
+        # The soundboard's shelf: sounds with their emoji, a favourite by right click that stands first, the track at its top; the track in the settings and in the headphones menu.
+        out["board"] = Run("board", """
+            wait 1500
+            click 40 105
+            wait 1000
+            do sounds
+            wait 1500
+            shot 1.png
+            right 620 268
+            wait 500
+            shot 2.png
+            click 455 268
+            wait 700
+            shot 3.png
+            key esc
+            wait 300
+            key ctrl+,
+            wait 800
+            pick Voice and video
+            wait 500
+            wheel 700 400 400
+            wait 300
+            wheel 700 400 400
+            wait 500
+            shot 4.png
+            pick Soundboard
+            wait 500
+            shot 5.png
+            key esc
+            wait 300
+            click 299 763
+            wait 500
+            shot 6.png
+            pick Soundboard
+            wait 300
+            key esc
+            wait 300
+        """, token="test-token")
+
     def calls():
         # A click on a voice channel joins it; a second click only opens it; walking by keys never joins; Alt+Left goes back.
         out["calls"] = Run("calls", """
@@ -1032,7 +1081,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, favs)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1315,6 +1364,17 @@ def main():
         w = out["wrong"]
         check("a wrong token is tried once", [l["gateway"] for l in w.lines if "gateway" in l] == [2], w.lines[:5])
         check("removes a browser profile left by a crash at the next start", not os.path.exists(f"{w.home}/cache/krew/sign-in"), os.path.exists(f"{w.home}/cache/krew/sign-in"))
+
+    if "board" in out:
+        c = out["board"]
+        asked = [l.get("path") for l in c.lines if l.get("rest") == "GET" and ("soundboard-sounds" in l.get("path", "") or "soundboard-default-sounds" in l.get("path", ""))]
+        check("board: asks for the names of the soundboard", "/api/v9/guilds/2000/soundboard-sounds" in asked and "/api/v9/soundboard-default-sounds" in asked, asked)
+        sent = [l["body"] for l in c.rest("POST", "/channels/2001/send-soundboard-sound")]
+        check("board: the sound kept at hand stands first, and plays when the first tile is clicked", len(sent) == 1 and sent[0].get("sound_id") == "702" and sent[0].get("source_guild_id") == "2000", sent)
+        check("board: the changed order is seen in the shelf", differ("board", 1, 2, "300x44+378+246") > 0.02, differ("board", 1, 2, "300x44+378+246"))
+        check("board: the track in the settings page moves when it is clicked", differ("board", 4, 5, "400x120+460+520") > 0.005, differ("board", 4, 5, "400x120+460+520"))
+        p = json.load(open(f"{c.home}/config/krew/prefs.json"))
+        check("board: the favourite sound and the loudness of the soundboard are kept", p.get("sound_favs") == ["702"] and p.get("ears", {}).get("board") == 50, (p.get("sound_favs"), p.get("ears", {}).get("board")))
 
     if "calls" in out:
         c = out["calls"]

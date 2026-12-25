@@ -308,6 +308,29 @@ pub fn App.called(a: App, mut v: ui.View<Msg>, t: Tile, size: f32, face: u8, roo
 
 pub fn App.speaks(a: App, t: Tile, here: bool) -> bool { here && !(t.what is .Screen) && a.call.talking.contains(t.user) }
 
+/// A plate at the upper left of someone's place in the call: the sound they played and its emoji.
+pub fn sound_plate(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, x: f32, y: f32) { sound_plate_at(mut v, a, s, h, x, y, false) }
+
+/// The same, ending at `right`.
+pub fn sound_plate_right(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, right: f32, y: f32) { sound_plate_at(mut v, a, s, h, right, y, true) }
+
+priv fn sound_plate_at(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, at: f32, y: f32, from_right: bool) {
+    let ink = hue(0xf7f4ee)
+    let dim = h.silent
+    let name = cut(mut v, h.name, 13.0, ui.FACE_SEMIBOLD, 200.0)
+    let ew: f32 = if h.emoji != "" { 21.0 } else { 0.0 }
+    let w = ew + width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD) + 20.0
+    let x = if from_right { at - w } else { at }
+    put(mut v, "board", 0, x, y, w, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), if dim { 0.76 } else { 0.92 })), blocks_input: false }) { mut v =>
+        glass(mut v, s, w, 26.0, 8.0, 0.0, if dim { 0.04 } else { 0.10 })
+        if h.emoji != "" {
+            if h.emoji_id != 0 { let _ = picture(mut v, a, "e", 0, emoji_pic(Emoji { id: h.emoji_id, name: h.emoji.clone() }, 17.0, a.scene()), 8.0, 4.5, 17.0, 17.0, 0.0) }
+            else { tell_line(mut v, a, h.emoji.clone(), 7.0, 0.0, 22.0, 26.0, Pen { size: 15.0, color: if dim { fade(ink, 0.5) } else { ink } }) }
+        }
+        tell_line(mut v, a, name, 8.0 + ew, 0.0, w - 8.0, 26.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: if dim { fade(ink, 0.5) } else { ink } })
+    }
+}
+
 /// A line for each: their picture, their name, and what they cannot do now.
 priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
     let t = a.tiles[i]
@@ -344,6 +367,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
         let who = a.store.name_in(a.guild(), t.user)
         let name = if screen && here && !me { cut(mut v, if tight { "Watch $who" } else { who }, size, plain, right - left) } else { a.called(mut v, t, size, plain, right - left) }
         tell_line(mut v, a, name, left, 0.0, right - left + 4.0, SEAT_H, Pen { size, face: plain, color: if talks && !s.office { s.hi } else { s.text } })
+        if a.heard_of(t.user) is .Some(h) { sound_plate_right(mut v, a, s, h, t.w - 6.0, 7.0) }
     }
 }
 
@@ -390,6 +414,7 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, up:
     if shown { plate(mut v, 0.0, t.h - foot, left * 2.0 + signs + width_of(mut v, text, size, ui.FACE_SEMIBOLD), foot, 0.0, fade(hue(0x080606), 0.93)) }
     if sign is .Some(k) { icon(mut v, "m", 0, k, left, t.h - foot * 0.5 - size * 0.5 - 1.0, size + 2.0, ink) }
     tell_line(mut v, a, text, left + signs, t.h - foot, t.w - left - signs, foot, Pen { size, face: ui.FACE_SEMIBOLD, color: ink })
+    if a.heard_of(t.user) is .Some(h) { sound_plate(mut v, a, s, h, left, 8.0) }
     if !up && me { say(mut v, "Joining…", 0.0, 10.0, t.w - 12.0, 20.0, Pen { size: 12.0, face: FACE_NOTE, color: fade(bone, 0.8), end: true }) }
     if shown {
         lens_note(mut v, a, t.user, screen, t.w, t.h)

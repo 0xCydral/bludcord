@@ -73,6 +73,9 @@ pub fn role_of(n: std.json.DocNode) -> Role {
 
 pub fn emoji_of(n: std.json.DocNode) -> Emoji { Emoji { id: jid(n, "id"), name: jstr(n, "name"), animated: jbool(n, "animated"), shut: shut_of(n), managed: jbool(n, "managed") } }
 
+/// One sound of a soundboard, as Discord lists it.
+pub fn board_sound_of(n: std.json.DocNode) -> BoardSound { BoardSound { id: jid(n, "sound_id"), name: jstr(n, "name"), emoji: Emoji { id: jid(n, "emoji_id"), name: jstr(n, "emoji_name") } } }
+
 /// Only an emoji or a sticker that says so is out of use.
 priv fn shut_of(n: std.json.DocNode) -> bool { jget(n, "available") is .Some(_) && !jbool(n, "available") }
 

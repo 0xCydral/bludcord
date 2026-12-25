@@ -146,6 +146,10 @@ pub enum Deed {
     Loud { user: u64, show: bool, to: u64 }
     /// Silences someone in calls here, or hears them again; the others notice nothing.
     Hushed { user: u64 }
+    /// Silences someone's soundboard sounds here, or lets them be heard again.
+    Boardless { user: u64 }
+    /// Keeps a sound of the soundboard at hand in the shelf, or lets it go.
+    SoundFav { id: u64 }
     /// The microphone, the speakers or the camera to use, by its name; empty for the system's.
     Device { key: str, id: str }
     /// Starts or ends listening to the microphone, to see whether it hears.
@@ -423,6 +427,8 @@ pub struct Prefs {
     /// The emoji and stickers used last, newest first.
     pub handy: Vec<Emoji> = []
     pub handy_stickers: Vec<Sticker> = []
+    /// Sounds of the soundboard kept at hand in the shelf.
+    pub sound_favs: Vec<u64> = []
     pub place: u64 = 0
     pub ears: Ears = Ears {}
     /// The corner in which a call stands while one reads elsewhere (`App.corner_at`).
@@ -623,6 +629,10 @@ pub struct App {
     /// Where short-lived files go that the helper program writes.
     pub scratch: str = "/tmp"
     pub call: Call = Call {}
+    /// Sounds played in the call lately, newest last; and the names of the soundboard, by server, Discord's own under 0.
+    pub heard: Vec<PlayedSound> = []
+    pub board_sounds: Map<u64, Vec<BoardSound>> = Map.new()
+    pub board_asked: Vec<u64> = []
     pub shares: Vec<Share> = []
     /// Calls that ring here, and since when.
     pub ringing: Vec<(u64, i64)> = []
