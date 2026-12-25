@@ -1482,6 +1482,11 @@ def overlan_pipe():
     fake.close()
     h = None
     try:
+        # Without a made-up one named, a test finds none, also where a real one is installed.
+        h = Helper(BINARY, folder, name="none")
+        h.do("overlan", now=True)
+        ok(h.wait(on="overlan_probe", timeout=5)["why"] == "none in this test", "a test reached for the real service")
+        h.close()
         h = Helper(BINARY, folder, name="ovl", env={"KREW_AV_TEST_OVERLAN": path, "KREW_AV_TEST_OVERLAN_EVERY_MS": "100"})
         h.do("overlan", now=True)
         e = h.wait(on="overlan_probe", timeout=5)
@@ -2003,6 +2008,11 @@ def main():
         timing = [n for n in ("film_plays", "pause_seek_loop_volume", "sounds", "echo_removal", "voice_gate") if n in names]
         run(timing)
         run([n for n in names if n not in timing])
+    elif not explicit:
+        # Streams at full rate would starve the checks of sound, and each other: they come last, a few at a time.
+        late = [["direct_many", "direct_thin"], ["direct_falls", "direct_watch", "direct_ends"], ["direct_sound"]]
+        run([n for n in names if not any(n in group for group in late)])
+        for group in late: run(group)
     else:
         run(names)
     ran = [n for n in names if n not in skip]

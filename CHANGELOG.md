@@ -9,6 +9,9 @@ What people who use Krew will notice, newest first.
   packets. "1440p 60 · direct" stands beside "Live", and the mouse on the picture tells the way. Krew asks once, on the picture, whether
   that member of Overlan is your friend, and remembers it. Nothing else has to be set: without Overlan, or when the line gets
   worse, the picture goes on by Discord, and comes straight again once the line has been good for a while. Its sound comes with it, in a quality of 320 kbit/s.
+- The panel **Share your screen** says who gets it straight. The menu of a friend in the call has "Direct: 81 ms, no loss" with a tick: take
+  it away and theirs comes by Discord. Under Voice and video stand how much of the line such a screen may take at most, how good its
+  sound is, and whether Overlan's server may carry all of it; as it comes, that server is spared.
 
 ## 0.5.0
 

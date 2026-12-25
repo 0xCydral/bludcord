@@ -390,6 +390,9 @@ def screens():
     """.replace("STOP", STOP).replace("UNWATCH", UNWATCH), told).go(during)
 
 
+MORE = 'right 160 221\n        wait 400\n        shot 6.png\n        key esc\n        wait 200\n        click 212 704\n        wait 900\n        shot 7.png\n        key esc\n        wait 300'
+
+
 def straight(look=0):
     """Someone's screen comes straight from them over a made-up Overlan: who they are is asked once, and when the way is cut it goes on by Discord."""
     name = "straight" if not look else f"straight-{look}"
@@ -456,6 +459,7 @@ def straight(look=0):
         click YES
         wait 7000
         shot 2.png
+        MORE
         move OVER
         wait 300
         shot 3.png
@@ -464,7 +468,7 @@ def straight(look=0):
         shot 4.png
         wait 3500
         shot 5.png
-    """.replace("GUILD", "36 140" if look else "40 105").replace("CALL", "160 228" if look else "160 190").replace("YES", "610 266" if look else "542 250").replace("OVER", "620 150" if look else "650 150"), told, extra_env=env(here))
+    """.replace("MORE", "key esc" if look else MORE).replace("GUILD", "36 140" if look else "40 105").replace("CALL", "160 228" if look else "160 190").replace("YES", "610 266" if look else "542 250").replace("OVER", "620 150" if look else "650 150"), told, extra_env=env(here))
     if look:
         path = os.path.join(r.home, "config", "krew", "prefs.json")
         prefs = json.load(open(path))

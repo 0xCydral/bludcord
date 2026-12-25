@@ -33,7 +33,7 @@ struct Snapshot {
     const Member* by_id(uint32_t node_id) const;
 };
 
-// The installed service's endpoint; with KREW_AV_TEST=1 and KREW_AV_TEST_OVERLAN, that one instead.
+// The installed service's endpoint; with KREW_AV_TEST=1 only what KREW_AV_TEST_OVERLAN names, or none.
 std::string endpoint();
 // One snapshot, read now. False when the service is not there, speaks another version or says
 // anything unexpected; `why` (for a log line, never for the user) says which.

@@ -348,8 +348,9 @@ const Member* Snapshot::by_id(uint32_t node_id) const
 std::string endpoint()
 {
     if (testing()) {
+        // Never the installed one: a test has no business with somebody's own network.
         const char* t = getenv("KREW_AV_TEST_OVERLAN");
-        if (t && *t) return t;
+        return t ? t : "";
     }
 #ifdef _WIN32
     return "\\\\.\\pipe\\overlan-service";
@@ -377,7 +378,9 @@ bool read(Snapshot& out, std::string* why)
         return false;
     };
     Stream s;
-    if (!s.open(endpoint())) return fail("no service");
+    std::string where = endpoint();
+    if (where.empty()) return fail("none in this test");
+    if (!s.open(where)) return fail("no service");
     int64_t deadline = now_ms() + 1500;
     if (!s.write_all("{\"id\":1,\"command\":{\"type\":\"get_state\"}}\n", deadline)) return fail("could not ask");
     std::string line;

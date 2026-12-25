@@ -13,17 +13,18 @@ each viewer by themselves, and it gives way as soon as it is not the better of t
 ## Overlan, from outside
 
 `overlan.cpp` asks the local service for its state (`get_state`, nothing else, ever) over its named pipe or
-Unix socket, every 5 seconds during a stream call; every 30 when it is not there. It keeps the own address, and
+Unix socket, every 5 seconds during a call; every 30 when it is not there. It keeps the own address, and
 of each member the number, name, address, whether they are online, the path and its quality. Chat, invitations
 and addresses of the outside world are neither kept, shown nor logged. Another version, or anything
 unexpected, reads as "not there". Only addresses of private networks are believed.
 
 ## Finding each other
 
-One UDP socket, port 47800, bound to the own Overlan address and to no other, only during a stream call. A
+One UDP socket, port 47800, bound to the own Overlan address and to no other, only during a call. A
 hello goes to every member online every 2 seconds. It holds what can be decoded, whether a screen is shared,
 the Overlan numbers of sender and receiver, and the Discord user id, all of it sealed (XChaCha20-Poly1305).
-The key comes from the DAVE epoch authenticator of the stream call, which only the members of the call's MLS
+In the voice call people only find each other, so that who shares knows whom it reaches; the stream call has
+hellos of its own, and lines are made there alone. The key comes from the DAVE epoch authenticator of that call, which only the members of the call's MLS
 group can compute, and which changes whenever somebody joins or leaves.
 
 | Who | can |

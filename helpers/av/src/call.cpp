@@ -457,7 +457,7 @@ void Call::run()
     state("joining");
     if (!stream_) sound::add_talker(shared_from_this());
     if (!own_) sound::add(voices_);
-    if (stream_) start_direct();
+    start_direct();
     std::string why;
     int code = 0;
     while (!quit_) {
@@ -605,8 +605,9 @@ void Call::direct_tick()
     }
     if (share_) v.feed = feed_;
     v.sound = feed_ && !sound_stop_;
+    // In the call itself people only find each other, so that who shares knows whom it reaches.
     for (auto& [user, k] : looks_)
-        if (k.watcher && k.w > 0 && k.h > 0) v.looks.insert(user);
+        if (stream_ && k.watcher && k.w > 0 && k.h > 0) v.looks.insert(user);
     for (auto& [user, u] : users_) v.users.insert(user);
     v.scope = server_.channel + "/" + server_.server;
     direct_->set(std::move(v));
@@ -1579,7 +1580,7 @@ void Call::share(Share::Plan plan, bool on)
     start_pacer();
     set_share_active(true);
     feed_.reset();
-    if (direct_ && what == "screen") {
+    if (stream_ && what == "screen") {
         plan.to = feed_ = std::make_shared<Feed>();
         // Who watches directly may get more pictures a second than Discord allows this account.
         overlan::Snapshot snap;

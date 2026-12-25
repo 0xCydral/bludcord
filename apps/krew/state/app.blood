@@ -77,6 +77,8 @@ pub enum Tab { Online, All, Waiting, Blocked }
 /// Things a menu can do.
 @derive(Eq, Show)
 pub enum Deed {
+    /// Whether who says so in Overlan is this person: turns the answer round.
+    Known { user: u64 }
     /// Shows a card, to see how they look.
     TryCard
     Reply { id: u64 }
@@ -699,6 +701,9 @@ pub struct App {
     /// Screens that come straight from who shows them, by the stream's name, and who waits to be known.
     pub straights: Vec<(str, Straight)> = []
     pub claims: Vec<Claim> = []
+    /// Who in the call is heard over Overlan, and whether that is there, once the helper said so.
+    pub nears: Vec<Near> = []
+    pub overlan: Option<bool> = .None
     /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
     pub trues: Vec<(str, u32)> = []
     pub looked: u64 = 0

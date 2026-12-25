@@ -100,6 +100,12 @@ pub struct Ears {
     pub boardless: Vec<u64> = []
     /// Who is who in Overlan, as the user said when asked.
     pub friends: Vec<Friend> = []
+    /// For screens that go straight to friends: at most so many Mbit/s for all of them (0 for what the line has), whether Overlan's
+    /// server may carry as much as a line between two, how many kbit/s its sound has, and that the word about Overlan was put away.
+    pub straight_most: u64 = 0
+    pub straight_relay: bool = false
+    pub straight_sound: u64 = 320
+    pub straight_put: bool = false
 }
 
 /// A sound of a server's soundboard, or one of Discord's own.
@@ -176,7 +182,7 @@ pub enum AvNews {
     Devices(Devices)
     Trouble(str)
     /// Which screens of a stream come straight from who shows them.
-    Straight { id: str, all: Vec<Straight> }
+    Straight { id: str, all: Vec<Straight>, overlan: bool, nears: Vec<Near> }
     Claimed(Claim)
 }
 
@@ -229,7 +235,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
         "level" => .Some(.Level(jreal(n, "to")))
         "recorded" => .Some(.Recorded { path: jstr(n, "path"), secs: jreal(n, "secs"), wave: jstr(n, "wave") })
         "devices" => .Some(.Devices(Devices { inputs: listed_devices(n, "inputs"), outputs: listed_devices(n, "outputs"), cameras: listed_devices(n, "cameras") }))
-        "direct" => .Some(.Straight { id, all: straight_of(n) })
+        "direct" => .Some(.Straight { id, all: straight_of(n), overlan: jbool(n, "overlan"), nears: nears_of(n) })
         "direct_ask" => .Some(.Claimed(Claim { id, member: jnum(n, "member"), name: jstr(n, "overlan"), user: jid(n, "user") }))
         "trouble" => .Some(.Trouble(jstr(n, "text")))
         _ => .None
@@ -259,6 +265,7 @@ priv fn App.av_gear(mut a: App) {
         "{\"do\":\"mute\",\"on\":${e.muted || e.deaf}}"
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
         "{\"do\":\"talk\",\"on\":${hold && a.talk_on}}"
+        "{\"do\":\"direct_limits\",\"most\":${e.straight_most},\"relay\":${e.straight_relay},\"sound\":${e.straight_sound}}"
     ]
     e.loud.for_each { user, to => if !e.hushed.contains(user) { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") } }
     for user in e.hushed { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":0}") }
@@ -360,6 +367,8 @@ pub fn App.hang_up(mut a: App, tell: bool) {
     a.call = Call {}
     a.heard.clear()
     a.looks.clear()
+    a.nears.clear()
+    a.overlan = .None
     a.sent.clear()
     a.trues.clear()
     a.lens = Lens {}
@@ -792,6 +801,8 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             a.looks.clear()
             a.straights.clear()
             a.claims.clear()
+            a.nears.clear()
+            a.overlan = .None
             // Whatever it fell over is not given to it again at once.
             for c in mut a.clips { c.wrong = true }
             if !(a.call.state is .Off) { a.call = Call {}; a.tell_place(0, 0) }
@@ -849,7 +860,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
         }
         .Devices(d) => { a.devices = Devices { inputs: [c.clone() for c in d.inputs], outputs: [c.clone() for c in d.outputs], cameras: [c.clone() for c in d.cameras] }; a.name_devices(); true }
         .Trouble(text) => { a.fail(text); true }
-        .Straight { id, all } => a.straight_told(id, all)
+        .Straight { id, all, overlan, nears } => { let news = a.nears_told(id, overlan, nears); a.straight_told(id, all) || news }
         .Claimed(c) => { a.claimed(c); true }
         .Sent { id, user, is, w, h } => { a.sent_as(id, user, is, w, h); true }
         .Frame { key, w, h } => { a.frame_came(key, w, h); true }

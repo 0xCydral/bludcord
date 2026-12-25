@@ -91,6 +91,10 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(slide("board", "Soundboard", "Sounds people play in calls", e.board, Sweep {}, "%"))
             f.entries.push(heading("What others see"))
             f.entries.push(pick("camera", "Camera", device_picks(a.devices.cameras, e.camera), e.camera))
+            f.entries.push(heading("Your screen, straight to friends in Overlan"))
+            f.entries.push(pick("straight_most", "At most for all who watch", [("What the line has", "0"), ("50 Mbit/s", "50"), ("25 Mbit/s", "25"), ("10 Mbit/s", "10")], "${e.straight_most}"))
+            f.entries.push(pick("straight_sound", "Its sound", [("Very good", "320"), ("As good as it gets", "448"), ("Small", "128")], "${e.straight_sound}"))
+            f.entries.push(flag("straight_relay", "All of it by Overlan's server too", "Somebody pays for that server, so it gets 8 Mbit/s for each otherwise", e.straight_relay))
         }
         .Keys => {
             if windows && !a.store.bot {
@@ -202,6 +206,9 @@ pub fn App.settle(mut a: App, n: u64) {
         "out_gain" => { a.prefs.ears.out_gain = e.num; gear = true }
         "board" => a.prefs.ears.board = std.num.min(e.num, 100)
         "gate" => { a.prefs.ears.gate = e.num; gear = true }
+        "straight_most" => { a.prefs.ears.straight_most = std.num.parse_u64(first) ?? 0; gear = true }
+        "straight_sound" => { a.prefs.ears.straight_sound = std.num.parse_u64(first) ?? 320; gear = true }
+        "straight_relay" => { a.prefs.ears.straight_relay = e.on; gear = true }
         "clean" => { a.prefs.ears.clean = e.on; gear = true }
         "echo" => { a.prefs.ears.echo = e.on; gear = true }
         "push_tail" => a.prefs.ears.push_tail = tail_of(e.num)
