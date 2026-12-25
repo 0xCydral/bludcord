@@ -1,13 +1,13 @@
-"""A sine on one of the two test monitors for stream_sound, and never any other output.
+"""A sine on one of the two outputs that stream_sound may play on, and never on any other.
 
-Only "DELL U2417H" and "Q27GAZD" are ever opened, with waveOutOpen, at 0.01 or less: a CABLE device
-or headphones are refused before anything is opened. With --window it shows a small window of its
-own, so that a share of that window belongs to this program. Reads lines from stdin; "stop", the
-end of stdin or --seconds end it."""
+They are named, each by a part of its name, in BLUDCORD_AV_TEST_OUTPUT and BLUDCORD_AV_TEST_OTHER_OUTPUT;
+without those nothing is opened. It plays with waveOutOpen, at 0.01 or less. With --window it shows a
+small window of its own, so that a share of that window belongs to this program. Reads lines from stdin;
+"stop", the end of stdin or --seconds end it."""
 import argparse, array, ctypes, json, math, os, subprocess, sys, threading, time
 from ctypes import wintypes
 
-ALLOWED = ("DELL U2417H", "Q27GAZD")
+ALLOWED = [x for x in (os.environ.get(n, "").strip() for n in ("BLUDCORD_AV_TEST_OUTPUT", "BLUDCORD_AV_TEST_OTHER_OUTPUT")) if x]
 MAX_AMP = 0.01
 RATE = 48000
 WHDR_DONE, WHDR_PREPARED = 1, 2
@@ -59,9 +59,7 @@ def pick(want):
         name = d["name"]
         if want.lower() not in name.lower():
             continue
-        # Belt and braces: nothing but the two monitors, whatever the argument says.
-        if "CABLE" in name.upper() or "SONOS" in name.upper():
-            break
+        # Nothing but the two that were named, whatever the argument says.
         if not any(a.lower() in name.lower() for a in ALLOWED):
             break
         return d
@@ -86,7 +84,7 @@ def main():
         sys.exit("usage: tone.py DEVICE HZ [--amp A] [--window] [--seconds N]")
     dev = pick(a.device)
     if not dev:
-        sys.exit(f"no allowed monitor matches {a.device!r}")
+        sys.exit(f"no allowed output matches {a.device!r}")
     stop = threading.Event()
     def watch():
         for line in sys.stdin:

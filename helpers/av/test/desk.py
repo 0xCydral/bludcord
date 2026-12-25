@@ -17,8 +17,9 @@ class Desk:
         self.log, self.ps = open(f"{d}/log", "wb"), []
         self.run("dbus-daemon", f"--config-file={d}/bus.conf", "--nofork"); self.until(f"{d}/bus")
         self.run("pipewire"); self.until(f"{d}/pipewire-0")
-        # WirePlumber 0.4 has no -p option and runs its policy by default; 0.5 does the same without it.
-        self.run("wireplumber")
+        # The profile "policy" leaves this computer's own sound cards alone. WirePlumber 0.4 knows no profiles.
+        profiles = "--profile" in subprocess.run(["wireplumber", "--help"], env=self.env, capture_output=True, text=True, timeout=10).stdout
+        self.run("wireplumber", *(["-p", "policy"] if profiles else []))
         self.run("pipewire", "-c", "pipewire-pulse.conf"); self.until(f"{d}/pulse/native")
         for s in sinks: self.ctl("load-module", "module-null-sink", f"sink_name={s}", "rate=48000", "channels=2")
         # WirePlumber takes a moment before it follows a stream's chosen sink; a stream started at once

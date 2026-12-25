@@ -77,8 +77,8 @@ left out there. The others use made-up sound devices; screen sharing and the pan
 of the test's own (`test/window.py`, through `BLUDCORD_AV_TEST_WINDOW`), never the desktop's. As `test/README.md` says,
 they need Python 3.13, `ffmpeg` and `ffprobe` on the path, and `libdave.dll` beside `bludcord-av.exe`;
 the voice checks need ffmpeg's `flite` filter, and pass with a word about it without them. The
-`stream_sound` check plays sines of its own on the two monitors `DELL U2417H` and `Q27GAZD` only, at
-most 0.01; without both of them it says so and runs nothing.
+`stream_sound` check plays sines of its own on two real outputs, at most 0.01 loud. Name them, each by a
+part of its name, in `BLUDCORD_AV_TEST_OUTPUT` and `BLUDCORD_AV_TEST_OTHER_OUTPUT`; without them it is skipped.
 
 With `BLUDCORD_AV_TEST=1` the program takes made-up devices (`tone:440`, `quiet:`, `raw:/file`, …) and
 plays from `http://` too.

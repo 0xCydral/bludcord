@@ -611,7 +611,7 @@ def screen_share():
     w, h = (400, 300) if WINDOWS else (1280, 720)      # the test window on Windows is 400x300
     if WINDOWS:
         from window import TestWindow
-        win = TestWindow()
+        win = TestWindow(animate=True)                 # of a still window only one picture a second is sent
     try:
         s = server(); s.groups["900"] = 899
         a, b, c = person("1", env=({"BLUDCORD_AV_TEST_WINDOW": str(win.hwnd)} if WINDOWS else None)), person("2"), person("3")
@@ -768,10 +768,8 @@ def close_helper(h):
         try: h.log.close()
         except OSError: pass
 
-def stream_sound():
-    """Windows: a shared window takes its own program's sound; a shared screen only programs on heard outputs."""
-    from helper import helper_pid, process_cpu
-    # The choosing itself, on a made-up process table.
+def sound_choosing():
+    """Windows: which programs a share takes the sound of, on a made-up process table."""
     h = Helper(BINARY, FOLDER)
     try:
         h.mark(); h.do("sound_choose")
@@ -779,7 +777,14 @@ def stream_sound():
         ok(e["ok"], "the choosing of programs:", e.get("why"))
     finally:
         h.close()
-    # Two outputs of the test's own choosing: the two monitors the owner allows, and nothing else.
+
+# The two outputs that stream_sound may play on, each named by a part of its name.
+OUTPUTS = tuple(os.environ.get(x, "").strip() for x in ("BLUDCORD_AV_TEST_OUTPUT", "BLUDCORD_AV_TEST_OTHER_OUTPUT"))
+
+def stream_sound():
+    """Windows: a shared window takes its own program's sound; a shared screen only programs on heard outputs."""
+    from helper import helper_pid, process_cpu
+    HEARD, OTHER = OUTPUTS
     probe = Helper(BINARY, FOLDER)
     try:
         probe.do("devices"); devices = probe.wait(on="devices")
@@ -789,13 +794,12 @@ def stream_sound():
         for d in devices["outputs"]:
             if sub.lower() in d["name"].lower(): return d
         return None
-    heard, other = output("DELL U2417H"), output("Q27GAZD")
+    heard, other = output(HEARD), output(OTHER)
     listed = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tone.py"), "--list"],
                             capture_output=True, text=True)
     wave_names = json.loads(listed.stdout) if listed.returncode == 0 and listed.stdout.strip() else []
-    if not heard or not other or not any("DELL U2417H" in n for n in wave_names) or not any("Q27GAZD" in n for n in wave_names):
-        print("left out: the two test monitors DELL U2417H and Q27GAZD are not both there", flush=True)
-        return
+    ok(heard and other and heard["id"] != other["id"], "BLUDCORD_AV_TEST_OUTPUT and BLUDCORD_AV_TEST_OTHER_OUTPUT do not name two outputs")
+    ok(len(wave_names) >= 2, "Windows plays on only these of them:", wave_names)
     from window import TestWindow
     first = TestWindow(title="bludcord-av sound one", x=80, y=80)
     second = TestWindow(title="bludcord-av sound two", x=520, y=80)
@@ -819,15 +823,15 @@ def stream_sound():
         b.wait(on="video", user="1", timeout=6)
         b.do("look", id="theirs", user="1", on=True, w=400, h=300)
         b.wait(on="frame", w=400, h=300, timeout=6)
-        A, ai = tone_player("DELL U2417H", 700, "--window"); tones.append(A)
-        B, _ = tone_player("Q27GAZD", 1500); tones.append(B)
+        A, ai = tone_player(HEARD, 700, "--window"); tones.append(A)
+        B, _ = tone_player(OTHER, 1500); tones.append(B)
         # A screen: the program on the heard output is heard, the one on the other output is not.
         hears(b, 700, seconds=1.0, pure=0.95)
         got = sounding(b, 1.0)
         ok(tone(got, 700)[0] > 0.9 and tone(got, 1500)[0] < 0.03 and tone(got, 700)[1] > 0.001,
            "a screen share did not take just the heard output", tone(got, 700), tone(got, 1500))
         # A program started later is heard within 2 s, and let go of after it ends.
-        C, _ = tone_player("DELL U2417H", 2300, "--seconds", "7"); tones.append(C)
+        C, _ = tone_player(HEARD, 2300, "--seconds", "7"); tones.append(C)
         took = heard_within(b, (700, 2300), within=2.0)
         print(f"note: a program started later is heard after {took:.2f}s", flush=True)
         C.wait(timeout=15)
@@ -838,7 +842,7 @@ def stream_sound():
             ok(time.monotonic() < deadline, "a program that ended was still heard", tone(got, 2300), tone(got, 700))
         print(f"note: a program that ended is let go of after {time.monotonic() - ended:.2f}s", flush=True)
         # A window of A: only A, though C plays on the heard output as well.
-        C2, _ = tone_player("DELL U2417H", 2300); tones.append(C2)
+        C2, _ = tone_player(HEARD, 2300); tones.append(C2)
         hears(b, 700, 2300, seconds=1.0, pure=0.9)
         set_source(f"w:{ai['hwnd']}")
         a.mark()
@@ -859,7 +863,7 @@ def stream_sound():
         # A parent on the heard output that started a child on the other output: taking the parent's
         # whole tree would bring that child along. The parent is lost, the clean child on the heard
         # output is still taken, and the child on the other output never is.
-        P, pi = tone_player("DELL U2417H", 900, "--window", "--spawn", "Q27GAZD,1500", "--spawn", "DELL U2417H,600")
+        P, pi = tone_player(HEARD, 900, "--window", "--spawn", f"{OTHER},1500", "--spawn", f"{HEARD},600")
         tones.append(P)
         hears(b, 700, 2300, 600, seconds=1.0, pure=0.9)
         got = sounding(b, 1.0)
@@ -891,7 +895,7 @@ def stream_sound():
         # the video encoder is quiet and the number is the sound's.
         b.do("look", id="theirs", user="1", on=False)
         for hz in (1100, 1300, 1700, 1900):
-            p, _ = tone_player("DELL U2417H", hz); tones.append(p)
+            p, _ = tone_player(HEARD, hz); tones.append(p)
         time.sleep(1.6)                                # a scan or two, until all six are taken
         pid = helper_pid(a.p.pid)
         ok(pid, "the helper under cmd.exe was not found")
@@ -1454,7 +1458,9 @@ def main():
         tests["window_still"] = window_still
         tests["window_bad_source"] = window_bad_source
         tests["window_auto"] = window_auto
+        tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
+        if not all(OUTPUTS): skip["stream_sound"] = "plays on two real outputs: name them in BLUDCORD_AV_TEST_OUTPUT and BLUDCORD_AV_TEST_OTHER_OUTPUT"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
