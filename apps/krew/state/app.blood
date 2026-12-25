@@ -239,6 +239,8 @@ pub enum Msg {
     Dial { what: Dial, to: u64, held: bool }
     DialUp
     Corner(CornerDo)
+    /// The messages of a call.
+    Chat(ChatDo)
     Carry(CarryDo)
     /// Emoji `n` of the tray becomes a favourite, or ends being one.
     StarCell { n: u64 }
@@ -399,6 +401,11 @@ pub struct Prefs {
     /// The taskbar button flashes; and in which corner the cards stand.
     pub flash: bool = true
     pub nook: Nook = .LowRight
+    /// The channels in which the messages of a call are closed, how wide they are beside it, and whether what is written there passes over
+    /// a stream that has the whole window.
+    pub chat_shut: Vec<u64> = []
+    pub chat_w: u64 = CHAT_W
+    pub told_wide: bool = false
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
@@ -639,6 +646,9 @@ pub struct App {
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
     pub stage_big: bool = false
+    /// Whether the call is laid as high as the page, and its messages with it.
+    pub stage_fill: bool = false
+    pub chat: Chatter = Chatter {}
     /// When the blood of the speakers last moved, how often in a row that was late, and whether it goes in few steps for that.
     pub swell_at: u64 = 0
     pub swell_late: u64 = 0
@@ -801,12 +811,12 @@ pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .S
 
 /// The panel on the right that is really there: private talks between two have no list of people.
 /// Whether the call has the page for itself.
-pub fn App.full_stage(a: App) -> bool { a.stage_big && a.in_call(a.open) }
+pub fn App.full_stage(a: App) -> bool { !a.chat_shown() }
 
 pub fn App.panel_now(a: App) -> Panel {
     if a.open == 0 || a.is_forum() { return .None }
     if a.panel is .People {
-        if !(if a.full_stage() { a.stage_people } else { a.prefs.people }) || a.is_narrow() { return .None }
+        if a.stage_large() || a.chat_at() is .Over { if !a.stage_people { return .None } } else if !a.prefs.people || a.is_narrow() { return .None }
         if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm { return .None } }
     }
     a.panel
@@ -838,6 +848,8 @@ pub fn App.page_h(a: App) -> f32 { a.h - a.lip() - if a.office() { 0.0 } else { 
 pub fn App.rung(a: App) -> f32 { if a.office() { 54.0 } else { 56.0 } }
 
 pub fn App.panel_w(a: App) -> f32 {
+    // Beside a call there is one thing at a time: what is opened stands where the messages are.
+    if a.chat_at() is .Beside { return if a.panel_now() is .None { 0.0 } else { a.chat_w() } }
     match a.panel_now() { .None => 0.0, .People => if a.w >= 1_200.0 && !a.office() { 264.0 } else { 232.0 }, .Chain => if a.is_narrow() { a.main_w() } else { CHAIN_W }, _ => if a.is_narrow() { a.main_w() } else { 350.0 } }
 }
 
@@ -856,7 +868,7 @@ pub fn App.hit_w(a: App) -> f32 { if a.panel is .Chain { a.beside_w() - 4.0 } el
 
 /// Whether messages and something beside them do not both fit; then the people stay away, and
 /// what was found covers the messages.
-priv fn App.is_narrow(a: App) -> bool { a.main_w() < 660.0 }
+pub fn App.is_narrow(a: App) -> bool { a.main_w() < 660.0 }
 
 /// Whether there is room for the channel list beside the messages.
 pub fn App.main_w(a: App) -> f32 { std.num.max(a.w - a.main_x() - if a.office() { 0.0 } else { 8.0 }, 260.0) }
@@ -897,22 +909,23 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.ease_turn()
     let bar = a.bar()
     if a.barred != bar { a.h += a.barred - bar; a.barred = bar }
-    a.log_w = if a.is_narrow() { a.main_w() } else { a.main_w() - a.panel_w() }
+    a.log_w = a.chat_log_w()
     a.lines = rows_of(mut a.widths, shown_text(a.edit), COMPOSE, std.num.max(a.box_w(), 60.0))
     a.box_h = std.num.min(a.lines.len(), 12).to_f32() * LINE + a.box_edge()
     let extra = a.compose_more()
-    a.arrange_stage(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() - a.low() - a.head())
-    a.log_h = std.num.max(a.h - a.lip() - a.log_top() - a.box_h - extra - FOOT - a.low(), 40.0)
+    a.arrange_chat(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() - a.low() - a.head())
+    a.log_w = a.chat_log_w()
+    a.log_h = std.num.max(a.h - a.lip() - a.log_top() - a.box_h - extra - FOOT - a.low() - a.chat_foot(), 40.0)
     a.caret_spot = .None
     if !a.signed { return }
-    if a.box_on && a.focused && a.over is .None {
+    if a.box_on && a.focused && a.over is .None && a.chat_shown() {
         let text = shown_text(a.edit)
         let (from, _) = a.edit.span()
         let caret = if a.edit.draft != "" { from } else { a.edit.at }
         let row = row_at(a.lines, caret)
         let r = a.lines[row]
         let before = part(text, std.num.min(r.from, text.len()), std.num.min(std.num.max(caret, r.from), text.len()))
-        a.caret_spot = .Some((a.main_x() + a.box_x() + a.box_in() + a.widths.of(before, COMPOSE, 0), a.lip() + a.log_top() + a.log_h + extra + a.box_edge() * 0.5 + (row - std.num.min(a.first_line(), row)).to_f32() * LINE))
+        a.caret_spot = .Some((a.log_x() + a.box_x() + a.box_in() + a.widths.of(before, COMPOSE, 0), a.lip() + a.log_top() + a.log_h + extra + a.box_edge() * 0.5 + (row - std.num.min(a.first_line(), row)).to_f32() * LINE))
     }
     if a.side_caret() is .Some(at) { a.caret_spot = .Some(at) }
     a.arrange_form()
@@ -1086,7 +1099,7 @@ pub fn App.row_at_height(a: App, y: f32) -> u64 {
 pub fn App.box_dragged(a: App) -> bool { a.box_held }
 
 /// Whether a list is on its way.
-pub fn App.glides(a: App) -> bool { if a.glide != 0.0 { return true }; for e in a.eases { if e != 0.0 { return true } }; false }
+pub fn App.glides(a: App) -> bool { if a.glide != 0.0 || a.chat_glides() { return true }; for e in a.eases { if e != 0.0 { return true } }; false }
 
 /// So many seconds after a turn of the wheel about two thirds of its way are done.
 const EASE: f32 = 0.045
@@ -1438,7 +1451,7 @@ pub fn App.watch(mut a: App) {
 
 /// Notes the open channel as read, here and at Discord, if its newest message is in view.
 pub fn App.read_here(mut a: App) {
-    if a.open == 0 || !a.focused || !a.at_bottom() { return }
+    if a.open == 0 || !a.focused || !a.at_bottom() || !a.chat_shown() { return }
     let last = if a.store.channels.get_view(a.open) is .Some(c) { c.last } else { 0 }
     let loaded = if a.store.logs.get_view(a.open) is .Some(l) { l.tail } else { false }
     if !loaded || !a.store.mark_read(a.open) { return }

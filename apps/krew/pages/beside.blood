@@ -1,0 +1,321 @@
+/// The messages of a call. They are there until one closes them: below the call while that is small, beside it while it is large, and
+/// where there is no room for both they take the page and the call stands small in the corner. Whether they are open is kept for each
+/// channel.
+namespace krew
+
+/// How wide the messages beside a call are: at first, at least and at most. And how little the call takes.
+pub const CHAT_W: u64 = 420
+const CHAT_LEAST: f32 = 340.0
+const CHAT_MOST: f32 = 640.0
+const STAGE_LEAST: f32 = 560.0
+/// How long the way from one arrangement to the next takes.
+const CHAT_GLIDE: u64 = 240_000_000
+/// So long what somebody writes stands at the foot of the call while the messages are closed.
+const PASS_STAYS: u64 = 5_000_000_000
+const PASS_FADES: u64 = 220_000_000
+const PASS_H: f32 = 44.0
+
+@derive(Copy, Eq, Show)
+pub enum ChatPlace {
+    /// Where messages always are, under the call if there is one.
+    Below
+    Beside
+    /// Closed: the call has the page for itself.
+    Shut
+    /// Too narrow for both: they have the page.
+    Over
+}
+
+@derive(Copy, Eq, Show)
+pub enum ChatDo {
+    /// Opens or closes them.
+    Turn
+    Open
+    /// The edge between the two: taken, pulled to a place in the window, let go of, and back to where it was at first.
+    Take
+    Pull(f32)
+    Drop
+    Even
+    /// From the one stream that has the stage back to everybody.
+    Everyone
+}
+
+pub struct Chatter {
+    /// In a narrow window: the messages were asked for over a large call.
+    pub over: bool = false
+    pub held: bool = false
+    /// How far they stand open beside the call, from 0 to 1, and how high the call is, both on their way.
+    pub open: f32 = 0.0
+    pub high: f32 = 0.0
+    from_open: f32 = 0.0
+    from_high: f32 = 0.0
+    /// When the way began; 0 while nothing moves.
+    pub since: u64 = 0
+    place: ChatPlace = .Below
+    last: ChatPlace = .Below
+    channel: u64 = 0
+    met: bool = false
+    /// What passes at the foot of the call, and since when.
+    pub pass: Option<Message> = .None
+    pub passed: u64 = 0
+}
+
+// ---- where they are ----
+
+pub fn App.chat_open(a: App) -> bool { !a.prefs.chat_shut.contains(a.open) }
+
+/// Whether the call and the messages have room beside each other.
+priv fn App.chat_fits(a: App) -> bool { a.main_w() - CHAT_LEAST >= STAGE_LEAST }
+
+pub fn App.chat_at(a: App) -> ChatPlace {
+    if a.open == 0 || a.is_forum() || !a.in_call(a.open) { return .Below }
+    if !a.chat_fits() {
+        if !a.chat_open() || a.stage_big { return if a.chat.over { .Over } else { .Shut } }
+        return .Below
+    }
+    if !a.chat_open() { .Shut } else if a.stage_big { .Beside } else { .Below }
+}
+
+/// Whether the call is as large as the page lets it.
+pub fn App.stage_large(a: App) -> bool { a.chat_at() is .Beside | .Shut }
+pub fn App.chat_shown(a: App) -> bool { !(a.chat_at() is .Shut) }
+/// Beside a call something else that was opened stands in their place.
+pub fn App.chat_covered(a: App) -> bool { a.chat_at() is .Beside && !(a.panel_now() is .None) }
+/// Whether they are to be drawn: also while they are on their way out.
+pub fn App.chat_seen(a: App) -> bool { a.chat_shown() || a.chat.open > 0.0 || a.chat_sinks() }
+/// They are closed just now under a small call, which grows over them.
+priv fn App.chat_sinks(a: App) -> bool { a.chat.since != 0 && a.chat.last is .Below && a.chat.place is .Shut && a.chat_at() is .Shut }
+
+/// How wide the part beside the call is, with the ground at its right.
+pub fn App.chat_w(a: App) -> f32 { std.num.min(std.num.clamp(a.prefs.chat_w.to_f32(), CHAT_LEAST, CHAT_MOST), std.num.max(a.main_w() - STAGE_LEAST, CHAT_LEAST)) }
+
+/// How far from the left end of the page the messages begin, and where that is in the window.
+pub fn App.chat_x(a: App) -> f32 {
+    let at = a.chat_at()
+    if at is .Beside || at is .Shut && a.chat.open > 0.0 { std.f32.floor(a.main_w() - a.chat_w() * a.chat.open) } else { 0.0 }
+}
+pub fn App.log_x(a: App) -> f32 { a.main_x() + a.chat_x() }
+
+/// Beside a call the ground ends above the foot of the page.
+pub fn App.chat_foot(a: App) -> f32 { if a.stage_large() && !a.office() { 8.0 } else { 0.0 } }
+
+/// How wide the call is.
+pub fn App.stage_w(a: App) -> f32 {
+    let at = a.chat_at()
+    if at is .Below | .Over && a.chat.open <= 0.0 { return a.log_w }
+    let aside = a.chat_w() * a.chat.open
+    if at is .Shut { aside = std.num.max(aside, a.panel_w()) }
+    std.f32.floor(std.num.max(a.main_w() - aside, 200.0))
+}
+
+/// How wide the messages are set. While they are closed they keep the width they will have, so that nothing is set anew on their way.
+pub fn App.chat_log_w(a: App) -> f32 {
+    match a.chat_at() {
+        .Beside => a.chat_w() - if a.office() { 0.0 } else { 8.0 }
+        .Shut => if a.chat_sinks() { if a.is_narrow() { a.main_w() } else { a.main_w() - a.panel_w() } } else if a.chat_fits() { a.chat_w() - if a.office() { 0.0 } else { 8.0 } } else { a.main_w() }
+        _ => if a.is_narrow() { a.main_w() } else { a.main_w() - a.panel_w() }
+    }
+}
+
+// ---- the way there ----
+
+/// Goes from one arrangement to the next, by the clock. `room` and `whole` are what `arrange_stage` asks for.
+pub fn App.arrange_chat(mut a: App, room: f32, whole: f32) {
+    let at = a.chat_at()
+    let to: f32 = if at is .Beside { 1.0 } else { 0.0 }
+    let here = a.in_call(a.open)
+    // Elsewhere, or in the call just now, everything is at once where it belongs.
+    if !a.chat.met || a.chat.channel != a.open || !here || a.prefs.calm {
+        if a.chat.channel != a.open { a.chat.over = false; a.chat.pass = .None }
+        a.chat.since = 0
+        a.chat.open = to
+    } else if at != a.chat.place {
+        a.chat.since = std.num.max(a.tick, 1)
+        a.chat.from_open = a.chat.open
+        a.chat.from_high = a.chat.high
+        a.chat.last = a.chat.place
+    }
+    a.chat.met = here
+    a.chat.channel = a.open
+    a.chat.place = at
+    if !here { a.chat.over = false; a.chat.pass = .None }
+    let t = if a.chat.since == 0 { 1.0 } else { ui.clamp01((a.tick - std.num.min(a.chat.since, a.tick)).to_f32() / CHAT_GLIDE.to_f32()) }
+    if t >= 1.0 { a.chat.since = 0 }
+    let left = 1.0 - t
+    let part = 1.0 - left * left * left
+    if a.chat.since != 0 { a.chat.open = a.chat.from_open + (to - a.chat.from_open) * part } else { a.chat.open = to }
+    a.stage_fill = at is .Beside | .Shut
+    if at is .Over { a.tiles.clear(); a.stage_h = 0.0 } else { a.arrange_stage(room, whole) }
+    if a.chat.since != 0 && !(at is .Over) {
+        let now = a.chat.from_high + (a.stage_h - a.chat.from_high) * part
+        if (now - a.stage_h).abs() > 0.5 { a.stage_fill = true; a.arrange_stage(room, std.num.max(now, 120.0)) }
+    }
+    a.chat.high = a.stage_h
+    if a.chat.pass is .Some(_) { if a.chat_shown() && !a.chat_covered() || a.tick >= a.chat.passed + PASS_STAYS { a.chat.pass = .None } }
+}
+
+/// Whether it is on its way; no other pictures are asked of the helper until it is there.
+pub fn App.chat_glides(a: App) -> bool { a.chat.since != 0 }
+
+/// How long until something of it changes by itself.
+pub fn App.chat_beat(a: App) -> Option<i64> {
+    if a.chat.pass is .None { return .None }
+    let gone = a.tick - std.num.min(a.chat.passed, a.tick)
+    if a.prefs.calm { return .Some(PASS_STAYS.saturating_sub(gone).to_i64() + 1_000_000) }
+    if gone < PASS_FADES || gone + PASS_FADES >= PASS_STAYS { return .Some(16_000_000) }
+    .Some((PASS_STAYS - PASS_FADES).saturating_sub(gone).to_i64() + 1_000_000)
+}
+
+// ---- what the user does ----
+
+pub fn App.chat_do(mut a: App, what: ChatDo) {
+    let id = a.open
+    match what {
+        .Turn => {
+            if id == 0 || !a.in_call(id) { return }
+            // First whatever stands in their place goes.
+            if a.chat_covered() { a.close_chain(); a.panel = .People; a.stage_people = false; a.wish(.FocusBox); return }
+            match a.chat_at() {
+                .Shut => a.chat_do(.Open)
+                .Over => a.chat.over = false
+                _ => {
+                    a.prefs.chat_shut.retain { x => x != id }
+                    a.prefs.chat_shut.push(id)
+                    // As many as anybody closes; the oldest go.
+                    if a.prefs.chat_shut.len() > 100 { a.prefs.chat_shut.drop_front(1) }
+                    a.stage_people = false
+                    a.wish(.Save)
+                }
+            }
+        }
+        .Open => {
+            if id == 0 { return }
+            if a.chat_covered() { a.chat_do(.Turn); a.chat.pass = .None; return }
+            if a.chat_shown() { return }
+            if !a.chat_open() { a.prefs.chat_shut.retain { x => x != id }; a.wish(.Save) }
+            if !a.chat_fits() && a.stage_big { a.chat.over = true }
+            a.stage_people = false
+            a.chat.pass = .None
+            // What came meanwhile begins under the line for what is new.
+            if a.store.unread(id) { a.begin_left_off(id); if a.store.reads.get_view(id) is .Some(r) { a.mark = r.last } }
+            a.to_bottom()
+            a.wish(.FocusBox)
+        }
+        .Take => a.chat.held = true
+        .Pull(x) => if a.chat.held { a.prefs.chat_w = std.num.clamp(a.main_x() + a.main_w() - x, CHAT_LEAST, std.num.min(CHAT_MOST, std.num.max(a.main_w() - STAGE_LEAST, CHAT_LEAST))).to_u64() }
+        .Drop => if a.chat.held { a.chat.held = false; a.wish(.Save) }
+        .Everyone => { let _ = a.lens_back() }
+        .Even => { a.chat.held = false; a.prefs.chat_w = CHAT_W; a.wish(.Save) }
+    }
+}
+
+/// How many messages came to the open channel since it was read last.
+pub fn App.chat_news(a: App) -> u64 {
+    if !a.store.unread(a.open) { return 0 }
+    let from = if a.store.reads.get_view(a.open) is .Some(r) { r.last } else { 0 }
+    let n: u64 = 0
+    if a.store.logs.get_view(a.open) is .Some(l) { for m in l.msgs { if m.id > from && m.author.id != a.store.me.id { n += 1 } } }
+    std.num.max(n, 1)
+}
+
+/// A message came to the call's channel while its messages are closed: it passes once.
+pub fn App.chat_heard(mut a: App, m: Message) {
+    if m.channel != a.open || a.chat_shown() && !a.chat_covered() || !a.in_call(a.open) || m.author.id == a.store.me.id || !m.is_talk() { return }
+    if a.store.shuns(m.author.id) || a.store.is_muted(m.channel) || a.prefs.telling is .Nothing { return }
+    a.chat.pass = .Some(m.clone())
+    a.chat.passed = a.tick
+}
+
+// ---- drawing ----
+
+/// The ground they lie on beside a call, and its edge, which can be pulled.
+pub fn draw_chat_ground(a: App, s: Skin, mut v: ui.View<Msg>) {
+    if !(a.chat_at() is .Beside) && a.chat.open <= 0.0 { return }
+    if a.chat_at() is .Below | .Over { return }
+    let x = a.chat_x()
+    let w = a.log_w
+    let h = a.beside_h()
+    put(mut v, "chatground", 0, x, a.head(), w, h, if s.office { ui.Style { bg: .Some(s.ground) } } else { s.make(.People) }) { mut v => if s.office { plate(mut v, 0.0, 0.0, 1.0, h, 0.0, s.line) } else { coat(mut v, s, .People, w, h) } }
+}
+
+pub fn draw_chat_edge(a: App, s: Skin, mut v: ui.View<Msg>) {
+    if !(a.chat_at() is .Beside) || a.chat_glides() { return }
+    let x = a.chat_x() - 9.0
+    let h = a.beside_h()
+    let near = a.chat.held || on(mut v, "chatedge", 0)
+    let held = a.chat.held
+    put_in(mut v, "chatedge", 0, x, a.head(), 12.0, h, ui.Style { cursor: .Some(.ResizeEW) }, { move ev => match ev.kind {
+        .Down { button: .Left, clicks } => .Send(.Chat(if clicks >= 2 { .Even } else { .Take }))
+        .Move => if held { .Send(.Chat(.Pull(ev.rect.x + ev.x))) } else { .Pass }
+        .Up { .. } | .Cancel => .Send(.Chat(.Drop))
+        _ => .Pass
+    } }) { mut v => if near { plate(mut v, 4.0, std.f32.floor(h * 0.5) - 26.0, 3.0, 52.0, 1.5, s.fade(s.text, if held { 0.75 } else { 0.5 })) } }
+}
+
+/// The sign in the head of the page: lit while the messages are there, with a count of what came while they are not.
+pub fn chat_knob(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32) {
+    let lit = a.chat_shown() && !a.chat_covered()
+    let over = on(mut v, "chat", 0)
+    let st = if s.office { ui.Style { radius: 4.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(s.fade(s.text, 0.05)) } } else if lit { s.make(.Lit) } else { s.ghost() }
+    let n = if lit { 0 } else { a.chat_news() }
+    tap(mut v, "chat", 0, x, y, 36.0, 36.0, st, .Chat(.Turn)) { mut v =>
+        if lit && !s.office { coat(mut v, s, .Lit, 36.0, 36.0) }
+        if s.office { sign(mut v, "i", 0, if lit || over { full_sign_of(.Chat) } else { sign_of(.Chat) }, 8.0, 8.0, 20.0, if lit || over { s.iris } else { s.dim }) }
+        else { icon(mut v, "i", 0, .Chat, 8.0, 8.0, 20.0, if lit || over || n > 0 { s.hi } else { s.dim }) }
+    }
+    if n > 0 { let _ = badge(mut v, a, s, n, x + 40.0, y + 7.0) }
+    if over { tip(mut v, s, if lit { "Close the messages  $CTRL J" } else { "Messages  $CTRL J" }, x + 18.0, y + 42.0) }
+}
+
+/// Where that button stands: above the picture where there is room for it, else on the picture, never on its edge.
+priv fn App.everyone_at(a: App) -> (f32, f32) {
+    for t in a.tiles { if t.user == a.lens.user && (t.what is .Screen) == a.lens.screen && t.w > 0.0 && t.y < 62.0 { return (t.x + 10.0, t.y + 10.0) } }
+    (20.0, 18.0)
+}
+
+/// Back from the one stream that has the stage to everybody, at the upper left of it.
+pub fn draw_everyone(a: App, s: Skin, mut v: ui.View<Msg>) {
+    if !a.lens.alone || !a.in_call(a.open) { return }
+    let (x, y) = a.everyone_at()
+    let word = "Back to everyone"
+    let w = std.f32.ceil(width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD)) + 50.0
+    tap(mut v, "everyone", 0, x, y, w, 36.0, ui.Style { overlay: true, shadow_blur: 10.0, shadow_dy: 5.0, shadow_alpha: 0.6, ..film_button() }, .Chat(.Everyone)) { mut v =>
+        icon(mut v, "i", 0, .Left, 11.0, 9.0, 18.0, hue(0xf1ece8))
+        say(mut v, word, 36.0, 0.0, w - 38.0, 36.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(0xf1ece8) })
+    }
+    if on(mut v, "everyone", 0) { tip(mut v, s, "Esc", x + w * 0.5, y + 44.0) }
+}
+
+/// What somebody wrote, once, small. `foot` is what it stands on.
+pub fn draw_pass(a: App, s: Skin, mut v: ui.View<Msg>, wide: f32, foot: f32) {
+    let .Some(m) = a.chat.pass else { return }
+    let gone = a.tick - std.num.min(a.chat.passed, a.tick)
+    let k: f32 = if a.prefs.calm { 1.0 } else { std.num.min(ui.clamp01(gone.to_f32() / PASS_FADES.to_f32()), ui.clamp01(PASS_STAYS.saturating_sub(gone).to_f32() / PASS_FADES.to_f32())) }
+    if k <= 0.0 { return }
+    let most = std.num.min(wide - 48.0, 520.0)
+    if most < 180.0 { return }
+    let plain = a.prefs.shows_plain()
+    let who = if plain { "New message" } else { a.store.name_in(a.guild(), m.author.id) }
+    let name = cut(mut v, who, 14.0, ui.FACE_SEMIBOLD, most * 0.4)
+    let nw = width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD)
+    let left: f32 = 44.0
+    let text = if plain { "" } else { cut(mut v, a.words_of(m), 14.0, 0, most - left - nw - 24.0) }
+    let w = std.f32.ceil(left + nw + if text != "" { 8.0 + width_of(mut v, text, 14.0, 0) } else { 0.0 } + 16.0)
+    let x = std.f32.floor((wide - w) * 0.5)
+    tap(mut v, "pass", 0, x, foot - PASS_H + (1.0 - k) * 8.0, w, PASS_H, ui.Style { opacity: k, overlay: true, ..s.make(if s.office { .Sheet } else { .Dock }) }, .Chat(.Open)) { mut v =>
+        coat(mut v, s, .Dock, w, PASS_H)
+        if plain { icon(mut v, "i", 0, .Chat, 12.0, 11.0, 22.0, s.text) } else { face(mut v, a, s, "f", 0, m.author, 10.0, 10.0, 24.0, AVATAR) }
+        tell_line(mut v, a, name, left, 0.0, nw + 6.0, PASS_H, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+        tell_line(mut v, a, text, left + nw + 8.0, 0.0, w - left - nw, PASS_H, Pen { size: 14.0, color: s.text })
+    }
+}
+
+/// Where these buttons are, for scripts.
+pub fn App.chat_spot(a: App, name: str) -> Option<(f32, f32)> {
+    if !a.in_call(a.open) { return .None }
+    let top = a.lip() + a.head()
+    if name == "Back to everyone" && a.lens.alone && !(a.chat_at() is .Over) { let (x, y) = a.everyone_at(); return .Some((a.main_x() + x + 70.0, top + y + 18.0)) }
+    if name == "What passes" && a.chat.pass is .Some(_) { return .Some((a.main_x() + a.stage_w() * 0.5, top + a.stage_h - CTL_ROOM - 24.0)) }
+    if name == "The edge" && a.chat_at() is .Beside { return .Some((a.log_x() - 3.0, top + 200.0)) }
+    .None
+}

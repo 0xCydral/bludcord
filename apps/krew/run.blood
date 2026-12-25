@@ -44,10 +44,10 @@ priv fn Lines.enter(k: Lines, home: Home, token: str, status: str) needs { std.s
     let _ = k.orders.try_send(.Start { token: token.clone(), status: status.clone(), face: face.clone() })
 }
 
-pub fn log_id() -> ui.Id { ui.key("all").child("main").index(0).child("in").child("loghold").index(0) }
+pub fn log_id() -> ui.Id { ui.key("all").child("main").index(0).child("in").child("talk").index(0).child("loghold").index(0) }
 
 pub fn box_id() -> ui.Id {
-    ui.key("all").child("main").index(0).child("in").child("compose").index(0).child("in").child("boxhold").index(0).child("box")
+    ui.key("all").child("main").index(0).child("in").child("talk").index(0).child("compose").index(0).child("in").child("boxhold").index(0).child("box")
 }
 
 /// Whether this run has an icon beside the clock: on Windows, and never for the demo, a script, or
@@ -159,6 +159,7 @@ pub fn App.beat(a: App) -> i64 {
     if a.hidden || !a.seen { return 10_000_000_000 }
     if a.pet.lively() && (a.focused || a.signed) { return FRAME }
     if a.vein.moves() || a.glides() { return QUICK_FRAME }
+    if a.chat_beat() is .Some(ns) { if ns < 1_000_000_000 { return ns } }
     if a.newline.moves() || a.now < a.flash_until || a.wants_box || a.wants_field > 0 { return FRAME }
     if a.swells_move() { return a.swell_step().to_i64() }
     // Three marks that go on by a step.
@@ -351,7 +352,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         // What lies on the messages takes the mouse without a word to them.
         if r.hovers_within(FAR, log_id()) {
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
-            if a.log_over(px - a.main_x(), py - a.lip() - a.log_top()) { fresh = true }
+            if a.log_over(px - a.log_x(), py - a.lip() - a.log_top()) { fresh = true }
         } else if a.log_left() { fresh = true }
         if known != 0 && !a.hidden {
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
@@ -952,10 +953,10 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
         }
         .Emoji { .. } => return a.emoji_spot(name)
         .Inbox => return a.inbox_spot(name)
-        .None => { if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
+        .None => { if a.chat_spot(name) is .Some(at) { return .Some(at) }; if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
             let .Some(m) = a.row_message(r) else { continue }
             let .Some(k) = a.laid.get_view(m.id) else { continue }
-            for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.main_x() + w.x + 5.0, a.lip() + a.log_top() + r.y + w.y + w.h * 0.5)) } }
+            for w in k.sheet.words { if w.text.starts_with(name) { return .Some((a.log_x() + w.x + 5.0, a.lip() + a.log_top() + r.y + w.y + w.h * 0.5)) } }
         } }
         _ => {}
     }

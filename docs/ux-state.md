@@ -223,3 +223,18 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - In a script: `do try cards` as if this system had them and the window were behind another, `do tell private|long|called|picture|many|rich|
   emoji|wide|right|bare|call`, `do try clear`, `do around game` and `do around`, `do look N`, `do size N`, `do calm`; `near LINE` does a line in
   the window of the cards; `blur` and `focus` say whether somebody looks at the window (`near shot F`, `near move X Y`, `near click X Y`, `near focus`, `near type …`, `near key enter`).
+
+## 12. The messages of a call
+
+- `pages/beside.blood`. One rule: they are there until one closes them. `App.chat_at()` says where: `.Below` a small call, `.Beside` a large one
+  (`a.stage_big`, also while one stream has the stage), `.Shut`, or `.Over` the page where stage and messages do not both fit
+  (560 and 340 points). `a.prefs.chat_shut` holds the channels in which they are closed, `a.prefs.chat_w` their width.
+- `App.chat_x()` is how far from the page's left end the messages begin, and `App.log_x()` the same in the window: whatever counts from the
+  messages' left edge starts there, not at `main_x()`. `App.stage_w()` is the call's width, `a.log_w` that of the messages.
+- `App.arrange_chat` goes from one arrangement to the next in 240 ms by the clock. Meanwhile `arrange_looks` asks the helper for nothing, so
+  the picture that is there goes along; once there it asks for the size it has.
+- While they are closed nothing is marked as read: `read_here` and `.Heard` ask `App.chat_shown()`. `App.chat_news()` counts for the sign,
+  `a.chat.pass` is what passes for five seconds.
+- What is opened beside a large call (search, pins, people, a chain) stands in the place of the messages; their sign leads back.
+- Messages: `Msg.Chat(ChatDo)`. In a script: `pick Back to everyone`, `pick What passes`, `pick The edge`; in the demo `do tell there`,
+  `do tell crowd`. `tools/calls.py EXE FOLDER beside` tries it with a real stream.

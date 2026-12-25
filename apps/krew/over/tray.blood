@@ -162,7 +162,7 @@ priv const GROUPS_H: f32 = 40.0
 pub fn App.tray_at(a: App) -> (f32, f32, f32) {
     let foot = a.log_top() + a.log_h
     let h = std.num.max(std.num.min(TRAY_H, foot - 10.0), 220.0)
-    (std.num.max(std.num.min(a.main_x() + a.log_w - a.box_x() - SHELF_W, a.w - SHELF_W - 10.0), 10.0), std.num.max(foot - h, 10.0), h)
+    (std.num.max(std.num.min(a.log_x() + a.log_w - a.box_x() - SHELF_W, a.w - SHELF_W - 10.0), 10.0), std.num.max(foot - h, 10.0), h)
 }
 
 /// Reacting needs no tabs, as only an emoji can.
@@ -228,7 +228,7 @@ pub fn draw_tools(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, low: f32) {
 pub fn draw_reach(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = a.log_w - a.box_x() * 2.0
     let h = a.box_h + a.compose_more()
-    put(mut v, "reach", 0, a.main_x() + a.box_x(), a.lip() + a.log_top() + a.log_h, w, h, ui.Style {}) { mut v =>
+    put(mut v, "reach", 0, a.log_x() + a.box_x(), a.lip() + a.log_top() + a.log_h, w, h, ui.Style {}) { mut v =>
         let low = h - 41.0
         draw_tools(a, s, mut v, w, low)
         tap(mut v, "send", 0, if s.office { w - 43.0 } else { a.send_x(w) }, low, 36.0, 36.0, ui.Style {}, .Send) { mut _ => }

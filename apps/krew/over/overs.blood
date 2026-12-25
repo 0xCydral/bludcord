@@ -14,7 +14,7 @@ pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
         if a.lens.wide && !(a.over is .Wide) { draw_wide(a, s, mut v) }
         if a.tray_now() is .Some(_) { draw_reach(a, s, mut v) }
         // A second click on the plus picks files at once.
-        if a.plus && a.over is .Menu { .. } { tap(mut v, "again", 0, a.main_x() + a.plus_x(), a.lip() + a.log_top() + a.log_h + a.compose_more() + a.box_h - 41.0, 36.0, 36.0, ui.Style {}, .Do(.Files)) { mut _ => } }
+        if a.plus && a.over is .Menu { .. } { tap(mut v, "again", 0, a.log_x() + a.plus_x(), a.lip() + a.log_top() + a.log_h + a.compose_more() + a.box_h - 41.0, 36.0, 36.0, ui.Style {}, .Do(.Files)) { mut _ => } }
         // What was opened from a shelf stands before it.
         if a.under && a.over is .Menu { .. } | .Ask { .. } { draw_shelf(a, s, mut v); tap(mut v, "above", 0, 0.0, 0.0, a.w, a.h, ui.Style { bg: .Some(s.fade(hue(0x080606), 0.25)), cursor: .Some(.Default) }, .Close) { mut _ => } }
         if a.over is .Menu { .. } { if seen is .Some(look) { draw_view(a, s, mut v, look.0, look.1); tap(mut v, "above", 0, 0.0, 0.0, a.w, a.h, ui.Style { cursor: .Some(.Default) }, .Close) { mut _ => } } }

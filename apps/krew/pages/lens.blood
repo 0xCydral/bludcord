@@ -351,6 +351,7 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
             let w = std.f32.ceil(width_of(mut v, "Stop watching", 14.0, ui.FACE_SEMIBOLD)) + 28.0
             tap(mut v, "unwatch", 0, a.w - 106.0 - w, 14.0, w, 40.0, film_button(), .InCall(.Unwatch(user))) { mut v => say(mut v, "Stop watching", 0.0, 0.0, w, 40.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(BONE), mid: true }) }
         }
+        if a.prefs.told_wide { draw_pass(a, s, mut v, a.w, a.h - 24.0) }
         if on(mut v, "back", 0) { tip(mut v, s, "Back to the call  Esc", a.w - 90.0, 62.0) }
     }
 }

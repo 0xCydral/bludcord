@@ -1,0 +1,161 @@
+/// Where the messages of a call are, and how they come and go.
+namespace krew
+
+/// In a call with two others, one of whom shows a screen that is watched, in a window so wide.
+priv fn call_app(w: f32) -> App {
+    let a = App { w, h: 768.0, open: 9, signed: true, focused: true, seen: true, scale: 1.0, now: 1_800_000_000_000, tick: 5_000_000_000, looked: 1, call: Call { state: .Up, channel: 9, guild: 1 } }
+    let s = Store.new()
+    s.ready = true
+    s.me = User { id: 1, name: "me" }
+    s.guilds.insert(1, Guild { id: 1, name: "Hall", owner: 9, roles: [Role { id: 1, name: "@everyone", perms: VIEW | SEND }] })
+    for id in [9u64, 10] { s.channels.insert(id, Channel { id, guild: 1, kind: .Voice, name: "room$id", last: 50 }); s.inside.push_entry(1, id); s.reads.insert(id, Read { last: 50 }) }
+    s.logs.insert(9, Log { msgs: [Message { id: 50, channel: 9, guild: 1, author: User { id: 7 }, text: "first" }], top: true, tail: true })
+    for id in [1u64, 7, 8] { s.voices.insert(id, Voice { user: id, guild: 1, channel: 9, live: id == 7 }) }
+    a.store = move s
+    a.shares = [Share { user: 7, up: true }]
+    a.place = 1
+    settle_all(mut a)
+    a
+}
+
+priv fn settle_all(mut a: App) { provide { Meter.Fixed } { a.arrange() } }
+priv fn after_ms(mut a: App, ms: u64) { a.tick += ms * 1_000_000; a.now += ms.to_i64(); settle_all(mut a) }
+priv fn said_there(mut a: App, id: u64, by: u64) {
+    a.hear(.Event(.Said { message: Message { id, channel: 9, guild: 1, author: User { id: by, name: "u$by" }, text: "over here", at: a.now }, member: .None }))
+    settle_all(mut a)
+}
+
+test "the messages stay until one closes them, and beside a large call" {
+    let a = call_app(1366.0)
+    assert a.chat_at() is .Below && a.stage_w() == a.log_w
+    a.lens_do(.Alone { user: 7, screen: true })
+    after_ms(mut a, 0)
+    assert a.chat_at() is .Beside
+    after_ms(mut a, 1_000)
+    assert a.chat.open == 1.0 && a.stage_w() + a.chat_w() == a.main_w() && a.log_x() == a.main_x() + a.stage_w() && a.log_top() == a.head()
+    for t in a.tiles { if t.w > 0.0 { assert t.x + t.w <= a.stage_w() } }
+    // Closed the call has all of it; opened again it is as it was.
+    a.chat_do(.Turn)
+    after_ms(mut a, 0)
+    after_ms(mut a, 1_000)
+    assert a.chat_at() is .Shut && a.stage_w() == a.main_w() && !a.chat_seen()
+    a.chat_do(.Turn)
+    after_ms(mut a, 0)
+    after_ms(mut a, 1_000)
+    assert a.chat_at() is .Beside
+    // Back to everybody, by the button as by Escape.
+    a.chat_do(.Everyone)
+    after_ms(mut a, 1_000)
+    assert a.chat_at() is .Below && !a.lens.alone
+}
+
+test "search stands in the place of the messages, and their sign leads back to them" {
+    let a = call_app(1366.0)
+    a.stage_big = true
+    after_ms(mut a, 0); after_ms(mut a, 1_000)
+    let w = a.stage_w()
+    a.panel = .Find
+    after_ms(mut a, 16)
+    assert a.chat_covered() && a.stage_w() == w && a.beside_w() == a.chat_w() - 8.0
+    a.chat_do(.Turn)
+    after_ms(mut a, 16)
+    assert a.chat_at() is .Beside && !a.chat_covered() && a.prefs.chat_shut.len() == 0
+}
+
+test "what is closed is remembered for that channel alone" {
+    let a = call_app(1366.0)
+    a.chat_do(.Turn)
+    assert a.prefs.chat_shut == [9u64] && a.wishes.any({ w => w is .Save })
+    let q = prefs_of(prefs_json(a.prefs))
+    assert q.chat_shut == [9u64] && q.chat_w == CHAT_W && !q.told_wide
+    a.call.channel = 10
+    a.open = 10
+    settle_all(mut a)
+    assert a.chat_shown()
+    // A file from before this knows nothing of it.
+    let old = prefs_of("{\"look\":0}")
+    assert old.chat_shut.len() == 0 && old.chat_w == CHAT_W && prefs_of("{\"chat_w\":9000}").chat_w == 640
+}
+
+test "the edge goes no farther than both of them can bear" {
+    let a = call_app(1366.0)
+    a.stage_big = true
+    after_ms(mut a, 0); after_ms(mut a, 1_000)
+    a.chat_do(.Take)
+    for x in [0.0f32, 700.0, 1_000.0, 1_366.0] {
+        a.chat_do(.Pull(x))
+        after_ms(mut a, 16)
+        assert a.chat_w() >= 340.0 && a.chat_w() <= 640.0 && a.stage_w() >= 560.0 && a.log_w == a.chat_w() - 8.0
+    }
+    a.chat_do(.Drop)
+    a.chat_do(.Pull(900.0))
+    assert a.prefs.chat_w == 340
+    a.chat_do(.Even)
+    assert a.prefs.chat_w == CHAT_W
+}
+
+test "where there is no room for both the messages take the page, and the call its corner" {
+    let a = call_app(1_100.0)
+    a.lens_do(.Alone { user: 7, screen: true })
+    after_ms(mut a, 0); after_ms(mut a, 1_000)
+    assert a.chat_at() is .Shut && a.corner_film() is .None
+    a.chat_do(.Turn)
+    after_ms(mut a, 1_000)
+    assert a.chat_at() is .Over && a.log_w == a.main_w() && a.stage_h == 0.0 && a.corner_film() == .Some((7u64, true))
+    // Escape goes one step at a time: to the stream, then to everybody.
+    a.close_top(); after_ms(mut a, 1_000)
+    assert a.chat_at() is .Shut && a.lens.alone
+    a.close_top(); after_ms(mut a, 1_000)
+    assert a.chat_at() is .Below && !a.lens.alone
+    // It was for this once: nothing of it is remembered.
+    assert a.prefs.chat_shut.len() == 0
+}
+
+test "what comes while they are closed is counted, passes once, and is not taken for read" {
+    let a = call_app(1366.0)
+    said_there(mut a, 60, 7)
+    assert !a.store.unread(9) && a.chat.pass is .None
+    a.chat_do(.Turn)
+    after_ms(mut a, 1_000)
+    said_there(mut a, 70, 7)
+    said_there(mut a, 71, 8)
+    assert a.store.unread(9) && a.chat_news() == 2 && a.chat_beat() is .Some(_)
+    let .Some(m) = a.chat.pass else { assert false; return }
+    assert m.id == 71
+    after_ms(mut a, 4_900)
+    assert a.chat.pass is .Some(_)
+    after_ms(mut a, 200)
+    assert a.chat.pass is .None && a.chat_news() == 2 && a.chat_beat() is .None
+    // One's own words do not pass, nor those of whom one ignores.
+    said_there(mut a, 72, 1)
+    assert a.chat.pass is .None
+    a.chat_do(.Open)
+    after_ms(mut a, 1_000)
+    assert !a.store.unread(9) && a.chat_news() == 0 && a.mark == 69
+}
+
+test "on its way no other pictures are asked for, and none is let go of" {
+    let a = call_app(1366.0)
+    after_ms(mut a, 1_000)
+    let before = a.looks.len()
+    assert before > 0
+    a.wishes = []
+    a.lens_do(.Alone { user: 7, screen: true })
+    let last = a.stage_w()
+    for _ in 0u64..14 {
+        after_ms(mut a, 16)
+        assert a.looks.len() == before && !(a.wishes.any { w => w is .Av(_) }) && a.stage_w() <= last + 0.5
+        last = a.stage_w()
+        let there = false
+        for t in a.tiles { if t.what is .Screen && t.user == 7 && t.w > 200.0 && t.h > 100.0 { there = true } }
+        assert there
+    }
+    after_ms(mut a, 300)
+    // There it asks once, for the size it has now, and never to end what is seen.
+    assert !a.chat_glides() && !(a.wishes.any { w => if w is .Av(l) { l.contains("\"on\":false") } else { false } })
+    // With Calm it is there at once.
+    a.prefs.calm = true
+    a.chat_do(.Turn)
+    after_ms(mut a, 0)
+    assert a.stage_w() == a.main_w() && !a.chat_glides()
+}

@@ -116,7 +116,7 @@ priv fn draw_message(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, k: Laid, 
     if k.top.first && m.is_talk() && !a.tight() && !(s.office && m.author.id == a.store.me.id && !m.webhook) {
         let y = if s.office { k.sheet.seat } else { avatar_top(m, k.top, .Page) }
         let k = seat_w(a.cast())
-        tap(mut v, "face", 0, seat(a.cast()), y, k, k, ui.Style { radius: AVATAR * 0.5, hover_opacity: .Some(0.85) }, .Card { user: m.author.id, x: a.main_x() + gutter(a.cast()), y: a.h * 0.3 }) { mut v =>
+        tap(mut v, "face", 0, seat(a.cast()), y, k, k, ui.Style { radius: AVATAR * 0.5, hover_opacity: .Some(0.85) }, .Card { user: m.author.id, x: a.log_x() + gutter(a.cast()), y: a.h * 0.3 }) { mut v =>
             face(mut v, a, s, "f", 0, m.author, 0.0, 0.0, k, AVATAR)
             if s.office && !m.webhook { let st = a.store.presence(m.author.id).status; if !(st is .Offline | .Hidden) { office_dot(mut v, s, "dot", 0, st, 21.0, 21.0, 15.0, s.ground) } }
         }
@@ -235,7 +235,7 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
         if write { knob(mut v, s, "reply", .Reply, x, 2.0, 32.0, false, "", .Do(.Reply { id })); x += 32.0 }
         if chain { knob(mut v, s, "chain", .Chat, x, 2.0, 32.0, false, "", .Do(.Chain { id })); x += 32.0 }
         if mine { knob(mut v, s, "edit", .Edit, x, 2.0, 32.0, false, "", .Do(.Edit { id })); x += 32.0 }
-        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.main_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0 })
+        knob(mut v, s, "more", .Dots, x, 2.0, 32.0, false, "", .More { id, x: a.log_x() + at_x + w - 220.0, y: a.log_top() + 8.0 + at_y + 40.0 })
     }
 }
 

@@ -62,6 +62,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             if !(p.telling is .Nothing) {
                 f.entries.push(flag("told_words", "Show what was written", "Otherwise only who wrote, and where", p.told_words))
                 if a.telling() is .Cards { f.entries.push(pick("nook", "Where they stand", [("At the bottom right", "0"), ("At the top right", "1"), ("At the bottom left", "2"), ("At the top left", "3")], "${p.nook.code()}")) }
+                f.entries.push(flag("told_wide", "Over a stream in the whole window", "What is written in the call's channel passes there too", p.told_wide))
                 f.entries.push(way("See how it looks", "Nobody else gets it", "Show one", .TryCard))
             }
             if windows {
@@ -121,7 +122,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
 pub const HOME_PAGE: str = "https://github.com/0xCydral/krew"
 
 /// Every key, in groups; a line without words begins one.
-const KEYS: [(str, str, str); 39] = [
+const KEYS: [(str, str, str); 40] = [
     ("Going somewhere", "", "")
     ("", "Go to a server, channel or person", "Ctrl K")
     ("", "Back, forward", "Alt Left, Alt Right")
@@ -147,6 +148,7 @@ const KEYS: [(str, str, str); 39] = [
     ("", "Bold, italic, underlined", "Ctrl B, Ctrl I, Ctrl U")
     ("In a call", "", "")
     ("", "Mute", "Ctrl Shift M")
+    ("", "Messages, open or closed", "Ctrl J")
     ("", "Hear nothing", "Ctrl Shift D")
     ("", "A shared screen nearer, farther, fitted", "Ctrl +, Ctrl -, Ctrl 0")
     ("", "A shared screen for itself, over the window", "Click, Double_click")
@@ -187,6 +189,7 @@ pub fn App.settle(mut a: App, n: u64) {
         "notify" => { a.prefs.telling = if e.on { .Cards } else { .Nothing }; a.open_page(.Told) }
         "telling" => { a.prefs.telling = telling_of(num_in(first)); if !(a.prefs.telling is .Cards) { a.card_do(.Clear) }; a.open_page(.Told) }
         "told_words" => a.prefs.told_words = e.on
+        "told_wide" => a.prefs.told_wide = e.on
         "nook" => { a.prefs.nook = nook_of(num_in(first)); a.card_do(.Clear); a.card_do(.Try) }
         "flash" => { a.prefs.flash = e.on; if !e.on { a.flashing = false } }
         "chime" => a.prefs.chime = e.on

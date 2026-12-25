@@ -271,12 +271,13 @@ priv fn App.effect(mut a: App, move x: Effect) {
         }
         .Heard { message, ping, loud } => {
             if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
-            if message.channel == a.open && a.focused && a.at_bottom() {
+            a.chat_heard(message)
+            if message.channel == a.open && a.focused && a.at_bottom() && a.chat_shown() {
                 if a.store.mark_read(a.open) { a.left_on = false; a.ack(a.open, message.id) }
                 return
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
-            let here = message.channel == a.open && a.focused
+            let here = message.channel == a.open && a.focused && a.chat_shown()
             if ping {
                 let _ = a.called.insert(message.channel)
                 // Sent quietly, or in what is muted, nothing is made of it.
@@ -522,6 +523,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .InCall(what) => a.call_do(what)
         .Film(what) => a.film_do(what)
         .Lens(what) => a.lens_do(what)
+        .Chat(what) => a.chat_do(what)
         .Showing(what) => a.show_do(what)
         .Told(what) => a.card_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
@@ -667,6 +669,7 @@ pub fn App.close_top(mut a: App) {
     a.lens.wide = false
     a.store.inbox.on = false
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
+    if a.chat_at() is .Over { a.chat.over = false; return }
     if a.lens_back() { return }
     if a.hints.len() > 0 { if a.edit.hint() is .Some(h) { a.hint_off = "${h.1}" }; a.hints.clear(); return }
     if a.grab is .Some(_) { a.grab = .None; return }
@@ -692,7 +695,7 @@ priv fn App.toggle_panel(mut a: App, p: Panel) {
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
     }
     if p is .People {
-        if a.panel is .People && a.full_stage() { a.stage_people = !a.stage_people; return }
+        if a.panel is .People && (a.stage_large() || a.chat_at() is .Over) { a.stage_people = !a.stage_people; return }
         if a.panel is .People { a.prefs.people = !a.prefs.people } else { a.panel = .People; a.prefs.people = true }
         a.wish(.Save)
         return
@@ -1050,6 +1053,7 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
             'g' | 'G' => { a.open_tray(.Gifs); true }
             's' | 'S' => { a.open_tray(.Stickers); true }
             'l' | 'L' => { a.fold(); true }
+            'j' | 'J' => { a.chat_do(.Turn); true }
             'm' | 'M' if m.shift => { a.call_do(.Mic); true }
             'd' | 'D' if m.shift => { a.call_do(.Ears); true }
             ',' => { a.update_settings(); true }
@@ -1459,7 +1463,7 @@ priv fn App.menu_plus(mut a: App) {
     if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
     if all.len() == 1 { a.deed(all[0].deed); return }
     let tall = menu_h(all)
-    a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
+    a.menu(a.log_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
     a.plus = files
 }
 
