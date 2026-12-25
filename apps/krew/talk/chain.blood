@@ -152,11 +152,8 @@ pub fn App.open_chain(mut a: App, id: u64) {
     if m.channel != a.open { a.enter(m.channel) }
     a.close_chain()
     a.panel = .Chain
-    a.hits.clear()
-    a.hit_sheets.clear()
+    a.find_rest()
     a.find_hints.clear()
-    a.find_turn += 1
-    a.hits_busy = false
     a.slides[Pane.Side2.ix()] = 0.0
     a.chain = Chain { from: id, last: true }
     if a.store.message(a.open, id) is .None { a.chain.old.push(m) }

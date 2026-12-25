@@ -1,0 +1,198 @@
+/// The search in what was written, and going somewhere by name.
+namespace krew
+
+priv fn find_app() -> App {
+    let a = App { now: 1_800_000_000_000, signed: true, focused: true, w: 1366.0, h: 768.0, scale: 1.0, link: .Up }
+    a.store = ready()
+    a.place = 100
+    a.open = 201
+    for c in [Channel { id: 205, guild: 100, kind: .Forum, name: "questions", last: 50 }, Channel { id: 501, guild: 100, kind: .Thread, name: "Una canción vieja", parent: 205, last: 9_000 }] { let _ = a.store.apply(.ChannelSet { channel: c.clone(), people: [] }, 0) }
+    a.panel = .Find
+    a
+}
+
+priv fn asked_find(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.wishes { if w is .Ask(j) { if j.tag is .Find { .. } | .Titles { .. } { out.push(j.path.clone()) } } }
+    out
+}
+
+test "filters become chips, and a click lets go of one" {
+    let a = find_app()
+    a.find_typed("from:ana synth")
+    assert a.find_set == ["from:ana"] && a.find == "synth"
+    // The field may still hold the whole text for a moment: nothing is taken twice.
+    a.find_typed("from:ana synths")
+    assert a.find_set == ["from:ana"] && a.find == "synths"
+    a.find_typed("synths has:link")
+    assert a.find_set.len() == 1
+    a.search()
+    assert a.find_set == ["from:ana", "has:link"] && a.find == "synths"
+    assert asked_find(a).len() > 0 && a.hits_busy
+    a.found(a.find_turn, [], [], 0)
+    a.wishes.clear()
+    // Asked anew at once, without the one that went.
+    a.drop_filter(0)
+    let l = asked_find(a)
+    assert a.find_set == ["has:link"] && l.len() == 1 && l[0].contains("&has=link") && !l[0].contains("author_id") && l[0].contains("content=synths")
+    // The last one gone and nothing written: nothing is looked for.
+    a.find_typed("")
+    a.drop_filter(0)
+    assert !a.find_asked && a.hits.len() == 0 && !a.hits_busy
+    // Of days and pins only one of a kind holds.
+    a.find_typed("before:2026-01-01 before:2026-02-01 ")
+    assert a.find_set == ["before:2026-02-01"]
+}
+
+test "the server, this channel, and a private chat" {
+    let a = find_app()
+    a.find = "synth"
+    a.search()
+    assert asked_find(a)[0].starts_with("/guilds/100/messages/search?") && !asked_find(a)[0].contains("channel_id")
+    a.wishes.clear()
+    a.find_where(true)
+    assert asked_find(a)[0].contains("&channel_id=201")
+    // A channel that is named goes before the one that is open.
+    a.find_set = ["in:questions"]
+    assert a.search_query().0.contains("channel_id=205") && !a.search_query().0.contains("channel_id=201")
+    let b = find_app()
+    b.place = 0
+    b.store.channels.insert(900, Channel { id: 900, kind: .Dm, people: [2] })
+    b.open = 900
+    b.find_here = true
+    b.find = "hi"
+    b.search()
+    assert asked_find(b)[0].starts_with("/channels/900/messages/search?") && !asked_find(b)[0].contains("channel_id")
+}
+
+test "in another server or chat the search begins empty, in the same one it is as it was" {
+    let a = find_app()
+    a.panel = .People
+    a.toggle_panel(.Find)
+    a.find_typed("from:ana synth")
+    a.find_where(true)
+    a.toggle_panel(.Find)
+    a.open = 205
+    a.toggle_panel(.Find)
+    assert a.panel is .Find && a.find == "synth" && a.find_set.len() == 1 && a.find_here
+    a.toggle_panel(.Find)
+    a.store.channels.insert(900, Channel { id: 900, kind: .Dm, people: [2] })
+    a.open = 900
+    a.toggle_panel(.Find)
+    assert a.find == "" && a.find_set.len() == 0 && !a.find_here
+}
+
+test "a search that waits, is refused, or finds in a post not known before" {
+    let a = find_app()
+    a.find = "synth"
+    a.search()
+    let turn = a.find_turn
+    a.wishes.clear()
+    a.find_later(turn, 2)
+    a.now += 1_999
+    a.find_tick()
+    assert asked_find(a).len() == 0 && a.hits_busy
+    a.now += 1
+    a.find_tick()
+    assert asked_find(a).len() == 1 && a.find_turn == turn
+    a.found(turn, [Message { id: 7, channel: 777, text: "synth" }], [Channel { id: 777, kind: .Thread, name: "Never seen", parent: 205 }], 60)
+    assert a.found_in(777) == "questions  ›  Never seen" && a.store.home_of(777) == 100
+    // More of it does not come: what is there stays, and nothing asks for ever.
+    a.search_on()
+    a.find_refused(turn, 500)
+    a.wishes.clear()
+    a.search_on()
+    assert a.hits.len() == 1 && asked_find(a).len() == 0 && a.toasts.len() == 0
+    a.search()
+    a.find_refused(a.find_turn, 403)
+    assert a.find_why == "Discord does not let you search here" && !a.hits_busy
+    a.search()
+    for _ in 0..8 { a.find_later(a.find_turn, 1) }
+    assert a.find_why == "Discord is still sorting what was written here"
+    a.find = "from:nobodyatall"
+    a.search()
+    assert a.find_why.contains("Nobody here") && !a.hits_busy
+}
+
+test "a forum has the search too, and what was found stays while one opens it" {
+    provide { Meter.Fixed } {
+        let a = find_app()
+        a.panel = .People
+        a.enter(205)
+        assert a.panel_now() is .None
+        // Ctrl+F goes to the posts, the magnifier to what was written.
+        a.find_keyed()
+        assert a.panel_now() is .None && a.forum.field
+        a.toggle_panel(.Find)
+        a.arrange()
+        assert a.panel_now() is .Find && !a.forum.field && a.log_w < a.main_w() - 200.0
+        a.find = "synth"
+        a.search()
+        a.found(a.find_turn, [Message { id: 7, channel: 501, text: "synth" }], [], 1)
+        a.enter(501)
+        assert a.panel is .Find && a.hits.len() == 1
+        // Another server is another matter.
+        a.store.channels.insert(950, Channel { id: 950, guild: 101, kind: .Text, name: "elsewhere" })
+        a.enter(950)
+        assert !(a.panel is .Find) && a.hits.len() == 0
+    }
+}
+
+test "Escape closes the search in a forum before it touches the search over the posts" {
+    let a = find_app()
+    a.enter(205)
+    a.forum_do(.Query("old"))
+    a.toggle_panel(.Find)
+    a.close_top()
+    assert !(a.panel is .Find) && a.forum.query == "old"
+    a.close_top()
+    assert a.forum.query == ""
+}
+
+test "the way to a name knows posts, people and the settings" {
+    provide { Meter.Fixed } {
+        let a = find_app()
+        a.over = .Quick
+        a.query = "vieja cancion"
+        a.gather_leads()
+        assert a.leads.len() == 1 && a.leads[0].what == .Channel(501) && a.leads[0].note.starts_with("questions")
+        a.query = "noise"
+        a.gather_leads()
+        assert a.leads.len() == 1 && a.leads[0].label == "Take the noise out" && a.leads[0].note.contains("Voice and video")
+        let _ = a.update(.QuickGo)
+        assert a.over is .Settings && a.page is .Voice && a.form_seek == "Take the noise out"
+        a.query = "notific"
+        a.gather_leads()
+        assert a.leads[0].what == .Page { leaf: .Told, label: "" }
+        // Somebody of the server who is no friend.
+        a.store.meet(User { id: 77, name: "zebra" })
+        a.hear(.Event(.Members { guild: 100, members: [Member { user: 77 }], people: [User { id: 77, name: "zebra" }], seen: [] }))
+        a.query = "zeb"
+        a.gather_leads()
+        assert a.leads.len() == 1 && a.leads[0].what == .User(77)
+    }
+}
+
+test "Discord is asked for posts by name once typing pauses, and the chosen line stays" {
+    provide { Meter.Fixed } {
+        let a = find_app()
+        a.over = .Quick
+        let _ = a.update(.Quick("gen"))
+        a.wishes.clear()
+        a.now += 399
+        let _ = a.update(.Tick)
+        assert asked_find(a).len() == 0
+        a.now += 1
+        let _ = a.update(.Tick)
+        let l = asked_find(a)
+        assert l.len() == 1 && l[0].starts_with("/channels/205/threads/search?name=gen&")
+        let turn = a.titles_turn
+        a.titles_came(turn, [Channel { id: 601, guild: 100, kind: .Thread, name: "Generators", parent: 205, last: 9_999 }])
+        assert a.leads.any({ k => k.what == .Channel(601) })
+        // Late ones only join what is known.
+        let _ = a.update(.Quick("zzz"))
+        let n = a.leads.len()
+        a.titles_came(turn, [Channel { id: 602, guild: 100, kind: .Thread, name: "Genesis", parent: 205 }])
+        assert a.leads.len() == n
+    }
+}

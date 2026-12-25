@@ -46,6 +46,10 @@ pub fn App.arrange_form(mut a: App) needs { Meter } {
     let room = a.form_room()
     let p = Pane.Form.ix()
     a.slide_most[p] = std.num.max(y - room, 0.0)
+    if a.form_seek != "" {
+        for (i, top, _) in a.form.view { if a.form.entries[i].label == a.form_seek { a.slides[p] = std.num.max(top - 60.0, 0.0) } }
+        a.form_seek = ""
+    }
     a.slides[p] = std.num.min(a.slides[p], a.slide_most[p])
 }
 

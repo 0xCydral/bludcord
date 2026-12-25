@@ -801,7 +801,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer(200, {"threads": got, "members": [{"id": t["id"], "user_id": ME["id"]} for t in got if t["id"] in followed], "has_more": False})
             if p[3] == "search":
                 want = qq.get("name", [""])[0].lower()
-                if p[1] == FORUM and "forum sorted" not in limited:
+                if p[1] == FORUM and not want and "forum sorted" not in limited:
                     # The first time a server is searched Discord still sorts it. It says so in the body alone, without a header.
                     limited.add("forum sorted")
                     return self.answer(202, {"message": "Index not yet available. Try again later", "code": 110000, "documents_indexed": 0, "retry_after": 1})
@@ -866,8 +866,24 @@ class Handler(BaseHTTPRequestHandler):
             limited.add("sorted")
             return self.answer(202, {"message": "Index not yet available. Try again later", "code": 110000, "documents_indexed": 0, "retry_after": 1})
         if p[-1] == "search":
-            hits = [m for m in channels[GENERAL] if unquote(q.get("content", "")) in m["content"]]
-            return self.answer(200, {"total_results": len(hits), "messages": [[m] for m in hits[:25]]})
+            qq = parse_qs(self.raw_query)
+            want = qq.get("content", [""])[0].lower()
+            if want == "not for you":
+                return self.answer(403, {"message": "Missing Access", "code": 50001})
+            if want == "in a hurry" and "search hurried" not in limited:
+                limited.add("search hurried")
+                return self.answer(429, {"message": "You are being rate limited.", "retry_after": 0.4, "global": False}, Retry_After="1")
+            # A server is searched with its threads, a private chat for itself. A forum named as the channel means its posts.
+            own = [t["id"] for t in threads]
+            rooms = [p[1]] if p[0] == "channels" else [GENERAL, PICS] + own
+            only = qq.get("channel_id", [])
+            if only:
+                rooms = [r for r in rooms if r in only or any(t["id"] == r and t["parent_id"] in only for t in threads)]
+            hits = [m for r in rooms for m in channels.get(r, []) if want in m["content"].lower() and m["author"]["id"] in qq.get("author_id", [m["author"]["id"]])]
+            hits.sort(key=lambda m: int(m["id"]), reverse=True)
+            offset = int(qq.get("offset", ["0"])[0])
+            page = hits[offset:offset + 25]
+            return self.answer(200, {"total_results": len(hits), "messages": [[{**m, "hit": True}] for m in page], "threads": [t for t in threads if any(m["channel_id"] == t["id"] for m in page)], "members": []})
         if p[-1] == "typing":
             return self.answer(204)
         if p[-1] == "profile":

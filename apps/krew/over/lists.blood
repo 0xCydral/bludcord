@@ -161,11 +161,13 @@ pub fn App.gather_leads(mut a: App) {
     if text != "" || only != "" {
         a.store.channels.for_each { id, c =>
             if c.guild != 0 && (c.kind.reads() || c.kind is .Forum) && only != "@" && only != "*" && a.store.can(id, VIEW) {
-                let fit = near(c.name, text)
+                let thread = c.kind is .Thread
+                // Threads are many: letters that merely come in order are not enough for one, words in any order are.
+                let fit = if thread { let f = near(c.name, text); if f < 2 && forum_fits(c.name, text) { 2 } else if f < 2 { 0 } else { f } } else { near(c.name, text) }
                 if fit > 0 {
                     let home = if c.guild == a.place { 0 } else { 1 }
                     // A channel comes before threads and posts called alike, which are many and were written in later.
-                    found.push((10 - fit + home + if c.kind is .Thread { 1 } else { 0 }, ALL - c.last, Lead { what: .Channel(id), label: c.name.clone(), note: a.store.guild_name(c.guild), news: a.store.unread(id) }))
+                    found.push((10 - fit + home + if thread { 1 } else { 0 }, ALL - c.last, Lead { what: .Channel(id), label: c.name.clone(), note: if thread { "${a.store.title(c.parent)}  ·  ${a.store.guild_name(c.guild)}" } else { a.store.guild_name(c.guild) }, news: a.store.unread(id) }))
                 }
             }
         }
@@ -182,6 +184,27 @@ pub fn App.gather_leads(mut a: App) {
                 if fit > 0 { found.push((11 - fit, 1, Lead { what: .User(id), label: name, note: "Friend" })) }
             }
         }
+        // Others in the open server, once their name begins that way.
+        if a.place != 0 && text != "" && only != "#" && only != "*" { if a.store.members.get_view(a.place) is .Some(all) {
+            for id in all.keys() {
+                if id == a.store.me.id || a.store.bonds.get_view(id) is .Some(.Friend) { continue }
+                let name = a.store.name_in(a.place, id)
+                let fit = std.num.max(near(name, text), near(a.store.user(id).name, text))
+                if fit > 2 { found.push((12 - fit, 2, Lead { what: .User(id), label: name, note: "In ${a.store.guild_name(a.place)}" })) }
+            }
+        } }
+        // The settings: their pages, and each line of them.
+        if only == "" && text.len() > 1 {
+            for (leaf, _, page) in PAGES {
+                if !leaf.fits(a.store.bot) { continue }
+                let fit = near(page, text)
+                if fit > 1 { found.push((13 - fit, 3, Lead { what: .Page { leaf, label: "" }, label: page.clone(), note: "Settings" })) }
+                for e in a.page_form(leaf).entries {
+                    if e.label == "" || e.kind is .Head | .Note | .Caps { continue }
+                    if near(e.label, text) > 2 || text.len() > 2 && forum_fits(e.label, text) { found.push((13, 3, Lead { what: .Page { leaf, label: e.label.clone() }, label: e.label.clone(), note: "Settings  ·  $page" })) }
+                }
+            }
+        }
     } else {
         // With nothing typed: what is waiting to be read.
         a.store.channels.for_each { id, c =>
@@ -193,6 +216,36 @@ pub fn App.gather_leads(mut a: App) {
     for (_, _, l) in move found { if a.leads.len() < 40 { a.leads.push(l.clone()) } }
     a.lead_at = 0
     a.slides[Pane.Quick.ix()] = 0.0
+}
+
+/// Posts are many, and only some of them are known here: Discord is asked for those of the open server's forums once typing pauses.
+pub fn App.titles_soon(mut a: App) {
+    a.titles_turn += 1
+    a.titles_due = if !a.store.bot && a.place != 0 && std.text.trim(a.query).len() > 2 && !a.query.starts_with("@") && !a.query.starts_with("*") { a.now + 400 } else { 0 }
+}
+
+/// So many forums are asked, those written in last.
+const TITLE_FORUMS: u64 = 4
+
+pub fn App.ask_titles(mut a: App) {
+    a.titles_due = 0
+    if !(a.over is .Quick) { return }
+    let forums: Vec<(u64, u64)> = []
+    for id in a.store.inside.get_cloned(a.place) ?? [] { if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Forum && a.store.can(id, VIEW) { forums.push((ALL - c.last, id)) } } }
+    forums.sort_by_key { p => p.0 }
+    let name = encoded(clip_chars(std.text.trim(a.query.replace("#", "")), 100))
+    for i in 0..std.num.min(forums.len(), TITLE_FORUMS) { a.wish(.Ask(Job { tag: .Titles { turn: a.titles_turn }, path: "/channels/${forums[i].1}/threads/search?name=$name&sort_by=last_message_time&sort_order=desc&limit=10&offset=0" })) }
+}
+
+/// They join the list, and what the keys are on stays under them.
+pub fn App.titles_came(mut a: App, turn: u64, threads: Vec<Channel>) {
+    for t in threads { let _ = a.store.apply(.ChannelSet { channel: t.clone(), people: [] }, a.now) }
+    if turn != a.titles_turn || !(a.over is .Quick) || threads.len() == 0 { return }
+    let was: Option<Quest> = if a.lead_at > 0 && a.lead_at < a.leads.len() { .Some(a.leads[a.lead_at].what.clone()) } else { .None }
+    let slide = a.slides[Pane.Quick.ix()]
+    a.gather_leads()
+    a.slides[Pane.Quick.ix()] = slide
+    if was is .Some(q) { for i in 0..a.leads.len() { if a.leads[i].what == q { a.lead_at = i } } }
 }
 
 pub fn Store.guild_name(s: Store, id: u64) -> str { if s.guilds.get_view(id) is .Some(g) { g.name.clone() } else { "" } }

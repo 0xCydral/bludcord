@@ -2,6 +2,17 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.5.2
+
+- **The search is there in forums too**, behind the magnifier in the head of the page or with Ctrl+Shift+F. Ctrl+F goes to the search over the posts.
+- One click changes between the whole server and the open channel, forum or post. A private chat is searched for itself, and says so.
+- Filters are chips: a click lets go of one, and the search is asked anew at once. Each message found says where it is from, a post with its
+  forum. What was found stays beside the page while you go from one to the next.
+- Ctrl+K finds posts and threads by any words of their title, old ones through Discord, people of the open server, and every line of the settings: type
+  "noise" and Enter shows the switch.
+- While Discord is still sorting a server the search says so and asks again by itself. What it refuses is one sentence with a way to try again.
+- Several marks of a forum at once are asked for the way Discord's own page does, so that all of their posts come.
+
 ## 0.5.1
 
 - **Forums can be searched.** Over the posts stand a search, the forum's marks and the order, last active or newest. Titles that are there are

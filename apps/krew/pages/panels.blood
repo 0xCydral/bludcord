@@ -141,29 +141,23 @@ priv fn office_person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: 
 priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding: bool) {
     let top: f32 = 0.0
     if finding {
-        top = FIND_TOP
-        let x: f32 = 12.0
-        for i in 0..NARROW.len() {
-            let (word, name) = NARROW[i]
-            let k = width_of(mut v, name, 13.0, ui.FACE_MEDIUM) + 13.0
-            tap(mut v, "narrow", i, x, 51.0, k, 28.0, if s.office { ui.Style { radius: 8.0, bg: .Some(if a.find.contains(word) { s.fade(s.iris, 0.22) } else { s.fade(s.text, 0.05) }), hover_bg: .Some(s.fade(s.iris, 0.3)) } } else { s.make(if a.find.contains(word) { .Lit } else { .Chip }) }, .Narrow(word.clone())) { mut v => coat(mut v, s, if a.find.contains(word) { .Lit } else { .Chip }, k, 28.0); say(mut v, name, 0.0, 0.0, k, 28.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text, mid: true }) }
-            x += k + 3.0
-        }
-        line_field(mut v, s, "find", .Search, "Search", a.find, 12.0, 10.0, w - 24.0, 36.0, { move t => Msg.Find(move t) })
+        top = a.find_lay.tall
+        draw_find_head(a, s, mut v, w)
     }
     let room = h - top
     let clip = v.style(ui.Style { clip_children: true })
     let hold = v.open_stack_at("hits", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
     v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
+        if finding && a.hits.len() == 0 { draw_find_empty(a, s, mut v, w); return }
         if a.hits_busy && a.hits.len() == 0 { say(mut v, "Looking…", 0.0, 24.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true }); return }
         if a.hits.len() == 0 {
-            say(mut v, if !finding { "Nothing is pinned here" } else if a.find_done { "Nothing found" } else { "Enter searches the whole server" }, 0.0, 24.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true })
+            say(mut v, "Nothing is pinned here", 0.0, 24.0, w, 30.0, Pen { size: 14.5, color: s.dim, mid: true })
             return
         }
         let up = a.slides[Pane.Side2.ix()]
         roll(a, mut v, .Side2, w, room) { mut v =>
         let y: f32 = 12.0
-        if finding && a.hits_all > 0 { say(mut v, "${a.hits_all} found", 14.0, 6.0, w - 28.0, 22.0, Pen { size: 13.0, face: FACE_NOTE, color: s.dim }); y += FOUND_H }
+        if finding && a.hits_all > 0 { let said = cut(mut v, "${a.hits_all} found in ${a.find_place()}", 13.0, 0, w - 28.0); tell_line(mut v, a, said, 14.0, 4.0, w - 20.0, 22.0, Pen { size: 13.0, color: s.dim }); y += FOUND_H }
         for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
             let tall = a.hit_sheets[i].h + HIT_FOOT
             if y + tall > up && y < up + room {
@@ -173,8 +167,8 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
                     face(mut v, a, s, "f", 0, a.hits[i].author, seat(.Beside), avatar_top_alone(a.hits[i]), seat_w(.Beside), AVATAR)
                     if finding {
                         icon(mut v, "where", 0, channel_icon(a, a.hits[i].channel), 14.0, tall - 24.0, 15.0, s.faint)
-                        let name = cut(mut v, a.store.title(a.hits[i].channel), 13.0, 0, a.hit_w() - 110.0)
-                        tell_line(mut v, a, name, 34.0, tall - 30.0, a.hit_w() - 106.0, 28.0, Pen { size: 13.0, color: s.faint })
+                        let name = cut(mut v, a.found_in(a.hits[i].channel), 13.0, 0, a.hit_w() - 110.0)
+                        tell_line(mut v, a, name, 34.0, tall - 30.0, a.hit_w() - 106.0, 28.0, Pen { size: 13.0, color: s.dim })
                     }
                     tap(mut v, "go", 0, a.hit_w() - 66.0, tall - 30.0, 58.0, 28.0, if s.office { ui.Style { radius: 7.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.14)) } } else { s.make(.Button) }, .Act { id: a.hits[i].id, act: .Jump { channel: a.hits[i].channel, message: a.hits[i].id } }) { mut v => coat(mut v, s, .Button, 58.0, 28.0); say(mut v, "Go to", 0.0, 0.0, 58.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
                 }
@@ -185,7 +179,7 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
         slider(a, s, mut v, .Side2, w, 4.0, room - 8.0)
     }
     v.end(move hold)
-    if finding { draw_find_hints(a, s, mut v, 50.0, w - 24.0) }
+    if finding { draw_find_hints(a, s, mut v, 52.0, w - 24.0) }
 }
 
 // ---- friends ----
