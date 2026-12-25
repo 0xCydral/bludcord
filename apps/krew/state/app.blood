@@ -636,6 +636,9 @@ pub struct App {
     /// The picture of the drop that sleeps where there is nothing else.
     pub nap: Wet = Wet {}
     pub sign: Sign = Sign {}
+    pub traysign: TraySign = TraySign {}
+    /// There is an icon of the program's that can move: on Windows, for a window that is there.
+    pub has_icon: bool = false
     /// The material of blood in this look, and the three places that have it: where one is, what is new, and who speaks.
     pub gem: Gem = Gem {}
     pub vein: Vein = Vein {}

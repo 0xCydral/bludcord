@@ -2,6 +2,11 @@
 
 What people who use Krew will notice, newest first.
 
+## Unreleased
+
+- On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
+  while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
+
 ## 0.6.0
 
 What you notice first:
