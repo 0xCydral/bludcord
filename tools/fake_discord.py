@@ -124,6 +124,12 @@ def fill():
     pic = {"id": "77", "filename": "hill.png", "size": 1234, "width": 640, "height": 400, "content_type": "image/png",
            "url": f"{BASE}/cdn/attachments/1/77/hill.png", "proxy_url": f"{BASE}/cdn/attachments/1/77/hill.png"}
     channels[PICS] = [message(PICS, ANA, "a hill", now - 500, attachments=[pic])]
+    # With FAKE_LONG set, so many messages in both channels, and every third with a picture of its own.
+    long = int(os.environ.get("FAKE_LONG", 0))
+    if long:
+        for c in (GENERAL, PICS):
+            of = lambda i: dict(pic, id=str(5000 + i), url=f"{BASE}/cdn/attachments/{c}/{i}/hill.png", proxy_url=f"{BASE}/cdn/attachments/{c}/{i}/hill.png")
+            channels[c] = [message(c, [ANA, BEN][i // 4 % 2], f"message number {i} " + "and more words " * (i % 9), now - 86400 * 9 + i * 60, attachments=[of(i)] if i % 3 == 0 else []) for i in range(long)]
     channels[DM] = [message(DM, ANA, "hi there", now - 300)]
 
     def thread(parent, guild, name, at, owner, tags, archived=False, pinned=False, count=3, picture=False, is_followed=False, last_at=None):
