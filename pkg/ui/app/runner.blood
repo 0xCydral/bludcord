@@ -660,6 +660,12 @@ pub fn Runner.hovers_within<WinId: std.Eq, Msg>(r: ui.app.Runner<WinId, Msg>, id
     match find_live(r, id) { .Some(ix) => r.live[ix].session.scene.hovers_within(node), .None => false }
 }
 
+/// The control of the window `id` that has the keyboard, where that is to be seen (`Scene.focus_visible`); else `ui.Id.none()`.
+@budget(max_heap_allocs: 0)
+pub fn Runner.keyed<WinId: std.Eq, Msg>(r: ui.app.Runner<WinId, Msg>, id: WinId) -> ui.Id {
+    match find_live(r, id) { .Some(ix) => if r.live[ix].session.scene.focus_visible() { r.live[ix].session.scene.focused() } else { ui.Id.none() }, .None => ui.Id.none() }
+}
+
 @budget(max_heap_allocs: 0)
 pub fn Runner.open_error_count<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> u64 { r.open_errs.len() }
 

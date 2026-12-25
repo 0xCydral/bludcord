@@ -365,6 +365,7 @@ pub fn office_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     let right = w - 46.0
     if !a.is_forum() && !a.store.bot { knob(mut v, s, "find", .Search, right, y - 2.0, 36.0, a.panel is .Find, "", .Panel(.Find)); if on(mut v, "find", 0) { tip(mut v, s, "Search  $CTRL F", right - 16.0, y + 40.0) }; right -= 38.0 }
     if !(c.kind is .Dm | .Forum) { knob(mut v, s, "people", .People, right, y - 2.0, 36.0, a.panel_now() is .People, "People", .Panel(.People)); right -= 38.0 }
+    if a.in_call(c.id) { chat_knob(a, s, mut v, right, y - 2.0); right -= 38.0 }
     if away { knob(mut v, s, "tocall", .Live, right, y - 2.0, 36.0, true, "To the call", .InCall(.Goto)); right -= 38.0 }
     if phone {
         plate(mut v, right + 30.0, y + 5.0, 1.0, 22.0, 0.0, hue(0xe0e0e0))

@@ -35,39 +35,83 @@ priv fn App.row_down(mut a: App, who: Vec<u64>, y: f32, h: f32, across: f32, wid
     true
 }
 
+/// The picture `k` over all of the width and the others in rows under it, where that makes them clearly larger than one row would.
+priv fn App.others_below(mut a: App, k: u64, rest: Vec<u64>, wide: f32, high: f32, shape: f32) -> bool {
+    let n = rest.len()
+    if n == 0 || n > 16 { return false }
+    let th = std.f32.floor(wide / shape + 0.5)
+    let room = high - th - WALL_GAP
+    if room < ROW_LEAST * 2.0 { return false }
+    let best: (u64, f32) = (0, 0.0)
+    for cols in 1..n + 1 {
+        let rows = (n + cols - 1) / cols
+        let w = (wide - WALL_GAP * (cols - 1).to_f32()) / cols.to_f32()
+        let h = std.num.min((room - WALL_GAP * (rows - 1).to_f32()) / rows.to_f32(), w * 0.64)
+        if w < PLACE_LEAST || h < ROW_LEAST || w > h * 3.2 { continue }
+        if h > best.1 { best = (cols, h) }
+    }
+    if best.0 == 0 || best.1 < std.num.min(std.f32.floor(high * 0.2146), ROW_MOST) * 1.08 { return false }
+    let (cols, h) = (best.0, std.f32.floor(best.1))
+    let rows = (n + cols - 1) / cols
+    let top = WALL_GAP + std.f32.floor((room - rows.to_f32() * (h + WALL_GAP) + WALL_GAP) * 0.5)
+    a.tiles[k] = Tile { x: WALL_GAP, y: top, w: wide, h: th, ..a.tiles[k] }
+    for r in 0..rows {
+        let line: Vec<u64> = [rest[i] for i in r * cols..std.num.min((r + 1) * cols, n)]
+        let y = top + th + WALL_GAP + r.to_f32() * (h + WALL_GAP)
+        let each = (wide - WALL_GAP * (cols - 1).to_f32()) / cols.to_f32()
+        let left = WALL_GAP + (wide - each * line.len().to_f32() - WALL_GAP * (line.len() - 1).to_f32()) * 0.5
+        for i in 0..line.len() {
+            let x0 = std.f32.floor(left + i.to_f32() * (each + WALL_GAP) + 0.5)
+            let x1 = std.f32.floor(left + i.to_f32() * (each + WALL_GAP) + each + 0.5)
+            a.tiles[line[i]] = Tile { x: x0, y, w: x1 - x0, h, seat: false, more: 0, ..a.tiles[line[i]] }
+        }
+    }
+    true
+}
+
 /// Places everybody. `films` are those who move, `still` the others, both by their number among the tiles.
 pub fn App.arrange_wall(mut a: App, films: Vec<u64>, still: Vec<u64>, room: f32, whole: f32) {
     let n = a.tiles.len()
-    let wide = a.log_w - WALL_GAP * 2.0
+    let wide = a.stage_w() - WALL_GAP * 2.0
     let most = std.num.max(room - 130.0, 180.0)
-    if n == 0 { a.stage_h = if a.stage_big { whole } else { CTL_ROOM + 10.0 }; return }
+    if n == 0 { a.stage_h = if a.stage_fill { whole } else { CTL_ROOM + 10.0 }; return }
     // The screen that is watched, or whatever is alone.
     let lead: Option<u64> = if films.len() == 1 && (n == 1 || a.lens.alone) { .Some(films[0]) } else { .None }
     for k in films { if lead is .None && a.tiles[k].what is .Screen { lead = .Some(k) } }
     if lead is .Some(k) {
         let rest: Vec<u64> = [i for i in 0..n if i != k]
-        a.stage_h = if a.stage_big { whole } else { std.num.min(std.num.max(std.f32.floor(a.h * 0.4723), 280.0), most) }
+        a.stage_h = if a.stage_fill { whole } else { std.num.min(std.num.max(std.f32.floor(a.h * 0.4723), 280.0), most) }
         let high = a.stage_h - WALL_GAP - CTL_ROOM
         let screen = a.tiles[k].what is .Screen
         let f = a.frame_for(a.tiles[k].user, screen, wide, high)
         let shape = std.num.clamp(f.rw / std.num.max(f.rh, 1.0), 0.4, 4.0)
         let row = if rest.len() == 0 { 0.0 } else { std.num.clamp(std.f32.floor(high * 0.2146), ROW_LEAST, ROW_MOST) }
-        let below = if rest.len() == 0 { 0.0 } else if wide / rest.len().to_f32() - WALL_GAP < PLACE_LEAST { std.num.min(seating(rest.len(), wide, high * 0.32).2, high * 0.4) } else { row }
+        // As high as the picture leaves it, where the page is higher than that needs.
+        let spare = if a.stage_fill { high - std.f32.floor(wide / shape) - WALL_GAP } else { 0.0 }
+        let below = if rest.len() == 0 { 0.0 } else if wide / rest.len().to_f32() - WALL_GAP < PLACE_LEAST { std.num.min(seating(rest.len(), wide, std.num.max(high * 0.32, spare)).2, std.num.max(high * 0.4, spare)) } else { row }
+        // Too many for one row: what moves keeps its picture there, and the faces sit below.
+        let moves: Vec<u64> = [i for i in rest if films.contains(i)]
+        let quiet: Vec<u64> = [i for i in rest if !films.contains(i)]
+        let split = below != row && moves.len() > 0 && quiet.len() > 0 && wide / moves.len().to_f32() - WALL_GAP >= PLACE_LEAST && high > ROW_LEAST * 5.0
+        if split { below = row + WALL_GAP + std.num.min(seating(quiet.len(), wide, std.num.max(high * 0.3, spare - row - WALL_GAP)).2, std.num.max(high * 0.34, spare - row - WALL_GAP)) }
         let tall = std.num.max(high - below - if rest.len() > 0 { WALL_GAP } else { 0.0 }, 40.0)
         let tw = std.f32.floor(std.num.min(wide, tall * shape))
         let th = std.num.min(tall, std.f32.floor(tw / shape + 0.5))
         // What is low leaves no black above and below it.
-        if !a.stage_big { a.stage_h -= tall - th }
-        let top = WALL_GAP + if a.stage_big { std.f32.floor((tall - th) * 0.5) } else { 0.0 }
+        if !a.stage_fill { a.stage_h -= tall - th }
+        let top = WALL_GAP + if a.stage_fill { std.f32.floor((tall - th) * 0.5) } else { 0.0 }
+        // Where the page is high and narrow the picture is as wide as it can be, and the others share what is left below it.
+        if a.stage_fill && a.others_below(k, rest, wide, high, shape) { a.arrange_looks(); return }
         a.tiles[k] = Tile { x: WALL_GAP + std.f32.floor((wide - tw) * 0.5), y: top, w: tw, h: th, ..a.tiles[k] }
         let y = top + th + WALL_GAP
-        if rest.len() > 0 { if below != row || !a.row_down(rest, y, row, tw, wide) { a.seat_down(rest, WALL_GAP, y, wide, below, true) } }
+        if split && a.row_down(moves, y, row, tw, wide) { a.seat_down(quiet, WALL_GAP, y + row + WALL_GAP, wide, below - row - WALL_GAP, true) }
+        else if rest.len() > 0 { if below != row || !a.row_down(rest, y, row, tw, wide) { a.seat_down(rest, WALL_GAP, y, wide, below, true) } }
         a.arrange_looks()
         return
     }
     // Cameras or faces, all alike.
     let many = films.len() > 0
-    a.stage_h = if a.stage_big { whole } else { std.num.min(std.num.clamp(room * if many { 0.52 } else { 0.40 }, 200.0, if many { 560.0 } else { 400.0 }), most) }
+    a.stage_h = if a.stage_fill { whole } else { std.num.min(std.num.clamp(room * if many { 0.52 } else { 0.40 }, 200.0, if many { 560.0 } else { 400.0 }), most) }
     let high = a.stage_h - WALL_GAP - CTL_ROOM
     let each = best_grid(n, wide, high)
     let fit = each.1 >= 130.0 && each.2 >= 84.0
@@ -76,10 +120,10 @@ pub fn App.arrange_wall(mut a: App, films: Vec<u64>, still: Vec<u64>, room: f32,
     let (cols, tw, th) = best_grid(grid.len(), wide, high - below)
     if !many && !fit {
         // Too many for places.
-        if !a.stage_big { high = std.num.max(std.num.min(std.num.max(room * 0.5, CTL_ROOM + SEAT_H * 2.0 + SEAT_GAP + WALL_GAP), most) - CTL_ROOM - WALL_GAP, SEAT_H) }
+        if !a.stage_fill { high = std.num.max(std.num.min(std.num.max(room * 0.5, CTL_ROOM + SEAT_H * 2.0 + SEAT_GAP + WALL_GAP), most) - CTL_ROOM - WALL_GAP, SEAT_H) }
         let tall = seating(n, wide, high).2
-        if !a.stage_big { a.stage_h = std.num.min(tall, high) + CTL_ROOM + WALL_GAP }
-        a.seat_down(still, WALL_GAP, WALL_GAP + if a.stage_big { std.num.max(high - tall, 0.0) * 0.5 } else { 0.0 }, wide, high, true)
+        if !a.stage_fill { a.stage_h = std.num.min(tall, high) + CTL_ROOM + WALL_GAP }
+        a.seat_down(still, WALL_GAP, WALL_GAP + if a.stage_fill { std.num.max(high - tall, 0.0) * 0.5 } else { 0.0 }, wide, high, true)
         a.arrange_looks()
         return
     }
@@ -88,8 +132,8 @@ pub fn App.arrange_wall(mut a: App, films: Vec<u64>, still: Vec<u64>, room: f32,
     if !many {
         // A face needs no film's shape: its place may be wider, and is never larger than looks good.
         let share = (wide - WALL_GAP * (cols - 1).to_f32()) / cols.to_f32()
-        tw = std.num.min(std.num.min(share, th * 2.1), if a.stage_big { 940.0 } else { 560.0 })
-        if !a.stage_big { high = rows.to_f32() * (th + WALL_GAP) - WALL_GAP; a.stage_h = high + CTL_ROOM + WALL_GAP }
+        tw = std.num.min(std.num.min(share, th * 2.1), if a.stage_fill { 940.0 } else { 560.0 })
+        if !a.stage_fill { high = rows.to_f32() * (th + WALL_GAP) - WALL_GAP; a.stage_h = high + CTL_ROOM + WALL_GAP }
     }
     let top = WALL_GAP + std.num.max(high - below - rows.to_f32() * (th + WALL_GAP) + WALL_GAP, 0.0) * 0.5
     for i in 0..count {
@@ -174,16 +218,16 @@ pub fn App.take_glow(mut a: App, key: str, rgba: [u8], w: u64, h: u64) {
 
 pub fn draw_wall(a: App, s: Skin, mut v: ui.View<Msg>) {
     let here = a.in_call(a.open)
-    let wide = a.log_w - PIT_X * 2.0
+    let wide = a.stage_w() - PIT_X * 2.0
     put(mut v, "pit", 0, PIT_X, a.head(), wide, a.stage_h, ui.Style { clip_children: true, ..s.make(.Pit) }) { mut v =>
         // It is lit by what is shown in it.
         if here && !a.glow.image.is_none() && !a.prefs.calm && a.glow_key() is .Some(k) && k == a.glow_of { put(mut v, "glow", 0, 0.0, 0.0, wide, a.stage_h, ui.Style { radius: 14.0, clip_children: true, blocks_input: false }) { mut v => v.image("p", ui.Size { w: wide, h: a.stage_h }, a.glow.image) } }
         coat(mut v, s, .Pit, wide, a.stage_h)
     }
-    put(mut v, "stage", 0, 0.0, a.head(), a.log_w, a.stage_h, ui.Style { clip_children: true }) { mut v =>
+    put(mut v, "stage", 0, 0.0, a.head(), a.stage_w(), a.stage_h, ui.Style { clip_children: true }) { mut v =>
         for i in 0..a.tiles.len() { let t = a.tiles[i]; if t.w <= 0.0 || t.seat { continue }; put(mut v, "under", i, t.x, t.y, t.w, t.h, ui.Style { radius: 14.0, bg: .Some(hue(0x090708)), shadow_blur: 18.0, shadow_dy: 12.0, shadow_alpha: 0.85, blocks_input: false }) { mut _ => }; if a.speaks(t, here) { draw_halo(a, mut v, "halo", i, t.x, t.y, t.w, t.h) } }
         for i in 0..a.tiles.len() { if a.tiles[i].w <= 0.0 { continue }; if a.tiles[i].seat { draw_seat(a, s, mut v, i, here) } else { draw_place(a, s, mut v, i, here) } }
-        if here { draw_controls(a, s, mut v, a.stage_h - DOCK_H - 5.0) } else { draw_outside(a, s, mut v) }
+        if here { draw_everyone(a, s, mut v); draw_pass(a, s, mut v, a.stage_w(), a.stage_h - CTL_ROOM - 2.0); draw_controls(a, s, mut v, a.stage_h - DOCK_H - 5.0) } else { draw_outside(a, s, mut v) }
     }
 }
 
@@ -193,7 +237,7 @@ priv fn draw_outside(a: App, s: Skin, mut v: ui.View<Msg>) {
     let dm = a.guild() == 0
     let line = if n == 0 { "Nobody is in here" } else if n == 1 { "One person is in here" } else { "$n people are in here" }
     let w: f32 = 128.0
-    let right = a.log_w - 26.0
+    let right = a.stage_w() - 26.0
     say(mut v, line, 28.0, 12.0, right - 40.0 - w, 40.0, Pen { size: 15.0, face: if n == 0 { FACE_NOTE } else { FACE_SIGN }, color: if n == 0 { s.dim } else { s.hi } })
     if a.can_join(a.open) && !a.store.bot { word_button(mut v, a, s, "join", 0, if dm { "Take the call" } else { "Join" }, right - w, 12.0, w, 40.0, s.iris, s.back, .InCall(.Join(a.open))) }
 }
@@ -309,6 +353,7 @@ priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near
     name_plate(mut v, a, s, "name", text, sign, edge, t.h - edge - high, high, side)
     if !(a.call.state is .Up) && me && here { name_plate(mut v, a, s, "joins", "Joining…", .None, edge, edge, high, side) }
     glass(mut v, s, t.w, t.h, 14.0, if screen { 0.35 } else { 0.30 }, 0.10)
+    if a.heard_of(t.user) is .Some(h) { sound_plate(mut v, a, s, h, edge, edge) }
     if !shown { return }
     lens_note(mut v, a, t.user, screen, t.w, t.h)
     if !near {
@@ -346,7 +391,7 @@ priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near
 const UNDOCK_GAP: f32 = 6.0
 
 /// What ends watching: in words where there is room up to `most`, else its sign alone.
-priv fn draw_unwatch(mut v: ui.View<Msg>, s: Skin, user: u64, x: f32, y: f32, most: f32) {
+priv fn draw_unwatch(mut v: ui.View<Msg>, s: Skin, user: u64, x: f32, y: f32, most: f32) -> f32 {
     let word = "Stop watching"
     let w = std.f32.ceil(width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD)) + 52.0
     let said = x + DOCK_IN * 2.0 + w <= most
@@ -357,6 +402,41 @@ priv fn draw_unwatch(mut v: ui.View<Msg>, s: Skin, user: u64, x: f32, y: f32, mo
         if said { say(mut v, word, 38.0, 0.0, w - 40.0, CTL_H, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.hi }) }
     }
     if !said && on(mut v, "unwatch", 0) { tip(mut v, s, word, x + DOCK_IN + w * 0.5, y - 34.0) }
+    w + DOCK_IN * 2.0
+}
+
+/// What the two ways to more room are called: over the page with what one reads beside it, and over the whole window.
+priv fn App.ways(a: App) -> Vec<(Icon, str, Msg)> {
+    let out: Vec<(Icon, str, Msg)> = []
+    if a.lens_ready() is .Some((user, screen)) { out.push((.Out, "Whole window", .Lens(.Wide { user, screen }))) }
+    // While its messages are closed the call is as large as it gets.
+    if a.chat_open() && !a.lens.alone { out.push((.Expand, if a.stage_big { "Smaller" } else { "Larger" }, .InCall(.Big))) }
+    out
+}
+
+priv fn App.ways_w(a: App, mut v: ui.View<Msg>, said: bool) -> f32 {
+    let w: f32 = 0.0
+    for (_, name, _) in a.ways() { w += 4.0 + if said { std.f32.ceil(width_of(mut v, name, 13.5, ui.FACE_MEDIUM)) + 46.0 } else { 36.0 } }
+    w
+}
+
+/// At the right end, from `from` on.
+priv fn draw_ways(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, from: f32) {
+    let right = a.stage_w() - 18.0
+    let said = right - a.ways_w(mut v, true) > from + 16.0
+    let x = right - a.ways_w(mut v, said)
+    let n: u64 = 0
+    for (sign, name, msg) in a.ways() {
+        let w = if said { std.f32.ceil(width_of(mut v, name, 13.5, ui.FACE_MEDIUM)) + 46.0 } else { 36.0 }
+        let over = on(mut v, "way", n)
+        tap(mut v, "way", n, x + 4.0, y + 9.0, w, 36.0, s.ghost(), msg.clone()) { mut v =>
+            icon(mut v, "i", 0, sign, if said { 10.0 } else { 8.0 }, if said { 9.0 } else { 8.0 }, if said { 18.0 } else { 20.0 }, if over { s.hi } else { s.dim })
+            if said { say(mut v, name, 34.0, 0.0, w - 36.0, 36.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim } }) }
+        }
+        if over && !said { tip(mut v, s, name, std.num.min(x + 22.0, right - 40.0), y - 30.0) }
+        x += w + 4.0
+        n += 1
+    }
 }
 
 /// The buttons in one row of squares, and at the right how the call may take more room.
@@ -375,7 +455,7 @@ priv fn draw_controls(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     if stage { all.push((.Stage, false, k.asks != 0, if !k.barred { "Back to listening" } else if a.store.can(a.open, MUTE_OTHERS) { "Take the word" } else if k.asks != 0 { "Never mind" } else { "Ask for the word" }, .Hand)) }
     let step = CTL_W + DOCK_IN
     let wide = DOCK_IN * 2.0 + all.len().to_f32() * step + 3.0 + BYE_W
-    let left = std.f32.floor((a.log_w - wide) * 0.5)
+    let left = std.f32.floor((a.stage_w() - wide) * 0.5)
     let x = left + DOCK_IN
     let top = y + DOCK_IN
     slab(mut v, "dock", 0, left, y, wide, DOCK_H, s, .Dock) { mut _ => }
@@ -392,26 +472,19 @@ priv fn draw_controls(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     if on(mut v, "hang", 0) { tip(mut v, s, "Leave", hx + BYE_W * 0.5, y - 34.0) }
     // Out of someone's screen, while the call goes on. It stands beside the plate, so that nothing on that moves.
     let aside = false
+    let ways = a.ways_w(mut v, false)
+    let let_go = a.stage_w() - 18.0 - ways > hx + BYE_W + 8.0
+    let said_w: f32 = 0.0
     if a.watched() is .Some(user) {
         let end = left + wide + UNDOCK_GAP
         let small = CTL_W + DOCK_IN * 2.0
         // At the right as far as the two signs there, else at the left.
-        aside = end + small > a.log_w - 90.0
-        if !aside { draw_unwatch(mut v, s, user, end, y, a.log_w - 90.0) } else if left >= small + UNDOCK_GAP + 4.0 { draw_unwatch(mut v, s, user, left - small - UNDOCK_GAP, y, left - UNDOCK_GAP) }
+        let most = a.stage_w() - 18.0 - ways
+        aside = end + small > most
+        if !aside { said_w = draw_unwatch(mut v, s, user, end, y, most) } else if left >= small + UNDOCK_GAP + 4.0 { let _ = draw_unwatch(mut v, s, user, left - small - UNDOCK_GAP, y, left - UNDOCK_GAP) }
     }
-    // The one that is watched over the whole window, and the call over the whole page.
-    let right = a.log_w - 18.0
-    if right - 80.0 > hx + BYE_W + 8.0 {
-        let film = a.lens_ready()
-        let over = on(mut v, "big", 0)
-        tap(mut v, "big", 0, right - 36.0, y + 9.0, 36.0, 36.0, s.ghost(), .InCall(.Big)) { mut v => icon(mut v, "i", 0, .Expand, 8.0, 8.0, 20.0, if over || a.stage_big { s.hi } else { s.dim }) }
-        if over { tip(mut v, s, if a.stage_big { "With the messages" } else { "The whole page" }, right - 60.0, y - 30.0) }
-        if film is .Some((user, screen)) {
-            let near = on(mut v, "wide", 0)
-            tap(mut v, "wide", 0, right - 72.0, y + 9.0, 36.0, 36.0, s.ghost(), .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Out, 8.0, 8.0, 20.0, if near { s.hi } else { s.dim }) }
-            if near { tip(mut v, s, "The whole window", right - 72.0, y - 30.0) }
-        }
-    }
+    // How the call may take more room: in words where there is room for them.
+    if let_go { draw_ways(a, s, mut v, y, left + wide + if a.watched() is .Some(_) && !aside { said_w + UNDOCK_GAP } else { 0.0 }) }
     // At the left only what one has to know.
     let up = a.call.state is .Up
     let line = match a.call.state { .Up => if !a.call.secure { "Not end to end" } else if e.deaf { "You hear nobody" } else if e.muted { "Nobody hears you" } else if a.callers(a.open).len() < 2 { "Nobody else is here yet" } else { "" }, .Again => "Lost the line, trying again…", _ => "Joining…" }
@@ -431,6 +504,8 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
     let w = a.side_w() - 16.0
     let top = a.h - ME_H - VOICE_H
     let told: (str, f32) = ("", 0.0)
+    // Where the button of the soundboard stands, while the mouse is on it.
+    let board_at: Option<f32> = .None
     put(mut v, "callcard", 0, RAIL + 8.0, top, w, VOICE_H, s.make_half(.Panel, true)) { mut v =>
         coat_half(mut v, s, .Panel, w, VOICE_H, true)
         let up = a.call.state is .Up
@@ -439,9 +514,12 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
             icon(mut v, "i", 0, .Signal, 8.0, 13.0, 18.0, if up { s.foam } else { s.gold })
             say(mut v, match a.call.state { .Up => "Voice connected", .Again => "Trying again…", _ => "Joining…" }, 34.0, 4.0, w - 110.0, 18.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.hi })
             let c = a.call.channel
-            let home = if a.call.guild != 0 { " / ${std.text.lower(a.store.guild_name(a.call.guild))}" } else { "" }
-            let name = cut(mut v, "${a.store.title(c)}$home", 13.0, 0, w - 122.0)
-            tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: s.faint })
+            // Who played what stands in place of the channel's name for a moment, wherever one looks.
+            let h = a.heard_now()
+            let name = if h is .Some(k) { cut(mut v, "${a.store.name_in(a.call.guild, k.user)}: ${k.name}", 13.0, 0, w - 122.0) }
+                else { let home = if a.call.guild != 0 { " / ${std.text.lower(a.store.guild_name(a.call.guild))}" } else { "" }; cut(mut v, "${a.store.title(c)}$home", 13.0, 0, w - 122.0) }
+            let ink = if h is .Some(k) { if k.silent { s.faint } else { s.text } } else { s.faint }
+            tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: ink })
         }
         if over && up { told = ("${if a.call.ms > 0 { "${a.call.ms} ms, " } else { "" }}${if a.call.secure { "encrypted end to end" } else { "not end to end" }}", 124.0) }
         let clean = a.prefs.ears.clean
@@ -464,10 +542,35 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
             press(mut v, "b", i, x, 56.0, k, 32.0, s, if lit { .Lead } else { .Button }, move msg) { mut v =>
                 icon(mut v, "i", 0, sign, std.f32.floor(k * 0.5) - 10.0, 6.0, 20.0, if lit { s.back } else { s.hi })
             }
-            if near { told = (name.clone(), x + k * 0.5 + 8.0) }
+            if near { if i == 2 { board_at = .Some(x + k * 0.5) } else { told = (name.clone(), x + k * 0.5 + 8.0) } }
         }
     }
     if told.0 != "" { tip_over(a, s, mut v, told.0, told.1, top) }
+    if board_at is .Some(mid) { tip_board(a, s, mut v, mid, top) }
+}
+
+/// What the button of the soundboard says while the mouse rests on it: who played the last three, and when.
+priv fn tip_board(a: App, s: Skin, mut v: ui.View<Msg>, mid: f32, top: f32) {
+    let rows: Vec<str> = []
+    let i = a.heard.len()
+    while i > 0 && rows.len() < 3 {
+        i -= 1
+        let h = a.heard[i].clone()
+        rows.push("${a.store.name_in(a.call.guild, h.user)}: ${h.name}  ·  ${short_ago(h.at, a.now)}")
+    }
+    if rows.len() == 0 { rows.push("Nothing played yet") }
+    let title = "Soundboard"
+    let w = width_of(mut v, title, 13.0, ui.FACE_SEMIBOLD)
+    let wide: f32 = 0.0
+    for r in rows { wide = std.num.max(wide, width_of(mut v, r, 13.0, ui.FACE_MEDIUM)) }
+    let w = std.num.max(w, wide) + 26.0
+    let h = 32.0 + rows.len().to_f32() * 19.0
+    let side = a.side_w() - 16.0
+    let x = std.num.min(std.num.max(mid - w * 0.5, 6.0), side - w - 6.0)
+    put(mut v, "tip", 0, RAIL + 8.0 + x, top - h - 8.0, w, h, ui.Style { bg: .Some(s.text), radius: 8.0, overlay: true, blocks_input: false, shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: 0.4 }) { mut v =>
+        say(mut v, title, 13.0, 8.0, w - 26.0, 18.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.back })
+        for k in 0..rows.len() { tell_line(mut v, a, rows[k], 13.0, 25.0 + k.to_f32() * 19.0, w - 26.0, 18.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.back }) }
+    }
 }
 
 test "what is watched stands large, the others in a row under it, as wide together" {

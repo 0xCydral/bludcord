@@ -4,7 +4,7 @@ namespace krew
 
 /// What a track sets.
 @derive(Copy, Eq, Show)
-pub enum Dial { Voice(u64), Screen(u64), Mic, Ear, Entry(u64) }
+pub enum Dial { Voice(u64), Screen(u64), Mic, Ear, Entry(u64), Board }
 
 @derive(Copy, Eq, Show)
 pub enum Gear { Mic, Ear }
@@ -30,6 +30,7 @@ pub fn App.gauge(a: App, d: Dial) -> Sweep {
         .Screen(u) => Sweep { now: a.prefs.ears.shown.get_cloned(u) ?? 100, most: 200 }
         .Mic => Sweep { now: a.prefs.ears.in_gain }
         .Ear => Sweep { now: a.prefs.ears.out_gain }
+        .Board => Sweep { now: a.prefs.ears.board }
         .Entry(n) => if n < a.form.entries.len() { Sweep { now: a.form.entries[n].num, ..a.form.entries[n].gauge } } else { Sweep {} }
     }
 }
@@ -119,6 +120,7 @@ pub fn App.turn_dial(mut a: App, d: Dial, to: u64, held: bool) {
         .Screen(u) => a.put_loud(u, true, to)
         .Mic => a.prefs.ears.in_gain = std.num.min(to, 100)
         .Ear => a.prefs.ears.out_gain = std.num.min(to, 100)
+        .Board => a.prefs.ears.board = std.num.min(to, 100)
         .Entry(n) => if n < a.form.entries.len() { a.form.entries[n].num = to }
     }
     if !held { a.dial_rests(d) }

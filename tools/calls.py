@@ -74,6 +74,15 @@ def share(path, colour, box=None):
     return sum(all(abs(a - b) < 60 for a, b in zip(s, colour)) for s in spots) / len(spots)
 
 
+def changed(one, two, box):
+    """How much of a part of two pictures differs."""
+    w, h, first = pixels(one)
+    _, _, second = pixels(two)
+    x0, y0, x1, y1 = box
+    spots = [(x, y) for y in range(y0, y1, 3) for x in range(x0, x1, 3)]
+    return sum(any(abs(a - b) > 24 for a, b in zip(first(x, y), second(x, y))) for x, y in spots) / len(spots)
+
+
 class Run:
     """One run of the program with servers of its own. `told` answers what it says to the gateway."""
 
@@ -82,14 +91,14 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
         self.heard = os.path.join(self.home, "heard.f32")
         open(self.heard, "wb").close()
         prefs = {"ears": {"input": "tone:440", "output": "raw:" + self.heard, "gate": 1, "clean": False, "echo": False, **(ears or {})}}
-        if WINDOWS:
+        if WINDOWS and name != "beside":
             prefs["notify"] = False
         json.dump(prefs, open(os.path.join(self.home, "config", "krew", "prefs.json"), "w"))
         open(os.path.join(self.home, "play"), "w").write("\n".join(l.strip().replace("shot ", f"shot {os.path.join(shots, name)}-") for l in play.strip().split("\n")))
@@ -626,15 +635,91 @@ def leave():
         click 143 85
         wait 1500
         shot 6.png
-        click 927 278
+        click 927 CORNER
         wait 1500
         shot 7.png
-    """.replace("BESIDE", BESIDE), told).go(during)
+    """.replace("BESIDE", BESIDE).replace("CORNER", "278" if WINDOWS else "233"), told).go(during)
     # Each way is seen to work before the next one is tried.
     see = lambda n, box: share(os.path.join(shots, f"leave-{n}.png"), RED, box)
     tile, small = (486, 84, 841, 282), (713, 82, 948, 230)
     r.check("the screen is there, and is gone at once each time", see(1, tile) > 0.25 and see(2, tile) < 0.05 and see(4, tile) < 0.05, (see(1, tile), see(2, tile), see(4, tile)))
     r.check("also the small one", see(6, small) > 0.25 and see(7, small) < 0.05, (see(6, small), see(7, small)))
+    return r
+
+
+def beside():
+    """The messages of a call stand beside a large stream, are closed and opened, and the stream is seen all the way."""
+    steps = 9
+
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    picture = lambda n: os.path.join(shots, f"beside-{n}.png")
+    for n in ["wide", "shut", "pass", "open", "all"] + [f"a{i}" for i in range(steps)] + [f"b{i}" for i in range(steps)]:
+        if os.path.exists(picture(n)):
+            os.remove(picture(n))
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        until(lambda: os.path.exists(picture("shut")), 40)
+        r.control(say="over here", **{"in": ROOM})
+        until(lambda: os.path.exists(picture("pass")), 15)
+        r.check("what passes is not taken for read", not r.rest("POST", f"/channels/{ROOM}/messages/ack") and not [l for l in r.lines if l.get("rest") == "POST" and f"/{ROOM}/messages/" in l["path"] and l["path"].endswith("/ack")])
+        until(lambda: os.path.exists(picture("open")), 15)
+        r.check("but once the messages are open it is", until(lambda: [l for l in r.lines if l.get("rest") == "POST" and f"/{ROOM}/messages/" in l["path"] and l["path"].endswith("/ack")], 5))
+        until(lambda: os.path.exists(picture("all")), 15)
+        r.check("the stream was asked for once and never let go of", len(r.said(20)) == 1 and not r.said(19), (r.said(20), r.said(19)))
+        r.check("and the call goes on", ME in r.voice.rooms[HALL].conns and ME in r.voice.rooms["900"].conns)
+
+    shoot = lambda k: "\n".join(f"wait 26\nshot {k}{i}.png" for i in range(steps))
+    r = Run("beside", f"""
+        window 1500 900
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 5500
+        pick Watch
+        wait 3500
+        slow 10
+        pick Watch
+        {shoot("a")}
+        slow 1
+        wait 900
+        shot wide.png
+        slow 10
+        key ctrl+j
+        {shoot("b")}
+        slow 1
+        wait 900
+        shot shut.png
+        wait 1500
+        shot pass.png
+        pick What passes
+        wait 1200
+        shot open.png
+        pick Back to everyone
+        wait 1200
+        shot all.png
+        wait 1200
+    """, told).go(during)
+    red = lambda n: share(picture(n), RED, (352, 64, 1490, 800))
+    on = [round(red(f"{k}{i}"), 3) for k in "ab" for i in range(steps)]
+    r.check("the stream is seen in every step of both ways", min(on) > 0.05, on)
+    r.check("it is larger with the messages closed than beside them", red("shut") > red("open") * 1.15 and red("wide") > 0.1, (red("wide"), red("shut"), red("open")))
+    print(f"      beside: share of the page that is the stream, step by step: {on}")
     return r
 
 
@@ -705,6 +790,71 @@ def loudness():
     small = (903, 70, 1222, 248)
     see = lambda colour: share(os.path.join(shots, "loudness-4.png"), colour, small)
     r.check("beside other messages the screen stands small in the corner", see(RED) > 0.15 and see(BLUE) > 0.15, (see(RED), see(BLUE)))
+    return r
+
+
+def board():
+    """Someone plays a sound in the call: it is heard, who and what is seen, and muted it is silent but still shown."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        r.ana()
+        r.check("goes to the voice server", until(lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns, 8))
+        heard = until(lambda: tone(r.own_sound(96000), 880)[0] > 0.2, 14)
+        r.check("hears the sound someone plays", heard, tone(r.own_sound(96000), 880))
+        r.check("the sound ends", until(lambda: tone(r.own_sound(48000), 880)[0] < 0.03, 6), tone(r.own_sound(48000), 880))
+        r.check("the call still goes on", ME in r.voice.rooms[HALL].conns)
+        silent = not until(lambda: tone(r.own_sound(48000), 880)[0] > 0.05, 11)
+        r.check("a sound from someone muted here is not heard", silent, tone(r.own_sound(48000), 880))
+
+    r = Run("board", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 4500
+        shot 1.png
+        do played 701
+        wait 350
+        shot 2.png
+        move 296 704
+        wait 500
+        shot 3.png
+        move 600 400
+        wait 4300
+        shot 4.png
+        right 800 150
+        wait 400
+        shot 5.png
+        pick Mute their sounds
+        wait 300
+        shot 6.png
+        key esc
+        wait 300
+        do played 701
+        wait 500
+        shot 7.png
+    """, told).go(during)
+    shot = lambda n: os.path.join(shots, f"board-{n}.png")
+    tile, panel, line = (665, 78, 770, 112), (110, 656, 250, 682), (95, 208, 280, 230)
+    tip, menu = (170, 570, 350, 632), (960, 370, 1040, 425)
+    seen = (changed(shot(1), shot(2), tile), changed(shot(1), shot(2), panel), changed(shot(1), shot(2), line))
+    r.check("who played what is seen on their place, beside their name and in the panel", seen[0] > 0.03 and seen[1] > 0.02 and seen[2] > 0.01, seen)
+    r.check("the last three are told on the button", changed(shot(2), shot(3), tip) > 0.02, changed(shot(2), shot(3), tip))
+    gone = (changed(shot(1), shot(4), tile), changed(shot(1), shot(4), panel))
+    r.check("after four seconds it is gone again", gone[0] < 0.01 and gone[1] < 0.01, gone)
+    r.check("their menu has it, and ticks it", changed(shot(5), shot(6), menu) > 0.01, changed(shot(5), shot(6), menu))
+    dim = (changed(shot(4), shot(7), tile), changed(shot(4), shot(7), panel), changed(shot(4), shot(7), line))
+    r.check("a muted sound is still seen, paler", dim[0] > 0.02 and dim[1] > 0.01 and dim[2] > 0.01, dim)
+    kept = json.load(open(os.path.join(r.home, "config", "krew", "prefs.json")))["ears"]
+    r.check("muting their sounds is kept", kept.get("boardless") == [ANA], kept.get("boardless"))
     return r
 
 
@@ -868,7 +1018,7 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "share": share_screen, "ring": ring, "media": media}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board}
 if WINDOWS:
     runs["push"] = push
 

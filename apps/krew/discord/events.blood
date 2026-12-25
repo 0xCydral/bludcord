@@ -74,7 +74,7 @@ pub enum Event {
     StreamAt { key: str, endpoint: str, token: str }
     StreamGone { key: str, why: str }
     /// A sound someone in a call plays for all. `gain` goes to 100.
-    Played { channel: u64, user: u64, sound: u64, gain: u64 }
+    Played { channel: u64, user: u64, sound: u64, gain: u64, emoji: Emoji = Emoji {} }
     InThread { channel: u64, on: bool, tell: u64 = 3, hushed: bool = false }
     RoleSet { guild: u64, role: Role }
     RoleGone { guild: u64, id: u64 }
@@ -314,7 +314,8 @@ pub fn event_of(kind: str, n: std.json.DocNode, me: u64) -> Option<Event> {
             // An emoji that only flies by has no sound.
             if sound == 0 { return .None }
             let gain = if jget(n, "sound_volume") is .Some(v) { v.as_f64() ?? 1.0 } else { 1.0 }
-            .Some(.Played { channel: jid(n, "channel_id"), user: jid(n, "user_id"), sound, gain: (std.num.min(std.num.max(gain, 0.0), 1.0) * 100.0).to_u64() })
+            let emoji = if jget(n, "emoji") is .Some(e) { emoji_of(e) } else { Emoji { id: jid(n, "emoji_id"), name: jstr(n, "emoji_name") } }
+            .Some(.Played { channel: jid(n, "channel_id"), user: jid(n, "user_id"), sound, gain: (std.num.min(std.num.max(gain, 0.0), 1.0) * 100.0).to_u64(), emoji })
         }
         "THREAD_MEMBER_UPDATE" => .Some(.InThread { channel: jid(n, "id"), on: true, tell: thread_level(jnum(n, "flags")), hushed: jbool(n, "muted") })
         "THREAD_MEMBERS_UPDATE" => if jids(n, "removed_member_ids").contains(me) { .Some(.InThread { channel: jid(n, "id"), on: false }) } else {

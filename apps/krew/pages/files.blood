@@ -40,7 +40,7 @@ pub fn App.cards_from(a: App) -> u64 { std.num.min(a.cards_at, a.files.len() - s
 
 /// The place of the file that is under the mouse, `x` in the window.
 pub fn App.file_under(a: App, x: f32) -> u64 {
-    let at = std.num.max(x - a.main_x() - a.box_x() - 12.0, 0.0) / SLAB_STEP
+    let at = std.num.max(x - a.log_x() - a.box_x() - 12.0, 0.0) / SLAB_STEP
     std.num.min(a.cards_from() + at.to_u64(), a.files.len() - std.num.min(a.files.len(), 1))
 }
 
@@ -145,7 +145,7 @@ pub fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
     let form = a.over is .Form && a.form.first_file() is .Some(_)
     let yes = form || (a.open != 0 && a.store.can_send(a.open))
     let side = a.chain.desk.on && a.panel_now() is .Chain
-    let x = if form { a.form_left() } else { a.main_x() + if side { a.log_w } else { 0.0 } }
+    let x = if form { a.form_left() } else { a.log_x() + if side { a.log_w } else { 0.0 } }
     let w = if form { FORM_W } else if side { a.panel_w() } else { a.log_w }
     put(mut v, "drag", 0, 0.0, 0.0, a.w, a.h, ui.Style { bg: .Some(s.fade(s.back, 0.8)), overlay: true, fade_enter: true }) { mut v =>
         let title = if form { "Into this form" } else if !yes { "Nothing can be sent here" } else if side { "To the chain beside" } else if a.guild() == 0 { "To ${a.store.title(a.open)}" } else { "To #${a.store.title(a.open)}" }
@@ -161,7 +161,7 @@ pub fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
             let lines = wrap_plain(mut v, note, 13.5, k - 40.0, 2)
             for i in 0..lines.len() { say(mut v, lines[i], 0.0, 98.0 + i.to_f32() * 19.0, k, 19.0, Pen { size: 13.5, color: s.dim, mid: true }) }
         }
-        if yes && !form && !side { let by = a.lip() + a.log_top() + a.log_h; let bw = a.log_w - a.box_x() * 2.0; let bh = a.box_h + a.compose_more(); put(mut v, "box", 0, a.main_x() + a.box_x(), by, bw, bh, ui.Style {}) { mut v => outline_round(mut v, 0.0, 0.0, bw, bh, if s.office { 4.0 } else { 14.0 }, 2.0, s.hi) } }
+        if yes && !form && !side { let by = a.lip() + a.log_top() + a.log_h; let bw = a.log_w - a.box_x() * 2.0; let bh = a.box_h + a.compose_more(); put(mut v, "box", 0, a.log_x() + a.box_x(), by, bw, bh, ui.Style {}) { mut v => outline_round(mut v, 0.0, 0.0, bw, bh, if s.office { 4.0 } else { 14.0 }, 2.0, s.hi) } }
     }
 }
 

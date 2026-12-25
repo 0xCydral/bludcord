@@ -91,6 +91,11 @@ def user(n, name, shown):
 
 ME, ANA, BEN = user(1000001, "me", "Me"), user(1000002, "ana", "Ana 🌱"), user(1000003, "ben", "Ben")
 GUILD, GENERAL, PICS, FORUM, DM = "2000", "2001", "2002", "2003", "3001"
+# The soundboard: the server's own sounds, and Discord's own.
+GUILD_SOUNDS = [{"sound_id": "701", "name": "airhorn", "emoji_id": None, "emoji_name": "🔊"},
+                {"sound_id": "702", "name": "quack", "emoji_id": None, "emoji_name": "🦆"}]
+DEFAULT_SOUNDS = [{"sound_id": "1", "name": "ba-dum", "emoji_id": None, "emoji_name": "🥁"}]
+_sound_ogg = [b""]
 # One wears the tag of the server, one has put it away.
 ANA["primary_guild"] = {"identity_guild_id": GUILD, "identity_enabled": True, "tag": "DRIP", "badge": "b1"}
 BEN["primary_guild"] = {"identity_guild_id": GUILD, "identity_enabled": False, "tag": "DRIP", "badge": "b1"}
@@ -125,6 +130,17 @@ def film(name):
         data = open(made, "rb").read()
         os.unlink(made)
     return data
+
+
+def sound_ogg():
+    """Half a second of a tone, as the soundboard's sounds come from Discord."""
+    with lock:
+        if not _sound_ogg[0]:
+            made = os.path.join(tempfile.gettempdir(), f"krew-fake-sound-{os.getpid()}.ogg")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=0.5", "-c:a", "libopus", made], check=True)
+            _sound_ogg[0] = open(made, "rb").read()
+            os.unlink(made)
+        return _sound_ogg[0]
 
 
 def crowd():
@@ -538,6 +554,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, {})
         if path.startswith("/cdn/"):
             log(cdn=path, query=query, auth=self.headers.get("Authorization"))
+            if path.startswith("/cdn/soundboard-sounds/"):
+                return self.answer(200, sound_ogg(), "audio/ogg")
             if path.endswith(".txt"):
                 return self.answer(200, b"on paper " * 300_000, "text/plain")
             if path.endswith((".mp4", ".gif")):
@@ -657,6 +675,10 @@ class Handler(BaseHTTPRequestHandler):
                                      else {"categories": [{"name": "cats", "src": f"{BASE}/cdn/cats.png"}], "gifs": []}))
         if p == ["sticker-packs"]:
             return self.answer(200, {"sticker_packs": [{"id": "1", "name": "Wumpus", "stickers": [{"id": "801", "name": "Wave", "format_type": 1}]}]})
+        if p == ["soundboard-default-sounds"] and verb == "GET":
+            return self.answer(200, DEFAULT_SOUNDS)
+        if len(p) == 3 and p[0] == "guilds" and p[2] == "soundboard-sounds" and verb == "GET":
+            return self.answer(200, {"items": GUILD_SOUNDS})
         if p[0] in ("guilds", "invites") and p[-1] != "search" and "threads" not in p or p[2:] == ["invites"]:
             return self.rule(verb, p, o, raw)
         if p[0] == "channels" and p[2:3] == ["messages"]:
@@ -675,6 +697,14 @@ class Handler(BaseHTTPRequestHandler):
                 if o is None:
                     o = json.loads(raw.split(b'name="payload_json"')[1].split(b"\r\n\r\n", 1)[1].split(b"\r\n--")[0])
                 o.setdefault("content", "")
+                if o["content"] == "held at the door" and "held at the door" not in limited:
+                    # The first request arrives, but the message never gets into the channel.
+                    limited.add("held at the door")
+                    time.sleep(60)
+                    return self.answer(500, {"message": "held", "code": 0})
+                if o["content"] == "slow answer":
+                    # Arrives after a moment, as a slow line does while the program quits.
+                    time.sleep(0.4 * float(os.environ.get("SLOW", "1")))
                 if o["content"] == "wait for it" and "wait" not in limited:
                     limited.add("wait")
                     return self.answer(429, {"message": "slow down", "retry_after": 0.6, "global": False}, Retry_After="1")
@@ -697,6 +727,7 @@ class Handler(BaseHTTPRequestHandler):
                     m["type"], m["message_reference"] = 19, o["message_reference"]
                     m["referenced_message"] = next((x for x in all_ if x["id"] == o["message_reference"]["message_id"]), None)
                 all_.append(m)
+                log(said=m["id"], nonce=o.get("nonce"), content=o["content"])
                 tell_all("MESSAGE_CREATE", m)
                 return self.answer(200, m)
             if p[-1] == "ack":

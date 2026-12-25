@@ -81,9 +81,8 @@ def skip(what, why):
     skipped.append(what)
 
 
-def moved(a, b, where):
+def diff_images(one, two, where):
     """ImageMagick's normalized RMSE between two crops, or Pillow on Windows."""
-    one, two = os.path.join(shots, f"pictures-{a}.png"), os.path.join(shots, f"pictures-{b}.png")
     if WINDOWS:
         from PIL import Image, ImageChops, ImageStat    # pip install pillow
         m = re.fullmatch(r"(\d+)x(\d+)\+(\d+)\+(\d+)", where)
@@ -94,6 +93,16 @@ def moved(a, b, where):
         return (sum(v * v for v in parts) / len(parts)) ** 0.5 / 255.0
     out = subprocess.run(["magick", "compare", "-metric", "RMSE", "-extract", where, one, two, "null:"], capture_output=True, text=True).stderr
     return float(out.split("(")[-1].rstrip(") \n") or 0)
+
+
+def moved(a, b, where):
+    """The difference between two pictures of the `pictures` run."""
+    return diff_images(os.path.join(shots, f"pictures-{a}.png"), os.path.join(shots, f"pictures-{b}.png"), where)
+
+
+def differ(name, a, b, where):
+    """The difference between two pictures of the run `name`."""
+    return diff_images(os.path.join(shots, f"{name}-{a}.png"), os.path.join(shots, f"{name}-{b}.png"), where)
 
 
 def free_port():
@@ -155,9 +164,10 @@ def script(play, name, slow=SLOW, controls=()):
 class Run:
     """One run of the program with a server of its own."""
 
-    def __init__(self, name, play, token=None, controls=(), before=None, again=None, slow=SLOW, make_files=None):
+    def __init__(self, name, play, token=None, controls=(), before=None, again=None, second=None, slow=SLOW, make_files=None):
         """`controls` has what the server does (or a function) and when, in seconds from the start of `play`; `again` is played in
-        a second start, when Discord is out of reach. `make_files` makes [name, bytes] files that the file chooser returns."""
+        a second start, when Discord is out of reach; `second` is played in a second start with Discord and the same folder still there.
+        `make_files` makes [name, bytes] files that the file chooser returns."""
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
         os.makedirs(self.home)
@@ -272,6 +282,18 @@ class Run:
                 open(f"{self.home}/play", "w").write(script(again, name, slow))
                 p = subprocess.run([app, "--play", f"{self.home}/play"], env=env, capture_output=True, text=True, timeout=60 * SLOW)
                 check(f"{name}: starts again with nobody there", p.returncode == 0, p.stdout[-600:] + p.stderr[-1500:])
+            if second:
+                # What was on disk when the first start ended, before the second start changes it.
+                self.before_second = {}
+                cache = os.path.join(self.home, "cache", "krew")
+                if os.path.isdir(cache):
+                    for n in os.listdir(cache):
+                        if n.endswith(".json"):
+                            self.before_second[n] = open(os.path.join(cache, n), encoding="utf-8").read()
+                open(f"{self.home}/play", "w").write(script(second, name, slow))
+                env.pop("KREW_TOKEN", None)  # with the token it kept
+                p = subprocess.run([app, "--play", f"{self.home}/play"], env=env, capture_output=True, text=True, timeout=60 * SLOW)
+                check(f"{name}: starts again with Discord there", p.returncode == 0, p.stdout[-600:] + p.stderr[-1500:])
         finally:
             server.kill()
             server.wait()
@@ -883,6 +905,46 @@ def main():
         # The desktop's own notice is clicked: the message opens.
         out["noticed"] = Run("noticed", "wait 1500\nclick 40 105\nwait 500\nblur\nwait 4500\nshot 1.png", token="test-token", controls=[(3.5, {"say": "open me", "in": "3001"})])
 
+    def board():
+        # The soundboard's shelf: sounds with their emoji, a favourite by right click that stands first, the track at its top; the track in the settings and in the headphones menu.
+        out["board"] = Run("board", """
+            wait 1500
+            click 40 105
+            wait 1000
+            do sounds
+            wait 1500
+            shot 1.png
+            right 620 268
+            wait 500
+            shot 2.png
+            click 455 268
+            wait 700
+            shot 3.png
+            key esc
+            wait 300
+            key ctrl+,
+            wait 800
+            pick Voice and video
+            wait 500
+            wheel 700 400 400
+            wait 300
+            wheel 700 400 400
+            wait 500
+            shot 4.png
+            pick Soundboard
+            wait 500
+            shot 5.png
+            key esc
+            wait 300
+            click 299 763
+            wait 500
+            shot 6.png
+            pick Soundboard
+            wait 300
+            key esc
+            wait 300
+        """, token="test-token")
+
     def calls():
         # A click on a voice channel joins it; a second click only opens it; walking by keys never joins; Alt+Left goes back.
         out["calls"] = Run("calls", """
@@ -988,6 +1050,62 @@ def main():
             wait 1200
         """, token="test-token", make_files=[("big.bin", 25_000_000)])
 
+    def drafts():
+        # What was written comes back after another channel, and what was left is on disk at the end.
+        out["drafts"] = Run("drafts", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type a draft kept
+            key ctrl+k
+            wait 300
+            type pictures
+            wait 200
+            key enter
+            wait 900
+            key ctrl+k
+            wait 300
+            type general
+            wait 200
+            key enter
+            wait 900
+            key enter
+            wait 900
+            type left for later
+            key ctrl+k
+            wait 300
+            type pictures
+            wait 200
+            key enter
+            wait 1200
+        """, token="test-token")
+
+    def unsent():
+        # A message still on its way at Quit stands failed at the next start, and goes again with the same nonce.
+        out["unsent"] = Run("unsent", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type held at the door
+            key enter
+            wait 400
+        """, token="test-token", second="""
+            wait 1500
+            key esc
+            wait 400
+            pick Try again
+            wait 1800
+        """)
+        # A short text that arrives within two seconds is waited for, and is not kept.
+        out["unsentfast"] = Run("unsentfast", """
+            wait 1800
+            click 40 105
+            wait 1200
+            type slow answer
+            key enter
+            wait 50
+        """, token="test-token")
+
     def favs():
         # Favourites read from proto 2; a change keeps unknown bytes, is refused once as stale, then read anew and sent with the newer version.
         out["favs"] = Run("favs", """
@@ -1032,7 +1150,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, favs)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1316,6 +1434,17 @@ def main():
         check("a wrong token is tried once", [l["gateway"] for l in w.lines if "gateway" in l] == [2], w.lines[:5])
         check("removes a browser profile left by a crash at the next start", not os.path.exists(f"{w.home}/cache/krew/sign-in"), os.path.exists(f"{w.home}/cache/krew/sign-in"))
 
+    if "board" in out:
+        c = out["board"]
+        asked = [l.get("path") for l in c.lines if l.get("rest") == "GET" and ("soundboard-sounds" in l.get("path", "") or "soundboard-default-sounds" in l.get("path", ""))]
+        check("board: asks for the names of the soundboard", "/api/v9/guilds/2000/soundboard-sounds" in asked and "/api/v9/soundboard-default-sounds" in asked, asked)
+        sent = [l["body"] for l in c.rest("POST", "/channels/2001/send-soundboard-sound")]
+        check("board: the sound kept at hand stands first, and plays when the first tile is clicked", len(sent) == 1 and sent[0].get("sound_id") == "702" and sent[0].get("source_guild_id") == "2000", sent)
+        check("board: the changed order is seen in the shelf", differ("board", 1, 2, "300x44+378+246") > 0.02, differ("board", 1, 2, "300x44+378+246"))
+        check("board: the track in the settings page moves when it is clicked", differ("board", 4, 5, "400x120+460+520") > 0.005, differ("board", 4, 5, "400x120+460+520"))
+        p = json.load(open(f"{c.home}/config/krew/prefs.json"))
+        check("board: the favourite sound and the loudness of the soundboard are kept", p.get("sound_favs") == ["702"] and p.get("ears", {}).get("board") == 50, (p.get("sound_favs"), p.get("ears", {}).get("board")))
+
     if "calls" in out:
         c = out["calls"]
         op4 = [l["d"]["channel_id"] for l in c.lines if l.get("gateway") == 4]
@@ -1343,6 +1472,39 @@ def main():
         check("unread: opening far behind asks after the read mark", len([q for q in after if q.startswith("after=")]) == 1, after)
         check("unread: the first unread is loaded around, when one wants to go there", len(around) == 1, around)
         check("unread: opening it marks it read", len(acks) >= 1, [l.get("path") for l in c.lines if "ack" in l.get("path", "")])
+
+    if "drafts" in out:
+        c = out["drafts"]
+        sent = [l["body"]["content"] for l in c.rest("POST", "/channels/2001/messages")]
+        check("drafts: what was written comes back after another channel", sent == ["a draft kept"], sent)
+        path = os.path.join(c.home, "cache", "krew", "drafts.json")
+        kept = json.load(open(path)) if os.path.exists(path) else {}
+        drafts = kept.get("all", [])
+        check("drafts: what was left is on disk at the end", any(str(d.get("channel")) == "2001" and d.get("text") == "left for later" for d in drafts), kept)
+        check("drafts: only for the owner to read", WINDOWS or (os.stat(path).st_mode & 0o777 == 0o600), os.path.exists(path) and oct(os.stat(path).st_mode & 0o777))
+
+    if "unsent" in out:
+        c = out["unsent"]
+        before = json.loads(c.before_second.get("drafts.json", "{}"))
+        held = before.get("unsent", [])
+        note = held[0].get("note", {}) if len(held) == 1 else {}
+        delivery = note.get("delivery", {})
+        unsent_why = delivery.get("Failed", {}).get("0") if isinstance(delivery, dict) else None
+        check("unsent: what was on its way at Quit is kept as failed", len(held) == 1 and note.get("text") == "held at the door"
+              and unsent_why == "The program ended before it was sent" and str(note.get("channel")) == "2001" and note.get("nonce") == str(note.get("id")), before)
+        posts = [l["body"] for l in c.rest("POST", "/channels/2001/messages") if isinstance(l.get("body"), dict) and l["body"].get("content") == "held at the door"]
+        nonces = {b.get("nonce") for b in posts}
+        check("unsent: sent again with the same nonce", len(posts) == 2 and len(nonces) == 1 and None not in nonces and note.get("nonce") in nonces, posts)
+        said = [l for l in c.lines if l.get("said") and l.get("content") == "held at the door"]
+        check("unsent: exactly one message arrived", len(said) == 1 and said[0].get("nonce") in nonces, said)
+        after_path = os.path.join(c.home, "cache", "krew", "drafts.json")
+        after = json.loads(open(after_path).read()) if os.path.exists(after_path) else {}
+        check("unsent: once sent again it is not kept", after.get("unsent", []) == [], after)
+        f = out["unsentfast"]
+        fsent = [l for l in f.lines if l.get("said") and l.get("content") == "slow answer"]
+        fpath = os.path.join(f.home, "cache", "krew", "drafts.json")
+        fkept = json.loads(open(fpath).read()) if os.path.exists(fpath) else {}
+        check("unsent: Quit waited for a short text and it arrived, so it is not kept", len(fsent) == 1 and fkept.get("unsent", []) == [], (fsent, fkept))
 
     if "uploads" in out:
         c = out["uploads"]

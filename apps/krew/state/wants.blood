@@ -128,6 +128,13 @@ priv fn gather(a: App, mut n: Needs) {
             if avatar_pic(u, face_step(t.w, t.h), n.g) is .Some(p) { n.pics.push(p.clone()) }
             if haze_pic(u, t.w, n.g) is .Some(p) { n.pics.push(p.clone()) }
         }
+        // Who played which sound, wherever it is shown for its four seconds.
+        for h in a.heard {
+            n.user(a, h.user)
+            n.text(h.name)
+            n.text(h.emoji)
+            if h.emoji_id != 0 { n.pics.push(emoji_pic(Emoji { id: h.emoji_id, name: h.emoji.clone() }, 17.0, n.g)) }
+        }
         if a.is_forum() { for p in a.posts { n.user(a, p.who); n.text(p.first); n.text(a.store.title(p.channel)) } }
     } else if a.place == 0 { for id in a.friends() { n.user(a, id) } }
     for r in a.ringing {

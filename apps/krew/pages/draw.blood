@@ -59,6 +59,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'g' }, ui.Mods { cmd: true }, .Tray(.Gifs))
     v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, .Tray(.Stickers))
     v.key(.Char { ch: 'l' }, ui.Mods { cmd: true }, .Fold)
+    v.key(.Char { ch: 'j' }, ui.Mods { cmd: true }, .Chat(.Turn))
     v.key(.Char { ch: 'm' }, ui.Mods { cmd: true, shift: true }, .InCall(.Mic))
     v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .InCall(.Ears))
     v.key(.Char { ch: 'i' }, ui.Mods { cmd: true }, .Inbox(if a.over is .Inbox { .Close } else { .Open }))
@@ -451,8 +452,18 @@ priv fn voice_line(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, y: f32) {
         if k.deaf { icon(mut v, "deaf", 0, .DeafOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if k.muted { icon(mut v, "mute", 0, .MicOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if a.prefs.ears.hushed.contains(user) { icon(mut v, "hushed", 0, .Quiet, right - 16.0, 8.0, 16.0, s.dim); right -= 24.0 }
-        let name = cut(mut v, a.store.name_in(a.place, user), 14.5, ui.FACE_MEDIUM, right - 36.0)
-        tell_line(mut v, a, name, 36.0, 0.0, right - 32.0, 32.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: if talks || over { s.hi } else { s.dim } })
+        let h = a.heard_of(user)
+        let room = right - 36.0
+        let sound = if h is .Some(x) { if x.emoji != "" { "${x.emoji} ${x.name}" } else { x.name.clone() } } else { "" }
+        let sw: f32 = if sound != "" { std.num.min(width_of(mut v, sound, 13.0, 0) + 8.0, room * 0.46) } else { 0.0 }
+        let name = cut(mut v, a.store.name_in(a.place, user), 14.5, ui.FACE_MEDIUM, room - sw)
+        let ink = if talks || over { s.hi } else { s.dim }
+        tell_line(mut v, a, name, 36.0, 0.0, room - sw + 4.0, 32.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: ink })
+        if h is .Some(x) && sw > 26.0 {
+            let nw = width_of(mut v, name, 14.5, ui.FACE_MEDIUM)
+            let t = cut(mut v, sound, 13.0, 0, right - 36.0 - nw - 6.0)
+            tell_line(mut v, a, t, 36.0 + nw + 6.0, 0.0, right - 36.0 - nw - 2.0, 32.0, Pen { size: 13.0, color: if x.silent { s.faint } else { s.text } })
+        }
     }
 }
 
@@ -608,11 +619,16 @@ priv fn draw_page(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     draw_head(a, s, mut v, w)
     if a.is_forum() { draw_forum(a, s, mut v, w, h); return }
     draw_stage(a, s, mut v)
-    if !(a.stage_big && a.stage_h > 0.0 && a.in_call(a.open)) {
+    // Beside a call what is opened stands in the place of the messages.
+    if a.chat_seen() && !a.chat_covered() {
+        draw_chat_ground(a, s, mut v)
+        let hold = v.open_stack_at("talk", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: a.chat_x() } })
         draw_log(a, s, mut v)
-        draw_compose(a, s, mut v, h)
+        draw_compose(a, s, mut v, h - a.chat_foot())
+        v.end(move hold)
     }
     draw_panel(a, s, mut v, w, h)
+    draw_chat_edge(a, s, mut v)
 }
 
 /// The face and a line, where there is nothing else.
@@ -649,25 +665,37 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     // From the right: the way to search, then what can be opened beside the messages.
     let right = w - if a.store.bot { 16.0 } else { 56.0 }
     let finds = !a.store.bot && !a.is_forum()
-    if finds && w > 900.0 {
-        let k: f32 = 240.0
+    let threads = c.kind is .Text | .News
+    let calls = c.kind is .Dm | .Group && !a.store.bot && !a.in_call(c.id)
+    let away = a.prefs.folded && !(a.call.state is .Off) && a.call.channel != a.open
+    let signs: u64 = 0
+    for there in [!(c.kind is .Dm | .Forum), !a.is_forum(), !a.store.bot, a.in_call(c.id), threads, calls, away] { if there { signs += 1 } }
+    // Where it gets narrow what the channel is about goes first, then the search gets narrower and is a sign at last, then all signs stand
+    // closer and the name gets smaller. Only after that the name is cut.
+    let title = s.head(a.store.title(a.open))
+    let full = width_of(mut v, title, 24.0, FACE_TALL)
+    let (field, close, size) = head_room(right - x - 8.0, signs.to_f32(), finds, full)
+    let step: f32 = if close { 34.0 } else { 40.0 }
+    let k = step - 4.0
+    if finds && field > 0.0 {
+        let k = field
         press(mut v, "find", 0, right - k, 11.0, k, 34.0, s, if a.panel is .Find { .WellLit } else { .Well }, .Panel(.Find)) { mut v =>
             let hint = cut(mut v, "Search ${if a.place == 0 { a.store.title(a.open) } else { std.text.lower(a.store.guild_name(a.place)) }}", 14.0, 0, k - 46.0)
             tell_line(mut v, a, hint, 10.0, 0.0, k - 40.0, 34.0, Pen { size: 14.0, color: s.faint })
             icon(mut v, "i", 0, .Search, k - 27.0, 9.0, 16.0, s.faint)
         }
         right -= k + 12.0
-    } else if finds { head_knob(s, mut v, "find", .Search, right - 34.0, a.panel is .Find, "Search  $CTRL F", .Panel(.Find)); right -= 40.0 }
-    let threads = c.kind is .Text | .News
-    if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - 36.0, a.panel_now() is .People, "People", .Panel(.People)); right -= 40.0 }
-    if !a.is_forum() { head_knob(s, mut v, "pins", .Pin, right - 36.0, a.panel is .Pins, "Pinned", .Panel(.Pins)); right -= 40.0 }
-    if !a.store.bot { head_knob(s, mut v, "bell", if a.store.is_muted(c.id) { .BellOff } else { .Bell }, right - 36.0, false, "What you are told of this", .MenuAt { what: .Told(c.id), x: a.main_x() + right - 220.0, y: high + 2.0 }); right -= 40.0 }
-    if threads { head_knob(s, mut v, "threads", .Thread, right - 36.0, false, "Threads", .Do(.List(.Threads { channel: a.open, old: false }))); right -= 40.0 }
-    if c.kind is .Dm | .Group && !a.store.bot && !a.in_call(c.id) { head_knob(s, mut v, "phone", .Call, right - 36.0, false, "Call", .InCall(.Join(c.id))); right -= 40.0 }
-    if a.prefs.folded && !(a.call.state is .Off) && a.call.channel != a.open { head_knob(s, mut v, "tocall", .Live, right - 36.0, true, "To the call", .InCall(.Goto)); right -= 40.0 }
-    let name = cut(mut v, s.head(a.store.title(a.open)), 24.0, FACE_TALL, right - x - 8.0)
-    let nw = width_of(mut v, name, 24.0, FACE_TALL)
-    tell_line(mut v, a, name, x, 0.0, nw + 8.0, high, Pen { size: 24.0, face: FACE_TALL, color: s.hi })
+    } else if finds { head_knob(s, mut v, "find", .Search, right - k + if close { 0.0 } else { 2.0 }, k, a.panel is .Find, "Search  $CTRL F", .Panel(.Find)); right -= step }
+    if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - k, k, a.panel_now() is .People, "People", .Panel(.People)); right -= step }
+    if !a.is_forum() { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins, "Pinned", .Panel(.Pins)); right -= step }
+    if !a.store.bot { head_knob(s, mut v, "bell", if a.store.is_muted(c.id) { .BellOff } else { .Bell }, right - k, k, false, "What you are told of this", .MenuAt { what: .Told(c.id), x: a.main_x() + right - 220.0, y: high + 2.0 }); right -= step }
+    if a.in_call(c.id) { chat_knob(a, s, mut v, right - k, 10.0, k); right -= step }
+    if threads { head_knob(s, mut v, "threads", .Thread, right - k, k, false, "Threads", .Do(.List(.Threads { channel: a.open, old: false }))); right -= step }
+    if calls { head_knob(s, mut v, "phone", .Call, right - k, k, false, "Call", .InCall(.Join(c.id))); right -= step }
+    if away { head_knob(s, mut v, "tocall", .Live, right - k, k, true, "To the call", .InCall(.Goto)); right -= step }
+    let name = cut(mut v, title, size, FACE_TALL, right - x - 8.0)
+    let nw = width_of(mut v, name, size, FACE_TALL)
+    tell_line(mut v, a, name, x, 0.0, nw + 8.0, high, Pen { size, face: FACE_TALL, color: s.hi })
     let topic = if c.kind is .Dm && c.people.len() > 0 { a.store.presence(c.people[0]).doing.clone() } else { flat_text(a.store, c.guild, c.topic) }
     let room = right - x - nw - 44.0
     if topic != "" && room > 80.0 {
@@ -677,11 +705,37 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     }
 }
 
-/// A sign in the header; `lit` while what it opens is open.
-priv fn head_knob(s: Skin, mut v: ui.View<Msg>, key: str, sign: Icon, x: f32, lit: bool, name: str, move msg: Msg) {
+/// What the head of a page does with `room` for the name, `signs` signs and the way to search: how wide the search is (0 for a sign), whether
+/// the signs stand closer, and how large a name is written that is `full` wide at its largest.
+pub fn head_room(room: f32, signs: f32, finds: bool, full: f32) -> (f32, bool, f32) {
+    let left = room - signs * 40.0 - full
+    if finds && left >= 152.0 { return (std.num.min(std.f32.floor(left - 12.0), 240.0), false, 24.0) }
+    let all = signs + if finds { 1.0 } else { 0.0 }
+    if full <= room - all * 40.0 { return (0.0, false, 24.0) }
+    for size in [24.0f32, 22.0, 20.0, 18.0] { if full * size / 24.0 <= room - all * 34.0 - 1.0 { return (0.0, true, size) } }
+    (0.0, true, 16.0)
+}
+
+test "in the head the search gives way before the name does" {
+    let last: (f32, f32) = (240.0, 24.0)
+    for i in 0u64..120 {
+        let room = 1_200.0 - i.to_f32() * 10.0
+        let (field, close, size) = head_room(room, 5.0, true, 180.0)
+        assert field == 0.0 || field >= 140.0 && field <= 240.0
+        assert field <= last.0 && size <= last.1
+        // As long as there is a field the name is whole and as large as it can be.
+        if field > 0.0 { assert !close && size == 24.0 && field + 12.0 + 200.0 + 180.0 <= room }
+        if size > 16.0 { assert 180.0 * size / 24.0 + if field > 0.0 { field + 212.0 } else { 6.0 * if close { 34.0 } else { 40.0 } } <= room }
+        last = (field, size)
+    }
+    assert last == (0.0, 16.0)
+}
+
+/// A sign in the header, `k` wide; `lit` while what it opens is open.
+priv fn head_knob(s: Skin, mut v: ui.View<Msg>, key: str, sign: Icon, x: f32, k: f32, lit: bool, name: str, move msg: Msg) {
     let over = on(mut v, key, 0)
-    tap(mut v, key, 0, x, 10.0, 36.0, 36.0, if lit { s.make(.Lit) } else { s.ghost() }, move msg) { mut v => if lit { coat(mut v, s, .Lit, 36.0, 36.0) }; icon(mut v, "i", 0, sign, 8.0, 8.0, 20.0, if lit || over { s.hi } else { s.dim }) }
-    if over { tip(mut v, s, name, x + 18.0, 52.0) }
+    tap(mut v, key, 0, x, 10.0, k, 36.0, if lit { s.make(.Lit) } else { s.ghost() }, move msg) { mut v => if lit { coat(mut v, s, .Lit, k, 36.0) }; icon(mut v, "i", 0, sign, (k - 20.0) * 0.5, 8.0, 20.0, if lit || over { s.hi } else { s.dim }) }
+    if over { tip(mut v, s, name, x + k * 0.5, 52.0) }
 }
 
 // ---- notices ----

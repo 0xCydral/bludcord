@@ -225,12 +225,95 @@ test "a sound someone plays is heard as loud as they are set" {
     a.join(300)
     up(mut a)
     a.prefs.ears.loud.insert(2, 50)
-    let .Played { sound, gain, .. } = ev("VOICE_CHANNEL_EFFECT_SEND", "{\"channel_id\":\"300\",\"user_id\":\"2\",\"sound_id\":7,\"sound_volume\":0.8}", 1) else { assert false; return }
+    let .Played { sound, gain, .. } = ev("VOICE_CHANNEL_EFFECT_SEND", "{\"channel_id\":\"300\",\"user_id\":\"2\",\"sound_id\":7,\"sound_volume\":0.8,\"emoji_name\":\"🔊\"}", 1) else { assert false; return }
     assert sound == 7 && gain == 80
-    a.call_news(.Played { channel: 300, user: 2, sound, gain })
-    a.call_news(.Played { channel: 999, user: 2, sound, gain })
+    a.call_news(.Played { channel: 300, user: 2, sound, gain, emoji: Emoji { name: "🔊" } })
+    a.call_news(.Played { channel: 999, user: 2, sound, gain, emoji: Emoji { name: "🔊" } })
     let l = av_lines(a, "sound")
     assert l.len() == 1 && l[0].contains("/soundboard-sounds/7") && l[0].contains("\"gain\":40")
+}
+
+test "the soundboard has a loudness of its own, and who is silenced is still seen" {
+    let a = caller()
+    a.join(300)
+    up(mut a)
+    a.call.guild = 100
+    a.prefs.ears.loud.insert(2, 50)
+    a.prefs.ears.board = 50
+    a.call_news(.Played { channel: 300, user: 2, sound: 7, gain: 80, emoji: Emoji { name: "🔊" } })
+    // 80 * 50 * 50 / 10000
+    let l = av_lines(a, "sound")
+    assert l.len() == 1 && l[0].contains("\"gain\":20")
+    // Once per server, and once for Discord's own, at the first sound.
+    let asks: Vec<str> = []
+    for w in a.wishes { if w is .Ask(j) { if j.tag is .BoardSounds { .. } { asks.push(j.path.clone()) } } }
+    assert asks == ["/guilds/100/soundboard-sounds", "/soundboard-default-sounds"]
+    a.wishes.clear()
+    a.call_news(.Played { channel: 300, user: 2, sound: 8, gain: 80, emoji: Emoji {} })
+    for w in a.wishes { assert !(w is .Ask(_)) }
+    a.board_got(100, false, [BoardSound { id: 7, name: "airhorn", emoji: Emoji { name: "🔊" } }])
+    a.board_got(0, true, [BoardSound { id: 9, name: "quack", emoji: Emoji { name: "🦆" } }])
+    assert a.board_name(100, 7) == "airhorn" && a.board_name(100, 9) == "quack" && a.board_name(100, 8) == "a sound"
+    assert a.board_emoji(100, 9).name == "🦆" && a.board_emoji(100, 7).name == "🔊"
+    assert a.heard_of(2) is .Some(h) && h.name == "a sound" && !h.silent
+    // Zero is silent, and still recorded for who did it.
+    a.wishes.clear()
+    a.prefs.ears.board = 0
+    a.call_news(.Played { channel: 300, user: 2, sound: 7, gain: 100, emoji: Emoji { name: "🔊" } })
+    assert av_lines(a, "sound").len() == 0 && a.heard_of(2) is .Some(h) && h.silent && h.name == "airhorn"
+    // Mute for me is silent here too, and so is muting their sounds.
+    a.prefs.ears.board = 100
+    a.hush_voice(2, true)
+    a.call_news(.Played { channel: 300, user: 2, sound: 7, gain: 100, emoji: Emoji { name: "🔊" } })
+    assert av_lines(a, "sound").len() == 0
+    a.hush_voice(2, false)
+    a.hush_board(2, true)
+    a.call_news(.Played { channel: 300, user: 2, sound: 7, gain: 100, emoji: Emoji { name: "🔊" } })
+    assert av_lines(a, "sound").len() == 0 && a.heard_of(2) is .Some(h) && h.silent
+    a.hush_board(2, false)
+    a.call_news(.Played { channel: 300, user: 2, sound: 7, gain: 100, emoji: Emoji { name: "🔊" } })
+    assert av_lines(a, "sound").len() == 1 && av_lines(a, "sound")[0].contains("\"gain\":50")
+    // The menu of someone in the call has it, ticked while it holds; the prefs keep it.
+    a.store.voices.insert(2, Voice { user: 2, channel: 300 })
+    let menu = a.own_ear_items(2)
+    let ticked = false
+    let found = false
+    for it in menu { if it.label == "Mute their sounds" { found = true; ticked = it.tick == .Some(false) } }
+    assert found && ticked
+    let p = prefs_of(prefs_json(a.prefs))
+    assert p.ears.board == 100 && p.ears.boardless.len() == 0
+    a.hush_board(2, true)
+    let q = prefs_of(prefs_json(a.prefs))
+    assert q.ears.boardless == [2u64] && prefs_of("{\"ears\":{\"board\":0,\"boardless\":[\"5\"]}}").ears.board == 0 && prefs_of("{\"ears\":{\"boardless\":[\"5\"]}}").ears.boardless == [5u64]
+    let ticked_now = false
+    for it in a.own_ear_items(2) { if it.label == "Mute their sounds" { ticked_now = it.tick == .Some(true) } }
+    assert ticked_now
+    // After four seconds it is gone from sight, and so is the plate's reason.
+    a.now += 4_001
+    assert a.heard_of(2) is .None && a.heard_now() is .None && !a.board_live()
+}
+
+test "sounds kept at hand stand first in the shelf" {
+    provide { Meter.Fixed } {
+        let a = caller()
+        a.over = .Shelf
+        a.shelf = Shelf { stock: .Sounds { channel: 300 }, tiles: true, rows: [Slip { label: "quack", value: "1", icon: .Speaker, note: "🦆", w: 154.0, h: 44.0 }, Slip { label: "airhorn", value: "2", icon: .Speaker, note: "🔊", w: 154.0, h: 44.0 }, Slip { label: "ding", value: "3", icon: .Speaker, note: "🔔", w: 154.0, h: 44.0 }] }
+        a.sift()
+        assert [v.0 for v in a.shelf.view] == [0u64, 1, 2]
+        a.deed(.SoundFav { id: 3 })
+        assert a.prefs.sound_favs == [3u64] && [v.0 for v in a.shelf.view] == [2u64, 0, 1]
+        a.deed(.SoundFav { id: 1 })
+        // Two favourites stand first, in the order the shelf has them.
+        assert a.prefs.sound_favs == [3u64, 1] && [v.0 for v in a.shelf.view] == [0u64, 2, 1]
+        let p = prefs_of(prefs_json(a.prefs))
+        assert p.sound_favs == [3u64, 1]
+        // A search still finds by name, favourites among them.
+        a.seek_shelf("air")
+        assert a.shelf.view.len() == 1 && a.shelf.view[0].0 == 1
+        // The shelf leaves room for the track at its top.
+        a.seek_shelf("")
+        assert a.shelf_head() == 156.0
+    }
 }
 
 test "a voice and the screen beside it are as loud as each was set" {

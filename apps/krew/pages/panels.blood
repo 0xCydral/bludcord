@@ -257,7 +257,8 @@ priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
 
 pub fn draw_forum(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     let may = a.store.can_send(a.open)
-    if may { draw_compose(a, s, mut v, h) }
+    // In the same group as elsewhere: the keyboard finds the box by where it is.
+    if may { let hold = v.open_stack_at("talk", 0, ui.Box { w: .Hug, h: .Hug }); draw_compose(a, s, mut v, h); v.end(move hold) }
     if a.posts.len() == 0 { nothing(a, s, mut v, w, h, "No open posts", if may { "Write the first one" } else { "" }); return }
     let room = a.forum_h()
     let hold = v.open_stack_at("forum", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: a.head() } })

@@ -47,6 +47,18 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
         "around" => { a.screen_is(if w.len() > 1 { .Covered } else { .Free }); true }
         "stars" => { a.show_stars(w.len() > 1 && w[1] == "on"); true }
         "try" => if a.demo && w.len() > 1 { a.try_out(w[1]); true } else { false }
+        "sounds" => { a.open_shelf(.Sounds { channel: a.open }); true }
+        // In the made-up account, somebody in the call plays a sound of the soundboard.
+        "played" => {
+            if w.len() < 2 { return false }
+            if !a.demo && a.call.state is .Off { return false }
+            let who: u64 = 0
+            for u in a.callers(a.call.channel) { if u != a.store.me.id && who == 0 { who = u } }
+            let id = num_in(w[1])
+            let emoji = if a.demo && id == 2 { Emoji { name: "🔊" } } else { Emoji {} }
+            a.call_news(.Played { channel: a.call.channel, user: who, sound: id, gain: 100, emoji })
+            true
+        }
         "forward" => { let _ = a.forward(); true }
         "left" => {
             if w.len() < 2 { return false }

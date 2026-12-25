@@ -115,6 +115,21 @@ left off, uploads and favourites.
   entry; `Reply.Failed`/`Reply.Slow` keep `why`. Nothing is sent twice.
 - Cost: one multipart POST as before; progress news per file (no extra HTTP); cancel may send one
   DELETE if Discord already answered.
+- Drafts: `a.drafts` holds what was being written in each channel (`Draft { text, stands, files,
+  veils, file_meta, reply_to, reply_ping }`); `App.enter` keeps the open channel's and takes the
+  next one's, files included. Files brought back that are gone are left out by
+  `App.check_draft_files` (the `.CheckFiles` wish) with one toast. `App.all_drafts` is the open
+  channel's draft from the box and those put away; `App.drafts_json` / `App.recall_drafts` keep
+  them in `drafts.json` beside `past.json`, under the same account key and `keeps_past()` rule,
+  written at most every 3 s when changed and at the end; signing out or `NoPast` removes the file.
+- Sends not yet arrived: `a.unsent` goes into the same `drafts.json` under `unsent`, with
+  `.Failed("The program ended before it was sent")` for what was still `.Sending`;
+  `App.recall_drafts` puts them back into the store as failed and into `a.unsent`. Retry
+  (`Act.Retry`) sends with the same id/nonce through `App.post_as`, `App.post_sticker_as` and
+  `App.post_voice_as`. A history page carrying that nonce drops the failed note by itself
+  (`Store.fill` and `App.nonces_arrived`). At Quit the window closes first; `show()` waits up to
+  2 s while `App.waiting_text()` (plain text, no files, sticker or voice, `.Sending`) holds,
+  takes `.Reply` news meanwhile, then saves prefs, past and drafts.
 
 ## 7. Favourites
 
@@ -223,3 +238,22 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - In a script: `do try cards` as if this system had them and the window were behind another, `do tell private|long|called|picture|many|rich|
   emoji|wide|right|bare|call`, `do try clear`, `do around game` and `do around`, `do look N`, `do size N`, `do calm`; `near LINE` does a line in
   the window of the cards; `blur` and `focus` say whether somebody looks at the window (`near shot F`, `near move X Y`, `near click X Y`, `near focus`, `near type …`, `near key enter`).
+
+## 12. The messages of a call
+
+- `pages/beside.blood`. One rule: they are there until one closes them. `App.chat_at()` says where: `.Below` a small call, `.Beside` a large one
+  (`a.stage_big`, also while one stream has the stage), `.Shut`, or `.Over` the page where stage and messages do not both fit
+  (560 and 340 points). `a.prefs.chat_shut` holds the channels in which they are closed, `a.prefs.chat_w` their width.
+- `App.chat_x()` is how far from the page's left end the messages begin, and `App.log_x()` the same in the window: whatever counts from the
+  messages' left edge starts there, not at `main_x()`. `App.stage_w()` is the call's width, `a.log_w` that of the messages.
+- `App.arrange_chat` goes from one arrangement to the next in 240 ms by the clock. Meanwhile `arrange_looks` asks the helper for nothing, so
+  the picture that is there goes along; once there it asks for the size it has.
+- While they are closed nothing is marked as read: `read_here` and `.Heard` ask `App.chat_shown()`. `App.chat_news()` counts for the sign,
+  `a.chat.pass` is what passes for five seconds.
+- What passes stands above the names it would cover (`App.pass_foot`). The way back to everybody is in words for 4 s after the stream took the
+  stage and after the mouse moved over it, while the mouse is on it, and while it has the keyboard; else it is an arrow of 34 points.
+  `App.words_turn` is asked in every turn of the loop, `App.words_beat` says when it wants the next.
+- The head of a page gives way in the order of `head_room`: the topic, the search, the distance of the signs, the size of the name.
+- What is opened beside a large call (search, pins, people, a chain) stands in the place of the messages; their sign leads back.
+- Messages: `Msg.Chat(ChatDo)`. In a script: `pick Back to everyone`, `pick What passes`, `pick The edge`; in the demo `do tell there`,
+  `do tell crowd`. `tools/calls.py EXE FOLDER beside` tries it with a real stream.

@@ -167,6 +167,9 @@ pub fn App.sign_out(mut a: App, forget: bool) {
     a.emoji_heads.clear()
     a.emoji_locks.clear()
     a.posts.clear()
+    a.heard.clear()
+    a.board_sounds.clear()
+    a.board_asked.clear()
     a.files.clear()
     a.veils.clear()
     a.form = Form {}
@@ -271,12 +274,13 @@ priv fn App.effect(mut a: App, move x: Effect) {
         }
         .Heard { message, ping, loud } => {
             if message.channel == a.open && !a.at_bottom() { a.note_came(message) }
-            if message.channel == a.open && a.focused && a.at_bottom() {
+            a.chat_heard(message)
+            if message.channel == a.open && a.focused && a.at_bottom() && a.chat_shown() {
                 if a.store.mark_read(a.open) { a.left_on = false; a.ack(a.open, message.id) }
                 return
             }
             if message.channel == a.open && a.mark == 0 { a.mark = just_under(message.id) }
-            let here = message.channel == a.open && a.focused
+            let here = message.channel == a.open && a.focused && a.chat_shown()
             if ping {
                 let _ = a.called.insert(message.channel)
                 // Sent quietly, or in what is muted, nothing is made of it.
@@ -300,7 +304,9 @@ priv fn App.answer(mut a: App, move r: Reply) {
     match move r {
         .Page { channel, page, asked, messages } => {
             if a.next_page(channel, page) { return }
+            let arrived: Vec<u64> = [num_in(m.nonce) for m in messages if m.nonce != ""]
             a.store.fill(channel, page, messages, asked)
+            a.nonces_arrived(channel, arrived)
             if channel != a.open { return }
             let near = a.near()
             match page {
@@ -329,6 +335,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
         }
         .Mentions { before, messages } => a.inbox_got(before, messages)
         .Preview { channel, messages } => a.inbox_preview_got(channel, messages)
+        .BoardSounds { guild, defaults, sounds } => a.board_got(guild, defaults, sounds)
         .MentionGone { id } => a.store.inbox_forget([id])
         .UnreadAfter { channel, after, messages } => a.left_after(channel, after, messages)
         .Proto { which, settings } => a.proto_got(which, settings)
@@ -364,7 +371,7 @@ priv fn App.answer(mut a: App, move r: Reply) {
             if a.posting && channel.parent != 0 {
                 a.posting = false
                 let _ = a.drafts.remove(channel.parent)
-                if a.open == channel.parent { a.edit = Edit {}; a.stands.clear(); a.files.clear() }
+                if a.open == channel.parent { a.edit = Edit {}; a.stands.clear(); a.files.clear(); a.veils.clear(); a.reply_to = 0 }
             }
             a.enter(channel.id)
         }
@@ -408,6 +415,18 @@ priv fn App.answer(mut a: App, move r: Reply) {
             .Pins { .. } | .Find { .. } => { a.hits_busy = false; a.fail(why) }
             _ => a.fail(why)
         }
+    }
+}
+
+/// What Discord's history holds with the mark of a message we kept: it arrived after all.
+pub fn App.nonces_arrived(mut a: App, channel: u64, arrived: Vec<u64>) {
+    for id in arrived {
+        if id == 0 || !a.unsent.contains(id) { continue }
+        if a.unsent.get_view(id) is .Some(o) { if o.channel != channel { continue } }
+        let _ = a.unsent.remove(id)
+        let _ = a.uploads.remove(id)
+        a.store.forget_pending(channel, id)
+        a.chain_drop(id)
     }
 }
 
@@ -522,6 +541,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .InCall(what) => a.call_do(what)
         .Film(what) => a.film_do(what)
         .Lens(what) => a.lens_do(what)
+        .Chat(what) => a.chat_do(what)
         .Showing(what) => a.show_do(what)
         .Told(what) => a.card_do(what)
         .Spoken { send } => { a.end_record(send); a.wish(.FocusBox) }
@@ -667,6 +687,7 @@ pub fn App.close_top(mut a: App) {
     a.lens.wide = false
     a.store.inbox.on = false
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
+    if a.chat_at() is .Over { a.chat.over = false; return }
     if a.lens_back() { return }
     if a.hints.len() > 0 { if a.edit.hint() is .Some(h) { a.hint_off = "${h.1}" }; a.hints.clear(); return }
     if a.grab is .Some(_) { a.grab = .None; return }
@@ -692,7 +713,7 @@ priv fn App.toggle_panel(mut a: App, p: Panel) {
         if p is .Chain | .People { if p is .People { a.prefs.people = true; a.wish(.Save) }; a.wish(.FocusBox); return }
     }
     if p is .People {
-        if a.panel is .People && a.full_stage() { a.stage_people = !a.stage_people; return }
+        if a.panel is .People && (a.stage_large() || a.chat_at() is .Over) { a.stage_people = !a.stage_people; return }
         if a.panel is .People { a.prefs.people = !a.prefs.people } else { a.panel = .People; a.prefs.people = true }
         a.wish(.Save)
         return
@@ -887,7 +908,7 @@ pub fn App.act(mut a: App, id: u64, act: Act) {
             a.chain_drop(id)
             a.chain.apart = apart
             a.veils = was.veils.clone()
-            if was.sticker is .Some(k) { a.post_sticker(k) } else if was.spoken is .Some(x) { a.post_voice(was.channel, x.0, x.1, x.2) } else { a.post(was.wire, was.reply, was.files, was.ping) }
+            if was.sticker is .Some(k) { a.post_sticker_as(id, k) } else if was.spoken is .Some(x) { a.post_voice_as(id, was.channel, x.0, x.1, x.2) } else { a.post_as(id, was.wire, was.reply, was.files, was.ping) }
             a.veils.clear()
             a.chain.apart = false
         }
@@ -1050,6 +1071,7 @@ priv fn App.global_key(mut a: App, k: ui.KeyIn, m: ui.Mods) -> bool {
             'g' | 'G' => { a.open_tray(.Gifs); true }
             's' | 'S' => { a.open_tray(.Stickers); true }
             'l' | 'L' => { a.fold(); true }
+            'j' | 'J' => { a.chat_do(.Turn); true }
             'm' | 'M' if m.shift => { a.call_do(.Mic); true }
             'd' | 'D' if m.shift => { a.call_do(.Ears); true }
             ',' => { a.update_settings(); true }
@@ -1309,11 +1331,13 @@ pub fn App.send_off(mut a: App, move note: Message, move body: str, move out: Ou
 }
 
 /// Sends a sticker by itself.
-pub fn App.post_sticker(mut a: App, k: Sticker) {
+pub fn App.post_sticker(mut a: App, k: Sticker) { a.post_sticker_as(a.nonce(), k) }
+
+/// The same under a mark already given: sent again, it keeps the one it had.
+pub fn App.post_sticker_as(mut a: App, id: u64, k: Sticker) {
     if a.open == 0 || !a.store.can_send(a.open) { return }
     if a.slow_hold(a.open) { return }
     a.used_sticker(k)
-    let id = a.nonce()
     a.send_off(Message { id, channel: a.open, guild: a.guild(), author: a.store.me.clone(), at: a.now, stickers: [k.clone()], nonce: "$id", delivery: .Sending },
         "{\"content\":\"\",\"nonce\":\"$id\",\"tts\":false,\"sticker_ids\":[\"${k.id}\"]}", Outgoing { channel: a.open, wire: "", sticker: .Some(k.clone()) })
     a.to_bottom()
@@ -1327,7 +1351,11 @@ pub fn char_count(s: str) -> u64 {
 
 /// Shows the message at once and sends it.
 pub fn App.post(mut a: App, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool) {
-    let id = a.nonce()
+    a.post_as(a.nonce(), wire, reply, files, ping)
+}
+
+/// The same under a mark already given: sent again, it keeps the one it had.
+pub fn App.post_as(mut a: App, id: u64, wire: str, reply: Option<Quote>, files: Vec<str>, ping: bool) {
     let guild = a.guild()
     // `@silent` in front keeps the other side's bell still.
     let still = wire == "@silent" || wire.starts_with("@silent ")
@@ -1459,7 +1487,7 @@ priv fn App.menu_plus(mut a: App) {
     if files { all.push(Item { label: "File", icon: .File, deed: .Files }) }
     if all.len() == 1 { a.deed(all[0].deed); return }
     let tall = menu_h(all)
-    a.menu(a.main_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
+    a.menu(a.log_x() + if a.office() { a.plus_x() - 160.0 } else { a.box_x() }, a.lip() + a.log_top() + a.log_h - tall - 6.0 + if a.is_forum() { 0.0 } else { 2.0 }, all)
     a.plus = files
 }
 
@@ -1741,6 +1769,11 @@ pub fn App.deed(mut a: App, d: Deed) {
             a.hush_voice(user, !a.prefs.ears.hushed.contains(user))
             if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.hushed.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
         }
+        .Boardless { user } => {
+            a.hush_board(user, !a.prefs.ears.boardless.contains(user))
+            if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.boardless.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
+        }
+        .SoundFav { id } => { a.star_sound(id); if was is .Shelf || a.under { a.over = .Shelf; a.sift() } }
         .Device { key, id } => {
             match key { "input" => a.prefs.ears.input = id.clone(), "output" => a.prefs.ears.output = id.clone(), _ => a.prefs.ears.camera = id.clone() }
             a.wish(.Save)

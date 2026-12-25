@@ -1,0 +1,137 @@
+namespace krew
+
+priv fn drafter() -> App {
+    let a = App { now: 1_800_000_000_000, token: "one", signed: true, link: .Up, w: 1240.0, h: 800.0 }
+    a.store = ready()
+    a.place = 100
+    a.open = 201
+    a
+}
+
+test "a draft keeps text, answer and files with their marks across channels" {
+    let a = drafter()
+    a.edit = Edit.of("half a thought")
+    a.stands = [("@Ana", "<@2>")]
+    a.files = ["/tmp/one.bin", "/tmp/two.bin"]
+    a.veils = ["/tmp/two.bin"]
+    a.file_meta.insert("/tmp/one.bin", FileMeta { name: "cat.bin", about: "a cat" })
+    a.file_meta.insert("/tmp/two.bin", FileMeta { name: "", about: "hidden" })
+    a.reply_to = 6001
+    a.reply_ping = false
+    a.enter(204)
+    assert a.edit.text == "" && a.files.len() == 0 && a.veils.len() == 0 && a.reply_to == 0 && a.reply_ping
+    assert a.drafts.contains(201)
+    a.enter(201)
+    assert a.edit.text == "half a thought" && a.stands == [("@Ana", "<@2>")]
+    assert a.files == ["/tmp/one.bin", "/tmp/two.bin"] && a.veils == ["/tmp/two.bin"]
+    assert a.file_meta.get_cloned("/tmp/one.bin") == .Some(FileMeta { name: "cat.bin", about: "a cat" })
+    assert a.file_meta.get_cloned("/tmp/two.bin") == .Some(FileMeta { name: "", about: "hidden" })
+    assert a.sent_file_name("/tmp/two.bin", a.veils) == "SPOILER_two.bin"
+    assert a.reply_to == 6001 && !a.reply_ping
+    // Emptied, the draft is gone and nothing comes back.
+    a.edit = Edit.of("")
+    a.files.clear()
+    a.veils.clear()
+    a.reply_to = 0
+    a.enter(204)
+    a.enter(201)
+    assert a.edit.text == "" && a.files.len() == 0 && a.reply_to == 0 && a.reply_ping
+}
+
+test "a file gone while one was elsewhere is left out, and one line says so" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/tmp") catch { _ => {} }
+        std.sys.Fs.write_atomic("/tmp/one.bin", std.bytes.of_str("one")) catch { _ => {} }
+        std.sys.Fs.write_atomic("/tmp/two.bin", std.bytes.of_str("two")) catch { _ => {} }
+        let a = drafter()
+        a.files = ["/tmp/one.bin", "/tmp/two.bin"]
+        a.veils = ["/tmp/two.bin"]
+        a.file_meta.insert("/tmp/one.bin", FileMeta { name: "cat.bin", about: "" })
+        a.file_meta.insert("/tmp/two.bin", FileMeta { name: "gone.bin", about: "" })
+        a.enter(204)
+        std.sys.Fs.remove("/tmp/two.bin") catch { _ => {} }
+        a.enter(201)
+        a.check_draft_files()
+        assert a.files == ["/tmp/one.bin"] && a.veils.len() == 0
+        assert a.file_meta.get_cloned("/tmp/one.bin") is .Some(_) && a.file_meta.get_cloned("/tmp/two.bin") is .None
+        assert [t.text.clone() for t in a.toasts] == ["A file is gone, so it was left out"]
+        // Still there, nothing is said and nothing is dropped.
+        a.toasts.clear()
+        a.enter(204)
+        a.enter(201)
+        a.check_draft_files()
+        assert a.files == ["/tmp/one.bin"] && a.toasts.len() == 0
+    }
+}
+
+test "drafts go to disk and come back for the same account alone" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/cache") catch { _ => {} }
+        let home = Home { cache: "/cache" }
+        let a = drafter()
+        a.edit = Edit.of("draft words")
+        a.stands = [("@Ana", "<@2>")]
+        a.files = ["/tmp/one.bin"]
+        a.veils = ["/tmp/one.bin"]
+        a.file_meta.insert("/tmp/one.bin", FileMeta { name: "cat.bin", about: "hello" })
+        a.reply_to = 6001
+        a.reply_ping = false
+        // One channel put away, the open one still in the box.
+        a.drafts.insert(204, Draft { text: "elsewhere", files: ["/tmp/two.bin"], reply_to: 7 })
+        assert a.keeps_past()
+        let text = a.drafts_json()
+        assert save_drafts(home, text)
+        assert load_drafts(home) == text
+
+        let b = App { now: 1_800_000_000_000, token: "two", signed: true }
+        assert !b.recall_drafts(text)
+        b.token = "one"
+        b.store = ready()
+        b.open = 201
+        b.place = 100
+        assert b.recall_drafts(load_drafts(home))
+        assert b.edit.text == "draft words" && b.stands == [("@Ana", "<@2>")]
+        assert b.files == ["/tmp/one.bin"] && b.veils == ["/tmp/one.bin"]
+        assert b.sent_file_name("/tmp/one.bin", b.veils) == "SPOILER_cat.bin"
+        assert b.reply_to == 6001 && !b.reply_ping
+        b.enter(204)
+        assert b.edit.text == "elsewhere" && b.files == ["/tmp/two.bin"] && b.reply_to == 7 && b.reply_ping
+    }
+}
+
+test "a damaged file of drafts is no trouble" {
+    let a = drafter()
+    a.edit = Edit.of("still here")
+    a.keep_draft()
+    for bad in ["not json at all", "{}", "[]", "{\"form\":1,\"who\":0,\"all\":[{\"channel\":\"x\"}]}", "{\"form\":1,\"who\":\"x\"}"] {
+        assert !a.recall_drafts(bad)
+    }
+    // The good draft of before is still there.
+    assert a.drafts.contains(201)
+    let good = a.drafts_json()
+    a.token = "two"
+    assert !a.recall_drafts(good)
+    a.token = "one"
+    assert a.recall_drafts(good)
+    assert a.edit.text == "still here" && a.drafts.len() == 0
+}
+
+test "signing out lets go of drafts, in memory and on disk" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/cache") catch { _ => {} }
+        let home = Home { cache: "/cache" }
+        let a = drafter()
+        a.edit = Edit.of("keep me")
+        a.enter(204)
+        assert a.drafts.len() == 1
+        assert save_drafts(home, a.drafts_json())
+        assert load_drafts(home) != ""
+        a.sign_out(true)
+        assert a.drafts.len() == 0 && a.files.len() == 0 && a.edit.text == ""
+        let forgot = false
+        for w in a.wishes { if w is .Leave { forget } { forgot = forget } }
+        assert forgot
+        forget_drafts(home)
+        assert load_drafts(home) == ""
+    }
+}

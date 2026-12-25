@@ -26,7 +26,8 @@ pub fn prefs_json(p: Prefs) -> str {
     let shut = std.text.join(["\"$x\"" for x in p.shut], ",")
     let handy = std.text.join(["{\"id\":\"${e.id}\",\"name\":${quoted(e.name)},\"animated\":${e.animated}}" for e in p.handy], ",")
     let stickers = std.text.join(["{\"id\":\"${k.id}\",\"name\":${quoted(k.name)},\"format_type\":${k.format}}" for k in p.handy_stickers], ",")
-    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"calm\":${p.calm},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},\"shut\":[$shut],\"unfolded\":[$unfolded],\"last\":{$last},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"ears\":${ears_json(p.ears)}}\n"
+    let sound_favs = std.text.join(["\"$x\"" for x in p.sound_favs], ",")
+    "{\"look\":${p.skin},\"letters\":${p.letters},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"chat_shut\":[${std.text.join(["\"$x\"" for x in p.chat_shut], ",")}],\"chat_w\":${p.chat_w},\"told_wide\":${p.told_wide},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"calm\":${p.calm},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},\"shut\":[$shut],\"unfolded\":[$unfolded],\"last\":{$last},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"sound_favs\":[$sound_favs],\"ears\":${ears_json(p.ears)}}\n"
 }
 
 priv fn ears_json(e: Ears) -> str {
@@ -35,7 +36,8 @@ priv fn ears_json(e: Ears) -> str {
     let hushed = std.text.join(["\"$x\"" for x in e.hushed], ",")
     let shown = ""
     e.shown.for_each { k, x => shown.push("${if shown == "" { "" } else { "," }}\"$k\":$x") }
-    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"swift\":${e.swift},\"along\":${e.along},\"muted\":${e.muted},\"deaf\":${e.deaf},\"push\":${e.push},\"push_key\":${e.push_key},\"mute_key\":${e.mute_key},\"deaf_key\":${e.deaf_key},\"push_tail\":${e.push_tail},\"loud\":{$loud},\"shown\":{$shown},\"hushed\":[$hushed]}"
+    let boardless = std.text.join(["\"$x\"" for x in e.boardless], ",")
+    "{\"input\":${quoted(e.input)},\"output\":${quoted(e.output)},\"camera\":${quoted(e.camera)},\"in_gain\":${e.in_gain},\"out_gain\":${e.out_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"fine\":${e.fine},\"smooth\":${e.smooth},\"swift\":${e.swift},\"along\":${e.along},\"muted\":${e.muted},\"deaf\":${e.deaf},\"push\":${e.push},\"push_key\":${e.push_key},\"mute_key\":${e.mute_key},\"deaf_key\":${e.deaf_key},\"push_tail\":${e.push_tail},\"loud\":{$loud},\"shown\":{$shown},\"hushed\":[$hushed],\"board\":${e.board},\"boardless\":[$boardless]}"
 }
 
 priv fn gain_of(n: std.json.DocNode, key: str) -> u64 { if jget(n, key) is .Some(_) { std.num.min(jnum(n, key), 100) } else { 100 } }
@@ -49,6 +51,8 @@ priv fn ears_of(n: std.json.DocNode) -> Ears {
     if jget(n, "mute_key") is .Some(_) { e.mute_key = jnum(n, "mute_key") }
     if jget(n, "deaf_key") is .Some(_) { e.deaf_key = jnum(n, "deaf_key") }
     if jget(n, "push_tail") is .Some(_) { e.push_tail = std.num.min(jnum(n, "push_tail"), 1000) }
+    if jget(n, "board") is .Some(_) { e.board = std.num.min(jnum(n, "board"), 100) }
+    e.boardless = jids(n, "boardless")
     e.hushed = jids(n, "hushed")
     if jget(n, "loud") is .Some(m) {
         let it = m.fields()
@@ -74,6 +78,9 @@ pub fn prefs_of(text: str) -> Prefs {
     if jget(n, "badge") is .Some(_) { p.badge = jbool(n, "badge") }
     if jget(n, "flash") is .Some(_) { p.flash = jbool(n, "flash") }
     p.nook = nook_of(jnum(n, "nook"))
+    p.chat_shut = jids(n, "chat_shut")
+    if jget(n, "chat_w") is .Some(_) { p.chat_w = std.num.clamp(jnum(n, "chat_w"), 340, 640) }
+    p.told_wide = jbool(n, "told_wide")
     p.calm = jbool(n, "calm")
     if jget(n, "letters") is .Some(_) { p.letters = jbool(n, "letters") }
     if jget(n, "past") is .Some(_) { p.past = jbool(n, "past") }
@@ -97,6 +104,7 @@ pub fn prefs_of(text: str) -> Prefs {
     p.newer_put = jstr(n, "newer_put")
     p.shut = jids(n, "shut")
     p.unfolded = jids(n, "unfolded")
+    p.sound_favs = jids(n, "sound_favs")
     jeach(n, "handy") { e => if p.handy.len() < HANDY { p.handy.push(emoji_of(e)) } }
     jeach(n, "handy_stickers") { k => if p.handy_stickers.len() < HANDY_STICKERS { p.handy_stickers.push(sticker_of(k)) } }
     if jget(n, "ears") is .Some(e) { p.ears = ears_of(e) }
@@ -186,6 +194,13 @@ const PAST_FILE: str = "past.json"
 pub fn save_past(home: Home, text: str) needs { std.sys.Fs } { if home.cache != "" { let _ = write_own(home.cache, PAST_FILE, text) } }
 pub fn load_past(home: Home) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text("${home.cache}/$PAST_FILE")? } catch { _ => "" } }
 pub fn forget_past(home: Home) needs { std.sys.Fs } { std.sys.Fs.remove("${home.cache}/$PAST_FILE") catch { _ => {} } }
+
+// ---- drafts, beside what was last on screen ----
+
+/// Drafts are as private as what was last on screen, and kept under the same rule.
+pub fn save_drafts(home: Home, text: str) -> bool needs { std.sys.Fs } { if home.cache != "" { write_own(home.cache, DRAFTS_FILE, text) } else { false } }
+pub fn load_drafts(home: Home) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text("${home.cache}/$DRAFTS_FILE")? } catch { _ => "" } }
+pub fn forget_drafts(home: Home) needs { std.sys.Fs } { std.sys.Fs.remove("${home.cache}/$DRAFTS_FILE") catch { _ => {} } }
 
 // ---- pictures kept on disk ----
 

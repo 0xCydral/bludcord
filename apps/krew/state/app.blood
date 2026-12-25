@@ -46,6 +46,8 @@ pub enum Wish {
     StartWith(bool)
     /// Removes a file this program made.
     Trash(str)
+    /// Files brought back with a draft are looked at, as one may have gone meanwhile.
+    CheckFiles
     /// A message with files that was called off before it left.
     CancelUpload(u64)
     Quit
@@ -146,6 +148,10 @@ pub enum Deed {
     Loud { user: u64, show: bool, to: u64 }
     /// Silences someone in calls here, or hears them again; the others notice nothing.
     Hushed { user: u64 }
+    /// Silences someone's soundboard sounds here, or lets them be heard again.
+    Boardless { user: u64 }
+    /// Keeps a sound of the soundboard at hand in the shelf, or lets it go.
+    SoundFav { id: u64 }
     /// The microphone, the speakers or the camera to use, by its name; empty for the system's.
     Device { key: str, id: str }
     /// Starts or ends listening to the microphone, to see whether it hears.
@@ -239,6 +245,8 @@ pub enum Msg {
     Dial { what: Dial, to: u64, held: bool }
     DialUp
     Corner(CornerDo)
+    /// The messages of a call.
+    Chat(ChatDo)
     Carry(CarryDo)
     /// Emoji `n` of the tray becomes a favourite, or ends being one.
     StarCell { n: u64 }
@@ -372,7 +380,16 @@ pub struct Slot {
 }
 
 /// What was being written in a channel, and what the names in it stand for.
-pub struct Draft { pub text: str = "", pub stands: Vec<(str, str)> = [] }
+pub struct Draft {
+    pub text: str = ""
+    pub stands: Vec<(str, str)> = []
+    pub files: Vec<str> = []
+    pub veils: Vec<str> = []
+    /// What the files of the draft are sent as, apart from their path.
+    pub file_meta: Vec<(str, FileMeta)> = []
+    pub reply_to: u64 = 0
+    pub reply_ping: bool = true
+}
 
 /// A message as it was sent, to send it again as it was if it does not arrive.
 pub struct Outgoing { channel: u64, wire: str, reply: Option<Quote> = .None, files: Vec<str> = [], ping: bool = true, veils: Vec<str> = [], sticker: Option<Sticker> = .None, spoken: Option<(str, f32, str)> = .None }
@@ -399,6 +416,11 @@ pub struct Prefs {
     /// The taskbar button flashes; and in which corner the cards stand.
     pub flash: bool = true
     pub nook: Nook = .LowRight
+    /// The channels in which the messages of a call are closed, how wide they are beside it, and whether what is written there passes over
+    /// a stream that has the whole window.
+    pub chat_shut: Vec<u64> = []
+    pub chat_w: u64 = CHAT_W
+    pub told_wide: bool = false
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
@@ -416,6 +438,8 @@ pub struct Prefs {
     /// The emoji and stickers used last, newest first.
     pub handy: Vec<Emoji> = []
     pub handy_stickers: Vec<Sticker> = []
+    /// Sounds of the soundboard kept at hand in the shelf.
+    pub sound_favs: Vec<u64> = []
     pub place: u64 = 0
     pub ears: Ears = Ears {}
     /// The corner in which a call stands while one reads elsewhere (`App.corner_at`).
@@ -616,6 +640,10 @@ pub struct App {
     /// Where short-lived files go that the helper program writes.
     pub scratch: str = "/tmp"
     pub call: Call = Call {}
+    /// Sounds played in the call lately, newest last; and the names of the soundboard, by server, Discord's own under 0.
+    pub heard: Vec<PlayedSound> = []
+    pub board_sounds: Map<u64, Vec<BoardSound>> = Map.new()
+    pub board_asked: Vec<u64> = []
     pub shares: Vec<Share> = []
     /// Calls that ring here, and since when.
     pub ringing: Vec<(u64, i64)> = []
@@ -639,6 +667,9 @@ pub struct App {
     pub tiles: Vec<Tile> = []
     pub stage_h: f32 = 0.0
     pub stage_big: bool = false
+    /// Whether the call is laid as high as the page, and its messages with it.
+    pub stage_fill: bool = false
+    pub chat: Chatter = Chatter {}
     /// When the blood of the speakers last moved, how often in a row that was late, and whether it goes in few steps for that.
     pub swell_at: u64 = 0
     pub swell_late: u64 = 0
@@ -801,12 +832,12 @@ pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .S
 
 /// The panel on the right that is really there: private talks between two have no list of people.
 /// Whether the call has the page for itself.
-pub fn App.full_stage(a: App) -> bool { a.stage_big && a.in_call(a.open) }
+pub fn App.full_stage(a: App) -> bool { !a.chat_shown() }
 
 pub fn App.panel_now(a: App) -> Panel {
     if a.open == 0 || a.is_forum() { return .None }
     if a.panel is .People {
-        if !(if a.full_stage() { a.stage_people } else { a.prefs.people }) || a.is_narrow() { return .None }
+        if a.stage_large() || a.chat_at() is .Over { if !a.stage_people { return .None } } else if !a.prefs.people || a.is_narrow() { return .None }
         if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm { return .None } }
     }
     a.panel
@@ -838,6 +869,8 @@ pub fn App.page_h(a: App) -> f32 { a.h - a.lip() - if a.office() { 0.0 } else { 
 pub fn App.rung(a: App) -> f32 { if a.office() { 54.0 } else { 56.0 } }
 
 pub fn App.panel_w(a: App) -> f32 {
+    // Beside a call there is one thing at a time: what is opened stands where the messages are.
+    if a.chat_at() is .Beside { return if a.panel_now() is .None { 0.0 } else { a.chat_w() } }
     match a.panel_now() { .None => 0.0, .People => if a.w >= 1_200.0 && !a.office() { 264.0 } else { 232.0 }, .Chain => if a.is_narrow() { a.main_w() } else { CHAIN_W }, _ => if a.is_narrow() { a.main_w() } else { 350.0 } }
 }
 
@@ -856,7 +889,7 @@ pub fn App.hit_w(a: App) -> f32 { if a.panel is .Chain { a.beside_w() - 4.0 } el
 
 /// Whether messages and something beside them do not both fit; then the people stay away, and
 /// what was found covers the messages.
-priv fn App.is_narrow(a: App) -> bool { a.main_w() < 660.0 }
+pub fn App.is_narrow(a: App) -> bool { a.main_w() < 660.0 }
 
 /// Whether there is room for the channel list beside the messages.
 pub fn App.main_w(a: App) -> f32 { std.num.max(a.w - a.main_x() - if a.office() { 0.0 } else { 8.0 }, 260.0) }
@@ -897,22 +930,23 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.ease_turn()
     let bar = a.bar()
     if a.barred != bar { a.h += a.barred - bar; a.barred = bar }
-    a.log_w = if a.is_narrow() { a.main_w() } else { a.main_w() - a.panel_w() }
+    a.log_w = a.chat_log_w()
     a.lines = rows_of(mut a.widths, shown_text(a.edit), COMPOSE, std.num.max(a.box_w(), 60.0))
     a.box_h = std.num.min(a.lines.len(), 12).to_f32() * LINE + a.box_edge()
     let extra = a.compose_more()
-    a.arrange_stage(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() - a.low() - a.head())
-    a.log_h = std.num.max(a.h - a.lip() - a.log_top() - a.box_h - extra - FOOT - a.low(), 40.0)
+    a.arrange_chat(a.h - a.lip() - a.head() - a.box_h - extra - FOOT - a.low(), a.h - a.lip() - a.low() - a.head())
+    a.log_w = a.chat_log_w()
+    a.log_h = std.num.max(a.h - a.lip() - a.log_top() - a.box_h - extra - FOOT - a.low() - a.chat_foot(), 40.0)
     a.caret_spot = .None
     if !a.signed { return }
-    if a.box_on && a.focused && a.over is .None {
+    if a.box_on && a.focused && a.over is .None && a.chat_shown() {
         let text = shown_text(a.edit)
         let (from, _) = a.edit.span()
         let caret = if a.edit.draft != "" { from } else { a.edit.at }
         let row = row_at(a.lines, caret)
         let r = a.lines[row]
         let before = part(text, std.num.min(r.from, text.len()), std.num.min(std.num.max(caret, r.from), text.len()))
-        a.caret_spot = .Some((a.main_x() + a.box_x() + a.box_in() + a.widths.of(before, COMPOSE, 0), a.lip() + a.log_top() + a.log_h + extra + a.box_edge() * 0.5 + (row - std.num.min(a.first_line(), row)).to_f32() * LINE))
+        a.caret_spot = .Some((a.log_x() + a.box_x() + a.box_in() + a.widths.of(before, COMPOSE, 0), a.lip() + a.log_top() + a.log_h + extra + a.box_edge() * 0.5 + (row - std.num.min(a.first_line(), row)).to_f32() * LINE))
     }
     if a.side_caret() is .Some(at) { a.caret_spot = .Some(at) }
     a.arrange_form()
@@ -1086,7 +1120,7 @@ pub fn App.row_at_height(a: App, y: f32) -> u64 {
 pub fn App.box_dragged(a: App) -> bool { a.box_held }
 
 /// Whether a list is on its way.
-pub fn App.glides(a: App) -> bool { if a.glide != 0.0 { return true }; for e in a.eases { if e != 0.0 { return true } }; false }
+pub fn App.glides(a: App) -> bool { if a.glide != 0.0 || a.chat_glides() { return true }; for e in a.eases { if e != 0.0 { return true } }; false }
 
 /// So many seconds after a turn of the wheel about two thirds of its way are done.
 const EASE: f32 = 0.045
@@ -1365,9 +1399,6 @@ pub fn App.enter(mut a: App, channel: u64) {
         a.open = channel
         a.take_draft()
         a.shown.clear()
-        a.reply_to = 0
-        a.files.clear()
-        a.veils.clear()
         a.hints.clear()
     }
     a.open = channel
@@ -1404,17 +1435,40 @@ pub fn App.enter(mut a: App, channel: u64) {
     if c.guild == 0 && !a.store.bot { a.wish(.Say("{\"op\":13,\"d\":{\"channel_id\":\"$channel\"}}")) }
 }
 
+/// What the files in the box are sent as.
+priv fn App.box_meta(a: App) -> Vec<(str, FileMeta)> {
+    let meta: Vec<(str, FileMeta)> = []
+    for p in a.files { if a.file_meta.get_cloned(p) is .Some(m) { meta.push((p.clone(), m)) } }
+    meta
+}
+
+/// The open channel's draft as it stands in the box.
+pub fn App.open_draft(a: App) -> Draft {
+    Draft { text: a.edit.text.clone(), stands: a.stands.clone(), files: a.files.clone(), veils: a.veils.clone(), file_meta: a.box_meta(), reply_to: a.reply_to, reply_ping: a.reply_ping }
+}
+
+/// Nothing is waiting in the box for this draft.
+pub fn Draft.empty(d: Draft) -> bool { d.text == "" && d.files.len() == 0 && d.reply_to == 0 }
+
 /// Puts what is being written away, for when its channel is open again.
 pub fn App.keep_draft(mut a: App) {
     let stands = std.mem.replace(mut a.stands, [])
     if a.open == 0 { return }
-    if a.edit.text == "" { let _ = a.drafts.remove(a.open) } else { a.drafts.insert(a.open, Draft { text: a.edit.text.clone(), stands }) }
+    let d = Draft { text: a.edit.text.clone(), stands, files: a.files.clone(), veils: a.veils.clone(), file_meta: a.box_meta(), reply_to: a.reply_to, reply_ping: a.reply_ping }
+    if d.empty() { let _ = a.drafts.remove(a.open) } else { a.drafts.insert(a.open, d) }
 }
 
 pub fn App.take_draft(mut a: App) {
     let d = a.drafts.remove(a.open) ?? Draft {}
     a.edit = Edit.of(d.text)
     a.stands = d.stands.clone()
+    a.files = d.files.clone()
+    a.veils = d.veils.clone()
+    a.file_meta = Map.new()
+    for (p, m) in d.file_meta { a.file_meta.insert(p.clone(), m.clone()) }
+    a.reply_to = d.reply_to
+    a.reply_ping = d.reply_ping
+    if a.files.len() > 0 { a.wish(.CheckFiles) }
 }
 
 priv fn App.load_posts(mut a: App, channel: u64) {
@@ -1438,7 +1492,7 @@ pub fn App.watch(mut a: App) {
 
 /// Notes the open channel as read, here and at Discord, if its newest message is in view.
 pub fn App.read_here(mut a: App) {
-    if a.open == 0 || !a.focused || !a.at_bottom() { return }
+    if a.open == 0 || !a.focused || !a.at_bottom() || !a.chat_shown() { return }
     let last = if a.store.channels.get_view(a.open) is .Some(c) { c.last } else { 0 }
     let loaded = if a.store.logs.get_view(a.open) is .Some(l) { l.tail } else { false }
     if !loaded || !a.store.mark_read(a.open) { return }

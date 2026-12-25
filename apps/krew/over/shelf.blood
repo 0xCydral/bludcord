@@ -545,6 +545,19 @@ pub fn Store.home_of(s: Store, channel: u64) -> u64 { if s.channels.get_view(cha
 pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people: Vec<User>) {
     for u in people { a.store.meet(u) }
     if what is .Stickers { .. } { a.packs = [s.clone() for s in slips] }
+    if what is .Sounds { channel } {
+        let guild = a.store.home_of(channel)
+        let own: Vec<BoardSound> = []
+        let defaults: Vec<BoardSound> = []
+        for x in slips {
+            let s = BoardSound { id: num_in(x.value), name: x.label.clone(), emoji: Emoji { name: x.note.clone() } }
+            if x.color != 0 { own.push(s) } else { defaults.push(s) }
+        }
+        if own.len() > 0 { a.board_sounds.insert(guild, own) }
+        if defaults.len() > 0 { a.board_sounds.insert(0, defaults) }
+        if guild != 0 && !a.board_asked.contains(guild) { a.board_asked.push(guild) }
+        if !a.board_asked.contains(0) { a.board_asked.push(0) }
+    }
     if !(a.over is .Shelf) || a.shelf.turn != turn || (a.only_stars && what is .Gifs { .. }) { return }
     a.shelf.busy = false
     if what is .Stickers { .. } { a.restock(); return }
@@ -577,6 +590,8 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
         }
         a.shelf.rows.push(k)
     }
+    // A server's own sounds stand before Discord's, whichever answer came first.
+    if what is .Sounds { .. } { a.shelf.rows.sort_by_key { r => if r.color != 0 { 0u64 } else { 1u64 } } }
     a.sift()
 }
 
@@ -693,6 +708,14 @@ pub fn App.sift(mut a: App) {
     }
     good.sort_by_key { p => (p.0, p.1) }
     for (_, i) in good { show.push(i) }
+    // Sounds kept at hand stand first.
+    if a.shelf.stock is .Sounds { .. } {
+        let first: Vec<u64> = []
+        let rest: Vec<u64> = []
+        for i in show { let r = a.shelf.rows[i].clone(); if !r.head && a.prefs.sound_favs.contains(num_in(r.value)) { first.push(i) } else { rest.push(i) } }
+        show = move first
+        for i in rest { show.push(i) }
+    }
     let view: Vec<(u64, f32, f32, f32, f32)> = []
     let y: f32 = 4.0
     if a.shelf.tiles {
@@ -748,9 +771,15 @@ pub fn App.step_shelf(mut a: App, by: i64) {
     a.slides[i] = std.num.max(a.slides[i], 0.0)
 }
 
+/// Where the rows of the shelf begin, under its title and search: the soundboard has its track there too.
+pub fn App.shelf_head(a: App) -> f32 {
+    let top: f32 = if a.shelf.note != "" { 122.0 } else { 104.0 }
+    top + if a.shelf.stock is .Sounds { .. } { 52.0 } else { 0.0 }
+}
+
 pub fn App.shelf_room(a: App) -> f32 {
     if a.tray_now() is .Some(_) { return a.tray_shelf_room() }
-    let top: f32 = if a.shelf.note != "" { 122.0 } else { 104.0 }
+    let top = a.shelf_head()
     let foot: f32 = if a.shelf.most > 0 || a.shelf.also.len() > 0 { 58.0 } else { 10.0 }
     std.num.max(std.num.min(a.h - 60.0 - top - foot, SHELF_ROOM), 120.0)
 }

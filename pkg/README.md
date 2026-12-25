@@ -9,7 +9,7 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
   and on X11 (`x11_set_cursor`); the original does neither
 - `ui` can say what shape that should be: `Style.cursor`, `Scene.pointer_shape`, `Runner.pointer_shape` (a hand on
   what can be clicked, the text cursor on fields); and where the mouse is and whether that is inside of a
-  node: `pointer_at`, `hovers_within`
+  node: `pointer_at`, `hovers_within`; and which control has the keyboard: `Runner.keyed`
 - `ui` lets go of what the mouse was on when it leaves a Wayland window; the original keeps it lit
 - `ui` passes on the right and the middle mouse button; the original drops them on Linux
 - `ui` looks for characters its fonts lack in all installed fonts, through fontconfig (`fallback_linux.h`), and

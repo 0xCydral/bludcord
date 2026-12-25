@@ -27,7 +27,7 @@ const CORNER_FOOT: f32 = 40.0
 
 /// What is shown small: a screen that is watched, else the camera of who speaks, else any.
 pub fn App.corner_film(a: App) -> Option<(u64, bool)> {
-    if a.corner.off || !(a.call.state is .Up | .Again) || a.call.channel == 0 || a.in_call(a.open) { return .None }
+    if a.corner.off || !(a.call.state is .Up | .Again) || a.call.channel == 0 || a.in_call(a.open) && !(a.chat_at() is .Over) { return .None }
     let me = a.store.me.id
     for k in a.shares { if !k.own && k.user != me { return .Some((k.user, true)) } }
     let first: u64 = 0
@@ -64,8 +64,9 @@ priv fn App.corner_spot(a: App, n: u8, w: f32, h: f32) -> (f32, f32) {
 
 pub fn App.arrange_corner(mut a: App) {
     // Whoever was in the call again, or in another one, sees it the next time.
-    if a.in_call(a.open) || a.call.state is .Off { a.corner = Corner {} }
-    if !a.in_call(a.open) { a.arrange_looks() }
+    let away = !a.in_call(a.open) || a.chat_at() is .Over
+    if !away || a.call.state is .Off { a.corner = Corner {} }
+    if away { a.arrange_looks() }
 }
 
 pub fn App.corner_do(mut a: App, what: CornerDo) {
@@ -87,7 +88,7 @@ pub fn App.corner_do(mut a: App, what: CornerDo) {
             a.wish(.Save)
         }
         .Step { across } => { a.prefs.corner = if across { a.prefs.corner ^ 1 } else { a.prefs.corner ^ 2 }; a.wish(.Save) }
-        .Go => a.call_do(.Goto)
+        .Go => if a.chat_at() is .Over { a.chat.over = false } else { a.call_do(.Goto) }
         .Away => { a.corner = Corner { off: true }; a.wish(.FocusBox) }
     }
 }

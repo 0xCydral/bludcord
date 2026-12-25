@@ -43,7 +43,7 @@ const MOST_TILES: u64 = 120
 const MOST_FILMS: u64 = 25
 
 /// Where the messages begin.
-pub fn App.log_top(a: App) -> f32 { a.head() + a.stage_h }
+pub fn App.log_top(a: App) -> f32 { a.head() + if a.stage_large() && !(a.chat_seen() && !a.chat_shown() && a.chat.open <= 0.0) { 0.0 } else { a.stage_h } }
 /// How much room the list of channels has.
 pub fn App.side_h(a: App) -> f32 { a.h - a.side_top() - a.newer_h() - if a.office() { if a.call.state is .Off { 0.0 } else { CARD + 6.0 } } else { ME_H + 6.0 + if a.call.state is .Off { 0.0 } else { VOICE_H } } }
 
@@ -141,7 +141,7 @@ pub fn App.arrange_stage(mut a: App, room: f32, whole: f32) {
         a.stage_h = OUTSIDE
         if n == 0 { return }
         let x: f32 = if a.office() { 20.0 } else { 16.0 }
-        let wide = a.log_w - x * 2.0
+        let wide = a.stage_w() - x * 2.0
         let most = std.num.max(std.num.min(room - 90.0 - OUTSIDE - 14.0, 190.0), SEAT_H)
         a.stage_h += seating(n, wide, most).2 + 14.0
         a.seat_down(still, x, OUTSIDE, wide, most, false)
@@ -161,9 +161,9 @@ pub fn App.arrange_stage(mut a: App, room: f32, whole: f32) {
         }
         return
     }
-    let wide = a.log_w - 32.0
+    let wide = a.stage_w() - 32.0
     let most = room - 90.0
-    a.stage_h = if a.stage_big { whole } else if n == 0 { STRIP } else { std.num.min(std.num.clamp(room * if films.len() > 0 { 0.52 } else { 0.42 }, 200.0, if films.len() > 0 { 520.0 } else { 380.0 }), most) }
+    a.stage_h = if a.stage_fill { whole } else if n == 0 { STRIP } else { std.num.min(std.num.clamp(room * if films.len() > 0 { 0.52 } else { 0.42 }, 200.0, if films.len() > 0 { 520.0 } else { 380.0 }), most) }
     if n == 0 { return }
     let high = std.num.max(a.stage_h - STRIP - 16.0, SEAT_H)
     let grid = if films.len() > 0 { films } else { still }
@@ -174,16 +174,16 @@ pub fn App.arrange_stage(mut a: App, room: f32, whole: f32) {
         let share_w = (wide - GAP * (cols - 1).to_f32()) / cols.to_f32()
         let share_h = (high - GAP * (rows - 1).to_f32()) / rows.to_f32()
         if th < 84.0 || tw < 130.0 {
-            if !a.stage_big { high = std.num.max(std.num.min(std.num.max(room * 0.58, STRIP + 16.0 + SEAT_H * 2.0 + SEAT_GAP), most) - STRIP - 16.0, SEAT_H) }
+            if !a.stage_fill { high = std.num.max(std.num.min(std.num.max(room * 0.58, STRIP + 16.0 + SEAT_H * 2.0 + SEAT_GAP), most) - STRIP - 16.0, SEAT_H) }
             let tall = seating(n, wide, high).2
-            if !a.stage_big { a.stage_h = std.num.min(tall, high) + STRIP + 16.0 }
-            a.seat_down(still, 16.0, 16.0 + if a.stage_big { std.num.max(high - tall, 0.0) * 0.5 } else { 0.0 }, wide, high, true)
+            if !a.stage_fill { a.stage_h = std.num.min(tall, high) + STRIP + 16.0 }
+            a.seat_down(still, 16.0, 16.0 + if a.stage_fill { std.num.max(high - tall, 0.0) * 0.5 } else { 0.0 }, wide, high, true)
             return
         }
         // Faces need no film's shape, so they may fill what is there.
         tw = std.num.min(std.num.min(share_w, share_h * 2.1), if n == 1 { 940.0 } else { share_w })
-        th = std.num.min(share_h, tw / if a.stage_big { 1.0 } else { 1.25 })
-        if !a.stage_big { high = rows.to_f32() * (th + GAP) - GAP; a.stage_h = high + STRIP + 16.0 }
+        th = std.num.min(share_h, tw / if a.stage_fill { 1.0 } else { 1.25 })
+        if !a.stage_fill { high = rows.to_f32() * (th + GAP) - GAP; a.stage_h = high + STRIP + 16.0 }
     }
     let count = grid.len()
     let rows = (count + cols - 1) / cols
@@ -201,9 +201,10 @@ pub fn App.arrange_stage(mut a: App, room: f32, whole: f32) {
 
 /// Asks the helper for the pictures that are in view, as large as they are shown, and for no others.
 pub fn App.arrange_looks(mut a: App) {
-    if !(a.call.state is .Up) { return }
+    // On the way nothing else is asked for: the picture that is there goes along.
+    if !(a.call.state is .Up) || a.chat_glides() { return }
     let want: Vec<(str, u64, u32, u32)> = []
-    if a.in_call(a.open) {
+    if a.in_call(a.open) && !(a.chat_at() is .Over) {
         for t in a.tiles {
             if t.what is .Face || t.seat || t.w <= 0.0 { continue }
             if t.what is .Screen { let .Some(i) = a.share_of(t.user) else { continue }; if !a.shares[i].up { continue } }
@@ -263,20 +264,20 @@ pub fn draw_stage(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.stage_h <= 0.0 { return }
     if !s.office { draw_wall(a, s, mut v); return }
     let here = a.in_call(a.open)
-    put(mut v, "stage", 0, 0.0, a.head(), a.log_w, a.stage_h, ui.Style { bg: .Some(if s.office { mix(s.ground, s.back, 0.55) } else { s.back }), clip_children: true }) { mut v =>
+    put(mut v, "stage", 0, 0.0, a.head(), a.stage_w(), a.stage_h, ui.Style { bg: .Some(if s.office { mix(s.ground, s.back, 0.55) } else { s.back }), clip_children: true }) { mut v =>
         for i in 0..a.tiles.len() { if a.tiles[i].w <= 0.0 { continue }; if a.tiles[i].seat { draw_seat(a, s, mut v, i, here) } else { draw_person(a, s, mut v, i, here) } }
-        if here { draw_buttons(a, s, mut v, a.stage_h - 60.0) } else {
+        if here { draw_everyone(a, s, mut v); draw_pass(a, s, mut v, a.stage_w(), a.stage_h - 70.0); draw_buttons(a, s, mut v, a.stage_h - 60.0) } else {
             let n = a.callers(a.open).len()
             let dm = a.guild() == 0
             let can = a.can_join(a.open) && !a.store.bot
             let line = if n == 0 { "Nobody is in here" } else if n == 1 { "One person is in here" } else { "$n people are in here" }
             let w: f32 = 128.0
             let x: f32 = 20.0
-            let right = a.log_w - 20.0
+            let right = a.stage_w() - 20.0
             say(mut v, line, x, 12.0, right - x - w - 12.0, 40.0, Pen { size: 15.5, face: ui.FACE_SEMIBOLD, color: if n == 0 { s.dim } else { s.text } })
             if can { word_button(mut v, a, s, "join", 0, if dm { "Take the call" } else { "Join" }, right - w, 12.0, w, 40.0, s.iris, s.back, .InCall(.Join(a.open))) }
         }
-        if s.office { plate(mut v, 0.0, a.stage_h - 1.0, a.log_w, 1.0, 0.0, s.line) }
+        if s.office { plate(mut v, 0.0, a.stage_h - 1.0, a.stage_w(), 1.0, 0.0, s.line) }
     }
 }
 
@@ -306,6 +307,29 @@ pub fn App.called(a: App, mut v: ui.View<Msg>, t: Tile, size: f32, face: u8, roo
 }
 
 pub fn App.speaks(a: App, t: Tile, here: bool) -> bool { here && !(t.what is .Screen) && a.call.talking.contains(t.user) }
+
+/// A plate at the upper left of someone's place in the call: the sound they played and its emoji.
+pub fn sound_plate(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, x: f32, y: f32) { sound_plate_at(mut v, a, s, h, x, y, false) }
+
+/// The same, ending at `right`.
+pub fn sound_plate_right(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, right: f32, y: f32) { sound_plate_at(mut v, a, s, h, right, y, true) }
+
+priv fn sound_plate_at(mut v: ui.View<Msg>, a: App, s: Skin, h: PlayedSound, at: f32, y: f32, from_right: bool) {
+    let ink = hue(0xf7f4ee)
+    let dim = h.silent
+    let name = cut(mut v, h.name, 13.0, ui.FACE_SEMIBOLD, 200.0)
+    let ew: f32 = if h.emoji != "" { 21.0 } else { 0.0 }
+    let w = ew + width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD) + 20.0
+    let x = if from_right { at - w } else { at }
+    put(mut v, "board", 0, x, y, w, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), if dim { 0.76 } else { 0.92 })), blocks_input: false }) { mut v =>
+        glass(mut v, s, w, 26.0, 8.0, 0.0, if dim { 0.04 } else { 0.10 })
+        if h.emoji != "" {
+            if h.emoji_id != 0 { let _ = picture(mut v, a, "e", 0, emoji_pic(Emoji { id: h.emoji_id, name: h.emoji.clone() }, 17.0, a.scene()), 8.0, 4.5, 17.0, 17.0, 0.0) }
+            else { tell_line(mut v, a, h.emoji.clone(), 7.0, 0.0, 22.0, 26.0, Pen { size: 15.0, color: if dim { fade(ink, 0.5) } else { ink } }) }
+        }
+        tell_line(mut v, a, name, 8.0 + ew, 0.0, w - 8.0, 26.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: if dim { fade(ink, 0.5) } else { ink } })
+    }
+}
 
 /// A line for each: their picture, their name, and what they cannot do now.
 priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
@@ -343,6 +367,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
         let who = a.store.name_in(a.guild(), t.user)
         let name = if screen && here && !me { cut(mut v, if tight { "Watch $who" } else { who }, size, plain, right - left) } else { a.called(mut v, t, size, plain, right - left) }
         tell_line(mut v, a, name, left, 0.0, right - left + 4.0, SEAT_H, Pen { size, face: plain, color: if talks && !s.office { s.hi } else { s.text } })
+        if a.heard_of(t.user) is .Some(h) { sound_plate_right(mut v, a, s, h, t.w - 6.0, 7.0) }
     }
 }
 
@@ -389,6 +414,7 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, up:
     if shown { plate(mut v, 0.0, t.h - foot, left * 2.0 + signs + width_of(mut v, text, size, ui.FACE_SEMIBOLD), foot, 0.0, fade(hue(0x080606), 0.93)) }
     if sign is .Some(k) { icon(mut v, "m", 0, k, left, t.h - foot * 0.5 - size * 0.5 - 1.0, size + 2.0, ink) }
     tell_line(mut v, a, text, left + signs, t.h - foot, t.w - left - signs, foot, Pen { size, face: ui.FACE_SEMIBOLD, color: ink })
+    if a.heard_of(t.user) is .Some(h) { sound_plate(mut v, a, s, h, left, 8.0) }
     if !up && me { say(mut v, "Joining…", 0.0, 10.0, t.w - 12.0, 20.0, Pen { size: 12.0, face: FACE_NOTE, color: fade(bone, 0.8), end: true }) }
     if shown {
         lens_note(mut v, a, t.user, screen, t.w, t.h)
@@ -444,12 +470,12 @@ priv fn draw_buttons(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
         (if e.deaf { .DeafOff } else { .Ear }, e.deaf, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, .Ears)
         (if a.call.camera { .Camera } else { .CameraOff }, false, if a.call.camera { "Camera off" } else { "Camera on" }, .Camera)
         (.Screen, false, if showing { "Stop, or show something else" } else { "Share your screen" }, .Screen)
-        (.Expand, false, if a.stage_big { "With the messages" } else { "The whole page" }, .Big)
+        (.Expand, false, if a.stage_big { "Smaller" } else { "Larger" }, .Big)
     ]
     if stage { all.push((.Stage, false, if !k.barred { "Back to listening" } else if a.store.can(a.open, MUTE_OTHERS) { "Take the word" } else if k.asks != 0 { "Never mind" } else { "Ask for the word" }, .Hand)) }
     let step = KEY_W + 2.0
     let wide = all.len().to_f32() * step + 8.0 + HANG_ROOM
-    let x = std.f32.floor((a.log_w - wide) * 0.5)
+    let x = std.f32.floor((a.stage_w() - wide) * 0.5)
     for i in 0..all.len() {
         let (sign, off, name, what) = all[i].clone()
         let lit = what is .Camera && a.call.camera || what is .Screen && showing || what is .Big && a.stage_big || what is .Hand && k.asks != 0
@@ -461,7 +487,7 @@ priv fn draw_buttons(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     let end = x + wide + 8.0
     if a.watched() is .Some(user) {
         let w = std.f32.ceil(width_of(mut v, "Stop watching", 14.0, ui.FACE_SEMIBOLD)) + 28.0
-        if end + w + 8.0 <= a.log_w { word_button(mut v, a, s, "unwatch", 0, "Stop watching", end, y, w, KEY_H, s.raise, s.text, .InCall(.Unwatch(user))); end += w + 8.0 }
+        if end + w + 8.0 <= a.stage_w() { word_button(mut v, a, s, "unwatch", 0, "Stop watching", end, y, w, KEY_H, s.raise, s.text, .InCall(.Unwatch(user))); end += w + 8.0 }
     }
     if x < 150.0 { return }
     let up = a.call.state is .Up
@@ -471,7 +497,7 @@ priv fn draw_buttons(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     say(mut v, shown, 40.0, y, x - 48.0, KEY_H, Pen { size: 13.0, color: if up { s.dim } else { s.text } })
     // What one forgets after an hour.
     let more = if e.deaf { "You hear nobody" } else if e.muted { "Nobody hears you" } else if up && a.callers(a.open).len() < 2 { "Nobody else is here yet" } else { "" }
-    let rest = a.log_w - end - 16.0
+    let rest = a.stage_w() - end - 16.0
     if more != "" && rest > 60.0 { let t = cut(mut v, more, 13.0, ui.FACE_MEDIUM, rest); say(mut v, t, end, y, rest, KEY_H, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text, end: true }) }
 }
 

@@ -223,6 +223,23 @@ pub fn tide_told(what: str, me: u64, now: i64) -> Vec<Event> {
     if what == "bare" { one.author.avatar = "" ; one.text = "a face that nobody has" }
     if one.text.contains(you) { one.mentions = [folk[25].clone()] }
     if what == "picture" { one.files = [File { id: 1, name: "noon.jpg", mime: "image/jpeg", url: "demo:tide/noon", size: 210_000, w: 1280, h: 720 }]; one.mentions = [folk[25].clone()] }
+    // In the call's own channel, after everything that was said there.
+    if what == "there" || what == "there-wide" {
+        let m = tide_words(folk, now, if what == "there" { "Tadeo" } else { "Okto" }, if what == "there" { "the lamp is on, come and look" } else { "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" }, ENGINE, 0)
+        m.id = id_at(now + 2 * DAY)
+        if what == "there-wide" { m.author.global = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" }
+        return [.Said { message: move m, member: .None }]
+    }
+    // Twenty-five in the call, three of whom show something, some with names as wide as they get.
+    if what == "crowd" {
+        let all: Vec<Event> = []
+        for i in 0..24 {
+            if folk[i].global == "Juniper" { continue }
+            if i % 5 == 0 { all.push(.MemberSet { guild: TIDE, member: Member { user: folk[i].id, nick: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" }, person: .None }) }
+            all.push(.Voiced(Voice { user: folk[i].id, guild: TIDE, channel: ENGINE, live: folk[i].global == "Okto" || folk[i].global == "Wren", muted: i % 3 == 1 }))
+        }
+        return all
+    }
     let out: Vec<Event> = [.ChannelSet { channel: Channel { id: TIDE_PRIVATE, kind: .Dm, people: [one.author.id] }, people: [] }]
     if what == "call" { return [.ChannelSet { channel: Channel { id: TIDE_PRIVATE + 1, kind: .Dm, people: [at_shore("Maren")] }, people: [] }, .Ring { channel: TIDE_PRIVATE + 1, who: [me], over: false, voices: [] }] }
     if what == "many" { for i in 0u64..4 { out.push(.Said { message: Message { id: one.id - 10 + i, ..one.clone() }, member: .None }) } }

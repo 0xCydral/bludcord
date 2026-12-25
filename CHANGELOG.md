@@ -2,6 +2,36 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.5.0
+
+- The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
+  the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
+  of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.
+- Who played which sound is seen for four seconds: on their place in the call, beside their name in the list of channels and in the
+  panel at the foot of the list ("Ana: airhorn"). Resting the mouse on the button "Soundboard" names the last three, and when. A right
+  click on a sound in the shelf keeps it at hand, and the sounds kept stand first.
+- **Nothing on its way is lost at Quit.** A message or upload still being sent when the program ends waits as failed in its
+  channel at the next start, can be sent again under the same mark (Discord drops a second copy), and goes away by itself if
+  Discord already has it. Quitting lets a short text finish for up to two seconds; the window closes at once, and uploads are
+  not waited for.
+- **Drafts keep everything.** What you were writing stays in its channel, with its files, their names, marks and descriptions, and the
+  message it answered; it comes back after a restart too. A file that went away meanwhile is left out and one line says so. Signing
+  out lets go of them.
+- **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
+- In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
+  search gets narrower, and the signs move closer together.
+
+## 0.4.0
+
+- The messages of a call no longer go when a stream gets large: they stand beside it, with the box to write in. The edge between them can be
+  pulled, and a double click puts it back. In a narrow window they take the page, and the call stands small in its corner.
+- A sign in the head of the page opens and closes them, as does Ctrl+J. Each channel remembers it. While they are closed the sign counts
+  what comes, and what is written passes once at the foot of the call; a click opens the messages.
+- **Back to everyone** stands over a stream that has the stage for itself. Escape does the same.
+- The two signs at the right say what they do: Larger or Smaller, and Whole window.
+- Beside the messages a call uses all of its height: the others stand in rows below the picture, and in a crowd the other streams keep
+  their pictures while everybody else has a seat with a name.
+
 ## 0.3.0
 
 **bludcord is called Krew now.** Krew is the Polish word for blood, and sounds like the people you call. It goes its own way from here: a name, a

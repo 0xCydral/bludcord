@@ -82,15 +82,15 @@ priv fn bar(a: App, s: Skin, mut v: ui.View<Msg>, key: str, y: f32, text: str, s
 pub fn App.bar_spot(a: App, name: str) -> Option<(f32, f32)> {
     let top = a.lip() + a.log_top()
     if a.new_bar() is .Some(_) {
-        if name == "Jump to new" { return .Some((a.main_x() + 60.0, top + 16.0)) }
-        if name == "Mark as read" { return .Some((a.main_x() + a.log_w - 60.0, top + 16.0)) }
+        if name == "Jump to new" { return .Some((a.log_x() + 60.0, top + 16.0)) }
+        if name == "Mark as read" { return .Some((a.log_x() + a.log_w - 60.0, top + 16.0)) }
     }
     for i in 0..a.files.len() {
         for (word, k) in [("Cover", 0.0f32), ("Edit", 1.0f32), ("Remove", 2.0f32)] {
-            if name == "$word card $i" { return .Some((a.main_x() + a.box_x() + 12.0 + (i - std.num.min(a.cards_from(), i)).to_f32() * 156.0 + 74.0 + k * 29.0, top + a.log_h + a.compose_more() - 134.0 + 26.0)) }
+            if name == "$word card $i" { return .Some((a.log_x() + a.box_x() + 12.0 + (i - std.num.min(a.cards_from(), i)).to_f32() * 156.0 + 74.0 + k * 29.0, top + a.log_h + a.compose_more() - 134.0 + 26.0)) }
         }
     }
-    if a.foot_bar() && name == "To the newest" { return .Some((a.main_x() + a.log_w - 60.0, top + a.log_h - 16.0)) }
+    if a.foot_bar() && name == "To the newest" { return .Some((a.log_x() + a.log_w - 60.0, top + a.log_h - 16.0)) }
     .None
 }
 
