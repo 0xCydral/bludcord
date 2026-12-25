@@ -269,7 +269,11 @@ pub fn App.end_mic(mut a: App) {
 }
 
 /// It listens only as long as someone sees what it hears.
-pub fn App.arrange_mic(mut a: App) { if a.mic_test != "" && !(a.mic_seen() && a.focused) { a.end_mic() } }
+pub fn App.arrange_mic(mut a: App) {
+    if a.mic_test != "" && !(a.mic_seen() && a.focused) { a.end_mic() }
+    // How loud it is wakes the window ten times a second, so it is only told while there is something that shows it.
+    if a.metered != a.mic_seen() { a.metered = !a.metered; if a.helper.runs() { a.av("meter", "\"on\":${a.metered}") } }
+}
 
 // ---- how they look ----
 

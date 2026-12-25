@@ -271,6 +271,7 @@ priv fn App.av_gear(mut a: App) {
         "{\"do\":\"mute\",\"on\":${e.muted || e.deaf}}"
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
         "{\"do\":\"talk\",\"on\":${hold && a.talk_on}}"
+        "{\"do\":\"meter\",\"on\":${a.metered}}"
     ]
     e.loud.for_each { user, to => if !e.hushed.contains(user) { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":$to}") } }
     for user in e.hushed { lines.push("{\"do\":\"volume\",\"user\":\"$user\",\"to\":0}") }

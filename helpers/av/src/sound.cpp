@@ -226,12 +226,14 @@ class Mic {
     float before_[2][kFrame];   // what was said just before the gate opened
     int before_n_ = 0;
     int level_ = 0, level_ticks_ = 0;
+    bool told_ = false;
     int loss_ = -1;
     std::vector<Talker*> talking_;
 };
 
 std::mutex mic_m;  // the microphone's own state; render() takes it too, for the echo canceller
 std::unique_ptr<Mic> mic;
+std::atomic<bool> metered{true};
 std::unique_ptr<Recording> recording;
 
 void write_recording(const float* pcm)
@@ -302,7 +304,10 @@ void tick_mic(Mic& k, float* pcm)
     int level = percent_of(db);
     k.level_ = std::max(k.level_, level);
     if (++k.level_ticks_ == 10) {
-        emit(Obj().s("on", "level").i("to", k.level_).done());
+        // Only while somebody uses it: each word ends the program's sleep. The last one is that there is nothing more to hear.
+        const bool used = metered || recording || k.open_;
+        if (used || k.told_) emit(Obj().s("on", "level").i("to", used ? k.level_ : 0).done());
+        k.told_ = used;
         k.level_ = k.level_ticks_ = 0;
     }
     if (recording) write_recording(pcm);
@@ -461,6 +466,8 @@ std::string output_device()
     std::lock_guard lock(m);
     return out_device;
 }
+
+void set_meter(bool on) { metered = on; }
 
 void set_mute(bool on)
 {

@@ -695,6 +695,8 @@ pub struct App {
     /// The file the helper writes while the microphone is tried, empty when it is not; and how loud it is.
     pub mic_test: str = ""
     pub mic_loud: f32 = 0.0
+    /// The helper tells all the time how loud it is.
+    pub metered: bool = false
     /// When a bot is asked what fits what is being written, for which option, and as which question.
     pub form_due: i64 = 0
     /// Files are being dragged over the window.
