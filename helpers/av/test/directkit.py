@@ -63,7 +63,8 @@ class StreamRoom:
         if os.name == "nt" and line:
             # A window of our own, off the screen, stands for the screen that is shared.
             from window import TestWindow
-            self.window = TestWindow(width=1280, height=720, offscreen=True, busy=True, fps=60)
+            w, h = (int(x) for x in os.environ.get("DIRECT_WINDOW", "1280x720").split("x"))
+            self.window = TestWindow(width=w, height=h, offscreen=True, busy=True, fps=60)
         if line:
             # Everybody knows everybody, and a made-up network lies between them.
             self.net = Net(self.addresses, self.addresses[0].rsplit(".", 1)[0] + ".")
