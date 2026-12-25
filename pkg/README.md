@@ -21,6 +21,8 @@ Linux, so a plain `source: .Blood` dependency does not build. Changes from the o
 - `ui` asks wgpu for Vulkan alone, so a start does not wait for OpenGL to be tried as well
 - `ui` can show a part of a picture (`View.image_part`; its shaders always could), and has a shape of the mouse for what can
   be pulled any way (`PointerCursor.Move`)
+- `ui`'s Windows shell gives out an animation's tick together with a timer that is due at almost the same time, so both share one
+  frame; the original presents twice, and each waits for a refresh of the screen
 - a timer can belong to one window (`Shell.every_own`): its message goes there, and the others are not drawn anew for it. On Windows several
   windows wait as one does; the original looks every 16 ms as soon as there are two
 - a view also says which window it is in (`View.place`), since each window has pictures of its own

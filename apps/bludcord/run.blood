@@ -270,14 +270,14 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             sh.on_change({ info => Msg.Info(info) })
             sh.on_close(.Stop)
             sh.every("beat", std.time.Duration { ns: if hid { play.beat(a) } else { a.beat() } }, .Tick)
-            if a.cards.here && a.cards.all.len() > 0 && a.cards.pane.0 > 0.0 {
-                sh.window_with(NEAR, SLIPS, ui.app.WindowSpec { kind: .OverlayHud { size: ui.app.Size { w: a.cards.pane.0, h: a.cards.pane.1 }, visible: a.cards.up } })
+            if a.cards.here && a.cards.all.len() > 0 && a.cards.pane_w > 0.0 {
+                sh.window_with(NEAR, SLIPS, ui.app.WindowSpec { kind: .OverlayHud { size: ui.app.Size { w: a.cards.pane_w, h: a.cards.pane_h }, visible: a.cards.up } })
                 sh.on_change({ info => Msg.Told(.Keyed(info.focused)) })
                 sh.on_close(.Told(.Clear))
                 if a.cards_beat() is .Some(ns) { sh.every_own("cards", std.time.Duration { ns }, .Told(.Beat)) }
             } else if a.cards_beat() is .Some(ns) { sh.every("cards", std.time.Duration { ns }, .Told(.Beat)) }
         },
-        { id, a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; draw(a, mut v) } },
+        { id, a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; desk.stamp("drawn"); draw(a, mut v) } },
         { mut a, move m, mut cmds =>
             a.tell_time()
             let handle = known
@@ -641,11 +641,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         }
         if a.cards.here {
             if a.cards.all.len() == 0 {
-                if a.cards.up { a.cards_gone(); a.cards.pane = (0.0, 0.0); slip = (0, 0, 0, 0); slip_part = (0, 0); trim_at = a.tick + 1_000_000_000 }
+                if a.cards.up { a.cards_gone(); a.cards.pane_w = 0.0; slip = (0, 0, 0, 0); slip_part = (0, 0); trim_at = a.tick + 1_000_000_000 }
             } else {
                 if !hid && a.tick >= slip_asked { slip_asked = a.tick + 1_000_000_000; a.screen_is(if tested { .Free } else { around_of(desk.screen_busy()) }) }
                 // The screen with the clock, its size and its scale may change while they stand there.
-                if !hid && (a.cards.pane.0 == 0.0 || a.tick >= slip_looked) { slip_looked = a.tick + 1_000_000_000; slip_room = desk.clock_room() ?? slip_room }
+                if !hid && (a.cards.pane_w == 0.0 || a.tick >= slip_looked) { slip_looked = a.tick + 1_000_000_000; slip_room = desk.clock_room() ?? slip_room }
                 let room = slip_room
                 let own = a.prefs.size.to_f32() / 100.0
                 let scale = room.scale * own
@@ -655,8 +655,9 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 let y = if a.prefs.nook.low() { room.y + room.h - ph } else { room.y }
                 if a.cards.scale != scale && a.cards.up { a.cards.pics = Map.new(); fresh = true }
                 a.cards.scale = scale
-                if a.cards.pane.0 == 0.0 { fresh = true; let _ = desk.Native.wake() }
-                a.cards.pane = (pw.to_f32() / room.scale, ph.to_f32() / room.scale)
+                if a.cards.pane_w == 0.0 { fresh = true; let _ = desk.Native.wake() }
+                a.cards.pane_w = pw.to_f32() / room.scale
+                a.cards.pane_h = ph.to_f32() / room.scale
                 a.cards.w = pw.to_f32() / scale
                 a.cards.h = ph.to_f32() / scale
                 if r.is_open(NEAR) {

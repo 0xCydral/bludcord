@@ -84,7 +84,8 @@ pub struct Cards {
     pub w: f32 = 0.0
     pub h: f32 = 0.0
     /// The same in the points of the screen, which are others where everything is shown larger.
-    pub pane: (f32, f32) = (0.0, 0.0)
+    pub pane_w: f32 = 0.0
+    pub pane_h: f32 = 0.0
     pub scale: f32 = 1.0
     /// It has the keyboard; and how often it still asks for the field to be written in.
     pub keyed: bool = false

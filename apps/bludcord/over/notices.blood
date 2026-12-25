@@ -123,7 +123,7 @@ priv fn App.card_words(mut a: App, i: u64, room: f32) -> Sheet needs { Meter } {
 fn thumb_room(room: f32) -> bool { room < 260.0 }
 
 /// Where the messages of a card that only counts are from.
-priv fn App.more_from(a: App, c: Card) -> str {
+pub fn App.more_from(a: App, c: Card) -> str {
     let names: Vec<str> = []
     for p in c.places {
         if a.prefs.shows_plain() { continue }
@@ -154,7 +154,7 @@ priv fn App.card_thumb(a: App, c: Card) -> Option<Pic> {
 }
 
 /// Where the card stands in its window: left and top.
-priv fn App.card_spot(a: App, c: Card) -> (f32, f32) {
+pub fn App.card_spot(a: App, c: Card) -> (f32, f32) {
     let x = if a.prefs.nook.right() { SLIP_SHADE } else { SLIP_EDGE }
     let y = if a.prefs.nook.low() { a.cards.h - SLIP_EDGE - c.at_now - c.tall_now } else { SLIP_EDGE + c.at_now }
     (x, y)
