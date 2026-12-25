@@ -23,6 +23,11 @@ What people who use Krew will notice, newest first.
 - The wheel scrolls the settings over a track too.
 - In a narrow window the panel for sharing a screen keeps the locks on what is not allowed.
 - The arrow **Back to everyone** is seen on light pictures too.
+- **You choose how your voice is treated**, under Voice and video or in the menu beside the microphone: "Voice isolation" sends only your voice and is what
+  you have unless you say otherwise, "Studio" sends all as the microphone hears it, and with "Custom" you set the noise, the echo and from how loud on you are heard.
+- **Hear yourself as others do**: "Try it" listens, "Hear it" plays back what they would have heard. In a call too, which hears nothing of it.
+- **A stream or a camera takes the whole screen**: F while it has the window, or the new button at its foot, and Escape gives the window back. The buttons
+  go away while the mouse rests. Faces in the corner tell who is speaking, S hides them, and the arrow keys go to the next picture of the call.
 - **A quiet microphone is heard.** Without a fixed level Krew listens for speech, however quiet; one that is turned far down no longer loses words.
 - Taking the noise out is a little gentler on your voice in a quiet room.
 - **Your voice sounds as good as the channel allows.** It is sent at the bitrate the channel is set to, up to 384 kbit/s, instead of always 64.
@@ -32,6 +37,7 @@ What people who use Krew will notice, newest first.
 - On Windows the devices "As the system has it" are now those Windows keeps for calls, and a headset that was unplugged is used again at once when it is back.
 - **Even out how loud people are**, a switch in Voice and video: who speaks softly is turned up and who shouts is turned down, before
   your own dial for them. It is off until you turn it on.
+- An open list of choices scrolls like every other list, its bar can be pulled, and it opens where the chosen one is.
 
 ## 0.7.0
 

@@ -527,7 +527,7 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
             tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: ink })
         }
         if over && up { told = ("${if a.call.ms > 0 { "${a.call.ms} ms, " } else { "" }}${if a.call.secure { "encrypted end to end" } else { "not end to end" }}", 124.0) }
-        let clean = a.prefs.ears.clean
+        let clean = a.prefs.ears.now().0 != "off"
         for i in 0u64..2 {
             let x = w - 72.0 + i.to_f32() * 32.0
             let near = on(mut v, "side", i)

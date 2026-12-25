@@ -103,6 +103,30 @@ test "the messages follow their bar up and back down" {
     }
 }
 
+test "open choices begin at the chosen one, and their bar pulls them" {
+    provide { Meter.Fixed } {
+        let a = App { signed: true, w: 1240.0, h: 800.0, over: .Form }
+        let p = Pane.Picks.ix()
+        a.form.entries.push(pick("slow", "Slow mode", [("$i seconds", "$i") for i in 0u64..9], "8"))
+        a.arrange_form()
+        a.unfold(0)
+        a.arrange_form()
+        // Nine, of which the last is chosen, and room for six.
+        assert a.slide_most[p] == PICK * 3.0 && a.slides[p] == a.slide_most[p]
+        let h = PICK * 6.0
+        a.pull_bar(.Picks, .Down, h - 5.0, h)
+        a.pull_bar(.Picks, .Move, -50.0, h)
+        assert a.slides[p] == 0.0
+        a.pull_bar(.Picks, .Move, h * 2.0, h)
+        a.pull_bar(.Picks, .Up, h * 2.0, h)
+        // Pulling chooses nothing, and what is found by typing fits.
+        assert a.slides[p] == a.slide_most[p] && a.grip is .None && a.form.entries[0].chosen == ["8"]
+        let _ = a.update(.PickQuery("8"))
+        a.arrange_form()
+        assert a.slide_most[p] == 0.0 && a.slides[p] == 0.0
+    }
+}
+
 test "the search suggests filters and what they take" {
     provide { Meter.Fixed } {
         let a = App { now: NOW }

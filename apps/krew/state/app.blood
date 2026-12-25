@@ -4,6 +4,8 @@ namespace krew
 /// What the window asks of the world. Collected during an update and carried out after it, so an
 /// update can be tested by looking at what it asked for.
 pub enum Wish {
+    /// The window fills the screen, or no longer.
+    WholeScreen
     /// What was kept of the last page is to go.
     NoPast
     Say(str)
@@ -69,11 +71,11 @@ pub enum Rung { Guild { id: u64, inside: bool }, Folder { id: u64, open: bool } 
 
 /// The lists that scroll by themselves, each with its place.
 @derive(Copy, Eq, Show)
-pub enum Pane { Rail, Side, Side2, Forum, Emoji, Friends, Quick, Settings, Form, Shelf, Log, Inbox }
+pub enum Pane { Rail, Side, Side2, Forum, Emoji, Friends, Quick, Settings, Form, Shelf, Log, Inbox, Picks }
 
-pub const PANES: u64 = 12
-priv const ALL_PANES: [Pane; 12] = [.Rail, .Side, .Side2, .Forum, .Emoji, .Friends, .Quick, .Settings, .Form, .Shelf, .Log, .Inbox]
-pub fn Pane.ix(p: Pane) -> u64 { match p { .Rail => 0, .Side => 1, .Side2 => 2, .Forum => 3, .Emoji => 4, .Friends => 5, .Quick => 6, .Settings => 7, .Form => 8, .Shelf => 9, .Log => 10, .Inbox => 11 } }
+pub const PANES: u64 = 13
+priv const ALL_PANES: [Pane; 13] = [.Rail, .Side, .Side2, .Forum, .Emoji, .Friends, .Quick, .Settings, .Form, .Shelf, .Log, .Inbox, .Picks]
+pub fn Pane.ix(p: Pane) -> u64 { match p { .Rail => 0, .Side => 1, .Side2 => 2, .Forum => 3, .Emoji => 4, .Friends => 5, .Quick => 6, .Settings => 7, .Form => 8, .Shelf => 9, .Log => 10, .Inbox => 11, .Picks => 12 } }
 
 @derive(Copy, Eq, Show)
 pub enum Aim { Compose, React { channel: u64, message: u64 } }
@@ -176,8 +178,10 @@ pub enum Deed {
     SoundFav { id: u64 }
     /// The microphone, the speakers or the camera to use, by its name; empty for the system's.
     Device { key: str, id: str }
-    /// Starts or ends listening to the microphone, to see whether it hears.
+    /// Begins to try the microphone, plays back what was said, or ends that.
     MicTest
+    /// What is done to one's voice.
+    Treat(Treated)
     Page(Leaf)
     /// Starts a voice message.
     Record { channel: u64 }
@@ -323,7 +327,6 @@ pub enum Msg {
     Unfold { n: u64 }
     Pick { n: u64, value: str }
     PickQuery(str)
-    PickFrom(u64)
     Offer { n: u64, k: u64 }
     PickFile { n: u64 }
     Tall { n: u64, ev: ui.InputEvent }
@@ -473,6 +476,8 @@ pub struct Prefs {
     /// How wide a post is beside its forum, 0 for as the window allows.
     pub post_w: u64 = 0
     pub told_wide: bool = false
+    /// Over a picture that has the whole window: who is speaking.
+    pub speakers: bool = true
     pub calm: bool = false
     /// Words that are spelled wrong get a line.
     pub spell: bool = true
@@ -594,6 +599,10 @@ pub struct App {
     /// Without what a look puts over all of it, which is `barred` high.
     pub h: f32 = 760.0
     pub barred: f32 = 0.0
+    /// Whether the window fills the screen, and whether it does so for the picture under the lens and goes back with it.
+    pub whole: bool = false
+    pub took: bool = false
+    pub wide: WideRest = WideRest {}
     pub scale: f32 = 1.0
     pub focused: bool = true
 
@@ -610,7 +619,7 @@ pub struct App {
     /// How far the list still has to glide.
     pub glide: f32 = 0.0
     /// The same for the other lists, down is positive; the share of all that this turn takes, and when the last one was.
-    pub eases: [f32; 12] = [0.0; 12]
+    pub eases: [f32; 13] = [0.0; 13]
     pub ease: f32 = 0.0
     pub eased_at: u64 = 0
     pub flash: u64 = 0
@@ -700,7 +709,7 @@ pub struct App {
     /// The open menu is that of the microphone or the speakers.
     pub gear: Option<Gear> = .None
     /// The file the helper writes while the microphone is tried, empty when it is not; and how loud it is.
-    pub mic_test: str = ""
+    pub tries: Tries = Tries {}
     pub mic_loud: f32 = 0.0
     /// When a bot is asked what fits what is being written, for which option, and as which question.
     pub form_due: i64 = 0
@@ -862,8 +871,8 @@ pub struct App {
     pub emoji_locks: Vec<Lock> = []
     /// Where each group starts, its name, and whether it is locked.
     pub emoji_heads: Vec<(u64, str, bool)> = []
-    pub slides: [f32; 12] = [0.0; 12]
-    pub slide_most: [f32; 12] = [0.0; 12]
+    pub slides: [f32; 13] = [0.0; 13]
+    pub slide_most: [f32; 13] = [0.0; 13]
     pub list: Vec<Line> = []
     pub tab: Tab = .Online
     pub friend_name: str = ""
@@ -1044,7 +1053,7 @@ pub fn App.side_room(a: App) -> f32 { a.side_h() }
 /// How far down in the rail the first face is, and the first server.
 pub fn App.face_first(a: App) -> f32 { if a.office() { 66.0 } else { 68.0 } }
 pub fn App.rail_first(a: App) -> f32 { (if a.office() { 66.0 } else { 76.0 }) + a.faces.len().to_f32() * a.rung() }
-pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
+pub fn App.bar(a: App) -> f32 { if a.office() && a.signed && !(a.lens.wide && a.whole) { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = BODY
 /// What the box for writing is higher than its lines.
@@ -1094,6 +1103,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_slides()
     a.arrange_about()
     a.arrange_corner()
+    a.mind_whole()
     a.arrange_peeps()
     a.arrange_spell()
     if a.two() { a.turn(); a.want_around(); a.turn() }

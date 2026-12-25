@@ -82,15 +82,16 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(pick("input", "Microphone", device_picks(a.devices.inputs, e.input), e.input))
             f.entries.push(Entry { key: "test", kind: .Meter })
             f.entries.push(slide("in_gain", "How loud others hear you", "", e.in_gain, Sweep {}, "%"))
-            f.entries.push(slide("gate", "Heard from", "Quieter than this does not go out", e.gate, Sweep { rest: 0 }, "gate"))
+            f.entries.push(few("treated", "Your voice", [(name.clone(), word.clone(), note.clone()) for (_, word, name, note) in TREATED], e.treated.word()))
+            f.entries.push(Entry { after: "treated=own", ..few("noise", "Take the noise out", [(name.clone(), word.clone(), "") for (word, name) in NOISES], e.noise) })
+            f.entries.push(Entry { after: "treated=own", ..slide("gate", "Heard from", "Quieter than this does not go out", e.gate, Sweep { rest: 0 }, "gate") })
+            f.entries.push(Entry { after: "treated=own", ..flag("echo", "Take the echo out", "What your speakers play is kept from going back", e.echo) })
             // Keys that work while a game has the focus are there on Windows alone.
             if windows {
                 f.entries.push(pick("speak", "How the microphone opens", [("By voice", "voice"), ("Push to talk", "push")], if e.push { "push" } else { "voice" }))
                 f.entries.push(Entry { after: "speak=push", ..bound("push_key", "Key to talk", "Press a key or mouse button", e.push_key) })
                 f.entries.push(Entry { after: "speak=push", ..slide("push_tail", "Stay open after you let go", "", tail_of(e.push_tail), Sweep { most: 1000, step: 50, fine: 50, rest: 200 }, "ms") })
             }
-            f.entries.push(flag("clean", "Take the noise out", "Fans, keys and the street", e.clean))
-            f.entries.push(flag("echo", "Take the echo out", "What your speakers play is kept from going back", e.echo))
             f.entries.push(heading("What you hear"))
             f.entries.push(pick("output", "Speakers", device_picks(a.devices.outputs, e.output), e.output))
             f.entries.push(slide("out_gain", "How loud you hear others", "", e.out_gain, Sweep {}, "%"))
@@ -136,7 +137,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
 pub const HOME_PAGE: str = "https://github.com/0xCydral/krew"
 
 /// Every key, in groups; a line without words begins one.
-const KEYS: [(str, str, str); 50] = [
+const KEYS: [(str, str, str); 52] = [
     ("Going somewhere", "", "")
     ("", "Go to a server, channel or person", "Ctrl K")
     ("", "Back, forward", "Alt Left, Alt Right")
@@ -179,6 +180,8 @@ const KEYS: [(str, str, str); 50] = [
     ("", "Hear nothing", "Ctrl Shift D")
     ("", "A shared screen nearer, farther, fitted", "Ctrl +, Ctrl -, Ctrl 0")
     ("", "A shared screen for itself, over the window", "Click, Double_click")
+    ("", "Over the window: the whole screen, who is speaking", "F, S")
+    ("", "Over the window: the picture before, the next", "Left, Right")
     ("The program", "", "")
     ("", "Everything larger, smaller, as it was", "Ctrl +, Ctrl -, Ctrl 0")
     ("", "Settings", "Ctrl ,")
@@ -233,7 +236,8 @@ pub fn App.settle(mut a: App, n: u64) {
         "straight_most" => { a.prefs.ears.straight_most = std.num.parse_u64(first) ?? 0; gear = true }
         "straight_sound" => { a.prefs.ears.straight_sound = std.num.parse_u64(first) ?? 320; gear = true }
         "straight_relay" => { a.prefs.ears.straight_relay = e.on; gear = true }
-        "clean" => { a.prefs.ears.clean = e.on; gear = true }
+        "treated" => { a.prefs.ears.treated = Treated.of(first); gear = true }
+        "noise" => { a.prefs.ears.noise = first; gear = true }
         "echo" => { a.prefs.ears.echo = e.on; gear = true }
         "even" => { a.prefs.ears.even = e.on; gear = true }
         "push_tail" => a.prefs.ears.push_tail = tail_of(e.num)
@@ -259,29 +263,34 @@ pub fn App.settle(mut a: App, n: u64) {
 /// Whether the loudness of the microphone is to be seen somewhere.
 pub fn App.mic_seen(a: App) -> bool { !a.hidden && ((a.over is .Settings && a.page is .Voice) || (a.over is .Menu { .. } && a.gear == .Some(Gear.Mic))) }
 /// Whether the helper tells how loud it is.
-pub fn App.mic_heard(a: App) -> bool { a.mic_test != "" || a.rec.on || a.call.state is .Up }
+pub fn App.mic_heard(a: App) -> bool { a.tries.at is .Speaks || a.rec.on || a.call.state is .Up && !(a.tries.at is .Hears) }
 
-/// The helper listens as for a voice message, whose file is thrown away.
+/// Speaking, then hearing it, then nothing again. A call hears nothing of it, and nothing of it is kept.
 pub fn App.try_mic(mut a: App) {
-    if a.mic_test != "" { a.end_mic(); return }
-    if a.mic_heard() { return }
-    if a.helper is .Missing { a.fail(no_av(std.os.target(), "Trying the microphone")); return }
-    a.hush_tune()
-    a.mic_loud = 0.0
-    a.mic_test = std.path.join_in(std.path.host_flavor(), a.scratch, "mic-test-${a.nonce()}.ogg")
-    a.av("record", "\"path\":${quoted(a.mic_test)}")
+    match a.tries.at {
+        .None => {
+            if a.helper is .Missing { a.fail(no_av(std.os.target(), "Trying the microphone")); return }
+            if a.rec.on { a.fail("A voice message is being spoken"); return }
+            a.hush_tune()
+            a.mic_loud = 0.0
+            a.tries = Tries { at: .Speaks }
+            a.av("try", "\"what\":\"hear\"")
+        }
+        .Speaks => a.av("try", "\"what\":\"play\"")
+        .Hears => a.end_mic()
+    }
 }
 
 pub fn App.end_mic(mut a: App) {
-    if a.mic_test == "" { return }
-    if a.helper.runs() { a.av("recorded", "\"keep\":false") }
-    a.wish(.Trash(a.mic_test.clone()))
-    a.mic_test = ""
+    let on = !(a.tries.at is .None)
+    a.tries = Tries {}
+    if !on { return }
     a.mic_loud = 0.0
+    if a.helper.runs() { a.av("try", "\"what\":\"stop\"") }
 }
 
-/// It listens only as long as someone sees what it hears.
-pub fn App.arrange_mic(mut a: App) { if a.mic_test != "" && !(a.mic_seen() && a.focused) { a.end_mic() } }
+/// It goes on only as long as someone sees it.
+pub fn App.arrange_mic(mut a: App) { if !a.mic_seen() || !a.focused && !(a.tries.at is .None) { a.end_mic() } }
 
 // ---- how they look ----
 
@@ -488,9 +497,17 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
         }
         .Meter => {
             let live = a.mic_heard()
-            word_button(mut v, a, s, "test", i, if a.mic_test != "" { "Stop" } else { "Try it" }, x, y, 88.0, 36.0, s.raise, s.text, .Do(.MicTest))
-            level_row(mut v, s, a.mic_loud, a.prefs.ears.gate, live, x + 104.0, y + 4.0, w - 104.0, 12.0)
-            say(mut v, if live { "What it hears now. Nothing of it is kept." } else { "Speak, and see whether it hears you" }, x + 104.0, y + 19.0, w - 104.0, 18.0, Pen { size: 13.0, color: s.faint })
+            let t = a.tries
+            let go = t.at is .Speaks
+            word_button(mut v, a, s, "test", i, match t.at { .None => "Try it", .Speaks => "Hear it", .Hears => "Stop" }, x, y, 88.0, 36.0, if go { s.iris } else { s.raise }, if go { s.back } else { s.text }, .Do(.MicTest))
+            level_row(mut v, s, a.mic_loud, a.prefs.ears.now().2, live, x + 104.0, y + 4.0, w - 104.0, 12.0)
+            let line = match t.at {
+                .Speaks => if a.call.state is .Off { "Say something, then hear yourself. Nothing of it is kept" } else { "Say something, then hear yourself. The call does not hear it" }
+                .Hears => "This is how others hear you"
+                .None => if t.mute { "Nothing came through" } else if live { "What it hears now" } else { "Speak, and hear yourself as others do" }
+            }
+            let shown = cut(mut v, line, 13.0, 0, w - 108.0)
+            say(mut v, shown, x + 104.0, y + 19.0, w - 104.0, 18.0, Pen { size: 13.0, color: if t.mute { s.gold } else if t.at is .None { s.faint } else { s.dim } })
         }
         .Do => {
             if !a.first_on_card(i, y) { plate(mut v, x, y, w, 1.0, 0.0, line) }

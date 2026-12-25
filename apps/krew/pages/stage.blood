@@ -206,13 +206,15 @@ pub fn App.arrange_looks(mut a: App) {
     let want: Vec<(str, u64, u32, u32)> = []
     if a.in_call(a.open) && !(a.chat_at() is .Over) {
         for t in a.tiles {
-            if t.what is .Face || t.seat || t.w <= 0.0 { continue }
+            if t.what is .Face || t.w <= 0.0 { continue }
+            // Behind the one that has the window no other is seen, and that one may have a seat only.
+            if a.lens.wide { if t.user != a.lens.user || (t.what is .Screen) != a.lens.screen { continue } } else if t.seat { continue }
             if t.what is .Screen { let .Some(i) = a.share_of(t.user) else { continue }; if !a.shares[i].up { continue } }
             // In steps, so that a window being drawn larger does not ask for something new each time.
             let screen = t.what is .Screen
             let mine = a.lens.user == t.user && a.lens.screen == screen
             let wide = mine && a.lens.wide
-            let first = ((t.w * a.scale / 160.0).to_u64() + 1) * 160
+            let first = (((if wide { a.w } else { t.w }) * a.scale / 160.0).to_u64() + 1) * 160
             // Until it is known how large it is sent, it is taken for a picture of 16 to 9.
             let (w, h) = if a.sent_size(film_name(t.user, screen)) is .None { (first.to_u32(), (first * 9 / 16).to_u32()) }
                 else { pixels_for(a.frame_for(t.user, screen, if wide { a.w } else { t.w }, if wide { a.h } else { t.h }), if mine { a.lens.asked } else { 0.0 }, (a.sent_size(film_name(t.user, screen)) ?? (1280.0, 720.0)).0) }

@@ -17,7 +17,7 @@ constexpr int64_t kGiveUpUs = 700000;  // after a picture's time, then only a ne
 constexpr int64_t kFrozenUs = 100000;
 constexpr size_t kMostComing = 400, kMostRoom = 48 << 20;
 constexpr int64_t kLongHole = 12;
-constexpr int64_t kToEar = 40000;  // what Voice keeps waiting of a sound that comes evenly
+constexpr int64_t kToEar = 30000;  // what Voice keeps waiting of a sound that comes evenly
 constexpr uint32_t kFarAhead = 2000, kLastNumber = 0xFFF00000;
 
 size_t pieces_of(size_t size) { return (size + kPiece - 1) / kPiece; }

@@ -91,7 +91,8 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
   you may not use (they need Nitro, or a role) are shown faded, with the reason
 - stickers of every kind that move, Discord's own vector ones among them
 - calls: voice channels, stages, private and group calls, with camera, screen sharing (with its sound) both ways,
-  end-to-end encryption, the soundboard, noise and echo removal, and a loudness for each person
+  end-to-end encryption, the soundboard, a loudness for each person, and for your voice isolation, studio sound or
+  your own mix of noise and echo removal, which you can listen to first
 - GIFs play by themselves while they are in sight; a picture is copied, saved or opened from the menu of its message
   or, once it is large, with a right click
 - videos, sounds and voice messages play in the window
@@ -160,6 +161,7 @@ else speaks meanwhile. The bell says whether they are pinged. Escape closes the 
 | Ctrl+Shift+M, Ctrl+Shift+D | in a call: mute; hear nothing |
 | Ctrl+J | in a call: its messages, open or closed |
 | wheel, Ctrl++, Ctrl+-, Ctrl+0 | on a shared screen or a camera: nearer, farther, fitted; a click gives it the stage, two the window |
+| F, S, Left, Right | over the window: the whole screen, who is speaking, the picture before or after |
 | Space, Left, Right | in a film: pause, five seconds back or on |
 | Ctrl+B, Ctrl+I, Ctrl+U | bold, italic, underlined; Ctrl+U in an empty box picks files, as does a double click on the plus |
 

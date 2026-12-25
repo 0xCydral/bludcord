@@ -22,10 +22,15 @@ pub fn App.arrange_form(mut a: App) needs { Meter } {
     let p = Pane.Form.ix()
     a.slide_most[p] = std.num.max(a.form.tall - room, 0.0)
     if a.form_seek != "" {
+        // What is not shown yet is where it can be chosen.
+        for e in a.form.entries { if e.label == a.form_seek && e.after != "" { for i in 0..a.form.entries.len() { if a.form.entries[i].key == e.after.split("=")[0] && !a.form.view.any({ x => a.form.entries[x.0].label == a.form_seek }) { a.form_seek = a.form.entries[i].label.clone() } } } }
         for (i, top, _) in a.form.view { if a.form.entries[i].label == a.form_seek { a.slides[p] = std.num.max(top - 60.0, 0.0) } }
         a.form_seek = ""
     }
     a.slides[p] = std.num.min(a.slides[p], a.slide_most[p])
+    let o = Pane.Picks.ix()
+    a.slide_most[o] = if a.form.open is .Some(n) { if n < a.form.entries.len() { picks_over(a.picks(a.form.entries[n], a.form.query).len()) } else { 0.0 } } else { 0.0 }
+    a.slides[o] = std.num.min(a.slides[o], a.slide_most[o])
 }
 
 /// The entry with which the second column begins, so that both are about as tall: at a heading where there is one.
@@ -77,6 +82,7 @@ priv fn App.lay_form(mut a: App, open: bool) needs { Meter } {
             .Head => if set { 38.0 } else if y > 10.0 { 48.0 } else { 36.0 }
             .Slide => if a.form.entries[i].hint != "" { 80.0 } else { 62.0 }
             .Meter => 52.0
+            .Row => 22.0 + row_h(a.form.entries[i]) + 14.0
             .Looks => 112.0
             .Corner => 142.0
             .Do => 58.0
@@ -111,6 +117,9 @@ priv fn App.lay_form(mut a: App, open: bool) needs { Meter } {
     a.form.rules = move rules
     a.form.tall = std.num.max(y, left)
 }
+
+/// How far `n` open choices can be scrolled.
+priv fn picks_over(n: u64) -> f32 { if n > PICKS { (n - PICKS).to_f32() * PICK } else { 0.0 } }
 
 priv fn tall_h(e: Entry) -> f32 { std.num.max(std.num.min(e.lines.len(), 9), 3).to_f32() * LINE + 18.0 }
 pub fn App.offers_shown(a: App, i: u64) -> bool { a.form.entries[i].offers && a.offer_key == a.form.entries[i].key && a.form.entries[i].chosen.len() == 0 && a.form.entries[i].picks.len() > 0 }
@@ -219,7 +228,13 @@ pub fn App.form_enter(mut a: App) {
 pub fn App.unfold(mut a: App, n: u64) {
     a.form.query = ""
     a.form.open = if a.form.open == .Some(n) { Option<u64>.None } else { .Some(n) }
-    a.form.from = 0
+    // What is chosen now is in sight, with some of what stands around it.
+    let at: u64 = 0
+    let all = a.picks(a.form.entries[n], "")
+    for k in 0..all.len() { if a.form.entries[n].chosen.contains(all[k].value) { at = k; break } }
+    let o = Pane.Picks.ix()
+    a.eases[o] = 0.0
+    a.slides[o] = std.num.min(if at > 2 { (at - 2).to_f32() * PICK } else { 0.0 }, picks_over(all.len()))
 }
 
 /// Where the entries of the form start in the window.
@@ -290,6 +305,7 @@ pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
         }
         .Tall => draw_tall(a, s, mut v, i, e, x, fy)
         .Pick => draw_pick(a, s, mut v, i, e, x, fy)
+        .Row => draw_few(a, s, mut v, i, e, x, fy)
         .Key => {
             let waiting = a.form.waiting == .Some(i)
             tap(mut v, "key", i, x, fy, a.field_w(), FIELD, s.presses(waiting), .KeyWait { n: i }) { mut v =>
@@ -345,6 +361,31 @@ priv fn choice_row(a: App, s: Skin, mut v: ui.View<Msg>, key: str, k: u64, c: Ch
     }
 }
 
+/// How high choices beside each other are.
+priv fn row_h(e: Entry) -> f32 { if e.picks.any({ c => c.note != "" }) { 54.0 } else { 34.0 } }
+
+/// How wide each of them is.
+pub fn App.row_w(a: App, e: Entry) -> f32 { std.f32.floor((a.field_w() - 6.0 * (e.picks.len() - 1).to_f32()) / e.picks.len().to_f32()) }
+
+priv fn draw_few(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32, y: f32) {
+    let w = a.row_w(e)
+    let h = row_h(e)
+    for k in 0..e.picks.len() {
+        let c = e.picks[k].clone()
+        let lit = e.chosen.contains(c.value)
+        let m: Make = if lit { .Lead } else { .Button }
+        let ink = if lit { s.back } else { s.text }
+        let ground = if lit { s.iris } else { s.raise }
+        let st = if s.office { ui.Style { radius: 4.0, bg: .Some(ground), hover_bg: .Some(mix(ground, ink, 0.12)) } } else { s.make(m) }
+        tap(mut v, "row$i", k, x + k.to_f32() * (w + 6.0), y, w, h, st, .Pick { n: i, value: c.value.clone() }) { mut v =>
+            coat(mut v, s, m, w, h)
+            let label = cut(mut v, c.label, 14.0, ui.FACE_SEMIBOLD, w - 16.0)
+            say(mut v, label, 0.0, if c.note != "" { 7.0 } else { 0.0 }, w, if c.note != "" { 22.0 } else { h }, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: ink, mid: true })
+            if c.note != "" { let note = cut(mut v, c.note, 13.0, 0, w - 12.0); say(mut v, note, 0.0, 28.0, w, 18.0, Pen { size: 13.0, color: if lit { s.back } else { s.dim }, mid: true }) }
+        }
+    }
+}
+
 priv fn draw_pick(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32, y: f32) {
     let open = a.form.open == .Some(i)
     tap(mut v, "pick", i, x, y, a.field_w(), FIELD, s.presses(open), .Unfold { n: i }) { mut v =>
@@ -362,24 +403,26 @@ priv fn draw_pick(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32
     }
     let shown = a.picks(e, a.form.query)
     if shown.len() == 0 { say(mut v, "Nothing by that name", x, top, a.field_w(), PICK, Pen { size: 14.0, color: s.dim, mid: true }) }
-    let from = std.num.min(a.form.from, if shown.len() > PICKS { shown.len() - PICKS } else { 0 })
-    put_in(mut v, "picks", i, x, top, a.field_w(), std.num.min(shown.len(), PICKS).to_f32() * PICK, ui.Style { cursor: .Some(.Pointer) }, { move ev => pick_reply(from, shown.len(), move ev) }) { mut v =>
-        for k in 0..std.num.min(shown.len() - from, PICKS) {
-            let c = shown[from + k].clone()
-            choice_row(a, s, mut v, "choice", k, c, e.chosen.contains(c.value), 0.0, k.to_f32() * PICK, .Pick { n: i, value: c.value.clone() })
+    let room = std.num.min(shown.len(), PICKS).to_f32() * PICK
+    let up = a.slides[Pane.Picks.ix()]
+    let most = a.slide_most[Pane.Picks.ix()]
+    put_in(mut v, "picks", i, x, top, a.field_w(), room, ui.Style { cursor: .Some(.Pointer), clip_children: true }, { move ev => pick_reply(up, most, move ev) }) { mut v =>
+        roll(a, mut v, .Picks, a.field_w(), room) { mut v =>
+            for k in 0..shown.len() {
+                let ky = k.to_f32() * PICK
+                if ky + PICK < up || ky > up + room { continue }
+                let c = shown[k].clone()
+                choice_row(a, s, mut v, "choice", k, c, e.chosen.contains(c.value), 0.0, ky, .Pick { n: i, value: c.value.clone() })
+            }
         }
-        if shown.len() > PICKS {
-            let all_h = PICKS.to_f32() * PICK
-            let len = std.num.max(all_h * PICKS.to_f32() / shown.len().to_f32(), 20.0)
-            put(mut v, "bar", 0, a.field_w() - 4.0, (all_h - len) * from.to_f32() / (shown.len() - PICKS).to_f32(), 3.0, len, ui.Style { radius: 1.5, bg: .Some(s.fade(s.text, 0.2)) }) { mut _ => }
-        }
+        slider(a, s, mut v, .Picks, a.field_w(), 0.0, room - 2.0)
     }
 }
 
 /// Turning the wheel over open choices goes through them, and at their end through the form.
-priv fn pick_reply(from: u64, n: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+priv fn pick_reply(up: f32, most: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
-        .Wheel { dy, .. } => if dy > 0.0 && from + PICKS < n { .Send(.PickFrom(from + 1)) } else if dy < 0.0 && from > 0 { .Send(.PickFrom(from - 1)) } else { wheel(.Form, move ev) }
+        .Wheel { dy, .. } => if (dy > 0.0 && up < most) || (dy < 0.0 && up > 0.0) { wheel(.Picks, move ev) } else { wheel(.Form, move ev) }
         _ => .Pass
     }
 }
