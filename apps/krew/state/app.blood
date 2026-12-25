@@ -176,8 +176,10 @@ pub enum Deed {
     SoundFav { id: u64 }
     /// The microphone, the speakers or the camera to use, by its name; empty for the system's.
     Device { key: str, id: str }
-    /// Starts or ends listening to the microphone, to see whether it hears.
+    /// Begins to try the microphone, plays back what was said, or ends that.
     MicTest
+    /// What is done to one's voice.
+    Treat(Treated)
     Page(Leaf)
     /// Starts a voice message.
     Record { channel: u64 }
@@ -702,7 +704,7 @@ pub struct App {
     /// The open menu is that of the microphone or the speakers.
     pub gear: Option<Gear> = .None
     /// The file the helper writes while the microphone is tried, empty when it is not; and how loud it is.
-    pub mic_test: str = ""
+    pub tries: Tries = Tries {}
     pub mic_loud: f32 = 0.0
     /// When a bot is asked what fits what is being written, for which option, and as which question.
     pub form_due: i64 = 0

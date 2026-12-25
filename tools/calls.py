@@ -1133,6 +1133,76 @@ def push():
     return r.go(during)
 
 
+def trial():
+    """The microphone is tried in the middle of a call, the voice is treated another way, and another microphone is taken."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def good(what):
+        try:
+            what()
+            return True
+        except Exception as e:
+            return e
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        a = r.ana()
+        g = good(lambda: av.hears(a, 440))
+        r.check("is heard", g is True, g)
+        a.mark()
+        r.check("the call does not hear the try", until(lambda: a.all(on="talk", user=ME, **{"is": False}), 12))
+        g = good(lambda: av.hears(a, seconds=0.5))
+        r.check("nothing of it", g is True, g)
+        back = lambda: tone(r.own_sound(24000), 440)[0]
+        r.check("it is played back", until(lambda: back() > 0.3, 10), back())
+        r.check("not to the call", not a.all(on="talk", user=ME, **{"is": True}), a.all(on="talk"))
+        r.check("the call hears one again afterwards", until(lambda: a.all(on="talk", user=ME, **{"is": True}), 10))
+        g = good(lambda: av.hears(a, 440, seconds=0.5))
+        r.check("as before", g is True, g)
+        ears = lambda: json.load(open(f"{r.home}/config/krew/prefs.json"))["ears"]
+        r.check("another way to treat the voice is kept", until(lambda: ears().get("treated") == "bare", 8), ears())
+        a.mark()
+        r.check("another microphone is taken at once", until(lambda: a.all(on="talk", user=ME, **{"is": False}), 12))
+        r.check("and kept", until(lambda: ears()["input"] == "", 3), ears())
+
+    return Run("trial", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 4500
+        key ctrl+,
+        wait 300
+        pick Voice and video
+        wait 500
+        shot 1.png
+        pick Try it
+        wait 2500
+        shot 2.png
+        pick Try it
+        wait 1200
+        shot 3.png
+        wait 5000
+        shot 4.png
+        pick Studio
+        wait 400
+        shot 5.png
+        key esc
+        wait 500
+        click 254 763
+        wait 400
+        shot 6.png
+        pick As the system
+        wait 2500
+    """, told).go(during)
+
+
 def whole():
     """A shared screen over the window takes the whole screen of a made-up desktop, tells who speaks, and gives it back."""
     def told(r, op, d):
@@ -1220,7 +1290,7 @@ def whole():
     return r
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial}
 if not WINDOWS:
     runs["falls"] = falls
     runs["whole"] = whole

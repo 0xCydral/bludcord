@@ -181,7 +181,7 @@ priv fn draw_dial(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, k: Item, d: Dial
     say(mut v, k.label, 44.0, y + 6.0, w - 130.0, 22.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
     track_number(a, s, mut v, "back", i, d, "${a.gauge(d).now} %", w - 14.0, y + 6.0)
     track(a, s, mut v, "track", i, d, 38.0, y + 28.0, w - 46.0)
-    if d is .Mic { level_row(mut v, s, a.mic_loud, a.prefs.ears.gate, a.mic_heard(), 44.0, y + 55.0, w - 55.0, 8.0) }
+    if d is .Mic { level_row(mut v, s, a.mic_loud, a.prefs.ears.now().2, a.mic_heard(), 44.0, y + 55.0, w - 55.0, 8.0) }
 }
 
 pub const CARD_W: f32 = 332.0

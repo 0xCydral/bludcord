@@ -135,8 +135,8 @@ test "the settings have the keys only on Windows, and what is chosen holds at on
     // What belongs to Windows does not appear elsewhere.
     assert a.over is .Settings && a.form.has("speak") == windows && a.form.has("push_tail") == windows && a.form.has("push_key") == windows
     if windows { assert a.form.pick("speak") == "push" }
-    for i in 0..a.form.entries.len() { if a.form.entries[i].key == "clean" { a.form.entries[i].on = false; a.settle(i) } }
-    assert !a.prefs.ears.clean && a.prefs.ears.push && a.prefs.ears.push_tail == 300 && a.prefs.ears.mute_key == 77
+    for i in 0..a.form.entries.len() { if a.form.entries[i].key == "treated" { a.choose(i, "bare") } }
+    assert a.prefs.ears.treated is .Bare && a.prefs.ears.push && a.prefs.ears.push_tail == 300 && a.prefs.ears.mute_key == 77
     a.open_page(.Keys)
     assert a.form.has("mute_key") == windows
     if windows { assert a.form.text("mute_key") == "77" && a.form.text("deaf_key") == "78" }

@@ -1923,6 +1923,7 @@ pub fn App.deed(mut a: App, d: Deed) {
             a.wish(.Save)
             a.gear_changed()
         }
+        .Treat(t) => { a.prefs.ears.treated = t; a.wish(.Save); a.gear_changed() }
         .MicTest => {
             a.try_mic()
             if was is .Menu { x, .. } { a.open_gear(.Mic, x) } else { a.over = std.mem.replace(mut was, .None) }

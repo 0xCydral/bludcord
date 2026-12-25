@@ -62,6 +62,23 @@ pub struct Share {
     pub up: bool = false
 }
 
+/// What is done to the user's voice before others hear it.
+@derive(Copy, Eq, Show)
+pub enum Treated {
+    /// Noise and echo are taken out, and it is sent when they speak.
+    Alone
+    /// Nothing is done to it, and all of it is sent.
+    Bare
+    /// As `noise`, `echo` and `gate` say.
+    Own
+}
+/// Each with what the settings call it, and what it means.
+pub const TREATED: [(Treated, str, str, str); 3] = [(.Alone, "alone", "Voice isolation", "Only your voice"), (.Bare, "bare", "Studio", "All of it, untouched"), (.Own, "own", "Custom", "Your own mix")]
+pub fn Treated.word(t: Treated) -> str { for (x, word, _, _) in TREATED { if x == t { return word.clone() } }; "alone" }
+pub fn Treated.of(w: str) -> Treated { for (x, word, _, _) in TREATED { if word == w { return x } }; .Alone }
+/// How the noise is taken out in one's own way.
+pub const NOISES: [(str, str); 3] = [("strong", "Strongly"), ("gentle", "Gently"), ("off", "Not at all")]
+
 /// How the user wants to hear and be heard.
 pub struct Ears {
     pub input: str = ""
@@ -69,8 +86,10 @@ pub struct Ears {
     pub camera: str = ""
     pub in_gain: u64 = 100
     pub out_gain: u64 = 100
+    pub treated: Treated = .Alone
+    /// These three are for a voice treated as one likes. `noise` is one of `NOISES`.
     pub gate: u64 = 0
-    pub clean: bool = true
+    pub noise: str = "strong"
     pub echo: bool = true
     /// How the user's screen is shown: so many lines at most (0 for all there are), so many pictures a second, and with the sound.
     pub fine: u64 = 1080
@@ -120,6 +139,14 @@ pub struct Tune { pub id: str = "", pub message: u64 = 0, pub n: u64 = 0, pub at
 
 /// A film that plays over the window.
 pub struct Reel { pub id: str = "", pub name: str = "", pub url: str = "", pub w: u32 = 0, pub h: u32 = 0, pub at: f32 = 0.0, pub of: f32 = 0.0, pub held: bool = false, pub over: bool = false, pub loud: f32 = 100.0, pub wrong: str = "" }
+
+/// How far the user is with trying the microphone: they speak, and then hear what others would have heard.
+@derive(Copy, Eq, Show)
+pub enum Trying { None, Speaks, Hears }
+
+/// `mute` once a try was over and nothing had come through.
+@derive(Copy, Eq, Show)
+pub struct Tries { pub at: Trying = .None, pub mute: bool = false }
 
 /// A voice message being spoken.
 pub struct Recorder { pub on: bool = false, pub channel: u64 = 0, pub since: i64 = 0, pub path: str = "", pub send: bool = false, pub loud: Vec<f32> = [] }
@@ -173,6 +200,8 @@ pub enum AvNews {
     Level(f32)
     Recorded { path: str, secs: f32, wave: str }
     Devices(Devices)
+    /// The try of the microphone plays back, or is over; `heard` whether anything had come through.
+    Tried { over: bool, heard: bool }
     Trouble(str)
 }
 
@@ -225,6 +254,7 @@ pub fn av_news(line: str) -> Option<AvNews> {
         "level" => .Some(.Level(jreal(n, "to")))
         "recorded" => .Some(.Recorded { path: jstr(n, "path"), secs: jreal(n, "secs"), wave: jstr(n, "wave") })
         "devices" => .Some(.Devices(Devices { inputs: listed_devices(n, "inputs"), outputs: listed_devices(n, "outputs"), cameras: listed_devices(n, "cameras") }))
+        "try" => .Some(.Tried { over: jstr(n, "what") == "over", heard: jbool(n, "heard") })
         "trouble" => .Some(.Trouble(jstr(n, "text")))
         _ => .None
     }
@@ -261,12 +291,31 @@ pub fn App.av_retry(mut a: App) {
     for l in a.av_said.clone() { a.wish(.Av(l.clone())) }
 }
 
+/// What is done to the voice in the end: how the noise is taken out, whether the echo is, and from how loud on it is heard.
+pub fn Ears.now(e: Ears) -> (str, bool, u64) { match e.treated { .Alone => ("strong", true, 0), .Bare => ("off", false, 0), .Own => (e.noise.clone(), e.echo, e.gate) } }
+
+/// The same for the helper. `clean` is for one from before there was `noise`.
+pub fn Ears.treatment(e: Ears) -> str {
+    let (noise, echo, gate) = e.now()
+    "\"gate\":$gate,\"noise\":\"$noise\",\"clean\":${noise != "off"},\"echo\":$echo,\"open\":${e.treated is .Bare}"
+}
+
+/// Takes the noise out or leaves it in, and all else as it is.
+pub fn Ears.switch_noise(mut e: Ears) {
+    let (noise, echo, gate) = e.now()
+    if noise == "off" && (e.treated is .Bare || echo && gate == 0) { e.treated = .Alone; return }
+    e.treated = .Own
+    e.noise = if noise == "off" { "strong" } else { "off" }
+    e.echo = echo
+    e.gate = gate
+}
+
 /// The devices, and how loud everyone is.
 priv fn App.av_gear(mut a: App) {
     let e = a.prefs.ears
     let hold = holds_talking(e, std.os.target())
     let lines: Vec<str> = [
-        "{\"do\":\"input\",\"device\":${quoted(e.input)},\"gain\":${e.in_gain},\"gate\":${e.gate},\"clean\":${e.clean},\"echo\":${e.echo},\"hold\":$hold}"
+        "{\"do\":\"input\",\"device\":${quoted(e.input)},\"gain\":${e.in_gain},${e.treatment()},\"hold\":$hold}"
         "{\"do\":\"output\",\"device\":${quoted(e.output)},\"gain\":${e.out_gain}}"
         "{\"do\":\"mute\",\"on\":${e.muted || e.deaf}}"
         "{\"do\":\"deaf\",\"on\":${e.deaf}}"
@@ -287,7 +336,7 @@ pub fn App.gear_changed(mut a: App) {
 /// Lets go of the helper when nothing needs it.
 pub fn App.av_rest(mut a: App) {
     if !a.helper.runs() { return }
-    if !(a.call.state is .Off) || a.tune.id != "" || a.reel.id != "" || a.rec.on || a.rec.path != "" || a.ringing.len() > 0 || a.clips.len() > 0 { a.av_busy = a.now; return }
+    if !(a.call.state is .Off) || a.tune.id != "" || a.reel.id != "" || !(a.tries.at is .None) || a.rec.on || a.rec.path != "" || a.ringing.len() > 0 || a.clips.len() > 0 { a.av_busy = a.now; return }
     if a.now - a.av_busy > AV_REST { a.helper = .Off; a.av_leaves = true; a.wish(.AvOff) }
 }
 
@@ -735,7 +784,7 @@ pub fn App.call_do(mut a: App, what: CallDo) {
                 else { "\"suppress\":true" }
             a.wish(.Mail(Job { tag: .Do("The stage did not take that"), verb: .Patch, path: "/guilds/${a.call.guild}/voice-states/@me", body: "{\"channel_id\":\"${a.call.channel}\",$body}" }))
         }
-        .Clean => { a.prefs.ears.clean = !a.prefs.ears.clean; a.wish(.Save); if a.helper.runs() { a.av_gear() } }
+        .Clean => { a.prefs.ears.switch_noise(); a.wish(.Save); if a.helper.runs() { a.av_gear() } }
         .Goto => if a.call.channel != 0 { a.enter(a.call.channel) }
     }
 }
@@ -804,8 +853,9 @@ pub fn App.open_gear(mut a: App, g: Gear, x: f32) {
     let way = if mic { "input" } else { "output" }
     let all: Vec<Item> = [Item { label: if mic { "How loud others hear you" } else { "How loud you hear others" }, icon: if mic { .Mic } else { .Ear }, deed: .Page(.Voice), dial: .Some(if mic { .Mic } else { .Ear }) }]
     if !mic { all.push(Item { label: "Soundboard", icon: .Note, deed: .Page(.Voice), dial: .Some(.Board) }) }
-    if mic && !(a.call.state is .Up) { all.push(Item { label: if a.mic_test != "" { "Stop trying it" } else { "Try the microphone" }, icon: if a.mic_test != "" { .Stop } else { .Play }, deed: .MicTest }) }
+    if mic { all.push(match a.tries.at { .None => Item { label: "Try the microphone", icon: .Mic, deed: .MicTest }, .Speaks => Item { label: "Hear what you said", icon: .Play, deed: .MicTest }, .Hears => Item { label: "Stop", icon: .Stop, deed: .MicTest } }) }
     for (label, value) in device_picks(if mic { a.devices.inputs } else { a.devices.outputs }, now) { if all.len() < FEW + 2 { all.push(Item { label: label.clone(), icon: if value == now { .Check } else { .Dot }, deed: .Device { key: way.clone(), id: value.clone() } }) } }
+    if mic { all.push(Item { label: "Your voice", icon: .Wave, deed: .More([Item { label: name.clone(), icon: if t == a.prefs.ears.treated { .Check } else { .Dot }, deed: .Treat(t) } for (t, _, name, _) in TREATED]) }) }
     all.push(Item { label: "Voice and video", icon: .Gear, deed: .Page(.Voice) })
     let y = a.h - ME_H - menu_h(all) - 8.0
     a.menu(x, y, all)
@@ -856,7 +906,7 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             // What was recorded up to here has no end and can not be sent.
             if a.rec.path != "" { a.wish(.Trash(a.rec.path.clone())) }
             a.rec = Recorder {}
-            a.mic_test = ""
+            a.tries = Tries {}
             if a.reel.id != "" { a.reel.id = ""; a.reel.wrong = "It cannot be played here"; if a.helper is .Missing { a.reel = Reel {}; a.over = .None; a.browse(link) } }
             true
         }
@@ -906,6 +956,14 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             true
         }
         .Devices(d) => { a.devices = Devices { inputs: [c.clone() for c in d.inputs], outputs: [c.clone() for c in d.outputs], cameras: [c.clone() for c in d.cameras] }; a.name_devices(); true }
+        .Tried { over, heard } => {
+            if a.tries.at is .None { return false }
+            a.tries = if over { Tries { mute: !heard } } else { Tries { at: .Hears } }
+            a.mic_loud = 0.0
+            // An open menu says what comes next.
+            if a.gear == .Some(Gear.Mic) { if a.over is .Menu { x, .. } { a.open_gear(.Mic, x) } }
+            true
+        }
         .Trouble(text) => { a.fail(text); true }
         .Sent { id, user, is, w, h } => { a.sent_as(id, user, is, w, h); true }
         .Frame { key, w, h } => a.frame_came(key, w, h)

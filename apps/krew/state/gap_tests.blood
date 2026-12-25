@@ -62,16 +62,15 @@ test "a track in a menu changes at once, and is kept when the mouse lets go" {
         let _ = a.update(.DialUp)
         for w in a.wishes { if w is .Save { kept = true } }
         assert kept && a.held is .None && a.gauge(.Voice(7)).now == 100
-        // Trying the microphone ends with what shows it, and leaves no file.
+        // Trying the microphone ends with what shows it.
+        a.focused = true
         a.open_page(.Voice)
         a.try_mic()
-        assert a.mic_test != "" && a.mic_heard()
+        assert a.tries.at is .Speaks && a.mic_heard()
         a.wishes.clear()
         a.over = .None
         a.arrange_mic()
-        let gone = false
-        for w in a.wishes { if w is .Trash(_) { gone = true } }
-        assert gone && a.mic_test == ""
+        assert av_lines(a, "try").len() == 1 && av_lines(a, "try")[0].contains("stop") && a.tries.at is .None
     }
 }
 
@@ -457,14 +456,105 @@ test "pictures fill the room they have" {
 
 test "the choice of devices survives a round trip" {
     let p = Prefs {}
-    p.ears = Ears { input: "a \"mic\"", camera: "/dev/video0", in_gain: 70, gate: 12, clean: false, muted: true }
+    p.ears = Ears { input: "a \"mic\"", camera: "/dev/video0", in_gain: 70, treated: .Own, gate: 12, noise: "gentle", muted: true }
     p.ears.loud.insert(42, 150)
     p.ears.shown.insert(42, 25)
     let q = prefs_of(prefs_json(p)).ears
-    assert q.input == "a \"mic\"" && q.camera == "/dev/video0" && q.in_gain == 70 && q.out_gain == 100 && q.gate == 12 && !q.clean && q.echo && q.muted && !q.deaf
+    assert q.input == "a \"mic\"" && q.camera == "/dev/video0" && q.in_gain == 70 && q.out_gain == 100 && q.treated is .Own && q.gate == 12 && q.noise == "gentle" && q.echo && q.muted && !q.deaf
     assert q.loud.get_cloned(42) == .Some(150) && q.shown.get_cloned(42) == .Some(25)
     // Settings that name no loudness do not make one silent.
     assert prefs_of("{\"ears\":{\"input\":\"x\"}}").ears.in_gain == 100
+}
+
+priv fn ears_before(gate: u64, clean: bool, echo: bool) -> Ears { prefs_of("{\"ears\":{\"gate\":$gate,\"clean\":$clean,\"echo\":$echo}}").ears }
+
+test "how the voice is treated comes over from before there were names for it" {
+    assert ears_before(0, true, true).treated is .Alone
+    let bare = ears_before(0, false, true)
+    assert bare.treated is .Own && bare.noise == "off" && bare.echo
+    assert ears_before(35, true, true).treated is .Own && ears_before(0, true, false).treated is .Own
+    for old in ["{}", "{\"ears\":{}}", "{\"ears\":{\"input\":\"x\"}}"] { let e = prefs_of(old).ears; assert e.treated is .Alone && e.echo && e.noise == "strong" }
+    // A word nobody knows does not reach the helper.
+    assert prefs_of("{\"ears\":{\"treated\":\"own\",\"noise\":\"x\\\"y\"}}").ears.noise == "strong"
+}
+
+test "the helper is told what each way of treating the voice means" {
+    // What was chosen for one's own way does not count in the others.
+    let e = Ears { gate: 35, noise: "gentle", echo: false }
+    assert e.treatment() == "\"gate\":0,\"noise\":\"strong\",\"clean\":true,\"echo\":true,\"open\":false"
+    e.treated = .Bare
+    assert e.treatment() == "\"gate\":0,\"noise\":\"off\",\"clean\":false,\"echo\":false,\"open\":true"
+    e.treated = .Own
+    assert e.treatment() == "\"gate\":35,\"noise\":\"gentle\",\"clean\":true,\"echo\":false,\"open\":false"
+}
+
+test "the button in the call takes the noise out or leaves it, and changes nothing else" {
+    let e = Ears { gate: 35 }
+    e.switch_noise()
+    assert e.treated is .Own && e.now() == ("off", true, 0)
+    e.switch_noise()
+    assert e.treated is .Alone && e.now() == ("strong", true, 0)
+    let own = Ears { treated: .Own, gate: 35, echo: false }
+    own.switch_noise()
+    assert own.now() == ("off", false, 35)
+    own.switch_noise()
+    assert own.now() == ("strong", false, 35)
+    let bare = Ears { treated: .Bare }
+    bare.switch_noise()
+    assert bare.treated is .Alone
+}
+
+priv fn entry_shown(f: Form, key: str) -> bool { for i in 0..f.entries.len() { if f.entries[i].key == key { return f.shows(i) } }; false }
+priv fn take(mut a: App, key: str, value: str) { for i in 0..a.form.entries.len() { if a.form.entries[i].key == key { a.choose(i, value); return } } }
+
+test "one's own mix is asked only of those who choose it, holds at once, and is found from the search" {
+    provide { Meter.Fixed } {
+        let a = App { signed: true, helper: .Up, w: 1240.0, h: 800.0 }
+        a.open_page(.Voice)
+        for key in ["noise", "gate", "echo"] { assert !entry_shown(a.form, key) }
+        // Looked for by name it is not there yet; what leads to it is.
+        a.form_seek = "Take the noise out"
+        a.arrange_form()
+        assert a.form_seek == "" && a.slides[Pane.Form.ix()] > 0.0
+        take(mut a, "treated", "own")
+        for key in ["noise", "gate", "echo"] { assert entry_shown(a.form, key) }
+        take(mut a, "noise", "gentle")
+        let l = av_lines(a, "input")
+        assert a.prefs.ears.treated is .Own && l[l.len() - 1].contains("\"noise\":\"gentle\"")
+        take(mut a, "treated", "bare")
+        let l = av_lines(a, "input")
+        assert l[l.len() - 1].contains("\"open\":true") && a.prefs.ears.noise == "gentle"
+    }
+}
+
+test "the microphone is tried also in a call, and says when nothing came through" {
+    provide { Meter.Fixed } {
+        let a = caller()
+        a.w = 1240.0
+        a.h = 800.0
+        a.focused = true
+        a.join(300)
+        up(mut a)
+        a.open_page(.Voice)
+        a.try_mic()
+        assert a.tries.at is .Speaks && a.mic_heard()
+        a.try_mic()
+        assert a.heard_av(.Tried { over: false, heard: false }) && a.tries.at is .Hears && !a.mic_heard()
+        assert a.heard_av(.Tried { over: true, heard: true }) && a.tries == Tries {}
+        let t = av_lines(a, "try")
+        assert t.len() == 2 && t[0].contains("hear") && t[1].contains("play")
+        // From the menu of the microphone, which goes on with it.
+        a.over = .None
+        a.open_gear(.Mic, 100.0)
+        let _ = a.update(.Do(.MicTest))
+        assert a.over is .Menu { .. } && a.tries.at is .Speaks
+        let _ = a.heard_av(.Tried { over: true, heard: false })
+        assert a.over is .Menu { .. } && a.tries.mute
+        // It is over with what shows it, and the helper has the last word no more.
+        a.over = .None
+        a.arrange_mic()
+        assert !a.tries.mute && !a.heard_av(.Tried { over: true, heard: true })
+    }
 }
 
 test "the look of a voice message" {

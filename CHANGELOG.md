@@ -8,6 +8,9 @@ What people who use Krew will notice, newest first.
   between them; Escape or the cross closes the thread, the arrows give it the whole page. In a narrow window it has the page as before.
 - **A stream or a camera takes the whole screen**: F while it has the window, or the new button at its foot, and Escape gives the window back. The buttons
   go away while the mouse rests. Faces in the corner tell who is speaking, S hides them, and the arrow keys go to the next picture of the call.
+- **You choose how your voice is treated**, under Voice and video or in the menu beside the microphone: "Voice isolation" sends only your voice and is what
+  you have unless you say otherwise, "Studio" sends all as the microphone hears it, and with "Custom" you set the noise, the echo and from how loud on you are heard.
+- **Hear yourself as others do**: "Try it" listens, "Hear it" plays back what they would have heard. In a call too, which hears nothing of it.
 - **In a forum you just type to search.** The box at the foot is gone, which leaves more room for the posts; "New post" is above them, and files you drop there begin one.
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
