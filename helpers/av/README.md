@@ -36,6 +36,7 @@ portal or systemd.
 |---|---|
 | `main`, `os` | reads commands, keeps time, ends when its input or its parent does; what differs in sockets, files and waiting |
 | `call`, `rtp`, `voice`, `dave` | a call: gateway, packets, one person's voice, end-to-end encryption |
+| `encoder`, `card`, `scale` | what turns pictures into what goes over the line; pictures that stay on the graphics card; one good scaling on the processor |
 | `video`, `camera`, `screen`, `pattern`, `screens` | decoding what is watched, encoding what is shown; the made-up camera is shared; `screens` lists what can be shared and keeps the panel's small live pictures |
 | `play`, `web`, `film` | the player; all its reading goes through libcurl; pictures handed to `krew` in a file on Linux and named shared memory on Windows |
 | `sound`, `pulse`, `ogg` | microphone, mixing, chimes, recordings; `pulse` is Linux, while Windows uses WASAPI in `src/win/sound.cpp` with the same `pulse` interface |
@@ -46,12 +47,52 @@ portal or systemd.
 | `sound.cpp` | WASAPI, behind the same `namespace pulse` as `pulse.cpp` |
 | `camera.cpp` | Media Foundation cameras |
 | `screen.cpp` | Windows.Graphics.Capture for the display or window the panel listed |
+| `shrink.cpp`, `shrink.hlsl` | leaves captured pictures on the card, scales them there and turns them into NV12; `shrink.py` compiles the shaders into `shrink_shaders.inc` |
 | `screens.cpp` | the list of screens and windows and their small pictures; minimised windows are left out |
 | `sandbox.cpp` | the Windows sandbox |
 | `os.cpp`, `win.hpp` | UTF-8 and UTF-16, COM, sockets, waiting, files and the other shared parts |
 
 FFmpeg opens nothing by itself: no files, no playlists, no other addresses. Calls are only made to
 `wss://`, and to `ws://` on this machine.
+
+## Pictures out
+
+A `Share` (`video.hpp`) takes the pictures of one source, scales them once and encodes them; what comes out goes to `Send`.
+Nothing goes through memory that need not:
+
+    screen.cpp ── whole picture on the card (AV_PIX_FMT_D3D11, BGRA)
+       └─ Share ── CardScaler (card.hpp): Lanczos in linear light, NV12 ── open_card_encoder: NVENC, AMF, Media Foundation
+                └─ fetch() ── Scaler (scale.hpp): Lanczos ─────────────── open_soft_encoder: x264 or OpenH264
+
+- **Several at once.** A captured picture is whole and may be handed to as many `Share`s as one likes: each scales it to its own size
+  on the card and has an encoder of its own. A picture is only read, and goes back to its pool when the last one lets go of it.
+  `f->hw_frames_ctx` tells that one lies on a card; whoever needs its pixels calls `fetch()`.
+- **An encoder alone** takes `EncoderPlan` (codec, size, pictures and bits a second, the card's frames) and gives whole pictures to
+  `Out`. `encode()` answers false when it broke: open another one. `rate()` may be called at any time; NVENC takes it with the next
+  picture, AMF and Media Foundation have to be opened again for it and so do it in larger and rarer steps. `by_time()` false means that
+  it shares its bits out by `plan.fps`; when pictures come more slowly, give it that much more.
+- **When a card fails**, in the middle too, the processor goes on with the next picture; the card gets two more chances, ten seconds
+  apart. On a computer without a usable card everything goes the lower way.
+- **Which codec** goes out is the server's word (opcodes 4 and 14): the first of ours that everybody else in the call takes. AV1 and
+  H265 are announced for one's own screen once the card has shown that it encodes them (`card_codecs`), and when those who watch ask for a
+  key picture on and on, H264 is used for the rest of that share.
+- **Pictures that stand still** are repeated until that makes them no sharper, a second at most, then once a second.
+- **Too few bits.** `Yield` follows how coarse the encoder had to be. "Smooth" makes the picture smaller, "Clear" leaves pictures out.
+
+### How many bits
+
+`share_natural_rate` is 6 Mbit/s for 1280x720 at 30 and grows with the pixels and with the 0.7th power of the pictures a second. Above
+8 Mbit/s nothing is sent unless Discord's server allows it, and the line decides below that. Measured with `test/quality.py`: a game in
+motion on a 1440p screen, judged at 1440p (VMAF), OpenH264:
+
+| Mbit/s | 2 | 3 | 4 | 5 | 6 | 8 | 11 |
+|---|---|---|---|---|---|---|---|
+| 720p30 | 32 | 42 | 50 | 57 | 63 | 72 | 79 |
+| 720p60 | 24 | 33 | 42 | 48 | 54 | 63 | 72 |
+| 1080p30 | 25 | 33 | 40 | 48 | 54 | 63 | 73 |
+| 1080p60 | 18 | 23 | 29 | 36 | 43 | 54 | 65 |
+
+With few bits the smaller picture is the better one, which is why "Smooth" gives way in size.
 
 ## Testing
 
@@ -80,14 +121,20 @@ the voice checks need ffmpeg's `flite` filter, and pass with a word about it wit
 `stream_sound` check plays sines of its own on two real outputs, at most 0.01 loud. Name them, each by a
 part of its name, in `KREW_AV_TEST_OUTPUT` and `KREW_AV_TEST_OTHER_OUTPUT`; without them it is skipped.
 
+`test/quality.py` judges scalers and encoders with made-up scenes (`test/picture.cpp`, built by hand against the helper's objects).
+
+With `KREW_AV_TEST=1` `KREW_AV_NO_CARD=1` keeps everything off the graphics card, `KREW_AV_CARD_BREAKS=N` breaks its encoder after N
+pictures, `KREW_AV_ENCODER` names the one to use (`h264_nvenc`, `openh264`, …) and `KREW_AV_NO_DECODE=AV1,H265` is somebody who cannot
+take those.
+
 With `KREW_AV_TEST=1` the program takes made-up devices (`tone:440`, `quiet:`, `raw:/file`, …) and
 plays from `http://` too.
 
 ## Not done
 
 - Never run against the real Discord; what it does there is from the documentation only.
-- Sends H264 alone, encoded by the processor, in one size. Receives H264, H265, VP8, VP9 and AV1.
-- The bitrate follows losses and the server's word, not growing delay.
+- Sends in one size at a time. Only an NVIDIA card (RTX 4070) was ever tried; AMF and Media Foundation are built in and untried.
+- On Linux the processor scales and encodes. AV1 and H265 were never sent to another program than this one.
 - On Linux, screens that a compositor offers only as GPU memory (dmabuf) cannot be shared.
 - On Windows, the helper lists screens and windows itself; the tests capture only windows they make,
   and nobody has yet shared a desktop or a window against Discord in a real call. The helper's tests use

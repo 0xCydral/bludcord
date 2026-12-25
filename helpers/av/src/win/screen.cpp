@@ -2,6 +2,7 @@
 #include "../video.hpp"
 #include "win.hpp"
 #include "screens.hpp"
+#include "shrink.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -346,6 +347,9 @@ class Core {
         Com<IInspectable> graphics;
         if (FAILED(win.device_from_dxgi(dxgi.get(), graphics.out())) || !graphics) return false;
         if (FAILED(graphics->QueryInterface(kIidDirect3DDevice, direct_.out_void())) || !direct_) return false;
+        const char* no = getenv("KREW_AV_TEST") ? getenv("KREW_AV_NO_CARD") : nullptr;
+        on_card_ = !no && pool_of_card_.open(device_.get(), context_.get());
+        if (!on_card_) say("screen: pictures go through memory");
         return true;
     }
 
@@ -453,6 +457,7 @@ class Core {
         pool_.reset();
         staging_.reset();
         staging_w_ = staging_h_ = 0;
+        pool_of_card_.close();
         context_.reset();
         device_.reset();
         direct_.reset();
@@ -492,6 +497,8 @@ class Core {
     Com<ClosedHandler> closed_handler_;
     EventRegistrationToken frame_token_{}, closed_token_{};
     bool frame_hooked_ = false, closed_hooked_ = false;
+    CardPool pool_of_card_;
+    bool on_card_ = false;
     Com<ID3D11Texture2D> staging_;
     int staging_w_ = 0, staging_h_ = 0;
     int pool_w_ = 0, pool_h_ = 0;
@@ -554,6 +561,7 @@ bool Core::remake()
     pool_.reset();
     staging_.reset();
     staging_w_ = staging_h_ = 0;
+    pool_of_card_.close();
     context_.reset();
     device_.reset();
     direct_.reset();
@@ -643,6 +651,17 @@ HRESULT Core::show(CaptureFrame* frame, bool& shown)
     D3D11_TEXTURE2D_DESC desc{};
     texture->GetDesc(&desc);
     if (desc.Width < UINT(w) || desc.Height < UINT(h)) return S_FALSE;
+    if (on_card_) {
+        if (AVFrame* out = pool_of_card_.take(texture.get(), w, h)) {
+            shown = true;
+            if (got_) got_(out);
+            av_frame_free(&out);
+            return S_OK;
+        }
+        if (hr = device_->GetDeviceRemovedReason(); FAILED(hr)) return hr;
+        say("screen: this picture could not stay on the card, they go through memory now");
+        on_card_ = false;
+    }
     hr = ensure_staging(w, h);
     if (FAILED(hr)) return hr;
     D3D11_BOX box{0, 0, 0, UINT(w), UINT(h), 1};
@@ -783,7 +802,8 @@ void Core::run()
             continue;
         }
         if (FAILED(hr)) say("screen: picture failed (0x%08lx)", static_cast<unsigned long>(hr));
-        if (shown) next = now_us() + step;
+        // Even steps, whatever the screen's own rate is; after a pause they begin anew.
+        if (shown) next = std::max(next + step, now_us() - step / 2);
     }
     cleanup();
     if (ro) win.ro_uninitialize();

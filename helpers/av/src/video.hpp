@@ -9,8 +9,11 @@
 #include <string>
 #include <thread>
 
+#include "card.hpp"
+#include "encoder.hpp"
 #include "film.hpp"
 #include "rtp.hpp"
+#include "scale.hpp"
 
 struct AVCodecContext;
 struct Json;
@@ -44,7 +47,7 @@ class Watcher {
 // Where our own pictures come from. The pictures are handed to `got` on the source's own thread.
 class Camera {
   public:
-    using Got = std::function<void(AVFrame*)>;   // takes a reference if it wants to keep it
+    using Got = std::function<void(AVFrame*)>;   // takes a reference if it wants to keep it; may lie on a graphics card (card.hpp)
     using Gone = std::function<void(std::string why)>;
     virtual ~Camera() = default;
 };
@@ -81,10 +84,19 @@ AVFrame* screen_picture(const ScreenItem& item, int box_w, int box_h);
 void screens_command(const Json& c);
 void screens_stop();
 
-// Natural pixel bitrate up to 16 Mbit/s, and the default share ceiling (at most 8 Mbit/s unless
-// the server explicitly allows more).
-int share_natural_rate(int w, int h, int fps);
-int share_top_rate(int w, int h, int fps);
+// What gives way when the line has too few bits for what moves: 0 nothing, 2 the most. Follows how coarse the encoder had to be.
+class Yield {
+  public:
+    // One picture of something that moves, `coarse` as Encoder::coarse says. True when the level changed.
+    bool add(int coarse, int64_t at_us, int fps);
+    int level() const { return level_; }
+    void reset() { *this = Yield(); }
+
+  private:
+    int level_ = 0;
+    double mean_ = -1;
+    int64_t since_ = 0, rose_ = 0, wait_ = 4000000;
+};
 
 // Encodes a source to H264 for one call.
 class Share {
@@ -93,14 +105,16 @@ class Share {
         std::string what, device, source;  // "camera" or "screen"; source from screen_items()
         int w = 1280, h = 720, fps = 30;   // w 0: as large as the source, at most 3840x2160, even
         bool sound = false;
+        bool clear = false;                // when bits are short pictures are left out; otherwise they get smaller
     };
     using Send = std::function<void(const uint8_t* data, size_t size, bool key, int64_t at_us)>;
+    using Coded = std::function<void(Codec)>;
     // `began` is called with the first picture of the source, whether or not anybody looks; `ended`
     // at most once, when the source stops of itself or never started. `renewed` is called after the
     // first picture of a changed source has been sent (why empty), or when a change could not be
     // made (why says why; the old source keeps running).
     Share(Plan plan, Send send, std::function<void()> began, std::function<void(std::string)> ended,
-          std::function<void(std::string)> renewed);
+          std::function<void(std::string)> renewed, Coded coded = {});
     ~Share();
     Plan plan() const
     {
@@ -114,20 +128,26 @@ class Share {
     void want(int quality, double pixels);          // from the server: 0 pauses
     void set_rate(int bps);                         // target bitrate from congestion control
     int rate() const { return rate_; }
+    // What the others can all take; H264 is always what is fallen back to. A key frame begins the new one.
+    void set_codec(Codec c) { want_codec_ = c; poke(); }
+    Codec codec() const { return codec_; }
+    // Those who watch cannot make anything of the codec in use: H264 for the rest of this share.
+    void codec_refused() { bad_codec_ = want_codec_.load(); poke(); }
     // Whether the person sees what they show, as a film of that name.
     void mirror(bool on, const std::string& key, int w, int h);
 
   private:
     void run();
     void poke();
-    bool open_encoder(int w, int h, int fps);
-    void update_encoder_rate(int rate);
-    void close_encoder();
+    void show_self(const AVFrame* f);
+    bool open_encoder(int w, int h, int fps, const AVFrame* like);
+    void encoder_failed();
     Plan plan_;
     Send send_;
     std::function<void()> began_;
     std::function<void(std::string)> ended_;
     std::function<void(std::string)> renewed_;
+    Coded coded_;  // before the first picture in another codec, on the same thread as `send`
     mutable std::mutex m_;
     std::condition_variable wake_;
     bool stop_ = false, change_pending_ = false;
@@ -141,12 +161,17 @@ class Share {
     std::atomic<int> quality_{100};
     std::atomic<double> pixels_{0};
     std::atomic<int> rate_{0};
-    int most_ = 0;
-    AVCodecContext* enc_ = nullptr;
-    void* openh264_ = nullptr;  // ISVCEncoder* when OpenH264 is driven directly for live bitrate changes
-    int enc_w_ = 0, enc_h_ = 0, enc_fps_ = 0;
+    std::unique_ptr<Encoder> enc_;
     int enc_rate_ = 0;
-    int old_most_ = 0;
-    SwsContext* sws_ = nullptr;
+    std::atomic<Codec> want_codec_{Codec::H264}, codec_{Codec::H264}, bad_codec_{Codec::None};
+    Codec opened_for_ = Codec::H264;
+    const void* enc_card_ = nullptr;  // the card's frames the encoder was opened for, null for one in memory
+    Yield yield_;
+    int card_failed_ = 0;
+    int64_t card_again_ = 0;          // not before then
+    Scaler scaler_;
+    std::unique_ptr<CardScaler> card_scaler_, mirror_scaler_;  // the second with mirror_m_ held
+    int mirror_w_ = 0, mirror_h_ = 0;
+    bool no_card_scaler_ = false;
     std::thread thread_;
 };
