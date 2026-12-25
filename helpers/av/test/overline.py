@@ -1,6 +1,6 @@
 """A made-up network between helpers on this machine: everybody sees the others at addresses that are
 its own, and what is sent there arrives late, thinned out or not at all, as told."""
-import heapq, random, select, socket, threading, time
+import heapq, os, random, select, socket, threading, time
 
 PORT = 47800
 
@@ -23,6 +23,11 @@ class Net:
         self._heap, self._count = [], 0
         self._way, self.went = {}, {}                         # and what went each way, in bytes
         self._stop = False
+        self._winmm = None
+        if os.name == "nt":
+            import ctypes
+            self._winmm = ctypes.WinDLL("winmm")          # else nothing is ever on time to a millisecond
+            self._winmm.timeBeginPeriod(1)
         self._socks = {}
         for i in range(self.n):
             for j in range(self.n):
@@ -95,3 +100,4 @@ class Net:
         self._stop = True
         self._thread.join(2)
         for s in self._socks.values(): s.close()
+        if self._winmm: self._winmm.timeEndPeriod(1)

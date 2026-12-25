@@ -59,7 +59,11 @@ class StreamRoom:
         self.s = Server(dave=dave)
         self.s.groups[server_id] = int(server_id) - 1
         self.parties = []
-        self.net = None
+        self.net = self.window = None
+        if os.name == "nt" and line:
+            # A window of our own, off the screen, stands for the screen that is shared.
+            from window import TestWindow
+            self.window = TestWindow(width=1280, height=720, offscreen=True, busy=True, fps=60)
         if line:
             # Everybody knows everybody, and a made-up network lies between them.
             self.net = Net(self.addresses, self.addresses[0].rsplit(".", 1)[0] + ".")
@@ -68,7 +72,8 @@ class StreamRoom:
         for i in range(count):
             members = [{"id": j + 1, "name": overlan_names[j], "address": self.net.address(i, j) if line else self.addresses[j], "online": True, "path": "direct", "rtt": 40,
                         "loss": 0, "jitter": 1} for j in range(count) if j != i]
-            p = Party(binary, folder, names[i], self.addresses[i], i + 1, overlan_names[i], members, env=env, mic=mic, desk=desk if i == 0 else None)
+            shown = {"KREW_AV_TEST_WINDOW": str(self.window.hwnd)} if self.window and i == 0 else {}
+            p = Party(binary, folder, names[i], self.addresses[i], i + 1, overlan_names[i], members, env={**(env or {}), **shown}, mic=mic, desk=desk if i == 0 else None)
             self.parties.append(p)
         self.server_id, self.channel = server_id, channel
         if join_voice:
@@ -106,7 +111,7 @@ class StreamRoom:
     def share(self, **how):
         """The first one shares its (made-up) screen, the others look at it."""
         me = self.parties[0]
-        me.h.do("screen", id="mine", on=True, source="", **{"w": 640, "h": 360, "fps": 30, "sound": False, **how})
+        me.h.do("screen", id="mine", on=True, source="w:%d" % self.window.hwnd if self.window else "", **{"w": 640, "h": 360, "fps": 30, "sound": False, **how})
         me.h.wait(on="sharing", id="mine", timeout=8, **{"is": True})
         for p in self.parties[1:]:
             p.h.wait(on="video", user=self.users[0], timeout=8)
@@ -136,5 +141,6 @@ class StreamRoom:
         for p in self.parties:
             p.close()
         if self.net: self.net.close()
+        if self.window: self.window.close()
         try: self.s.close()
         except Exception: pass

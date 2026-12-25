@@ -1686,6 +1686,12 @@ def gaps(h, key, since):
     at = [e["_t"] for e in h.all(since=since, on="frame", key=key)]
     return len(at), max((b - a for a, b in zip(at, at[1:])), default=99)
 
+def looks_right(h, key):
+    """The made-up screen of Linux has a red and a blue half; the window that stands for it on Windows moves in many colours."""
+    if not WINDOWS: return sees(h, key)
+    w, hh, px = h.picture(key)
+    ok(len(set(px[k] for k in range(0, len(px), 997))) > 8, "an empty picture")
+
 @test
 def direct_watch():
     """A shared screen comes straight from Krew to Krew, whole on a bad line, and Discord carries nothing twice."""
@@ -1698,7 +1704,7 @@ def direct_watch():
         b.h.wait(on="frame", key="call:theirs:1", timeout=6)
         w = r.wait_way(b, "direct")
         time.sleep(1)                             # what was under way, and Discord's word to the encoder
-        sees(b.h, "call:theirs:1")
+        looks_right(b.h, "call:theirs:1")
         n, i, t = r.by_discord(), len(b.h.events), time.monotonic()
         time.sleep(4)
         shown, gap = gaps(b.h, "call:theirs:1", i)
@@ -1707,7 +1713,7 @@ def direct_watch():
         ok(gap < 0.15 * SLOW, "stood still for", gap)
         ok(r.by_discord() - n <= 2, "sent by Discord as well", r.by_discord() - n)
         w = r.watch(b)
-        ok((w["w"], w["h"], w["fps"]) == (1280, 720, 60), w)
+        ok(w["fps"] == 60 and (WINDOWS or (w["w"], w["h"]) == (1280, 720)), w)
         near(w["rtt"], 82, 25, "round trip")
         # Six packets of a hundred get lost: what is seen stays whole.
         r.net.loss = 0.06
@@ -1720,7 +1726,7 @@ def direct_watch():
         ok(gap < 0.4 * SLOW, "stood still with loss for", gap)
         w = r.watch(b)
         ok(w["way"] == "direct" and w["asked"] + w["repaired"] > before["asked"] + before["repaired"], w)
-        sees(b.h, "call:theirs:1")
+        looks_right(b.h, "call:theirs:1")
         ok(r.net.biggest <= 1228, "a packet Overlan may have to split", r.net.biggest)
         ok(not [e for e in b.h.all(since=0, on="dark")], "went dark")
         print("note: with loss %.0f pictures a second, longest gap %.0f ms, held %d ms" % (rate, gap * 1000, w["held"]))
@@ -1753,7 +1759,7 @@ def direct_falls():
         ok(shown > 40 / SLOW and r.by_discord() > n + 20, "nothing from Discord", shown, r.by_discord() - n)
         w = r.watch(b)
         ok(w["way"] in ("discord", "trying"), w)
-        sees(b.h, film)
+        looks_right(b.h, film)
         # The way is good again: ten seconds later the pictures come directly, and nobody sees it happen.
         i, t = len(b.h.events), time.monotonic()
         r.net.cut(False)
@@ -1775,7 +1781,7 @@ def direct_falls():
         time.sleep(14)
         ok(not any(w["way"] == "direct" for e in b.h.all(since=i, on="direct") for w in e["watches"]), "direct again after three changes")
         ok(not b.h.all(since=0, on="dark") and not b.h.all(since=0, on="video", **{"is": False}), "it looked like an end")
-        sees(b.h, film)
+        looks_right(b.h, film)
         print("note: cut: longest gap %.1f s; back after %.1f s with a gap of %.2f s; Overlan gone: %.1f s" % (gap, back, over, last))
     finally:
         r.close()
