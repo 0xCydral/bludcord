@@ -12,6 +12,8 @@ What people who use Krew will notice, newest first.
 - The panel **Share your screen** says who gets it straight. The menu of a friend in the call has "Direct: 81 ms, no loss" with a tick: take
   it away and theirs comes by Discord. Under Voice and video stand how much of the line such a screen may take at most, how good its
   sound is, and whether Overlan's server may carry all of it; as it comes, that server is spared.
+- The panel **Share your screen** is calm: its choices lie in quiet rows, what is not allowed has a lock, and only **Go live** is bright. Who gets
+  your screen straight stands under the choices it does not depend on. What you have chosen has a red edge.
 - The arrow **Back to everyone** is seen on light pictures too.
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
