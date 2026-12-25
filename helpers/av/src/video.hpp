@@ -127,11 +127,11 @@ class Share {
         std::string what, device, source;  // "camera" or "screen"; source from screen_items()
         int w = 1280, h = 720, fps = 30;   // w 0: as large as the source, at most 3840x2160, even
         bool sound = false;
+        bool clear = false;                // when bits are short pictures are left out; otherwise they get smaller
         // For a second encoder of the same screen: `from` instead of a source, with a rate of its own.
         // The first gives its pictures `to` that feed, taken at least `source_fps` times a second.
         std::shared_ptr<Feed> from, to;
         int most = 0, source_fps = 0;
-        bool clear = false;                // when bits are short pictures are left out; otherwise they get smaller
     };
     using Send = std::function<void(const uint8_t* data, size_t size, bool key, int64_t at_us)>;
     using Coded = std::function<void(Codec)>;

@@ -475,24 +475,6 @@ void Congestion::on_twcc(const std::vector<Feedback::Arrival>& arrivals, int64_t
 
     if (got_signal) apply_signal(worst, now_us);
     else if (seen > 0) apply_signal(Signal::Normal, now_us);
-<<<<<<< HEAD
-
-    if (seen >= 20 && loss_from_arrivals_) {
-        double frac = double(lost) / double(seen);
-        if (frac > 0.10 && now_us - last_loss_drop_us_ > 500000) {
-            double acked = acked_bps_locked();
-            double ref = acked > 0 ? std::min(target_bps_, acked) : target_bps_;
-            target_bps_ = std::clamp(ref * (1.0 - 0.5 * frac), double(kMinRate), double(effective_ceiling_locked()));
-            last_loss_drop_us_ = now_us;
-            hold_until_us_ = std::max(hold_until_us_, now_us + 1000000);
-            seen_overuse_ = true;
-        }
-        else if (frac > 0.02) {
-            hold_until_us_ = std::max(hold_until_us_, now_us + 500000);
-        }
-    }
-=======
->>>>>>> picture
 }
 
 void Congestion::on_loss(double fraction, int64_t now_us)
