@@ -82,7 +82,7 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "loudness", "share") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share") else None
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "bludcord"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -459,6 +459,9 @@ STOP = "1049 158" if WINDOWS else "849 300"
 # A watched screen has its buttons at its upper right; the window that is shown here on Windows is less wide than the picture elsewhere.
 UNWATCH, LOUDER = ("779 79", "703 79") if WINDOWS else ("828 79", "752 79")
 
+# What leaves someone's screen, beside the buttons under the call.
+BESIDE = "839 409"
+
 
 def zoom():
     """Someone's screen is looked at closer: by the wheel, pulled along, fitted again, alone on the stage and over the window."""
@@ -558,6 +561,80 @@ def zoom():
     r.check("two give it the window", see(6, RED, (120, 200, 500, 600)) > 0.8, see(6, RED, (120, 200, 500, 600)))
     r.check("Escape goes back to the stage", see(7, RED, (10, 200, 60, 600)) < 0.2 and see(7, RED, (480, 250, 600, 500)) > 0.8, see(7, RED, (480, 250, 600, 500)))
     r.check("and once more to the messages", see(8, RED, tile) > 0.3 and see(8, BLUE, (700, 400, 1000, 700)) < 0.05, (see(8, RED, tile), see(8, BLUE, (700, 400, 1000, 700))))
+    return r
+
+
+def leave():
+    """Someone's screen is left by each of the ways there are, and the call goes on every time."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        watching = lambda: ME in r.voice.rooms["900"].conns
+        for n, way in enumerate(("beside the buttons of the call", "over the whole window", "in the person's menu", "small in the corner"), 1):
+            r.check(f"watches ({n})", until(lambda: len(r.said(20)) == n and watching(), 15) and len(r.said(19)) == n - 1, (r.said(20), r.said(19)))
+            r.check(f"stops {way}", until(lambda: len(r.said(19)) == n and not watching(), 15), r.said(19))
+            r.check(f"and is still in the call ({n})", ME in r.voice.rooms[HALL].conns and len(r.said(4)) == 1, r.said(4))
+
+    r = Run("leave", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 2500
+        pick Watch
+        wait 2500
+        shot 1.png
+        click BESIDE
+        wait 1500
+        shot 2.png
+        pick Watch
+        wait 2500
+        click 660 170
+        wait 900
+        click 660 300
+        click 660 300
+        wait 1000
+        shot 3.png
+        click 1074 34
+        wait 1500
+        shot 4.png
+        right 160 210
+        wait 500
+        pick Watch their screen
+        wait 2500
+        right 160 210
+        wait 500
+        shot 5.png
+        pick Stop watching
+        wait 1500
+        pick Watch
+        wait 2500
+        click 143 85
+        wait 1500
+        shot 6.png
+        click 1200 268
+        wait 1500
+        shot 7.png
+    """.replace("BESIDE", BESIDE), told).go(during)
+    # Each way is seen to work before the next one is tried.
+    see = lambda n, box: share(os.path.join(shots, f"leave-{n}.png"), RED, box)
+    tile, small = (486, 84, 841, 282), (903, 70, 1222, 248)
+    r.check("the screen is there, and is gone at once each time", see(1, tile) > 0.25 and see(2, tile) < 0.05 and see(4, tile) < 0.05, (see(1, tile), see(2, tile), see(4, tile)))
+    r.check("also the small one", see(6, small) > 0.25 and see(7, small) < 0.05, (see(6, small), see(7, small)))
     return r
 
 
@@ -791,7 +868,7 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "loudness": loudness, "share": share_screen, "ring": ring, "media": media}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "share": share_screen, "ring": ring, "media": media}
 if WINDOWS:
     runs["push"] = push
 

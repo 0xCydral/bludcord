@@ -6,7 +6,7 @@ pub enum Icon {
     Hash, Speaker, Thread, Forum, News, Stage, Lock, Chat, People, Friends, Pin, Search, Bell, BellOff
     Reply, Edit, Trash, Smile, Copy, Link, Plus, Cross, Send, Clip, Gif, Down, Right, Up, Left, Check
     Gear, Moon, Dot, Crown, Play, File, Download, Dots, Join, Leave, Star, Eye, Warn, Phone, Door, Mic, MicOff, DeafOff, Live
-    Shield, Sticker, Clock, Home, Folder, Bot, Camera, CameraOff, Screen, Stop, Pause, Poll, Ear, HangUp, Call, Slash, Forward, Expand, Wave, Compass, Signal, Out, Note, Date, Keys, Info, Quiet, Inbox
+    Shield, Sticker, Clock, Home, Folder, Bot, Camera, CameraOff, Screen, Stop, Pause, Poll, Ear, HangUp, Call, Slash, Forward, Expand, Wave, Compass, Signal, Out, Note, Date, Keys, Info, Quiet, Inbox, ScreenOff
 }
 
 /// M moves, L draws a line, Q and C curves, A an arc (centre, radius, from and to in degrees),
@@ -75,6 +75,7 @@ priv fn path_of(i: Icon) -> str {
         .Camera => "M 3 6.6 L 15 6.6 L 15 17.4 L 3 17.4 L 3 6.6 M 15 10.8 L 21 7.2 L 21 16.8 L 15 13.2"
         .CameraOff => "M 7.4 7 L 15 7 L 15 14.6 M 13.6 17 L 3.6 17 L 3.6 7.4 M 15 11 L 20.4 7.6 L 20.4 16.4 M 4 4 L 20 20"
         .Screen => "M 3.6 5 L 20.4 5 L 20.4 16 L 3.6 16 L 3.6 5 M 8.6 20 L 15.4 20 M 12 16 L 12 20 M 12 13 L 12 8.4 M 9.6 10.6 L 12 8.2 L 14.4 10.6"
+        .ScreenOff => "M 3.6 5 L 20.4 5 L 20.4 16 L 3.6 16 L 3.6 5 M 8.6 20 L 15.4 20 M 12 16 L 12 20 M 9.4 7.9 L 14.6 13.1 M 14.6 7.9 L 9.4 13.1"
         .Stop => "M 7 7 L 17 7 L 17 17 L 7 17 L 7 7"
         .Pause => "M 8.6 6 L 8.6 18 M 15.4 6 L 15.4 18"
         .Poll => "M 5 6 L 15 6 M 5 12 L 19 12 M 5 18 L 11 18"

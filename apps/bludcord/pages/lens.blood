@@ -346,7 +346,11 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
         if !lens_film(mut v, a, user, screen, a.w, a.h) { say(mut v, "One moment", 0.0, 0.0, a.w, a.h, Pen { size: 14.5, color: hue(BONE), mid: true }) }
         lens_note(mut v, a, user, screen, a.w, a.h)
         tap(mut v, "back", 0, a.w - 54.0, 14.0, 40.0, 40.0, film_button(), .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Cross, 10.0, 10.0, 20.0, hue(BONE)) }
-        if screen && user != a.store.me.id { loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0) }
+        if screen && user != a.store.me.id {
+            loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0)
+            let w = std.f32.ceil(width_of(mut v, "Stop watching", 14.0, ui.FACE_SEMIBOLD)) + 28.0
+            tap(mut v, "unwatch", 0, a.w - 106.0 - w, 14.0, w, 40.0, film_button(), .InCall(.Unwatch(user))) { mut v => say(mut v, "Stop watching", 0.0, 0.0, w, 40.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(BONE), mid: true }) }
+        }
         if on(mut v, "back", 0) { tip(mut v, s, "Back to the call  Esc", a.w - 90.0, 62.0) }
     }
 }

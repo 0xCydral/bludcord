@@ -4,6 +4,10 @@ What people who use bludcord will notice, newest first.
 
 ## Unreleased
 
+- **Stop watching** leaves someone's screen while the call goes on. It stands beside the buttons of the call, over a screen that has
+  the whole window, on the small call in the corner and in the person's menu; before, only a cross on the picture did it, and only
+  while the mouse was there. The menu of who shows their screen can also begin watching it.
+
 **A new look for `Blood`**
 
 - Laid out as Discord is, in bone on black: the messages take the whole middle, categories fold and have a plus where you may add

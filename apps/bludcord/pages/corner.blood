@@ -131,6 +131,7 @@ pub fn draw_corner(a: App, s: Skin, mut v: ui.View<Msg>) {
     for i in 0u64..3 {
         let (sign, said, msg): (Icon, str, Msg) = if i == 0 { (if off { .MicOff } else { .Mic }, if off { "Speak" } else { "Mute" }, .InCall(.Mic)) }
             else if i == 1 { (.HangUp, "Leave", .InCall(.Hang)) }
+            else if screen { (.ScreenOff, "Stop watching", .InCall(.Unwatch(user))) }
             else { (.Cross, "Put away", .Corner(.Away)) }
         let bx = w - 107.0 + i.to_f32() * 34.0
         let near = on(mut v, "do", i)

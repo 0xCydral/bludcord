@@ -494,6 +494,16 @@ pub fn App.call_again(mut a: App) {
 priv fn App.stream_key(a: App, user: u64) -> str { if a.call.guild != 0 { "guild:${a.call.guild}:${a.call.channel}:$user" } else { "call:${a.call.channel}:$user" } }
 pub fn App.share_of(a: App, user: u64) -> Option<u64> { for i in 0..a.shares.len() { if a.shares[i].user == user { return .Some(i) } }; .None }
 
+/// Whose screen is watched: the one that stands largest, else the first. The user's own does not count.
+pub fn App.watched(a: App) -> Option<u64> {
+    let best: Option<u64> = .None
+    let most: f32 = 0.0
+    if a.in_call(a.open) { for t in a.tiles { if t.what is .Screen && t.user != a.store.me.id && t.w * t.h > most && a.share_of(t.user) is .Some(_) { best = .Some(t.user); most = t.w * t.h } } }
+    if best is .Some(_) { return best }
+    for k in a.shares { if !k.own && k.user != a.store.me.id { return .Some(k.user) } }
+    .None
+}
+
 pub fn App.watch_screen(mut a: App, user: u64) {
     if !(a.call.state is .Up) || a.share_of(user) is .Some(_) { return }
     let key = a.stream_key(user)
@@ -613,7 +623,10 @@ pub fn App.own_ear_items(a: App, id: u64) -> Vec<Item> {
     let .Some(v) = a.store.voices.get_view(id) else { return [] }
     if id == a.store.me.id || !a.in_call(v.channel) { return [] }
     let out = [a.loud_item(id, false)]
-    if a.share_of(id) is .Some(_) { out.push(a.loud_item(id, true)) }
+    if a.share_of(id) is .Some(_) {
+        out.push(a.loud_item(id, true))
+        out.push(Item { label: "Stop watching", icon: .ScreenOff, deed: .InCall(.Unwatch(id)) })
+    } else if v.live { out.push(Item { label: "Watch their screen", icon: .Screen, deed: .InCall(.Watch(id)) }) }
     out.push(Item { label: "Mute for me", icon: .Quiet, deed: .Hushed { user: id }, tick: .Some(a.prefs.ears.hushed.contains(id)) })
     out
 }

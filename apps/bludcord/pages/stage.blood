@@ -458,6 +458,11 @@ priv fn draw_buttons(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     }
     tap(mut v, "hang", 0, x + wide - HANG_ROOM, y, HANG_ROOM, KEY_H, hot_style(s, 4.0), .InCall(.Hang)) { mut v => hot(mut v, a, s, HANG_ROOM, KEY_H); icon(mut v, "i", 0, .HangUp, 22.0, 10.0, 24.0, s.on_wet) }
     if on(mut v, "hang", 0) { tip(mut v, s, "Leave", x + wide - HANG_ROOM * 0.5, y - 34.0) }
+    let end = x + wide + 8.0
+    if a.watched() is .Some(user) {
+        let w = std.f32.ceil(width_of(mut v, "Stop watching", 14.0, ui.FACE_SEMIBOLD)) + 28.0
+        if end + w + 8.0 <= a.log_w { word_button(mut v, a, s, "unwatch", 0, "Stop watching", end, y, w, KEY_H, s.raise, s.text, .InCall(.Unwatch(user))); end += w + 8.0 }
+    }
     if x < 150.0 { return }
     let up = a.call.state is .Up
     let line = match a.call.state { .Up => if a.call.secure { "Encrypted" } else { "Not end to end" }, .Again => "Lost the line, trying again…", _ => "Joining…" }
@@ -466,7 +471,8 @@ priv fn draw_buttons(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     say(mut v, shown, 40.0, y, x - 48.0, KEY_H, Pen { size: 13.0, color: if up { s.dim } else { s.text } })
     // What one forgets after an hour.
     let more = if e.deaf { "You hear nobody" } else if e.muted { "Nobody hears you" } else if up && a.callers(a.open).len() < 2 { "Nobody else is here yet" } else { "" }
-    if more != "" { let t = cut(mut v, more, 13.0, ui.FACE_MEDIUM, x - 24.0); say(mut v, t, x + wide + 8.0, y, a.log_w - x - wide - 24.0, KEY_H, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text, end: true }) }
+    let rest = a.log_w - end - 16.0
+    if more != "" && rest > 60.0 { let t = cut(mut v, more, 13.0, ui.FACE_MEDIUM, rest); say(mut v, t, end, y, rest, KEY_H, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text, end: true }) }
 }
 
 // ---- the card beside the channels ----

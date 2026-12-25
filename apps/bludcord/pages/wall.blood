@@ -342,6 +342,23 @@ priv fn place_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, near
     if screen && !me { loud_button(mut v, a, s, t.user, x - 38.0, 6.0, 34.0) }
 }
 
+/// Between the plate with the call's buttons and what ends watching.
+const UNDOCK_GAP: f32 = 6.0
+
+/// What ends watching: in words where there is room up to `most`, else its sign alone.
+priv fn draw_unwatch(mut v: ui.View<Msg>, s: Skin, user: u64, x: f32, y: f32, most: f32) {
+    let word = "Stop watching"
+    let w = std.f32.ceil(width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD)) + 52.0
+    let said = x + DOCK_IN * 2.0 + w <= most
+    if !said { w = CTL_W }
+    slab(mut v, "undock", 0, x, y, w + DOCK_IN * 2.0, DOCK_H, s, .Dock) { mut _ => }
+    press(mut v, "unwatch", 0, x + DOCK_IN, y + DOCK_IN, w, CTL_H, s, .Button, .InCall(.Unwatch(user))) { mut v =>
+        icon(mut v, "i", 0, .ScreenOff, 14.0, 12.0, 20.0, s.hi)
+        if said { say(mut v, word, 38.0, 0.0, w - 40.0, CTL_H, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.hi }) }
+    }
+    if !said && on(mut v, "unwatch", 0) { tip(mut v, s, word, x + DOCK_IN + w * 0.5, y - 34.0) }
+}
+
 /// The buttons in one row of squares, and at the right how the call may take more room.
 priv fn draw_controls(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     let e = a.prefs.ears
@@ -373,6 +390,15 @@ priv fn draw_controls(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     draw_bye(a, mut v, hx, top, BYE_W, CTL_H, near)
     tap(mut v, "hang", 0, hx, top, BYE_W, CTL_H, ui.Style { radius: 14.0, pressed_opacity: .Some(0.6) }, .InCall(.Hang)) { mut v => icon(mut v, "i", 0, .HangUp, 21.0, 11.0, 22.0, s.on_wet) }
     if on(mut v, "hang", 0) { tip(mut v, s, "Leave", hx + BYE_W * 0.5, y - 34.0) }
+    // Out of someone's screen, while the call goes on. It stands beside the plate, so that nothing on that moves.
+    let aside = false
+    if a.watched() is .Some(user) {
+        let end = left + wide + UNDOCK_GAP
+        let small = CTL_W + DOCK_IN * 2.0
+        // At the right as far as the two signs there, else at the left.
+        aside = end + small > a.log_w - 90.0
+        if !aside { draw_unwatch(mut v, s, user, end, y, a.log_w - 90.0) } else if left >= small + UNDOCK_GAP + 4.0 { draw_unwatch(mut v, s, user, left - small - UNDOCK_GAP, y, left - UNDOCK_GAP) }
+    }
     // The one that is watched over the whole window, and the call over the whole page.
     let right = a.log_w - 18.0
     if right - 80.0 > hx + BYE_W + 8.0 {
@@ -389,7 +415,7 @@ priv fn draw_controls(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     // At the left only what one has to know.
     let up = a.call.state is .Up
     let line = match a.call.state { .Up => if !a.call.secure { "Not end to end" } else if e.deaf { "You hear nobody" } else if e.muted { "Nobody hears you" } else if a.callers(a.open).len() < 2 { "Nobody else is here yet" } else { "" }, .Again => "Lost the line, trying again…", _ => "Joining…" }
-    if line == "" || x < 130.0 { return }
+    if line == "" || x < 130.0 || aside { return }
     let shown = cut(mut v, line, 13.0, FACE_NOTE, x - 72.0)
     let lw = width_of(mut v, shown, 13.0, FACE_NOTE)
     icon(mut v, "how", 0, if !up { .Clock } else if !a.call.secure { .Warn } else { .Eye }, 28.0, y + 19.0, 16.0, if up && a.call.secure { s.faint } else { s.gold })
@@ -459,6 +485,38 @@ test "what is watched stands large, the others in a row under it, as wide togeth
         for t in a.tiles { if t.what is .Screen { big = .Some(t) } else { lo = std.num.min(lo, t.x); hi = std.num.max(hi, t.x + t.w); assert t.h == 130.0 && t.y == 484.0 && !t.seat } }
         let .Some(b) = big else { assert false; return }
         assert b.y == 8.0 && b.h == 468.0 && b.w > 1110.0 && (lo - b.x).abs() < 1.5 && (hi - b.x - b.w).abs() < 1.5
+    }
+}
+
+test "who watches a screen can stop that alone, from the picture that stands largest" {
+    provide { Meter.Fixed } {
+        let a = App { log_w: 1944.0, w: 2560.0, h: 1440.0, scale: 1.0, open: 9, signed: true, helper: .Up, call: Call { state: .Up, channel: 9, guild: 1 } }
+        a.store.me = User { id: 100, name: "me" }
+        a.store.channels.insert(9, Channel { id: 9, guild: 1, kind: .Voice })
+        for i in 0u64..4 { a.store.voices.insert(100 + i, Voice { user: 100 + i, guild: 1, channel: 9, live: i > 0 }) }
+        a.arrange_stage(1320.0, 1392.0)
+        assert a.watched() is .None
+        // One's own screen is not watched.
+        a.shares.push(Share { user: 100, own: true, up: true })
+        assert a.watched() is .None
+        a.shares.push(Share { key: "guild:1:9:102", user: 102, up: true })
+        a.shares.push(Share { key: "guild:1:9:101", user: 101, up: true })
+        a.arrange_stage(1320.0, 1392.0)
+        assert a.watched() == .Some(101)
+        assert [i.label.clone() for i in a.own_ear_items(101)].contains("Stop watching")
+        a.wishes.clear()
+        a.deed(.InCall(.Unwatch(101)))
+        // Discord hears that this stream is left, and nothing about the call.
+        let told: u64 = 0
+        for w in a.wishes { if w is .Say(t) { assert t.contains("\"op\":19") && t.contains("guild:1:9:101"); told += 1 } }
+        assert told == 1 && a.call.state is .Up && a.call.channel == 9
+        a.arrange_stage(1320.0, 1392.0)
+        assert a.watched() == .Some(102)
+        let menu = [i.label.clone() for i in a.own_ear_items(101)]
+        assert menu.contains("Watch their screen") && !menu.contains("Stop watching")
+        // Elsewhere, where the call stands small, it is the one that is seen there.
+        a.open = 5
+        assert a.watched() == .Some(102) && a.corner_film() == .Some((102, true))
     }
 }
 
