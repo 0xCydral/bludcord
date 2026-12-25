@@ -2,6 +2,11 @@
 
 What people who use bludcord will notice, newest first.
 
+## 0.2.2
+
+- On Linux the desktop no longer refuses to share the screen with "The desktop has no way to share the screen". Closing the
+  desktop's question without choosing anything does not say so either, and stopping while it is open holds nothing up.
+
 ## 0.2.1
 
 - Older messages show what people are called in the server, and their colour there. 0.2.0 was meant to do that, but did so only
