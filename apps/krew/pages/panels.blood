@@ -215,18 +215,26 @@ pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     for i in 0..4 {
         let (t, name) = tabs[i]
         let lit = a.tab == t
-        let k = width_of(mut v, name, 14.5, ui.FACE_SEMIBOLD) + if w < 520.0 { 14.0 } else { 24.0 }
+        // How many there are, where there is room to say it.
+        let count = if w < 620.0 { 0 } else { a.tab_count(t) }
+        let nw = width_of(mut v, name, 14.5, ui.FACE_SEMIBOLD)
+        let k = nw + (if w < 520.0 { 14.0 } else { 24.0 }) + if count > 0 { width_of(mut v, "$count", 13.0, ui.FACE_MEDIUM) + 6.0 } else { 0.0 }
         tap(mut v, "tab", i, x, if s.office { 11.0 } else { 12.0 }, k, if s.office { 30.0 } else { 32.0 }, s.tab(lit), .Tab(t)) { mut v =>
             s.tab_on(mut v, lit, k, 32.0, 28.0)
-            say(mut v, name, 0.0, 0.0, k, if s.office { 28.0 } else { 32.0 }, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: if lit { s.text } else { s.dim }, mid: true })
+            let th: f32 = if s.office { 28.0 } else { 32.0 }
+            let ink = if lit { s.text } else { s.dim }
+            if count == 0 { say(mut v, name, 0.0, 0.0, k, th, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: ink, mid: true }) }
+            else { say(mut v, name, 12.0, 0.0, nw + 6.0, th, Pen { size: 14.5, face: ui.FACE_SEMIBOLD, color: ink }); say(mut v, "$count", 18.0 + nw, 0.5, k, th, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.faint }) }
         }
         x += k + if w < 520.0 { 1.0 } else { 6.0 }
     }
-    line_field(mut v, s, "add", .Plus, "Add a friend by their username", a.friend_name, 18.0, a.head() + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
+    line_field(mut v, s, "add", .Search, "Find a friend, or add one by their username", a.friend_name, 18.0, a.head() + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
     word_button(mut v, a, s, "ask", 0, "Ask", w - 102.0, a.head() + 16.0, 84.0, 42.0, if a.friend_name == "" { s.card } else { s.iris }, if a.friend_name == "" { s.faint } else { s.back }, .FriendGo)
     let top = a.head() + 76.0
     let who = a.friends()
-    if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => "None of your friends are here right now", .All => "No friends added yet", .Waiting => "No requests are waiting", .Blocked => "No one is blocked" }, ""); return }
+    let sought = std.text.trim(a.friend_name)
+    if who.len() == 0 && sought != "" { nothing(a, s, mut v, w, h, "Nobody here is called that", "Ask sends a request to the account with that username"); return }
+    if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => "None of your friends are here right now", .All => "No friends added yet", .Waiting => "No requests are waiting", .Blocked => "No one is blocked" }, match a.tab { .Online => if a.tab_count(.All) > 0 { "All shows the others too" } else { "" }, .All => "Write a username above, and ask", _ => "" }); return }
     let clip = v.style(ui.Style { clip_children: true })
     let hold = v.open_stack_at("friendhold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
     v.stack("list", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h - top }, style: clip }) { mut v =>
@@ -249,7 +257,7 @@ priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
         let u = a.store.user(id)
         face(mut v, a, s, "f", 0, u, 10.0, 9.0, 38.0, AVATAR)
         if bond is .Friend && !(p.status is .Offline | .Hidden) { status_dot(mut v, s, "dot", 0, p.status, 34.0, 33.0, 16.0, if over { mix(s.ground, s.text, 0.08) } else { s.ground }) }
-        let name = cut(mut v, u.shown(), 15.5, ui.FACE_SEMIBOLD, w - 200.0 - tag_room(mut v, u.tag))
+        let name = cut(mut v, a.store.name_in(0, id), 15.5, ui.FACE_SEMIBOLD, w - 200.0 - tag_room(mut v, u.tag))
         tell_line(mut v, a, name, 62.0, 8.0, w - 200.0, 22.0, Pen { size: 15.5, face: ui.FACE_SEMIBOLD, color: s.text })
         let after = 62.0 + width_of(mut v, name, 15.5, ui.FACE_SEMIBOLD)
         draw_tag(a, s, mut v, u.tag, after, 9.0, 21.0)

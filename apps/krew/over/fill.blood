@@ -11,6 +11,8 @@ pub enum Duty {
     Myself
     Nick { guild: u64, user: u64 }
     Note { user: u64 }
+    /// What the user calls a friend.
+    Pal { user: u64 }
     NewServer
     Join
     Invite { channel: u64 }
@@ -304,6 +306,9 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             line("nick", "Nickname", if a.store.member(guild, user) is .Some(m) { m.nick.clone() } else { "" }, a.store.user(user).shown(), false, 32)
         ] }
         .Note { user } => Form { title: "Note about ${a.store.name_in(a.guild(), user)}", note: "Only you can see this.", said: "Noted", entries: [tall("note", "Note", a.notes.get_cloned(user) ?? "", 256)] }
+        .Pal { user } => Form { title: "What you call ${a.store.user(user).shown()}", note: "In private and among your friends. Only you see it.", said: "The name is changed", entries: [
+            line("nick", "Name", a.store.pals.get_cloned(user) ?? "", a.store.user(user).shown(), false, 32)
+        ] }
         .NewServer => Form { title: "A server of your own", yes: "Create", said: "Your server is there", entries: [line("name", "Name", "${a.store.me.shown()}'s server", "", true, 100), art("icon", "Picture", "None yet", false)] }
         .Join => Form { title: "Join a server", yes: "Join", said: "You are in", entries: [line("code", "Invitation", "", "https://discord.gg/…", true, 0)] }
         .Invite { channel } => Form { title: "Invite people", note: "To #${a.store.title(channel)}", yes: "Make a link", said: "The link is on the clipboard", entries: [
@@ -606,6 +611,7 @@ priv fn App.carry_out(mut a: App) -> str {
         }
         .Nick { guild, user } => { b.str("nick", f.text("nick")); a.form_job(.Patch, "/guilds/$guild/members/${if user == a.store.me.id { "@me" } else { "$user" }}", b.done()) }
         .Note { user } => { a.notes.insert(user, f.text("note")); b.str("note", f.text("note")); a.form_job(.Put, "/users/@me/notes/$user", b.done()) }
+        .Pal { user } => { b.word("nickname", f.text("nick")); a.form_job(.Patch, "/users/@me/relationships/$user", b.done()) }
         .NewServer => { b.str("name", f.text("name")); if f.text("icon") != "" { b.str("icon", art_mark(0)) } else { b.raw("icon", "null") }; a.form_job(.Post, "/guilds", b.done()) }
         .Join => {
             let code = invite_code(f.text("code"))
@@ -748,6 +754,8 @@ pub fn App.formed(mut a: App, turn: u64, r: Formed) {
         }
         .NewServer | .Join => { a.expect = if r.guild != 0 { r.guild } else { r.id }; a.expect_room = r.channel; a.go_expected() }
         .NewRoom { group, .. } => if !group && r.id != 0 { a.expect_room = r.id; a.expect = 0; a.go_expected() }
+        // Discord tells of it too, but not every time.
+        .Pal { user } => a.store.call_pal(user, a.form.text("nick"))
         .Event { guild, .. } => a.open_shelf(.Events { guild })
         .Role { guild, .. } => a.open_shelf(.Roles { guild })
         .Access { channel, .. } => a.open_shelf(.Access { channel })

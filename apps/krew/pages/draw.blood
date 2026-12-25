@@ -113,7 +113,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
                     v.key(.Tab, ui.Mods {}, .FindTab)
                 }
             }
-            if a.open == 0 && a.place == 0 { v.key(.Enter, ui.Mods {}, .FriendGo) }
+            if a.open == 0 && a.place == 0 { v.key(.Enter, ui.Mods {}, .FriendEnter) }
         }
         _ => {}
     }

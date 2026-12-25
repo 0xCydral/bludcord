@@ -191,7 +191,7 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     let common = info.guilds.len() + info.friends.len()
     let note = if mine { a.own_status.clone() } else { a.notes.get_cloned(user) ?? "" }
     let extra = (if common > 0 && !mine { 26.0 } else { 0.0 }) + if note != "" { 26.0 } else { 0.0 } + if mine { 44.0 } else { 0.0 }
-    let h = 222.0 + extra + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
+    let h = 222.0 + extra + (if g != 0 { if a.store.member(g, user) is .Some(m) { if m.joined != 0 { 17.0 } else { 0.0 } } else { 0.0 } } else { 0.0 }) + (if p.doing != "" { 24.0 } else { 0.0 }) + (if bio.len() > 0 { bio.len().to_f32() * 21.0 + 12.0 } else { 0.0 }) + (if role_rows > 0.0 { role_rows + 12.0 } else { 0.0 }) + 54.0
     floating(mut v, s, "card", x, std.num.max(std.num.min(y, a.h - h - 8.0), 6.0), CARD_W, h, 17.0, { move ev => still(move ev) }) { mut v =>
         // The light of their own picture, unless they chose a colour.
         plate(mut v, 0.0, 0.0, CARD_W, 92.0, 0.0, mix(s.card, tint, if s.blood { 0.42 } else { 0.55 }))
@@ -207,8 +207,21 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
         let c = a.store.color_in(g, user)
         tell_line(mut v, a, name, 18.0, cy, 296.0, 27.0, Pen { size: 19.0, face: ui.FACE_BOLD, color: if c != 0 { s.named(c) } else { s.text } })
         let called = cut(mut v, "${if a.account(u.name) == "" { "account hidden" } else { u.name }}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 13.5, 0, 296.0)
-        tell_line(mut v, a, called, 18.0, cy + 26.0, 296.0, 18.0, Pen { size: 13.5, color: s.dim })
-        say(mut v, "since ${date_of(made_at(user), a.zone)}", 18.0, cy + 45.0, 270.0, 17.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint })
+        // A click takes the name of the account along, as it is what others need to add them.
+        let account = a.account(u.name)
+        let near = account != "" && on(mut v, "called", 0)
+        if account == "" { tell_line(mut v, a, called, 18.0, cy + 26.0, 296.0, 18.0, Pen { size: 13.5, color: s.dim }) }
+        else {
+            let cw = width_of(mut v, called, 13.5, 0)
+            tap(mut v, "called", 0, 18.0, cy + 25.0, cw + 22.0, 20.0, ui.Style {}, .Do(.Copy(account))) { mut v =>
+                tell_line(mut v, a, called, 0.0, 1.0, cw + 4.0, 18.0, Pen { size: 13.5, color: if near { s.text } else { s.dim } })
+                if near { icon(mut v, "i", 0, .Copy, cw + 7.0, 3.5, 13.0, s.dim) }
+            }
+        }
+        let here = if a.store.member(g, user) is .Some(m) { m.joined } else { 0 }
+        let since = "On Discord since ${date_of(made_at(user), a.zone)}"
+        say(mut v, since, 18.0, cy + 45.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint })
+        if here != 0 { say(mut v, "In this server since ${date_of(here, a.zone)}", 18.0, cy + 62.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint }); cy += 17.0 }
         cy += 72.0
         if p.doing != "" { let t = cut(mut v, p.doing, 14.0, ui.FACE_MEDIUM, 296.0); tell_line(mut v, a, t, 18.0, cy, 296.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.foam }); cy += 24.0 }
         if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 300.0, 21.0, Pen { size: 14.5, color: s.text }); cy += 21.0 }; cy += 12.0 }
@@ -325,7 +338,7 @@ priv fn draw_ask(a: App, s: Skin, mut v: ui.View<Msg>, title: str, text: str, ye
         let head = cut(mut v, title.clone(), s.title(27.0), ui.FACE_BOLD, 352.0)
         tell_line(mut v, a, head, 24.0, 22.0, 352.0, 28.0, Pen { size: s.title(27.0), face: ui.FACE_BOLD, color: s.text })
         for i in 0..lines.len() { tell_line(mut v, a, lines[i], 24.0, 58.0 + i.to_f32() * 23.0, 356.0, 23.0, Pen { size: 15.0, color: s.dim }) }
-        word_button(mut v, a, s, "no", 0, "Keep", 168.0, h - 52.0, 96.0, 38.0, s.raise, s.text, .Close)
+        word_button(mut v, a, s, "no", 0, "Never mind", 160.0, h - 52.0, 104.0, 38.0, s.raise, s.text, .Close)
         word_button(mut v, a, s, "yes", 0, yes, 272.0, h - 52.0, 104.0, 38.0, s.love, s.back, .All([d.clone() for d in then]))
     }
 }

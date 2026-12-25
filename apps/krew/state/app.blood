@@ -269,6 +269,7 @@ pub enum Msg {
     Tab(Tab)
     FriendName(str)
     FriendGo
+    FriendEnter
     Accept { user: u64 }
     Browse(str)
     Toastless { n: u64 }
@@ -1329,20 +1330,37 @@ pub fn App.line_h(a: App, l: Line) -> f32 {
 }
 pub fn App.seat_h(a: App, s: Seat) -> f32 { match s { .Head { .. } => if a.office() { 36.0 } else { 43.0 }, _ => if a.office() { 44.0 } else { 42.0 } } }
 
-/// The people of the friends page's open tab, by name.
+/// The people of the friends page's open tab, by name. What is typed there is looked for in every name they have, and also among
+/// the friends who are not here right now.
 pub fn App.friends(a: App) -> Vec<u64> {
+    let want = std.text.lower(std.text.trim(a.friend_name))
+    let tab = if want != "" && a.tab is .Online { Tab.All } else { a.tab }
     let out: Vec<(str, u64)> = []
     a.store.bonds.for_each { id, b =>
-        let fits = match a.tab {
-            .Online => b is .Friend && !(a.store.presence(id).status is .Offline | .Hidden)
-            .All => b is .Friend
-            .Waiting => b is .Asked | .Asking
-            .Blocked => b is .Blocked
+        if a.in_tab(tab, id, b) {
+            let name = std.text.lower(a.store.name_in(0, id))
+            let u = a.store.user(id)
+            if want == "" || name.contains(want) || std.text.lower(u.name).contains(want) || std.text.lower(u.shown()).contains(want) { out.push((name, id)) }
         }
-        if fits { out.push((std.text.lower(a.store.name_in(0, id)), id)) }
     }
     out.sort_by_key { p => (p.0.clone(), p.1) }
     [p.1 for p in out]
+}
+
+priv fn App.in_tab(a: App, tab: Tab, id: u64, b: Bond) -> bool {
+    match tab {
+        .Online => b is .Friend && !(a.store.presence(id).status is .Offline | .Hidden)
+        .All => b is .Friend
+        .Waiting => b is .Asked | .Asking
+        .Blocked => b is .Blocked
+    }
+}
+
+/// How many people a tab of the friends page has.
+pub fn App.tab_count(a: App, tab: Tab) -> u64 {
+    let n: u64 = 0
+    a.store.bonds.for_each { id, b => if a.in_tab(tab, id, b) { n += 1 } }
+    n
 }
 
 // ---- history ----

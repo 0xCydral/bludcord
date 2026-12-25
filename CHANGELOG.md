@@ -23,6 +23,14 @@ What people who use Krew will notice, newest first.
 - A name that is cut in the list of channels, among your conversations or beside the messages is shown whole under the mouse, as is
   that of the server.
 - A right click on the server's name opens its menu, as a click does.
+- **People**, wherever you meet them, have one menu: profile, note, what is in common, adding or removing them as a friend, blocking,
+  and the name of their account to copy. The menu of a private chat has it too; before, it could only mark as read, mute and close.
+- **Call a friend what you like** ("What you call them"). The name stands in private chats and in the list of friends, and only you see it.
+- Removing a friend and blocking someone ask first.
+- The field on the page of friends finds a friend by any of their names, also those who are away, and Enter opens the chat with them. The
+  tabs say how many people they have.
+- The card of a person says since when they are on Discord and in this server, and a click on the name of their account copies it.
+- A menu that is higher than a small window puts what does not fit behind "More".
 - **Back to everyone** shrinks to an arrow when the mouse rests, so that it hides little of the picture.
 - In a narrow window the head of a page keeps the channel's name for as long as it can: what the channel is about goes first, then the
   search gets narrower, and the signs move closer together.

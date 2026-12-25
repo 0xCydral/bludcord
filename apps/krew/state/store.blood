@@ -59,6 +59,8 @@ pub struct Store {
     pub quiet: Map<u64, Quiet> = Map.new()
     pub bonds: Map<u64, Bond> = Map.new()
     pub ignored: Vec<u64> = []
+    /// What the user calls their friends, in private and in the list of friends.
+    pub pals: Map<u64, str> = Map.new()
     pub voices: Map<u64, Voice> = Map.new()
     pub logs: Map<u64, Log> = Map.new()
     pub typing: Vec<Typist> = []
@@ -135,8 +137,9 @@ pub fn Store.member(s: Store, guild: u64, user: u64) -> Option<view Member> from
     all.get_view(user)
 }
 
-/// The nickname in this server, else the display name.
+/// The nickname in this server, or in private the one the user gave them, else the display name.
 pub fn Store.name_in(s: Store, guild: u64, user: u64) -> str {
+    if guild == 0 { if s.pals.get_cloned(user) is .Some(n) { return n } }
     if s.member(guild, user) is .Some(m) { if m.nick != "" { return m.nick.clone() } }
     s.user(user).shown()
 }
@@ -173,6 +176,13 @@ pub fn Store.presence(s: Store, user: u64) -> Presence {
     s.seen.get_cloned(user) ?? Presence {}
 }
 
+/// Another name for a friend, or with none the one they have.
+pub fn Store.call_pal(mut s: Store, user: u64, name: str) {
+    if (s.pals.get_cloned(user) ?? "") == name { return }
+    if name == "" { s.pals.remove(user) } else { s.pals.insert(user, name.clone()) }
+    s.rename(user)
+}
+
 pub fn Store.bond(s: Store, user: u64) -> Bond { s.bonds.get_cloned(user) ?? .None }
 
 // ---- channels ----
@@ -200,7 +210,7 @@ pub fn Store.title(s: Store, channel: u64) -> str {
     let .Some(c) = s.channels.get_view(channel) else { return "" }
     if c.name != "" { return c.name.clone() }
     let out = ""
-    for p in c.people { out = if out == "" { s.user(p).shown() } else { "$out, ${s.user(p).shown()}" } }
+    for p in c.people { out = if out == "" { s.name_in(0, p) } else { "$out, ${s.name_in(0, p)}" } }
     if out == "" { "Unnamed" } else { out }
 }
 
@@ -628,6 +638,8 @@ priv fn Store.begin(mut s: Store, b: Start) {
     s.bonds.clear()
     for (id, k) in b.bonds { s.bonds.insert(id, k) }
     s.ignored = [u for u in b.ignored]
+    s.pals.clear()
+    for (id, name) in b.pals { s.pals.insert(id, name.clone()) }
     for (id, p) in b.seen { s.seen.insert(id, p.clone()) }
     s.ready = true
     s.epoch += 1
@@ -802,7 +814,8 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
             if guild != 0 { s.quiet.remove(guild) }
             for (id, q) in all { s.quiet.insert(id, q) }
         }
-        .BondSet { user, bond, person, ignored } => {
+        .BondSet { user, bond, person, ignored, pal } => {
+            s.call_pal(user, pal)
             s.ignored.retain { u => u != user }
             if ignored { s.ignored.push(user) }
             if person is .Some(u) { s.meet(u) }

@@ -1,0 +1,89 @@
+/// The small things of every day: what is met beside messages.
+namespace krew
+
+const DAILY_ANA: u64 = 21
+const DAILY_BEN: u64 = 22
+const DAILY_CLEO: u64 = 23
+
+priv fn among_friends() -> App {
+    let a = App { signed: true, w: 1240.0, h: 800.0 }
+    a.store.me = User { id: 1, name: "me" }
+    let people: Vec<User> = [User { id: DAILY_ANA, name: "ana_b", global: "Ana" }, User { id: DAILY_BEN, name: "ben" }, User { id: DAILY_CLEO, name: "cleo" }]
+    let _ = a.store.apply(.Start(Start { me: User { id: 1, name: "me" }, people, bonds: [(DAILY_ANA, .Friend), (DAILY_BEN, .Friend), (DAILY_CLEO, .Asking)], pals: [(DAILY_BEN, "Benno")]
+        seen: [(DAILY_ANA, Presence { status: .Online })], direct: [Channel { id: 300, kind: .Dm, people: [DAILY_ANA], last: 5 }, Channel { id: 301, kind: .Dm, people: [DAILY_BEN], last: 4 }] }), 0)
+    a
+}
+
+priv fn daily_menu(a: App) -> Vec<str> { if a.over is .Menu { items, .. } { [i.label.clone() for i in items] } else { [] } }
+/// What a line of the open menu does.
+priv fn daily_deed(a: App, label: str) -> Option<Deed> {
+    if a.over is .Menu { items, .. } { for i in items { if i.label == label { return .Some(i.deed.clone()) } } }
+    .None
+}
+
+test "a friend is found by any of their names, also when they are away" {
+    provide { Meter.Fixed } {
+        let a = among_friends()
+        assert a.friends() == [DAILY_ANA] && a.tab_count(.Online) == 1 && a.tab_count(.All) == 2 && a.tab_count(.Waiting) == 1
+        let _ = a.update(.FriendName("benn"))
+        assert a.friends() == [DAILY_BEN]
+        let _ = a.update(.FriendName("BEN"))
+        assert a.friends() == [DAILY_BEN]
+        let _ = a.update(.FriendName("ana_"))
+        assert a.friends() == [DAILY_ANA]
+        // Enter goes to them and asks nobody to be a friend.
+        a.wishes.clear()
+        let _ = a.update(.FriendEnter)
+        assert a.open == 300 && a.friend_name == ""
+        for w in a.wishes { if w is .Ask(j) { assert !j.path.contains("relationships") } }
+        // A name nobody has is asked for.
+        a.enter(0)
+        let _ = a.update(.FriendName("dora"))
+        a.wishes.clear()
+        let _ = a.update(.FriendEnter)
+        let asked = false
+        for w in a.wishes { if w is .Ask(j) { if j.path == "/users/@me/relationships" && j.body.contains("\"dora\"") { asked = true } } }
+        assert asked
+    }
+}
+
+test "what the user calls a friend stands in private and not in a server" {
+    let a = among_friends()
+    assert a.store.title(301) == "Benno" && a.store.name_in(0, DAILY_BEN) == "Benno" && a.store.name_in(77, DAILY_BEN) == "ben"
+    a.store.call_pal(DAILY_ANA, "Anita")
+    assert a.store.title(300) == "Anita"
+    // Discord says what it is now; without one it is their own again.
+    let _ = a.store.apply(.BondSet { user: DAILY_ANA, bond: .Friend, person: .None }, 0)
+    assert a.store.title(300) == "Ana"
+    let _ = a.store.apply(.BondSet { user: DAILY_BEN, bond: .Friend, person: .None, pal: "B" }, 0)
+    assert a.store.title(301) == "B"
+}
+
+test "the menu of a private chat has what one does about a person, and asks before what hurts" {
+    provide { Meter.Fixed } {
+        let a = among_friends()
+        let _ = a.update(.MenuAt { what: .Channel(300), x: 100.0, y: 100.0 })
+        let all = daily_menu(a)
+        assert all[0] == "Profile"
+        for want in ["Mark as read", "Mute", "Note", "What you call them", "In common", "Copy username", "Copy id", "Close", "Remove friend", "Block"] { assert all.contains(want) }
+        assert all[all.len() - 1] == "Block"
+        a.wishes.clear()
+        if daily_deed(a, "Block") is .Some(d) { let _ = a.update(.Do(d)) }
+        assert a.over is .Ask { .. } && a.wishes.len() == 0
+        let _ = a.update(.MenuAt { what: .User(DAILY_CLEO), x: 100.0, y: 100.0 })
+        let asking = daily_menu(a)
+        assert asking[0] == "Profile" && asking.contains("Accept as a friend") && asking.contains("Refuse") && !asking.contains("Remove friend")
+        // One's own menu has nothing of that.
+        let _ = a.update(.MenuAt { what: .User(1), x: 100.0, y: 100.0 })
+        assert !daily_menu(a).contains("Block") && !daily_menu(a).contains("Note")
+    }
+}
+
+test "while streaming the menu does not hand out the name of an account" {
+    provide { Meter.Fixed } {
+        let a = among_friends()
+        a.prefs.stream = true
+        let _ = a.update(.MenuAt { what: .User(DAILY_ANA), x: 100.0, y: 100.0 })
+        assert !daily_menu(a).contains("Copy username")
+    }
+}
