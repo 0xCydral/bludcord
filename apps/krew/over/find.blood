@@ -242,7 +242,7 @@ pub fn App.find_tick(mut a: App) {
 
 /// Ctrl+F: in a forum the search over its posts, elsewhere the one in what was written.
 pub fn App.find_keyed(mut a: App) {
-    if a.is_forum() { a.forum.field = true; a.wish(.FocusField); return }
+    if a.forum_shows() { a.forum.field = true; a.wish(.FocusField); return }
     a.toggle_panel(.Find)
 }
 
@@ -253,7 +253,7 @@ pub fn App.find_place(a: App) -> str {
 }
 
 /// What the open channel is, as it is said to the user.
-priv fn App.here_word(a: App) -> str {
+pub fn App.here_word(a: App) -> str {
     let .Some(c) = a.store.channels.get_view(a.open) else { return "This channel" }
     if c.kind is .Forum { return "This forum" }
     if c.kind is .Thread { return if a.store.channels.get_view(c.parent) is .Some(p) { if p.kind is .Forum { "This post" } else { "This thread" } } else { "This thread" } }

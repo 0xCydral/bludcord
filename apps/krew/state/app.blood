@@ -430,6 +430,8 @@ pub struct Prefs {
     /// a stream that has the whole window.
     pub chat_shut: Vec<u64> = []
     pub chat_w: u64 = CHAT_W
+    /// How wide a post is beside its forum, 0 for as the window allows.
+    pub post_w: u64 = 0
     pub told_wide: bool = false
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
@@ -863,8 +865,8 @@ pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(
 
 /// The height left for a forum's posts above the box for a new one, under the bar with its search.
 pub fn App.forum_h(a: App) -> f32 {
-    let all = if a.store.can_send(a.open) { a.log_h } else { a.page_h() - a.head() }
-    std.num.max(all - a.forum.lay.bar - if a.store.can_send(a.open) { 8.0 } else { 0.0 }, 40.0)
+    let box = a.is_forum() && a.store.can_send(a.open)
+    std.num.max((if box { a.log_h } else { a.page_h() - a.head() }) - a.forum.lay.bar - if box { 8.0 } else { 0.0 }, 40.0)
 }
 
 pub fn App.is_forum(a: App) -> bool { if a.store.channels.get_view(a.open) is .Some(c) { c.kind is .Forum } else { false } }
@@ -1402,7 +1404,8 @@ pub fn App.load(mut a: App, channel: u64, page: Page) {
 
 /// Goes to a message, loading the stretch around it when it is not here.
 pub fn App.jump(mut a: App, channel: u64, message: u64) {
-    if channel != a.open { a.enter(channel) }
+    // What covers the messages would cover the one that is gone to.
+    if channel != a.open { a.enter(channel) } else if a.chat_covered() { a.chat_do(.Turn) }
     a.seek = message
     if a.store.message(channel, message) is .None { a.load(channel, .Around(message)) }
 }
@@ -1427,6 +1430,8 @@ pub fn App.go(mut a: App, place: u64) {
 
 pub fn App.enter(mut a: App, channel: u64) {
     let same = channel != 0 && channel == a.open
+    let beside = a.post_beside()
+    a.place_post(channel)
     a.over = .None
     a.lens.wide = false
     a.under = false
@@ -1461,7 +1466,8 @@ pub fn App.enter(mut a: App, channel: u64) {
     a.wish(.Save)
     a.wish(.FocusBox)
     a.wish(.Title("${if c.guild != 0 { "#" } else { "" }}${a.store.title(channel)} — Krew"))
-    if c.kind is .Forum { a.open_forum(channel); return }
+    // Closing the post beside it leaves a forum as it is.
+    if c.kind is .Forum { if !beside || a.forum.of != channel { a.open_forum(channel) }; return }
     let ready = if a.store.logs.get_view(channel) is .Some(l) { l.tail && l.msgs.len() > 0 } else { false }
     if !same { a.holds.insert(channel, Hold {}) }
     if !ready {

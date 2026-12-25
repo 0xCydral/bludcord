@@ -182,7 +182,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name in ("forum", "found") else [])
+        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "unread": ["old-read"], "favs": ["favstale"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -1041,6 +1041,70 @@ def main():
             shot 6.png
         """, token="test-token")
 
+    def beside():
+        # A post beside its forum: opened by a click, written in, the edge pulled, another one, closed by Escape, and the way back.
+        out["beside"] = Run("beside", """
+            window 1920 1080
+            wait 1500
+            click 40 105
+            wait 900
+            key ctrl+k
+            wait 300
+            type quest
+            wait 200
+            key enter
+            wait 2600
+            pick Bug
+            wait 900
+            wheel 700 700 300
+            wait 700
+            seen
+            shot 1.png
+            pick How does it work?
+            wait 1300
+            seen
+            shot 2.png
+            type written beside it
+            key enter
+            wait 900
+            shot 3.png
+            type a draft that stays
+            wait 200
+            key ctrl+f
+            wait 200
+            key down
+            wait 100
+            key enter
+            wait 1300
+            seen
+            pick How does it work?
+            wait 1300
+            shot 4.png
+            down 1253 500
+            wait 100
+            move 1040 500
+            wait 100
+            up 1040 500
+            wait 600
+            shot 5.png
+            seen
+            key esc
+            wait 900
+            seen
+            shot 6.png
+            key alt+left
+            wait 900
+            seen
+            key alt+right
+            wait 600
+            key alt+right
+            wait 900
+            pick Open whole
+            wait 700
+            seen
+            shot 7.png
+        """, token="test-token")
+
     def found():
         # The search in what was written, from a forum, a channel and a private chat; and going to posts, people and settings by name.
         out["found"] = Run("found", """
@@ -1302,7 +1366,7 @@ def main():
             shot 4.png
         """)
 
-    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
+    all_ = [threading.Thread(target=f) for f in (filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, calls, inbox, unread, uploads, drafts, unsent, favs, board)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1397,6 +1461,21 @@ def main():
         check("forum: the way back leads to the same place", back["posts"] == marked["posts"] and back["at"] == keyed["at"], back)
         kept = json.load(open(f"{f.home}/config/krew/prefs.json"))
         check("forum: remembers marks and order", kept["forum_tags"] == {"2003": ["302"]} and kept["forum_order"] == {"2003": 1}, (kept.get("forum_tags"), kept.get("forum_order")))
+
+    if "beside" in out:
+        f = out["beside"]
+        blank = {"posts": [], "beside": "", "open": "", "w": 0, "slide": -1, "text": ""}
+        alone, one, two, pulled, closed, left, whole = (f.seen + [blank] * 7)[:7]
+        said = f.rest("POST", "/messages")
+        check("beside: a click opens the post beside its forum", alone["beside"] == "" and one["beside"] and one["beside"] == one["open"] and one["posts"] == alone["posts"], (alone, one))
+        check("beside: what is written goes to the post", len(said) == 1 and said[0]["body"]["content"] == "written beside it" and said[0]["path"].split("/")[4] not in ("2001", "2003"), said)
+        check("beside: another post, with a box of its own", two["beside"] and two["beside"] != one["beside"] and two["text"] == "", two)
+        check("beside: the first one's draft is there again, and the edge is pulled", pulled["beside"] == one["beside"] and pulled["text"] == "a draft that stays" and pulled["w"] > one["w"] + 150, (one["w"], pulled))
+        check("beside: Escape closes it and leaves the forum as it was", closed["beside"] == "" and closed["open"] == "questions" and closed["posts"] == alone["posts"] and closed["slide"] == alone["slide"], (alone["slide"], closed))
+        check("beside: the way back then leaves the forum", left["open"] == "general", left["open"])
+        check("beside: forward again, and open whole", whole["open"] == one["open"] and whole["beside"] == "", whole)
+        check("beside: remembers how wide", json.load(open(f"{f.home}/config/krew/prefs.json"))["post_w"] > 0)
+        check("beside: the forum is not asked anew for closing it", len([l for l in f.rest("GET", "/channels/2003/threads/search") if "tag=302" in l["query"]]) <= 2, [l["query"] for l in f.rest("GET", "/threads/search")])
 
     if "found" in out:
         f = out["found"]

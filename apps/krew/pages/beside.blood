@@ -76,10 +76,12 @@ pub struct Chatter {
 
 pub fn App.chat_open(a: App) -> bool { !a.prefs.chat_shut.contains(a.open) }
 
-/// Whether the call and the messages have room beside each other.
-priv fn App.chat_fits(a: App) -> bool { a.main_w() - CHAT_LEAST >= STAGE_LEAST }
+/// Whether the call, or a forum, and the messages have room beside each other.
+pub fn App.chat_fits(a: App) -> bool { a.main_w() - CHAT_LEAST >= STAGE_LEAST }
 
 pub fn App.chat_at(a: App) -> ChatPlace {
+    // A post stands beside its forum as messages do beside a call.
+    if a.post_beside() { return .Beside }
     if a.open == 0 || a.is_forum() || !a.in_call(a.open) { return .Below }
     if !a.chat_fits() {
         if !a.chat_open() || a.stage_big { return if a.chat.over { .Over } else { .Shut } }
@@ -98,8 +100,12 @@ pub fn App.chat_seen(a: App) -> bool { a.chat_shown() || a.chat.open > 0.0 || a.
 /// They are closed just now under a small call, which grows over them.
 priv fn App.chat_sinks(a: App) -> bool { a.chat.since != 0 && a.chat.last is .Below && a.chat.place is .Shut && a.chat_at() is .Shut }
 
-/// How wide the part beside the call is, with the ground at its right.
-pub fn App.chat_w(a: App) -> f32 { std.num.min(std.num.clamp(a.prefs.chat_w.to_f32(), CHAT_LEAST, CHAT_MOST), std.num.max(a.main_w() - STAGE_LEAST, CHAT_LEAST)) }
+/// How wide the part beside the call or the forum is, with the ground at its right, and how wide it may be.
+pub fn App.chat_w(a: App) -> f32 {
+    let want = if !a.post_beside() { a.prefs.chat_w.to_f32() } else if a.prefs.post_w == 0 { a.post_even() } else { a.prefs.post_w.to_f32() }
+    std.num.clamp(want, CHAT_LEAST, a.chat_most())
+}
+priv fn App.chat_most(a: App) -> f32 { std.num.max(std.num.min(if a.post_beside() { 2_000.0 } else { CHAT_MOST }, a.main_w() - STAGE_LEAST), CHAT_LEAST) }
 
 /// How far from the left end of the page the messages begin, and where that is in the window.
 pub fn App.chat_x(a: App) -> f32 {
@@ -224,7 +230,7 @@ pub fn App.chat_do(mut a: App, what: ChatDo) {
     let id = a.open
     match what {
         .Turn => {
-            if id == 0 || !a.in_call(id) { return }
+            if id == 0 || !a.in_call(id) && !a.chat_covered() { return }
             // First whatever stands in their place goes.
             if a.chat_covered() { a.close_chain(); a.panel = .People; a.stage_people = false; a.wish(.FocusBox); return }
             match a.chat_at() {
@@ -254,10 +260,13 @@ pub fn App.chat_do(mut a: App, what: ChatDo) {
             a.wish(.FocusBox)
         }
         .Take => a.chat.held = true
-        .Pull(x) => if a.chat.held { a.prefs.chat_w = std.num.clamp(a.main_x() + a.main_w() - x, CHAT_LEAST, std.num.min(CHAT_MOST, std.num.max(a.main_w() - STAGE_LEAST, CHAT_LEAST))).to_u64() }
+        .Pull(x) => if a.chat.held {
+            let w = std.num.clamp(a.main_x() + a.main_w() - x, CHAT_LEAST, a.chat_most()).to_u64()
+            if a.post_beside() { a.prefs.post_w = w } else { a.prefs.chat_w = w }
+        }
         .Drop => if a.chat.held { a.chat.held = false; a.wish(.Save) }
         .Everyone => { let _ = a.lens_back() }
-        .Even => { a.chat.held = false; a.prefs.chat_w = CHAT_W; a.wish(.Save) }
+        .Even => { a.chat.held = false; if a.post_beside() { a.prefs.post_w = 0 } else { a.prefs.chat_w = CHAT_W }; a.wish(.Save) }
     }
 }
 

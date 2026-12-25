@@ -288,3 +288,14 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   channels and friends. 400 ms after typing at most four forums of the open server are asked for titles (`Tag.Titles`); what fails there says nothing.
 - In a script: `found` writes what the search and the list of Ctrl+K show as JSON; `pick` knows chips by their words, "In the server", "In this channel", "First found",
   "Look in the whole server", "Try the search again" and, in a forum, "Search messages".
+
+## 15. A post beside its forum
+
+- `pages/post.blood`. `a.open` is the post; the forum stands where a call does in `pages/beside.blood`: `chat_at()` is `.Beside` for both, and with it the edge, the least widths
+  and the rule that search, pins and people take the place of the messages. `Prefs.post_w` is its width, 0 for `App.post_even`: two posts in a row stay in the forum where they fit.
+- `App.is_forum()` asks whether the open channel is a forum, `App.forum_shows()` whether one is on the screen; `App.forum_home()` is that one and `App.forum_w()` its width.
+- `App.place_post` runs in `enter` before the channel changes: a post of the forum on the screen will stand beside it (`a.forum.aside`), from elsewhere it has the page. While what
+  was found in the whole server is open it has the page too, as there is no third place.
+- One post after another is one step in the trail (`App.trail_instead`). Closing it does not ask Discord and puts nothing in another order; `App.keep_sight` keeps what is in sight when
+  other posts stand in a row, and brings the list back to where it was.
+- In a script: `pick` knows "Close the post", "Open whole", "Pins of the post"; `seen` has `beside`, `open`, `w`, `slide` and `text`.

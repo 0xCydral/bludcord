@@ -684,7 +684,7 @@ pub fn App.browse(mut a: App, url: str) { if is_web(url) { a.wish(.Browse(url.cl
 
 pub fn App.close_top(mut a: App) {
     if a.forming() { a.form.waiting = .None }
-    if a.over is .None && a.is_forum() && !(a.panel_now() is .Find && !a.forum.field) { if a.hints.len() == 0 { if a.forum_back() { return } } }
+    if a.over is .None && a.forum_escapes() { if a.hints.len() == 0 { if a.forum_back() { return } } }
     // An open list of choices closes alone, and what is filled in stays.
     if a.forming() && a.form.open is .Some(_) { a.form.open = .None; a.form.query = ""; return }
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
@@ -701,6 +701,7 @@ pub fn App.close_top(mut a: App) {
     if a.reply_to != 0 { a.reply_to = 0; return }
     if a.panel is .Pins | .Find && !(a.panel_now() is .None) { a.panel = .People; a.wish(.FocusBox); return }
     if a.panel is .Chain { a.close_from_keys(); return }
+    if a.close_post() { return }
     // With nothing else open, Escape goes to the newest message and marks the channel read.
     let _ = a.jump_newest()
 }

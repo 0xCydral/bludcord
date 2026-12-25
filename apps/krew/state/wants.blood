@@ -136,7 +136,7 @@ priv fn gather(a: App, mut n: Needs) {
             n.text(h.emoji)
             if h.emoji_id != 0 { n.pics.push(emoji_pic(Emoji { id: h.emoji_id, name: h.emoji.clone() }, 17.0, n.g)) }
         }
-        if a.is_forum() {
+        if a.forum_shows() {
             // One row more than is seen, so that scrolling finds its pictures there.
             let (up, room) = (a.slides[Pane.Forum.ix()], a.forum_h())
             for i in 0..a.forum.list.len() {
@@ -148,7 +148,7 @@ priv fn gather(a: App, mut n: Needs) {
                 n.text(a.store.title(p.channel))
                 if p.pic is .Some(f) { n.pics.push(post_pic(f, n.g)) }
             }
-            if a.store.channels.get_view(a.open) is .Some(c) { for t in c.tags { n.text(t.name); if t.pictured() { n.pics.push(emoji_pic(t.emoji, 16.0, n.g)) } } }
+            if a.store.channels.get_view(a.forum_home()) is .Some(c) { for t in c.tags { n.text(t.name); if t.pictured() { n.pics.push(emoji_pic(t.emoji, 16.0, n.g)) } } }
             n.text(a.forum.query)
         }
     } else if a.place == 0 { for id in a.friends() { n.user(a, id) } }

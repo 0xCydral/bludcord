@@ -80,7 +80,7 @@ priv fn beginning(a: App, s: Skin, mut v: ui.View<Msg>) {
     if s.office && other != 0 { face(mut v, a, s, "big", 0, a.store.user(other), 18.0, 26.0, 52.0, AVATAR) } else if other != 0 { face(mut v, a, s, "big", 0, a.store.user(other), 20.0, 24.0, 56.0, AVATAR) } else { put(mut v, "big", 0, 20.0, 24.0, 52.0, 52.0, ui.Style { radius: 18.0, squircle: true, bg: .Some(if s.office { s.fade(s.iris, 0.18) } else { s.card }) }) { mut v => icon(mut v, "i", 0, channel_icon(a, a.open), 12.0, 12.0, 28.0, if s.office { s.iris } else { s.dim }) } }
     let shown = cut(mut v, s.head(title), 34.0, FACE_TALL, a.log_w - 60.0)
     tell_line(mut v, a, shown, 20.0, 82.0, a.log_w - 40.0, 40.0, Pen { size: if s.office { 24.0 } else { 34.0 }, face: FACE_TALL, color: s.text })
-    say(mut v, if dm { "This is where your conversation begins." } else { "This is where the channel begins." }, 20.0, 119.0, a.log_w - 40.0, 20.0, Pen { size: 14.5, color: s.dim })
+    say(mut v, if dm { "This is where your conversation begins." } else { "This is where ${std.text.lower(a.here_word()).replace("this ", "the ")} begins." }, 20.0, 119.0, a.log_w - 40.0, 20.0, Pen { size: 14.5, color: s.dim })
 }
 
 /// How far down in the window a message of the list begins.

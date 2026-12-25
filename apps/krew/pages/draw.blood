@@ -106,7 +106,7 @@ pub fn draw_keys(a: App, mut v: ui.View<Msg>) {
         }
         .None => {
             if a.lens.user != 0 && a.lens_ready() is .Some(_) { lens_keys(mut v) }
-            let posts = a.is_forum() && (a.forum.field || !(a.panel_now() is .Find))
+            let posts = a.forum_takes()
             if a.panel_now() is .Find && !posts {
                 v.key(.Enter, ui.Mods {}, .FindGo)
                 if a.find_hints.len() > 0 {
@@ -641,7 +641,8 @@ priv fn draw_main(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 priv fn draw_page(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     if a.open == 0 { if a.place == 0 { draw_friends(a, s, mut v, w, h) } else { nothing(a, s, mut v, w, h, "No channel here that you may read", "") }; return }
-    draw_head(a, s, mut v, w)
+    draw_head(a, s, mut v, if a.post_beside() { a.forum.of } else { a.open }, a.forum_shown_w(w))
+    if a.post_beside() { draw_post_head(a, s, mut v); draw_forum(a, s, mut v, a.stage_w(), h) }
     if a.is_forum() { if !(a.panel_now() is .Find && a.is_narrow()) { draw_forum(a, s, mut v, a.log_w, h) }; draw_panel(a, s, mut v, w, h); return }
     draw_stage(a, s, mut v)
     // Beside a call what is opened stands in the place of the messages.
@@ -675,9 +676,9 @@ pub fn fold_knob(a: App, s: Skin, mut v: ui.View<Msg>, sign: Icon) {
     knob(mut v, s, "fold", sign, if s.office { 10.0 } else { 13.0 }, if s.office { 8.0 } else { 10.0 }, 36.0, false, if a.prefs.folded { "Show the channels  $CTRL L" } else { "Hide the channels  $CTRL L" }, .Fold)
 }
 
-priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
-    if s.office { office_head(a, s, mut v, w); return }
-    let .Some(c) = a.store.channels.get_cloned(a.open) else { return }
+priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
+    if s.office { office_head(a, s, mut v, id, w); return }
+    let .Some(c) = a.store.channels.get_cloned(id) else { return }
     let high = a.head()
     let x: f32 = 50.0
     if c.kind is .Dm && c.people.len() > 0 {
@@ -686,20 +687,20 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
         let st = a.store.presence(u.id).status
         if !(st is .Offline | .Hidden) { status_dot(mut v, s, "dot", 0, st, 33.0, 32.0, 14.0, s.ground) }
         x = 56.0
-    } else { fold_knob(a, s, mut v, channel_icon(a, a.open)) }
+    } else { fold_knob(a, s, mut v, channel_icon(a, id)) }
     // From the right: the way to search, then what can be opened beside the messages.
-    let right = w - if a.store.bot { 16.0 } else { 56.0 }
+    let right = w - if a.store.bot || id != a.open { 12.0 } else { 56.0 }
     // Over a forum stands the search over its posts already; the one in what was written is a sign there.
-    let finds = !a.store.bot && !a.is_forum()
-    let sign = !a.store.bot && a.is_forum()
+    let finds = !a.store.bot && !(c.kind is .Forum)
+    let sign = !a.store.bot && c.kind is .Forum
     let threads = c.kind is .Text | .News
     let calls = c.kind is .Dm | .Group && !a.store.bot && !a.in_call(c.id)
-    let away = a.prefs.folded && !(a.call.state is .Off) && a.call.channel != a.open
+    let away = a.prefs.folded && !(a.call.state is .Off) && a.call.channel != id
     let signs: u64 = 0
-    for there in [sign, !(c.kind is .Dm | .Forum), !a.is_forum(), !a.store.bot, a.in_call(c.id), threads, calls, away] { if there { signs += 1 } }
+    for there in [sign, !(c.kind is .Dm | .Forum), !(c.kind is .Forum), !a.store.bot, a.in_call(c.id), threads, calls, away] { if there { signs += 1 } }
     // Where it gets narrow what the channel is about goes first, then the search gets narrower and is a sign at last, then all signs stand
     // closer and the name gets smaller. Only after that the name is cut.
-    let title = s.head(a.store.title(a.open))
+    let title = s.head(a.store.title(id))
     let full = width_of(mut v, title, 24.0, FACE_TALL)
     let (field, close, size) = head_room(right - x - 8.0, signs.to_f32(), finds, full)
     let step: f32 = if close { 34.0 } else { 40.0 }
@@ -707,7 +708,7 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     if finds && field > 0.0 {
         let k = field
         press(mut v, "find", 0, right - k, 11.0, k, 34.0, s, if a.panel is .Find { .WellLit } else { .Well }, .Panel(.Find)) { mut v =>
-            let hint = cut(mut v, "Search ${if a.place == 0 { a.store.title(a.open) } else { std.text.lower(a.store.guild_name(a.place)) }}", 14.0, 0, k - 46.0)
+            let hint = cut(mut v, "Search ${if a.place == 0 { a.store.title(id) } else { std.text.lower(a.store.guild_name(a.place)) }}", 14.0, 0, k - 46.0)
             tell_line(mut v, a, hint, 10.0, 0.0, k - 40.0, 34.0, Pen { size: 14.0, color: s.faint })
             icon(mut v, "i", 0, .Search, k - 27.0, 9.0, 16.0, s.faint)
         }
@@ -715,10 +716,10 @@ priv fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     } else if finds { head_knob(s, mut v, "find", .Search, right - k + if close { 0.0 } else { 2.0 }, k, a.panel is .Find, "Search  $CTRL F", .Panel(.Find)); right -= step }
     if sign { head_knob(s, mut v, "find", .Search, right - k + 2.0, k, a.panel_now() is .Find, "Search messages", .Panel(.Find)); right -= step }
     if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - k, k, a.panel_now() is .People, "People", .Panel(.People)); right -= step }
-    if !a.is_forum() { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins, "Pinned", .Panel(.Pins)); right -= step }
+    if !(c.kind is .Forum) { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins, "Pinned", .Panel(.Pins)); right -= step }
     if !a.store.bot { head_knob(s, mut v, "bell", if a.store.is_muted(c.id) { .BellOff } else { .Bell }, right - k, k, false, "What you are told of this", .MenuAt { what: .Told(c.id), x: a.main_x() + right - 220.0, y: high + 2.0 }); right -= step }
     if a.in_call(c.id) { chat_knob(a, s, mut v, right - k, 10.0, k); right -= step }
-    if threads { head_knob(s, mut v, "threads", .Thread, right - k, k, false, "Threads", .Do(.List(.Threads { channel: a.open, old: false }))); right -= step }
+    if threads { head_knob(s, mut v, "threads", .Thread, right - k, k, false, "Threads", .Do(.List(.Threads { channel: id, old: false }))); right -= step }
     if calls { head_knob(s, mut v, "phone", .Call, right - k, k, false, "Call", .InCall(.Join(c.id))); right -= step }
     if away { head_knob(s, mut v, "tocall", .Live, right - k, k, true, "To the call", .InCall(.Goto)); right -= step }
     let name = cut(mut v, title, size, FACE_TALL, right - x - 8.0)
@@ -760,7 +761,7 @@ test "in the head the search gives way before the name does" {
 }
 
 /// A sign in the header, `k` wide; `lit` while what it opens is open.
-priv fn head_knob(s: Skin, mut v: ui.View<Msg>, key: str, sign: Icon, x: f32, k: f32, lit: bool, name: str, move msg: Msg) {
+pub fn head_knob(s: Skin, mut v: ui.View<Msg>, key: str, sign: Icon, x: f32, k: f32, lit: bool, name: str, move msg: Msg) {
     let over = on(mut v, key, 0)
     tap(mut v, key, 0, x, 10.0, k, 36.0, if lit { s.make(.Lit) } else { s.ghost() }, move msg) { mut v => if lit { coat(mut v, s, .Lit, k, 36.0) }; icon(mut v, "i", 0, sign, (k - 20.0) * 0.5, 8.0, 20.0, if lit || over { s.hi } else { s.dim }) }
     if over { tip(mut v, s, name, x + k * 0.5, 52.0) }

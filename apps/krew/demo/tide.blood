@@ -26,7 +26,7 @@ priv fn tide_server(n: u64, name: str, icon: str, news: bool, last: u64) -> Arri
 }
 
 pub fn tide_start(now: i64, zone: i64) -> Event {
-    let everyone: u64 = VIEW | SEND | REACT | ATTACH | HISTORY | WIDE_EMOJI | WIDE_STICKERS | MANAGE_CHANNELS | CONNECT | SPEAK | STREAM
+    let everyone: u64 = VIEW | SEND | REACT | ATTACH | HISTORY | WIDE_EMOJI | WIDE_STICKERS | MANAGE_CHANNELS | CONNECT | SPEAK | STREAM | PUBLIC_THREADS | SEND_THREADS
     let last = id_at(now - 60_000)
     let rooms: Vec<Channel> = []
     let reads: Vec<(u64, Read)> = []

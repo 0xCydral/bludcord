@@ -179,7 +179,11 @@ test "a post is left the way it was found, and nothing moves while one looks" {
         assert a.forum.query == "filter" && a.forum_shown() == [501u64]
         a.enter(205)
         assert a.forum.query == "filter" && a.forum_shown() == [501u64]
+        // The post stood beside it, so nothing was put in another order; coming from elsewhere it is.
         a.forum_do(.Query(""))
+        assert a.forum_shown() == [502u64, 501, 503]
+        a.enter(201)
+        a.enter(205)
         assert a.forum_shown() == [502u64, 503, 501]
         // While it is open the order holds.
         let _ = a.store.channels.modify(501) { mut c => c.last = 9_950 }

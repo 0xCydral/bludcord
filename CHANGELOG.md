@@ -11,6 +11,11 @@ What people who use Krew will notice, newest first.
 - Ctrl+K finds posts and threads by any words of their title, old ones through Discord, people of the open server, and every line of the settings: type
   "noise" and Enter shows the switch.
 - While Discord is still sorting a server the search says so and asks again by itself. What it refuses is one sentence with a way to try again.
+- **A post opens beside its forum** where the window has room, with its own box to write in. The edge between them can be pulled, a double click puts it
+  back, and Krew remembers it. The signs over the post open it whole or close it; so does Escape, and the way back closes it before it leaves the
+  forum. What was searched, chosen and scrolled there stays. In a narrow window a post has the page, as before.
+- "Go to" on a message of the open channel no longer leaves it hidden under what covers the messages beside a large call.
+- In the look of Teams the bar over new messages has its words back; they were white on white.
 - Several marks of a forum at once are asked for the way Discord's own page does, so that all of their posts come.
 
 ## 0.5.1
