@@ -56,7 +56,7 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
             }
             rooms.push(Channel { last: if state > 0 { last } else if id == ENGINE { tide_talk(now, zone)[4].id } else { 0 }, slow: if what == "recipes" { 30 } else { 0 }, topic: if id == ENGINE { "co-op on wednesdays. whoever drowns first cooks." } else if what == "mods" { "Mods that run in **our** version, and only those.\n\n- the list: https://example.com/low-tide/mods\n- say which version yours is from\n- broke something? <#8300110> first, then @Okto" } else { "" }, limit: if what == "quiet room" { 8 } else { 0 }, ..made })
             if state > 0 { reads.push((id, Read { last: 1, pings: if state == 3 { 2 } else { 0 } })) }
-            if what == "maps" { rooms.push(Channel { count: 7, ..room(8_300_090, TIDE, .Thread, "north is wrong", 0, id) }) }
+            if what == "maps" { rooms.push(Channel { count: 7, ..room(NORTH, TIDE, .Thread, "north is wrong", 0, id) }) }
         }
     }
     rooms.push(room(8_300_009, TIDE, .Category, "Archive", 9, 0))
@@ -132,6 +132,40 @@ pub fn tide_calls(now: i64, zone: i64) -> Vec<Message> {
     let said = [("Sable", "@You the one with the fog is going on the wall. Do you still have it without the frame counter?", 26i64), ("Maren", "@You you left your lamp at the pier again, I put it into the engine room.", 190i64)]
     let out: Vec<Message> = [tide_talk(now, zone)[3].clone()]
     for (who, text, ago) in said { for u in tide_people() { if u.global == who { let at = now - ago * 60_000; out.push(Message { id: id_at(at), channel: shots, guild: TIDE, author: u.clone(), text: text.clone(), at }) } } }
+    out
+}
+
+/// Where the maps are talked about, and the thread that hangs on one of its messages.
+pub const MAPS: u64 = 8_300_108
+pub const NORTH: u64 = 8_300_090
+pub fn tide_maps(channel: u64, now: i64) -> Vec<Message> {
+    let hall: Vec<(str, str, i64)> = [
+        ("Okto", "The harbour is in. Every rope is where it is in the old photographs, except the one Juniper tripped over.", 214)
+        ("Juniper", "I tripped over history.", 212)
+        ("Ilse", "Does anybody have the height data for the sandbank? Mine ends at the lighthouse.", 160)
+        ("Tadeo", "Mine too. I walked the rest with a stick last sunday, 40 points, all of them wet.", 152)
+        ("Okto", "The compass points at the kitchen since the last version. Is that only me?", 95)
+        ("Wren", "Not only you. It says the pier is in the west, and I live there.", 93)
+        ("Edda", "New textures for the pier are up. Please look at them at dusk and not at noon.", 41)
+        ("Noor", "At dusk it is beautiful. At noon it is a plank.", 36)
+        ("Edda", "It is a plank at dusk as well, that is the point.", 35)
+    ]
+    let north: Vec<(str, str, i64)> = [
+        ("Okto", "So: the map turns with the camera, the compass turns with the map, and nobody turns with me.", 90)
+        ("Wren", "If I stand on the pier and look at the lighthouse, that is north. It has been north for two hundred years.", 84)
+        ("Bruno", "Unless the lighthouse moved.", 82)
+        ("Wren", "Bruno.", 81)
+        ("Sable", "`map.north = \"camera\"` does it here. The other way round it is \"world\".", 60)
+        ("Okto", "That is it. Two lines, and the kitchen is a kitchen again. Who writes it into the guide?", 52)
+        ("Juniper", "I do, tonight. With a drawing of the kitchen.", 50)
+    ]
+    let folk = tide_people()
+    let out: Vec<Message> = []
+    for (who, text, ago) in if channel == NORTH { north } else { hall } {
+        let at = now - ago * 60_000
+        for u in folk { if u.global == who { out.push(Message { id: id_at(at), channel, guild: TIDE, author: u.clone(), text: text.clone(), at }) } }
+    }
+    if channel == MAPS { out[4].thread = .Some(Channel { count: 7, ..room(NORTH, TIDE, .Thread, "north is wrong", 0, MAPS) }) }
     out
 }
 

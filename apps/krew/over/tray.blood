@@ -194,7 +194,7 @@ pub fn App.emoji_spot(a: App, name: str) -> Option<(f32, f32)> {
 /// The tools at the right end of the box for writing, `low` from its top.
 pub fn draw_tools(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, low: f32) {
     let all = a.tools()
-    let now = if a.tabbed() { a.tray_now() } else { Option<Tray>.None }
+    let now = if a.tabbed() && !a.dozes { a.tray_now() } else { Option<Tray>.None }
     if !s.office {
         for i in 0..all.len() {
             let (key, sign, tray, msg): (str, Icon, Option<Tray>, Msg) = match all[i] {

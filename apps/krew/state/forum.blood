@@ -514,8 +514,8 @@ pub fn App.forum_seen(a: App) -> str {
 
 /// Where something in the forum stands in the window, by its name, for scripts.
 pub fn App.forum_spot(a: App, name: str) -> Option<(f32, f32)> {
-    if !a.forum_shows() { return .None }
     if a.post_spot(name) is .Some(at) { return .Some(at) }
+    if !a.forum_shows() { return .None }
     if name == "Show all followed" {
         let y = a.side_top() + SIDE_TOP - a.slides[Pane.Side.ix()]
         for x in a.list { if x is .More { .. } { return .Some((RAIL + 100.0, y + 15.0)) }; y += a.line_h(x) }

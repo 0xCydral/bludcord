@@ -924,8 +924,8 @@ pub struct App {
     aside_was: u64 = 0
     /// Turns left in which the keyboard goes to a box that has only just opened.
     box_waits: u8 = 0
-    /// Whether a thread is opened beside its channel.
-    beside_too: bool = false
+    /// The list that is just being drawn is not the one that is worked in.
+    dozes: bool = false
 }
 
 pub fn App.wish(mut a: App, move w: Wish) { a.wishes.push(move w) }

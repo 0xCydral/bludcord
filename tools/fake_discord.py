@@ -152,7 +152,10 @@ def fill():
         created = now - (32 - i) * 3600
         last = max(created + 120, now - ((i * 7) % 31) * 600)
         thread(FORUM, GUILD, name, created, [ANA, BEN][i % 2], tags, archived=(i in (2, 27, 28, 29, 30)), pinned=(i == 0), count=2 + (i % 9), picture=(i in (1, 2)), is_followed=(i in (0, 1, 3, 4, 5, 6, 7)), last_at=last)
-    thread(GENERAL, GUILD, "Release notes", now - 9000, ANA, [], count=3)
+    notes = thread(GENERAL, GUILD, "Release notes", now - 9000, ANA, [], count=3, is_followed=STRAND)
+    if STRAND:
+        # The thread hangs on the last message but one, as one started from it.
+        channels[GENERAL][-2]["thread"] = {**notes, "member": {"id": notes["id"], "user_id": ME["id"], "flags": 0}}
     thread(GENERAL, GUILD, "Old release notes", now - 19000, BEN, [], archived=True, count=2)
 
 
@@ -201,7 +204,7 @@ def ready():
                         "channels": [ch(GENERAL, 0, "general", 0, topic="Talk"), ch(PICS, 0, "pictures", 1), ch(FORUM, 15, "questions", 2, available_tags=FORUM_TAGS, flags=16)] + ([ch("2004", 2, "Stairwell", 3)] if CALLS else []),
                         "members": [{"user": ME, "roles": []}, {"user": ANA, "roles": ["2100"]}], "emojis": [], "presences": [], "voice_states": [],
                         # Of the open threads Discord tells at once those the user follows.
-                        "threads": [{**t, "member": {"id": t["id"], "user_id": ME["id"], "flags": 0}} for t in threads if FOLLOWS and t["id"] in followed and not t["thread_metadata"]["archived"]]}] + crowd(),
+                        "threads": [{**t, "member": {"id": t["id"], "user_id": ME["id"], "flags": 0}} for t in threads if (FOLLOWS or STRAND) and t["id"] in followed and not t["thread_metadata"]["archived"]]}] + crowd(),
             "private_channels": [ch(DM, 1, "", 0, recipients=[ANA])],
             "read_state": [{"id": GENERAL, "last_message_id": (channels[GENERAL][10]["id"] if OLD_READ else channels[GENERAL][99]["id"]), "mention_count": 0}],
             "relationships": [{"id": ANA["id"], "type": 1, "user": ANA}], "presences": [{"user": {"id": ANA["id"]}, "status": "online", "activities": []}]}
@@ -308,6 +311,8 @@ BOT = "bot" in sys.argv
 CALLS = "calls" in sys.argv
 # The user follows posts of the forum from the start.
 FOLLOWS = "follows" in sys.argv
+# And a thread of the first channel, which hangs on one of its messages.
+STRAND = "strand" in sys.argv
 # With "voice-messages" all may send voice messages, without adding a voice channel.
 VOICE_MESSAGES = "voice-messages" in sys.argv
 TTS = "tts" in sys.argv
@@ -563,6 +568,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(200, {"token": "test-token", "user_id": "1000001"})
         if path == "/control":
             o = json.loads(raw)
+            if o.get("in") == "strand":
+                o["in"] = next(t["id"] for t in threads if t["name"] == "Release notes")
             if "say" in o:
                 m = message(o.get("in", GENERAL), ANA, o["say"], **o.get("with", {}))
                 if o.get("in", GENERAL) != DM and (any(x.get("id") == ME["id"] for x in m.get("mentions", [])) or m.get("mention_everyone")):

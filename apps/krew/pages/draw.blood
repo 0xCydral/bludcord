@@ -457,7 +457,7 @@ priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, 
     let w = a.side_w() - 16.0
     let color = if here || news { s.hi } else if over { s.text } else if a.store.is_muted(id) { s.faint } else { s.dim }
     if news && !here { dash(mut v, s, id, y + 13.0) }
-    let st = if here { ui.Style { radius: 9.0 } } else { s.row(a.two() && id == a.aside_open()) }
+    let st = if here { ui.Style { radius: 9.0 } } else if a.two() && id == a.aside_open() { ui.Style { bg: .Some(s.fade(s.text, 0.08)), ..s.row(false) } } else { s.row(false) }
     let whole = true
     if a.carry is .Some(_) { st.opacity = a.room_pale(id) }
     tap_in(mut v, "line", id, 8.0, y, w, 34.0, st, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>

@@ -248,7 +248,7 @@ pub fn App.let_go(mut a: App, right: bool) {
 /// Before another channel is opened: it goes beside the one that is open, or whatever stands there is closed.
 pub fn App.seat(mut a: App, channel: u64) {
     a.aside_was = 0
-    if a.beside_too && a.open_aside(channel) { return }
+    if a.open_aside(channel) { return }
     a.let_go(true)
 }
 
@@ -282,11 +282,14 @@ pub fn draw_two(mut a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     a.turn_to(false)
     v.place = PLACE_LEFT
     draw_head(a, s, mut v, a.open, a.stage_w())
+    a.dozes = was
     draw_list(a, s, mut v, h)
     a.turn_to(true)
+    a.dozes = !was
     v.place = PLACE_RIGHT
     draw_post_head(a, s, mut v)
     if !a.chat_covered() { draw_chat_ground(a, s, mut v); draw_list(a, s, mut v, h - a.chat_foot()) }
+    a.dozes = false
     a.turn_to(was)
     // What is beside the messages of one list acts there.
     let _ = a.turn_to_panel()

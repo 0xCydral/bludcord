@@ -342,3 +342,18 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
 - One post after another is one step in the trail (`App.trail_instead`). Closing it does not ask Discord and puts nothing in another order; `App.keep_sight` keeps what is in sight when
   other posts stand in a row, and brings the list back to where it was.
 - In a script: `pick` knows "Close the post", "Open whole", "Pins of the post"; `seen` has `beside`, `open`, `w`, `slide` and `text`.
+
+## 18. Two lists of messages: a thread beside its channel
+
+- `state/room.blood`. `App` holds one list of messages itself, the one that is worked in (`open`, `rows`, `edit`, `left`, …); where a second one is open it waits in `a.rest: Room`,
+  which has the same fields. `App.turn()` exchanges the two, whole. `a.turned` says that the right one is worked in. **A new field that belongs to a list goes into `Room` and into `turn`.**
+- So code that answers a click or news asks for `a.open` as ever and is right, as long as its list is turned to. That is done in few places: `App.do_here` (presses), `App.hear` with
+  `turn_for` and `asked_in` (news and answers of Discord), `App.arrange`, `draw_two`, and the loop in `run.blood` (what is under the mouse, the line above what is new).
+- A press says itself where it was: while a list is drawn `v.place` is `PLACE_LEFT` or `PLACE_RIGHT`, and `tap`, `tap_in`, `put_in` wrap their message in `Msg.Here`. A handler set directly with
+  `v.on_click` or `v.on_input` inside a list has to go through `sited` or `sited_reply`. A press leaves its list worked in; what only passes (`msg_passes`) does not. Keys go to the one that is worked in.
+- `App.page_open()` is the channel that has the page, `App.aside_open()` the thread beside it, `App.two()` whether there is one. What lights a line in the list of channels, `prefs.last`, the way the
+  list is watched and what is kept for the next start go by the page.
+- `App.seat` runs in `enter`: a thread of the channel on the page opens beside it (`open_aside`), anything else closes what stands there (`let_go`), and each keeps its draft. The place, the edge, the
+  width (`Prefs.post_w`), the head with its cross and arrows, `close_post` and `post_whole` are those of a post beside its forum. `fit_lists` gives the thread the page where there is no room.
+- What is opened in the panel belongs to the list it was asked in (`a.panel_of`, `turn_to_panel`); it covers the thread, and what is covered is not marked as read (`log_seen`).
+- In a script: `seen` has `page` and `other` (what is written in the box that is not worked in); `pick` finds words in both lists, those of the one that is worked in first.

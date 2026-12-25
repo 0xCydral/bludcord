@@ -22,7 +22,6 @@ priv fn any_with(all: Vec<str>, word: str) -> bool { for x in all { if x.contain
 /// "general" at the left and its thread "strand" at the right, each with something else in it and all of it read.
 priv fn both_open() -> App {
     let a = ux_app()
-    a.beside_too = true
     a.store.guilds.modify(100) { mut g => g.roles[0].perms = g.roles[0].perms | SEND_THREADS | REACT }
     a.w = 1_920.0
     a.h = 1_080.0

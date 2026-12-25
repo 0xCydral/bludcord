@@ -43,6 +43,7 @@ pub fn App.hear(mut a: App, move n: News) {
             for x in move what {
                 let was = a.turned
                 if x is .Heard { message, .. } { a.turn_for(message.channel) }
+                if x is .Echoed(message) { a.turn_for(message.channel) }
                 a.effect(move x)
                 a.turn_to(was)
             }

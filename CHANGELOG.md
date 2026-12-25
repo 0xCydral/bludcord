@@ -2,6 +2,11 @@
 
 What people who use Krew will notice, newest first.
 
+## Next
+
+- **A thread opens beside its channel**: click it under a message, in the list or in "Threads". Both stay readable and both have a box of their own, with a draft each. Pull the edge
+  between them; Escape or the cross closes the thread, the arrows give it the whole page. In a narrow window it has the page as before.
+
 ## 0.6.0
 
 What you notice first:

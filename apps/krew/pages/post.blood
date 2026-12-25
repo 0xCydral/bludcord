@@ -111,9 +111,10 @@ pub fn draw_post_head(a: App, s: Skin, mut v: ui.View<Msg>) {
     right -= HEAD_STEP
     head_knob(s, mut v, "wholepost", .Expand, right - 34.0, 34.0, false, "Open whole", .Forum(.Whole))
     right -= HEAD_STEP
-    head_knob(s, mut v, "people", .People, right - 34.0, 34.0, a.panel_now() is .People && a.panel_here(), "People", .Panel(.People))
+    // The channel at the left has signs of the same names; two of one key would be taken for one.
+    head_knob(s, mut v, "postpeople", .People, right - 34.0, 34.0, a.panel_now() is .People && a.panel_here(), "People", .Panel(.People))
     right -= HEAD_STEP
-    head_knob(s, mut v, "pins", .Pin, right - 34.0, 34.0, a.panel is .Pins && a.panel_here(), "Pinned", .Panel(.Pins))
+    head_knob(s, mut v, "postpins", .Pin, right - 34.0, 34.0, a.panel is .Pins && a.panel_here(), "Pinned", .Panel(.Pins))
     right -= HEAD_STEP
     let left = x + 12.0
     if c.locked { icon(mut v, "lock", 0, .Lock, left, high * 0.5 - 8.0, 16.0, s.dim); left += 22.0 }
