@@ -190,8 +190,8 @@ Windows.Graphics.Capture, so no PulseAudio, PipeWire, portal or systemd is neede
 fetches (checking its sum) and builds with `meson` and `ninja`. It is started for one sticker and gone 0.02 seconds later,
 so what comes from the network is not read inside Krew. Without it those stickers stay blank.
 
-For Windows, Blood writes LLVM's code, and `tools/release/windows.py` compiles and links it there. The code may come from Linux, as it
-does for releases, or be written on Windows itself: `python tools/release/windows.py --here OUT.exe VERSION`. The Windows download has `krew-av.exe` and `libdave.dll` beside `krew.exe`. Without `krew-av.exe`,
+For Windows, Blood writes LLVM's code, and `tools/release/windows.py` compiles and links it, on Windows with Visual Studio or on Linux with
+clang, lld and llvm and the headers and libraries that `tools/release/windows_sdk.py` packs once on a Windows. The Windows download has `krew-av.exe` and `libdave.dll` beside `krew.exe`. Without `krew-av.exe`,
 Krew still runs and does everything but calls, films and voice messages: films and sounds open in the browser.
 
 ### Releases
