@@ -696,6 +696,9 @@ pub struct App {
     pub cards_at: u64 = 0
     pub only_stars: bool = false
     pub sent: Vec<(str, u32, u32)> = []
+    /// Screens that come straight from who shows them, by the stream's name, and who waits to be known.
+    pub straights: Vec<(str, Straight)> = []
+    pub claims: Vec<Claim> = []
     /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
     pub trues: Vec<(str, u32)> = []
     pub looked: u64 = 0

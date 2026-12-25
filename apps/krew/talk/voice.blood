@@ -98,6 +98,8 @@ pub struct Ears {
     pub board: u64 = 100
     /// Those whose soundboard sounds are silent here.
     pub boardless: Vec<u64> = []
+    /// Who is who in Overlan, as the user said when asked.
+    pub friends: Vec<Friend> = []
 }
 
 /// A sound of a server's soundboard, or one of Discord's own.
@@ -145,6 +147,8 @@ pub enum CallDo {
     Goto
     /// Whether noise is taken out of the user's voice.
     Clean
+    /// Whether who says so in Overlan is this person.
+    Same { user: u64, ok: bool }
 }
 
 /// What the helper says.
@@ -171,6 +175,9 @@ pub enum AvNews {
     Recorded { path: str, secs: f32, wave: str }
     Devices(Devices)
     Trouble(str)
+    /// Which screens of a stream come straight from who shows them.
+    Straight { id: str, all: Vec<Straight> }
+    Claimed(Claim)
 }
 
 pub const VOICE_MESSAGES: u64 = 70368744177664
@@ -222,6 +229,8 @@ pub fn av_news(line: str) -> Option<AvNews> {
         "level" => .Some(.Level(jreal(n, "to")))
         "recorded" => .Some(.Recorded { path: jstr(n, "path"), secs: jreal(n, "secs"), wave: jstr(n, "wave") })
         "devices" => .Some(.Devices(Devices { inputs: listed_devices(n, "inputs"), outputs: listed_devices(n, "outputs"), cameras: listed_devices(n, "cameras") }))
+        "direct" => .Some(.Straight { id, all: straight_of(n) })
+        "direct_ask" => .Some(.Claimed(Claim { id, member: jnum(n, "member"), name: jstr(n, "overlan"), user: jid(n, "user") }))
         "trouble" => .Some(.Trouble(jstr(n, "text")))
         _ => .None
     }
@@ -267,7 +276,7 @@ pub fn App.gear_changed(mut a: App) {
 pub fn App.av_rest(mut a: App) {
     if !a.helper.runs() { return }
     if !(a.call.state is .Off) || a.tune.id != "" || a.reel.id != "" || a.rec.on || a.rec.path != "" || a.ringing.len() > 0 || a.clips.len() > 0 { a.av_busy = a.now; return }
-    if a.now - a.av_busy > AV_REST { a.helper = .Off; a.wish(.AvOff) }
+    if a.now - a.av_busy > AV_REST { a.helper = .Off; a.claims.clear(); a.wish(.AvOff) }
 }
 
 // ---- joining and leaving ----
@@ -628,7 +637,7 @@ priv fn App.connect_share(mut a: App, key: str) {
         if a.shares[i].key != key || a.shares[i].endpoint == "" || a.shares[i].server == 0 { continue }
         let s = a.shares[i]
         let channel = if s.channel != 0 { s.channel } else { a.call.channel }
-        let line = "\"id\":\"s${s.user}\",\"kind\":\"stream\",\"endpoint\":${quoted(s.endpoint)},\"server\":\"${s.server}\",\"channel\":\"$channel\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(a.call.session)},\"token\":${quoted(s.token)},\"group\":\"${s.server - 1}\",\"own\":${s.own}"
+        let line = "\"id\":\"s${s.user}\",\"kind\":\"stream\",\"endpoint\":${quoted(s.endpoint)},\"server\":\"${s.server}\",\"channel\":\"$channel\",\"user\":\"${a.store.me.id}\",\"session\":${quoted(a.call.session)},\"token\":${quoted(s.token)},\"group\":\"${s.server - 1}\",\"own\":${s.own},\"direct_known\":${friends_json(a.prefs.ears.friends)}"
         a.av("call", line)
         return
     }
@@ -647,6 +656,7 @@ pub fn App.drop_share(mut a: App, user: u64, tell: bool) {
     let key = a.shares[i].key.clone()
     a.shares.retain { s => s.user != user }
     a.looks.retain { l => l.0 != "s$user" }
+    a.straights.retain { x => x.0 != "s$user" }
     a.av("hang", "\"id\":\"s$user\"")
     if tell { a.wish(.Say("{\"op\":19,\"d\":{\"stream_key\":${quoted(key)}}}")) }
 }
@@ -687,6 +697,7 @@ pub fn App.call_do(mut a: App, what: CallDo) {
             a.wish(.Mail(Job { tag: .Do("The stage did not take that"), verb: .Patch, path: "/guilds/${a.call.guild}/voice-states/@me", body: "{\"channel_id\":\"${a.call.channel}\",$body}" }))
         }
         .Clean => { a.prefs.ears.clean = !a.prefs.ears.clean; a.wish(.Save); if a.helper.runs() { a.av_gear() } }
+        .Same { user, ok } => a.answer_claim(user, ok)
         .Goto => if a.call.channel != 0 { a.enter(a.call.channel) }
     }
 }
@@ -779,6 +790,8 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
             a.talk_until = 0
             a.shares.clear()
             a.looks.clear()
+            a.straights.clear()
+            a.claims.clear()
             // Whatever it fell over is not given to it again at once.
             for c in mut a.clips { c.wrong = true }
             if !(a.call.state is .Off) { a.call = Call {}; a.tell_place(0, 0) }
@@ -836,6 +849,8 @@ pub fn App.heard_av(mut a: App, n: AvNews) -> bool {
         }
         .Devices(d) => { a.devices = Devices { inputs: [c.clone() for c in d.inputs], outputs: [c.clone() for c in d.outputs], cameras: [c.clone() for c in d.cameras] }; a.name_devices(); true }
         .Trouble(text) => { a.fail(text); true }
+        .Straight { id, all } => a.straight_told(id, all)
+        .Claimed(c) => { a.claimed(c); true }
         .Sent { id, user, is, w, h } => { a.sent_as(id, user, is, w, h); true }
         .Frame { key, w, h } => { a.frame_came(key, w, h); true }
         .Film { .. } | .Dark(_) => true

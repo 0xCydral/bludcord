@@ -345,6 +345,7 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
     lens_box(mut v, a, "wide", 0, user, screen, 0.0, 0.0, a.w, a.h, hue(0x050404)) { mut v =>
         if !lens_film(mut v, a, user, screen, a.w, a.h) { say(mut v, "One moment", 0.0, 0.0, a.w, a.h, Pen { size: 14.5, color: hue(BONE), mid: true }) }
         lens_note(mut v, a, user, screen, a.w, a.h)
+        if screen { draw_straight(mut v, a, s, user, a.w, a.h, false) }
         tap(mut v, "back", 0, a.w - 54.0, 14.0, 40.0, 40.0, film_button(), .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Cross, 10.0, 10.0, 20.0, hue(BONE)) }
         if screen && user != a.store.me.id {
             loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0)

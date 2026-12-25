@@ -2,6 +2,14 @@
 
 What people who use Krew will notice, newest first.
 
+## Next
+
+- **A friend's screen straight from them.** When you watch someone who has Krew and is in the same Overlan network, their screen comes
+  straight from their PC: up to 1440p with 60 pictures a second, whatever Discord allows the account. It stays whole on a line that loses
+  packets. "1440p 60 · direct" stands beside "Live", and the mouse on the picture tells the way. Krew asks once, on the picture, whether
+  that member of Overlan is your friend, and remembers it. Nothing else has to be set: without Overlan, or when the line gets
+  worse, the picture goes on by Discord, and comes straight again once the line has been good for a while. The sound still comes by Discord.
+
 ## 0.5.0
 
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of

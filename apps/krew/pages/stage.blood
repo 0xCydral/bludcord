@@ -418,6 +418,7 @@ priv fn person_in(a: App, s: Skin, mut v: ui.View<Msg>, t: Tile, here: bool, up:
     if !up && me { say(mut v, "Joining…", 0.0, 10.0, t.w - 12.0, 20.0, Pen { size: 12.0, face: FACE_NOTE, color: fade(bone, 0.8), end: true }) }
     if shown {
         lens_note(mut v, a, t.user, screen, t.w, t.h)
+        if screen { draw_straight(mut v, a, s, t.user, t.w, t.h, false); straight_mark(mut v, a, s, t.user, t.w, t.h) }
         let x = t.w - 40.0
         if screen {
             tap(mut v, "shut", 0, x, 6.0, 34.0, 34.0, film_button(), if me { .Showing(.Stop) } else { .InCall(.Unwatch(t.user)) }) { mut v => icon(mut v, "i", 0, .Cross, 8.0, 8.0, 18.0, bone) }
