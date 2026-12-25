@@ -63,16 +63,16 @@ priv fn bar(a: App, s: Skin, mut v: ui.View<Msg>, key: str, y: f32, text: str, s
     let x: f32 = 16.0
     let w = a.log_w - x - 20.0
     let ink = if s.office { s.text } else { s.hi }
-    let ow = width_of(mut v, other, 13.5, ui.FACE_SEMIBOLD) + 42.0
+    let ow = width_of(mut v, other, 13.0, ui.FACE_SEMIBOLD) + 42.0
     put(mut v, key, 0, x, y, w, BAR_H, s.bar()) { mut v =>
         coat(mut v, s, .Sheet, w, BAR_H)
         tap(mut v, "go", 0, 1.0, 1.0, w - ow - 1.0, BAR_H - 2.0, s.ghost(), move go) { mut v =>
             icon(mut v, "i", 0, sign, 10.0, 7.0, 16.0, ink)
-            let shown = cut(mut v, text, 13.5, ui.FACE_SEMIBOLD, w - ow - 46.0)
-            say(mut v, shown, 34.0, 0.0, w - ow - 36.0, BAR_H - 2.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: ink })
+            let shown = cut(mut v, text, 13.0, ui.FACE_SEMIBOLD, w - ow - 46.0)
+            say(mut v, shown, 34.0, 0.0, w - ow - 36.0, BAR_H - 2.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: ink })
         }
         tap(mut v, "then", 0, w - ow, 1.0, ow - 1.0, BAR_H - 2.0, s.ghost(), move then) { mut v =>
-            say(mut v, other, 12.0, 0.0, ow, BAR_H - 2.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim })
+            say(mut v, other, 12.0, 0.0, ow, BAR_H - 2.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.dim })
             icon(mut v, "i", 0, mark, ow - 26.0, 7.0, 16.0, s.dim)
         }
     }

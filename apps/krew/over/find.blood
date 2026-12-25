@@ -302,9 +302,9 @@ pub fn draw_find_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
                 let lit = (i == 1) == a.find_here
                 tap(mut v, "side", i, 4.0 + i.to_f32() * k, 4.0, k, 28.0, if lit { ui.Style { radius: 7.0, ..s.make(.Lit) } } else { soft(s, 7.0) }, .FindWhere(i == 1)) { mut v =>
                     if lit { coat_as(mut v, s, .Lit, k, 28.0, 7.0) }
-                    let name = cut(mut v, if i == 0 { a.store.guild_name(a.guild()) } else { a.here_word() }, 13.5, ui.FACE_SEMIBOLD, k - 16.0)
-                    let nw = width_of(mut v, name, 13.5, ui.FACE_SEMIBOLD)
-                    tell_line(mut v, a, name, (k - nw) * 0.5, 0.0, nw + 6.0, 28.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: if !lit { s.dim } else if s.office { s.on_fill() } else { s.hi } })
+                    let name = cut(mut v, if i == 0 { a.store.guild_name(a.guild()) } else { a.here_word() }, 13.0, ui.FACE_SEMIBOLD, k - 16.0)
+                    let nw = width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD)
+                    tell_line(mut v, a, name, (k - nw) * 0.5, 0.0, nw + 6.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: if !lit { s.dim } else if s.office { s.on_fill() } else { s.hi } })
                 }
             }
         }
@@ -315,11 +315,11 @@ pub fn draw_find_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     for i in 0..NARROW.len() {
         let (word, name) = NARROW[i]
         if word == "in:" && a.guild() == 0 { continue }
-        let k = width_of(mut v, name, 13.0, ui.FACE_MEDIUM) + 14.0
+        let k = width_of(mut v, name, 13.0, ui.FACE_MEDIUM) + 13.0
         if x + k > w - 8.0 { break }
         let over = on(mut v, "narrow", i)
-        tap(mut v, "narrow", i, x, y, k, 26.0, soft(s, 8.0), .Narrow(word.clone())) { mut v => say(mut v, name, 0.0, 0.0, k, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim }, mid: true }) }
-        x += k + 1.0
+        tap(mut v, "narrow", i, x, y, k, 26.0, ui.Style { radius: 7.0, bg: .Some(s.fade(s.text, 0.07)), hover_bg: .Some(s.fade(s.text, 0.15)) }, .Narrow(word.clone())) { mut v => say(mut v, name, 0.0, 0.0, k, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim }, mid: true }) }
+        x += k + 3.0
     }
     for (i, x, y, k) in a.find_lay.chips {
         if i >= a.find_set.len() { continue }
@@ -343,9 +343,9 @@ pub fn draw_find_empty(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     let one = cut(mut v, text, 15.0, ui.FACE_SEMIBOLD, w - 24.0)
     say(mut v, one, 12.0, 40.0, w - 24.0, 24.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
     if note != "" {
-        let two = cut(mut v, note, 13.5, 0, w - 24.0)
-        let nw = width_of(mut v, two, 13.5, 0)
-        tell_line(mut v, a, two, (w - nw) * 0.5, 64.0, nw + 6.0, 22.0, Pen { size: 13.5, color: s.dim })
+        let two = cut(mut v, note, 13.0, 0, w - 24.0)
+        let nw = width_of(mut v, two, 13.0, 0)
+        tell_line(mut v, a, two, (w - nw) * 0.5, 64.0, nw + 6.0, 22.0, Pen { size: 13.0, color: s.dim })
     }
     if word == "" { return }
     let k = width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD) + 32.0

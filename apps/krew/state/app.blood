@@ -1139,11 +1139,11 @@ struct Strip { newest: u64 = 0, ids: Vec<u64> = [], hs: Vec<f32> = [], over: Vec
 
 /// Lays out the messages that changed, and tells how tall each is. Row 0 is the channel's
 /// beginning, or the wait for what comes before.
-priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel: u64, g: Scene, wide: f32, mark: u64) -> Strip needs { Meter } {
+priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel: u64, g: Scene, wide: f32, mark: u64, high: f32) -> Strip needs { Meter } {
     let .Some(l) = s.logs.get_view(channel) else { return Strip {} }
     let n = l.msgs.len()
     if n == 0 { return Strip {} }
-    let out = Strip { newest: l.newest(), hs: [if l.top { 150.0 } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
+    let out = Strip { newest: l.newest(), hs: [if l.top { high } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
     let tops = tops_of(l, mark, g.now, g.local())
     // Close together each says who speaks.
     if g.tight { for i in 0..n { if l.msgs[i].is_talk() { tops[i].first = true; tops[i].later = false } } }
@@ -1202,7 +1202,8 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.moving = false
     if a.store.relabel() { a.hit_sheets.clear() }
     let g = Scene { guild: a.guild(), cast: a.cast(), tight: a.tight(), ..a.scene() }
-    let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
+    let aside = a.aside_list()
+    let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark, if aside { 44.0 } else { 150.0 })
     let n = l.ids.len()
     a.slide_most[Pane.Log.ix()] = 0.0
     if n == 0 { return }
@@ -1237,7 +1238,8 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
     let stick = false
     if start <= floor + 0.5 { start = floor; stick = l.tail || a.cold; a.glide = std.num.max(a.glide, 0.0) }
     if all > a.log_h && start > 0.0 { start = 0.0; a.glide = std.num.min(a.glide, 0.0) }
-    if all <= a.log_h { start = floor; stick = l.tail || a.cold; a.glide = 0.0 }
+    // Beside its channel a short thread begins right under its head, as a chain does.
+    if all <= a.log_h { start = if aside { 0.0 } else { floor }; stick = l.tail || a.cold; a.glide = 0.0 }
     a.slide_most[Pane.Log.ix()] = std.num.max(all - a.log_h, 0.0)
     a.slides[Pane.Log.ix()] = 0.0 - std.num.min(start, 0.0)
     let y = start
@@ -1428,7 +1430,7 @@ priv fn App.arrange_slides(mut a: App) needs { Meter } {
     let right: f32 = 24.0
     match a.panel_now() {
         .People => { for s in a.store.roll.seats { right += a.seat_h(s) }; if a.place == 0 { right = 600.0 } }
-        .Pins | .Find => { for s in a.hit_sheets { right += s.h + HIT_FOOT + 12.0 }; if a.panel is .Find && a.hits_all > 0 { right += FOUND_H } }
+        .Pins | .Find => { for s in a.hit_sheets { right += s.h + HIT_FOOT + 12.0 }; if a.panel is .Pins { right += PINNED_H } else if a.hits_all > 0 { right += FOUND_H } }
         .Chain => { right = 8.0 + a.chain_more(); for s in a.hit_sheets { right += s.h } }
         .None => {}
     }
@@ -1503,6 +1505,8 @@ pub fn App.talk_h(a: App) -> f32 { if a.office() { 32.0 } else { TALK_H } }
 pub fn App.talks_from(a: App) -> f32 { 88.0 }
 /// The line that says how many were found.
 pub const FOUND_H: f32 = 22.0
+/// How tall the heading over what is pinned is.
+pub const PINNED_H: f32 = 28.0
 /// The line under each of them, with where it was said and the way there.
 pub const HIT_FOOT: f32 = 30.0
 pub fn App.line_h(a: App, l: Line) -> f32 {

@@ -930,3 +930,42 @@ test "moving someone into another call checks the rights and asks Discord" {
     bot.store.bot = true
     assert !bot.can_move_to(2, 204) && !bot.move_to_call(2, 204) && ux_mail(bot).len() == 0
 }
+
+test "on the pages of the settings what belongs together lies on one card, and nothing beside it" {
+    provide { Meter.Fixed } {
+        let a = App { w: 1366.0, h: 768.0, signed: true }
+        a.cards.here = true
+        for (page, _, _) in PAGES {
+            a.open_page(page)
+            a.arrange_form()
+            let end: f32 = 0.0
+            for (y, h, _) in a.form.cards { assert y >= end + 10.0 || end == 0.0; end = y + h }
+            assert a.form.cards.len() > 0 && end <= a.form.tall
+            for (i, y, h) in a.form.view {
+                let kind = a.form.entries[i].kind
+                let on = a.form.cards.any { c => y >= c.0 && y + h <= c.0 + c.1 }
+                let off = a.form.cards.any { c => y < c.0 + c.1 && y + h > c.0 }
+                if kind is .Head | .Note | .Looks | .Sign { assert !off } else { assert on }
+            }
+        }
+        // In a large window they stand in two columns, and neither has much more than the other.
+        let b = App { w: 2560.0, h: 1440.0, signed: true }
+        b.cards.here = true
+        for (page, _, _) in PAGES {
+            b.open_page(page)
+            b.arrange_form()
+            assert b.form.halve is .Some(_) && b.slide_most[Pane.Form.ix()] == 0.0
+            for (i, y, h) in b.form.view {
+                let kind = b.form.entries[i].kind
+                let right = b.entry_x(i) > 0.0
+                let on = b.form.cards.any { c => c.2 == right && y >= c.0 && y + h <= c.0 + c.1 }
+                assert on != (kind is .Head | .Note | .Looks | .Sign)
+            }
+        }
+        // The corner is chosen by a click into it.
+        a.open_page(.Told)
+        a.arrange_form()
+        for i in 0..a.form.entries.len() { if a.form.entries[i].kind is .Corner { a.choose(i, "3") } }
+        assert a.prefs.nook is .HighLeft
+    }
+}

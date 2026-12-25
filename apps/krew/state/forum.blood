@@ -187,7 +187,7 @@ pub fn App.arrange_forum(mut a: App) needs { Meter } {
     let (cols, list) = (a.forum.lay.cols, a.forum.list.clone())
     let l = ForumLay {}
     let right = w - FORUM_EDGE
-    let (w1, w2) = (a.widths.of("Last active", 13.5, ui.FACE_SEMIBOLD) + 24.0, a.widths.of("Newest", 13.5, ui.FACE_SEMIBOLD) + 24.0)
+    let (w1, w2) = (a.widths.of("Last active", 13.0, ui.FACE_SEMIBOLD) + 24.0, a.widths.of("Newest", 13.0, ui.FACE_SEMIBOLD) + 24.0)
     l.orders = [w1, w2]
     let order = w1 + w2 + 8.0
     let may = a.store.can_send(home)
@@ -215,7 +215,7 @@ pub fn App.arrange_forum(mut a: App) needs { Meter } {
     let tags = if a.store.channels.get_view(home) is .Some(c) { c.tags.clone() } else { [] }
     let ends: Vec<(u64, f32, f32, f32)> = []
     for t in tags {
-        let k = std.f32.ceil(a.widths.of(t.name, 13.5, ui.FACE_MEDIUM)) + 20.0 + if t.pictured() { 21.0 } else { 0.0 }
+        let k = std.f32.ceil(a.widths.of(t.name, 13.0, ui.FACE_MEDIUM)) + 20.0 + if t.pictured() { 21.0 } else { 0.0 }
         if x + k > right && x > from { x = FORUM_EDGE; y += CHIP_H + 6.0 }
         ends.push((t.id, x, y, k))
         x += k + 6.0
@@ -223,7 +223,7 @@ pub fn App.arrange_forum(mut a: App) needs { Meter } {
     let first = second + if below { 5.0 } else { 0.0 }
     let foot = if ends.len() > 0 { y + CHIP_H } else if below { second + BAR_ROW } else { 8.0 + BAR_ROW }
     if y > first {
-        let word = a.widths.of(if a.forum.wide { "Fewer" } else { "${tags.len()} more" }, 13.5, ui.FACE_MEDIUM) + 38.0
+        let word = a.widths.of(if a.forum.wide { "Fewer" } else { "${tags.len()} more" }, 13.0, ui.FACE_MEDIUM) + 38.0
         if a.forum.wide {
             if x + word > right { x = FORUM_EDGE; y += CHIP_H + 6.0 }
             l.more = .Some((x, y, word))

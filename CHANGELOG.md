@@ -12,6 +12,17 @@ What people who use Krew will notice, newest first.
 - The panel **Share your screen** says who gets it straight. The menu of a friend in the call has "Direct: 81 ms, no loss" with a tick: take
   it away and theirs comes by Discord. Under Voice and video stand how much of the line such a screen may take at most, how good its
   sound is, and whether Overlan's server may carry all of it; as it comes, that server is spared.
+- The panel **Share your screen** is calm: its choices lie in quiet rows, what is not allowed has a lock, and only **Go live** is bright. Who gets
+  your screen straight stands under the choices it does not depend on. What you have chosen has a red edge.
+- **Settings**: what belongs together lies on one card, and in a large window the cards stand in two columns, so that nearly every page is seen
+  whole. The corner for the cards that tell of messages is chosen on a small picture of the desktop.
+- **One hand**: a thread or post beside its channel begins with one quiet line at the top of its place. "New" is the same red sign in a forum as
+  everywhere. What is pinned has a heading. The words that narrow a search look like something to click, and so do empty tick boxes. The menus say
+  "Notifications", "Copy link" and "Leave the server", and small letters have fewer sizes.
+- The page for signing in numbers the steps with the phone and says what happens to your password.
+- The wheel scrolls the settings over a track too.
+- In a narrow window the panel for sharing a screen keeps the locks on what is not allowed.
+- The arrow **Back to everyone** is seen on light pictures too.
 
 ## 0.7.0
 
@@ -47,6 +58,7 @@ What people who use Krew will notice, newest first.
 - `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts
   Krew again as it was. `krew --forget` takes the sign-in, drafts and last messages from this computer; removing Krew does that too.
 - Quitting saves settings and drafts before anything else, and the window is gone at once.
+- Alt+Left and Alt+Right go back and forward also while a field has the keyboard, so also out of a forum.
 
 ## 0.6.0
 

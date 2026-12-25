@@ -421,7 +421,7 @@ priv fn App.ways(a: App) -> Vec<(Icon, str, Msg)> {
 
 priv fn App.ways_w(a: App, mut v: ui.View<Msg>, said: bool) -> f32 {
     let w: f32 = 0.0
-    for (_, name, _) in a.ways() { w += 4.0 + if said { std.f32.ceil(width_of(mut v, name, 13.5, ui.FACE_MEDIUM)) + 46.0 } else { 36.0 } }
+    for (_, name, _) in a.ways() { w += 4.0 + if said { std.f32.ceil(width_of(mut v, name, 13.0, ui.FACE_MEDIUM)) + 46.0 } else { 36.0 } }
     w
 }
 
@@ -432,11 +432,11 @@ priv fn draw_ways(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, from: f32) {
     let x = right - a.ways_w(mut v, said)
     let n: u64 = 0
     for (sign, name, msg) in a.ways() {
-        let w = if said { std.f32.ceil(width_of(mut v, name, 13.5, ui.FACE_MEDIUM)) + 46.0 } else { 36.0 }
+        let w = if said { std.f32.ceil(width_of(mut v, name, 13.0, ui.FACE_MEDIUM)) + 46.0 } else { 36.0 }
         let over = on(mut v, "way", n)
         tap(mut v, "way", n, x + 4.0, y + 9.0, w, 36.0, s.ghost(), msg.clone()) { mut v =>
             icon(mut v, "i", 0, sign, if said { 10.0 } else { 8.0 }, if said { 9.0 } else { 8.0 }, if said { 18.0 } else { 20.0 }, if over { s.hi } else { s.dim })
-            if said { say(mut v, name, 34.0, 0.0, w - 36.0, 36.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim } }) }
+            if said { say(mut v, name, 34.0, 0.0, w - 36.0, 36.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim } }) }
         }
         if over && !said { tip(mut v, s, name, std.num.min(x + 22.0, right - 40.0), y - 30.0) }
         x += w + 4.0
@@ -564,17 +564,17 @@ priv fn tip_board(a: App, s: Skin, mut v: ui.View<Msg>, mid: f32, top: f32) {
     let h = 40.0 + last.len().to_f32() * 40.0
     put(mut v, "tipboard", 0, RAIL + 8.0, top - h - 8.0, w, h, ui.Style { overlay: true, blocks_input: false, ..s.make(.Slip) }) { mut v =>
         coat(mut v, s, .Slip, w, h)
-        say(mut v, "Soundboard", 14.0, 9.0, w - 28.0, 20.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.hi })
-        say(mut v, "played last", 14.0, 9.0, w - 28.0, 20.0, Pen { size: 12.5, color: s.dim, end: true })
+        say(mut v, "Soundboard", 14.0, 9.0, w - 28.0, 20.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+        say(mut v, "played last", 14.0, 9.0, w - 28.0, 20.0, Pen { size: 12.0, color: s.dim, end: true })
         for k in 0..last.len() {
             let p = last[k].clone()
             put(mut v, "row", k, 14.0, 34.0 + k.to_f32() * 40.0, w - 28.0, 36.0, ui.Style { blocks_input: false }) { mut v =>
                 face(mut v, a, s, "f", 0, a.store.user(p.user), 0.0, 3.0, 30.0, AVATAR)
                 let when = short_ago(p.at, a.now)
-                let tw = std.f32.ceil(width_of(mut v, when, 12.5, 0)) + 8.0
+                let tw = std.f32.ceil(width_of(mut v, when, 12.0, 0)) + 8.0
                 let who = cut(mut v, a.store.name_in(a.call.guild, p.user), 14.0, ui.FACE_SEMIBOLD, w - 70.0 - tw)
                 tell_line(mut v, a, who, 40.0, 0.0, w - 68.0 - tw, 18.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text })
-                say(mut v, when, 0.0, 0.0, w - 28.0, 18.0, Pen { size: 12.5, color: s.dim, end: true })
+                say(mut v, when, 0.0, 0.0, w - 28.0, 18.0, Pen { size: 12.0, color: s.dim, end: true })
                 let signed = p.emoji != "" || p.emoji_id != 0
                 if signed { sound_sign(mut v, a, p, 40.0, 19.0, 15.0, 1.0) }
                 let left: f32 = if signed { 60.0 } else { 40.0 }

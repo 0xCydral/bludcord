@@ -15,6 +15,8 @@ pub enum Make {
     Bar
     /// A card in a message or a tile that can be taken.
     Card
+    /// What belongs together on a sheet.
+    Slab
     /// A small plate with a word or a count.
     Chip
     ChipMine
@@ -71,6 +73,7 @@ priv fn Skin.tone(s: Skin, m: Make) -> Tone {
         .Lit => Tone { bg: s.own(0x352e2f, mix(s.raise, s.text, 0.12)), radius: 10.0, shade: 0.07, light: 0.24, ring: 0.05, blur: 2.5, dy: 2.0, dark: 0.53 }
         .Bar => Tone { bg: s.own(0x1e191a, s.card), radius: 14.0, shade: 0.03, light: 0.15, ring: 0.063, blur: 12.0, dy: 8.0, dark: 0.6 }
         .Card => Tone { bg: s.own(0x1f1a1b, s.card), radius: 12.0, shade: 0.045, light: 0.14, ring: 0.047, blur: 9.0, dy: 6.0, dark: 0.53 }
+        .Slab => Tone { bg: s.own(0x2b2526, mix(s.card, s.raise, 0.35)), radius: 12.0, shade: 0.02, light: 0.13, ring: 0.045, blur: 4.0, dy: 2.0, dark: 0.35 }
         .Chip => Tone { bg: s.own(0x221d1e, up), radius: 9.0, shade: 0.06, ring: 0.05, blur: 1.5, dy: 1.0, dark: 0.47 }
         .ChipMine => Tone { bg: s.own(0x3a121b, mix(s.card, s.iris, 0.25)), radius: 9.0, top: s.owned(0x54202b), light: 0.2, ring: 0.52, blur: 1.5, dy: 1.0, dark: 0.47, tint: .Some(s.own(0xff4a63, s.iris)) }
         .Well => Tone { bg: s.own(0x0a0809, s.back), radius: 10.0, ring: 0.07, sunk: 0.8 }
@@ -95,7 +98,7 @@ pub fn Skin.make(s: Skin, m: Make) -> ui.Style {
     if s.office { return office_make(s, m) }
     let c = s.tone(m)
     let on = if s.dark { s.hi } else { s.text }
-    let still = m is .Well | .WellLit | .Panel | .PanelFoot | .Sheet | .Slip | .Bar | .Card | .Stamp | .Page | .People | .Pit | .Dock
+    let still = m is .Well | .WellLit | .Panel | .PanelFoot | .Sheet | .Slip | .Bar | .Card | .Slab | .Stamp | .Page | .People | .Pit | .Dock
     ui.Style { radius: c.radius, border_w: if c.ring > 0.0 && c.top is .None { s.hair } else { 0.0 }, border: .Some(s.ring_of(c)), bg: .Some(c.bg), hover_bg: .Some(if still { c.bg } else { mix(c.bg, on, 0.09) }), pressed_bg: .Some(if still { c.bg } else { mix(c.bg, s.back, 0.25) })
         shadow_blur: c.blur, shadow_dy: c.dy, shadow_alpha: if s.dark { shade(c.dark) } else { c.dark * 0.35 } }
 }
@@ -236,7 +239,7 @@ priv fn office_make(s: Skin, m: Make) -> ui.Style {
         .Lit | .Lead => ui.Style { radius: 4.0, bg: .Some(s.iris), hover_bg: .Some(mix(s.iris, s.text, 0.2)) }
         .ChipMine => ui.Style { radius: 4.0, bg: .Some(s.fade(s.iris, 0.16)), border_w: 1.0, border: .Some(s.iris) }
         .Bar => ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(0xc7c7c7)) }
-        .Card => ui.Style { radius: 4.0, bg: .Some(s.back), border_w: 1.0, border: .Some(s.line) }
+        .Card | .Slab => ui.Style { radius: 4.0, bg: .Some(s.back), border_w: 1.0, border: .Some(s.line) }
         .Well | .WellLit => ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(if m is .WellLit { s.iris } else { hue(0xd1d1d1) }) }
         .Panel | .PanelFoot | .Page | .People => ui.Style { bg: .Some(s.ground) }
         .Home => ui.Style {}
@@ -254,7 +257,7 @@ test "light is as strong as it is asked for, and shade too" {
 test "words can be read on every plane of every look" {
     for n in 0u8..5 {
         let s = skin_of(n)
-        for m in [Make.Button, .Page, .People, .Bar, .Card, .Chip, .Panel, .PanelFoot, .Sheet, .Well] {
+        for m in [Make.Button, .Page, .People, .Bar, .Card, .Slab, .Chip, .Panel, .PanelFoot, .Sheet, .Well] {
             let ground = s.make(m).bg ?? s.ground
             assert contrast(s.text, ground) >= 4.5 && contrast(s.dim, ground) >= 4.5
         }

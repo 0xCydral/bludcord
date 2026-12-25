@@ -15,43 +15,101 @@ pub const MANY: u64 = 7
 /// Works out where each entry stands.
 pub fn App.arrange_form(mut a: App) needs { Meter } {
     if !a.forming() { return }
-    let set = a.over is .Settings
-    let view: Vec<(u64, f32, f32)> = []
-    let y: f32 = 2.0
-    for i in 0..a.form.entries.len() {
-        if !a.form.shows(i) { continue }
-        let kind = a.form.entries[i].kind
-        if kind is .Tall { a.form.entries[i].lines = rows_of(mut a.widths, shown_text(a.form.entries[i].edit), 14.0, a.field_w() - 26.0) }
-        if kind is .Note { a.form.entries[i].lines = rows_of(mut a.widths, a.form.entries[i].label, 14.0, a.field_w()) }
-        let h = match kind {
-            .Line | .Swatch | .File => 22.0 + FIELD + 12.0 + if a.offers_shown(i) { std.num.min(a.form.entries[i].picks.len(), PICKS).to_f32() * PICK + 6.0 } else { 0.0 }
-            .Key => 22.0 + FIELD + 12.0
-            .Tall => 22.0 + tall_h(a.form.entries[i]) + 12.0
-            .Pick => 22.0 + FIELD + 12.0 + if a.form.open == .Some(i) { a.open_h(i) } else { 0.0 }
-            .Flag => if set { 58.0 } else if a.form.entries[i].hint != "" { 52.0 } else { 40.0 }
-            .Tri => 40.0
-            .Note => a.form.entries[i].lines.len().to_f32() * 20.0 + 12.0
-            .Head => if y > 10.0 { 48.0 } else { 36.0 }
-            .Slide => if a.form.entries[i].hint != "" { 80.0 } else { 62.0 }
-            .Meter => 52.0
-            .Looks => 112.0
-            .Do => 58.0
-            .Caps => 32.0
-            .Sign => 116.0
-        }
-        view.push((i, y, h))
-        y += h
-    }
-    a.form.view = move view
-    a.form.tall = y
+    a.form.halve = .None
+    if a.set_broad() { a.lay_form(false); a.form.halve = a.halved() }
+    a.lay_form(true)
     let room = a.form_room()
     let p = Pane.Form.ix()
-    a.slide_most[p] = std.num.max(y - room, 0.0)
+    a.slide_most[p] = std.num.max(a.form.tall - room, 0.0)
     if a.form_seek != "" {
         for (i, top, _) in a.form.view { if a.form.entries[i].label == a.form_seek { a.slides[p] = std.num.max(top - 60.0, 0.0) } }
         a.form_seek = ""
     }
     a.slides[p] = std.num.min(a.slides[p], a.slide_most[p])
+}
+
+/// The entry with which the second column begins, so that both are about as tall: at a heading where there is one.
+priv fn App.halved(a: App) -> Option<u64> {
+    let from: f32 = -1.0
+    let best: Option<u64> = .None
+    let least: f32 = 0.0
+    let heads: u64 = 0
+    let seen: u64 = 0
+    for (i, _, _) in a.form.view { let k = a.form.entries[i].kind; if !(k is .Looks | .Sign | .Note) { if k is .Head && seen > 0 { heads += 1 }; seen += 1 } }
+    for (i, y, _) in a.form.view {
+        let k = a.form.entries[i].kind
+        if k is .Looks | .Sign | .Note { continue }
+        if from < 0.0 { from = y; continue }
+        if heads > 0 && !(k is .Head) { continue }
+        let far = std.num.max(y - from, a.form.tall - y)
+        if best is .None || far < least { best = .Some(i); least = far }
+    }
+    best
+}
+
+/// Lays them one below the other. `open` counts what is unfolded, which does not decide where the second column begins.
+priv fn App.lay_form(mut a: App, open: bool) needs { Meter } {
+    let set = a.over is .Settings
+    let view: Vec<(u64, f32, f32)> = []
+    // On the pages of the settings what belongs together lies on one card.
+    let cards: Vec<(f32, f32, bool)> = []
+    let on_card: Option<f32> = .None
+    let rules: Vec<(f32, bool)> = []
+    // Where both columns begin, and how far down the left one goes.
+    let begin: f32 = -1.0
+    let left: f32 = 0.0
+    let right = false
+    let was_bare = false
+    let y: f32 = 2.0
+    for i in 0..a.form.entries.len() {
+        if !a.form.shows(i) { continue }
+        let kind = a.form.entries[i].kind
+        if kind is .Tall { a.form.entries[i].lines = rows_of(mut a.widths, shown_text(a.form.entries[i].edit), 14.0, a.field_w() - 26.0) }
+        if kind is .Note { a.form.entries[i].lines = rows_of(mut a.widths, a.form.entries[i].label, 14.0, a.span_w()) }
+        let h = match kind {
+            .Line | .Swatch | .File => 22.0 + FIELD + 12.0 + if a.offers_shown(i) { std.num.min(a.form.entries[i].picks.len(), PICKS).to_f32() * PICK + 6.0 } else { 0.0 }
+            .Key => 22.0 + FIELD + 12.0
+            .Tall => 22.0 + tall_h(a.form.entries[i]) + 12.0
+            .Pick => 22.0 + FIELD + 12.0 + if open && a.form.open == .Some(i) { a.open_h(i) } else { 0.0 }
+            .Flag => if set { 58.0 } else if a.form.entries[i].hint != "" { 52.0 } else { 40.0 }
+            .Tri => 40.0
+            .Note => a.form.entries[i].lines.len().to_f32() * 20.0 + 12.0
+            .Head => if set { 38.0 } else if y > 10.0 { 48.0 } else { 36.0 }
+            .Slide => if a.form.entries[i].hint != "" { 80.0 } else { 62.0 }
+            .Meter => 52.0
+            .Looks => 112.0
+            .Corner => 142.0
+            .Do => 58.0
+            .Caps => 30.0
+            .Sign => 116.0
+        }
+        if set {
+            if begin < 0.0 && !(kind is .Note | .Looks | .Sign) { if i > 0 && a.form.entries[i - 1].kind is .Note { y += 8.0 }; begin = y }
+            if a.form.halve == .Some(i) {
+                if on_card is .Some(top) { cards.push((top, y + 4.0 - top, false)); on_card = .None; y += 14.0 }
+                left = y
+                y = begin
+                right = true
+                was_bare = false
+            }
+            let lies = !(kind is .Head | .Note | .Looks | .Sign)
+            // A switch has its own room around it, everything else needs some at the top of the card.
+            let bare = kind is .Flag | .Do | .Caps
+            if lies && on_card is .None {
+                on_card = .Some(y)
+                y += if bare { 4.0 } else { 14.0 }
+            } else if lies && !bare && was_bare { rules.push((y, right)); y += 14.0 }
+            else if !lies && on_card is .Some(top) { cards.push((top, y + 4.0 - top, right)); on_card = .None; y += 12.0 }
+            was_bare = bare
+        }
+        view.push((i, y, h))
+        y += h
+    }
+    if on_card is .Some(top) { cards.push((top, y + 4.0 - top, right)); y += 14.0 }
+    a.form.view = move view
+    a.form.cards = move cards
+    a.form.rules = move rules
+    a.form.tall = std.num.max(y, left)
 }
 
 priv fn tall_h(e: Entry) -> f32 { std.num.max(std.num.min(e.lines.len(), 9), 3).to_f32() * LINE + 18.0 }
@@ -188,7 +246,7 @@ pub fn draw_form(a: App, s: Skin, mut v: ui.View<Msg>) {
         v.end(move hold)
         let by = h - 52.0
         sheet_foot(mut v, s, FORM_W, h, 66.0)
-        if f.wrong != "" { let t = cut(mut v, f.wrong, 13.5, ui.FACE_MEDIUM, a.field_w() - 226.0); tell_line(mut v, a, t, FORM_PAD, by, a.field_w() - 220.0, 38.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: if s.blood { s.rose } else { s.love } }) }
+        if f.wrong != "" { let t = cut(mut v, f.wrong, 13.0, ui.FACE_MEDIUM, a.field_w() - 226.0); tell_line(mut v, a, t, FORM_PAD, by, a.field_w() - 220.0, 38.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if s.blood { s.rose } else { s.love } }) }
         else { for i in 0..f.also.len() { word_button(mut v, a, s, "also", i, f.also[i].label, FORM_PAD + i.to_f32() * 104.0, by, 96.0, 38.0, if s.blood { mix(s.raise, s.text, 0.08) } else { s.fade(s.love, 0.16) }, if s.blood { s.rose } else { s.love }, .Do(f.also[i].deed.clone())) } }
         word_button(mut v, a, s, "no", 0, "Never mind", FORM_W - FORM_PAD - 112.0 - 8.0 - 102.0, by, 102.0, 38.0, s.raise, s.text, .Close)
         word_button(mut v, a, s, "yes", 0, if f.busy { "…" } else { f.yes }, FORM_W - FORM_PAD - 112.0, by, 112.0, 38.0, if f.hot { s.love } else { s.iris }, s.back, .Submit)
@@ -197,11 +255,11 @@ pub fn draw_form(a: App, s: Skin, mut v: ui.View<Msg>) {
 
 pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
     let e = a.form.entries[i].clone()
-    let x = FORM_PAD
-    if e.kind is .Slide | .Meter | .Looks | .Do | .Caps | .Sign || (e.kind is .Flag && a.over is .Settings) { draw_page_entry(a, s, mut v, i, e, x, y, a.field_w()); return }
+    let x = FORM_PAD + a.entry_x(i)
+    if e.kind is .Slide | .Meter | .Looks | .Do | .Caps | .Sign | .Corner || (e.kind is .Flag && a.over is .Settings) { draw_page_entry(a, s, mut v, i, e, x, y, a.field_w()); return }
     if !(e.kind is .Flag | .Tri | .Note | .Head) {
-        let label = cut(mut v, "${e.label}${if e.needed { "" } else if a.form.duty is .Run { .. } | .Modal { .. } { "  ·  if you like" } else { "" }}", 13.5, ui.FACE_SEMIBOLD, a.field_w() - 60.0)
-        tell_line(mut v, a, label, x, y - 1.0, a.field_w(), 20.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim })
+        let label = cut(mut v, "${e.label}${if e.needed { "" } else if a.form.duty is .Run { .. } | .Modal { .. } { "  ·  if you like" } else { "" }}", 13.0, ui.FACE_SEMIBOLD, a.field_w() - 60.0)
+        tell_line(mut v, a, label, x, y - 1.0, a.field_w(), 20.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.dim })
         if e.long > 0 && !(e.kind is .Swatch) {
             let n = char_count(if e.kind is .Tall { e.edit.text } else { e.text })
             if n * 5 > e.long * 4 { say(mut v, "${e.long.to_i64() - n.to_i64()}", x, y, a.field_w(), 20.0, Pen { size: 12.0, face: FACE_NOTE, color: if n > e.long { if s.blood { s.rose } else { s.love } } else { s.faint }, end: true }) }
@@ -226,8 +284,8 @@ pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
             let has = e.text != ""
             tap(mut v, "file", i, x, fy, a.field_w(), FIELD, s.presses(false), .PickFile { n: i }) { mut v =>
                 icon(mut v, "i", 0, if has { .File } else { .Plus }, 11.0, 11.0, 18.0, if has { s.foam } else { s.faint })
-                let t = cut(mut v, if has { file_name(e.text) } else { e.hint }, 14.5, 0, a.field_w() - 60.0)
-                tell_line(mut v, a, t, 38.0, 0.0, a.field_w() - 50.0, FIELD, Pen { size: 14.5, color: if has { s.text } else { s.faint } })
+                let t = cut(mut v, if has { file_name(e.text) } else { e.hint }, 14.0, 0, a.field_w() - 60.0)
+                tell_line(mut v, a, t, 38.0, 0.0, a.field_w() - 50.0, FIELD, Pen { size: 14.0, color: if has { s.text } else { s.faint } })
             }
         }
         .Tall => draw_tall(a, s, mut v, i, e, x, fy)
@@ -237,24 +295,24 @@ pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
             tap(mut v, "key", i, x, fy, a.field_w(), FIELD, s.presses(waiting), .KeyWait { n: i }) { mut v =>
                 icon(mut v, "i", 0, .Edit, 11.0, 11.0, 18.0, if waiting { s.iris } else if e.text != "" { s.foam } else { s.faint })
                 let shown = if waiting { "Press a key or mouse button…".clone() } else if e.text != "" { if e.key_name != "" { e.key_name.clone() } else { "…".clone() } } else { e.hint.clone() }
-                let t = cut(mut v, shown, 14.5, 0, a.field_w() - 60.0)
-                tell_line(mut v, a, t, 38.0, 0.0, a.field_w() - 50.0, FIELD, Pen { size: 14.5, color: if waiting { s.iris } else if e.text != "" { s.text } else { s.faint } })
+                let t = cut(mut v, shown, 14.0, 0, a.field_w() - 60.0)
+                tell_line(mut v, a, t, 38.0, 0.0, a.field_w() - 50.0, FIELD, Pen { size: 14.0, color: if waiting { s.iris } else if e.text != "" { s.text } else { s.faint } })
             }
         }
         .Flag => {
             let t = ui.clamp01(v.spring("on$i", if e.on { 1.0 } else { 0.0 }, ui.motion.SETTLE))
             let two = e.hint != ""
             tap(mut v, "flag", i, x - 10.0, y, a.field_w() + 20.0, if two { 50.0 } else { 38.0 }, soft(s, 11.0), .FieldOn { n: i }) { mut v =>
-                let label = cut(mut v, e.label, 14.5, ui.FACE_MEDIUM, a.field_w() - 70.0)
-                tell_line(mut v, a, label, 10.0, if two { 5.0 } else { 0.0 }, a.field_w() - 60.0, if two { 22.0 } else { 38.0 }, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
+                let label = cut(mut v, e.label, 14.0, ui.FACE_MEDIUM, a.field_w() - 70.0)
+                tell_line(mut v, a, label, 10.0, if two { 5.0 } else { 0.0 }, a.field_w() - 60.0, if two { 22.0 } else { 38.0 }, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
                 if two { let note = cut(mut v, e.hint, 13.0, 0, a.field_w() - 70.0); tell_line(mut v, a, note, 10.0, 26.0, a.field_w() - 60.0, 18.0, Pen { size: 13.0, color: s.faint }) }
                 let ty: f32 = if two { 13.0 } else { 7.0 }
                 flick(mut v, s, a.field_w() - 32.0, ty, 42.0, 24.0, t)
             }
         }
         .Tri => {
-            let label = cut(mut v, e.label, 14.5, ui.FACE_MEDIUM, a.field_w() - 130.0)
-            tell_line(mut v, a, label, x, y, a.field_w() - 120.0, 38.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
+            let label = cut(mut v, e.label, 14.0, ui.FACE_MEDIUM, a.field_w() - 130.0)
+            tell_line(mut v, a, label, x, y, a.field_w() - 120.0, 38.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
             let all: [(str, Icon, ui.Color); 3] = [("no", .Cross, if s.blood { s.rose } else { s.love }), ("", .Dot, s.dim), ("yes", .Check, s.foam)]
             for k in 0..3 {
                 let (value, ic, c) = all[k]
@@ -262,8 +320,8 @@ pub fn draw_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, y: f32) {
                 tap(mut v, "tri$i", k, x + a.field_w() - 108.0 + k.to_f32() * 36.0, y + 4.0, 34.0, 30.0, ui.Style { radius: 9.0, bg: .Some(if lit { s.fade(c, 0.22) } else { s.fade(s.text, 0.04) }), hover_bg: .Some(s.fade(c, 0.28)) }, .Field { n: i, text: value.clone() }) { mut v => icon(mut v, "i", 0, ic, 8.0, 6.0, 18.0, if lit { c } else { s.faint }) }
             }
         }
-        .Note => for k in 0..e.lines.len() { tell_line(mut v, a, part(e.label, e.lines[k].from, e.lines[k].to), x, y + k.to_f32() * 20.0, a.field_w() + 6.0, 20.0, Pen { size: 14.0, color: s.dim }) }
-        .Head => { say(mut v, e.label, x, y + if y > 10.0 { 20.0 } else { 6.0 }, a.field_w(), 22.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim }) }
+        .Note => for k in 0..e.lines.len() { tell_line(mut v, a, part(e.label, e.lines[k].from, e.lines[k].to), x, y + k.to_f32() * 20.0, a.span_w() + 6.0, 20.0, Pen { size: 14.0, color: s.dim }) }
+        .Head => { say(mut v, e.label, x, y + if y > 10.0 && !(a.over is .Settings) { 20.0 } else { 6.0 }, a.field_w(), 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.dim }) }
         _ => {}
     }
 }
@@ -279,8 +337,8 @@ priv fn choice_row(a: App, s: Skin, mut v: ui.View<Msg>, key: str, k: u64, c: Ch
         let left: f32 = 12.0
         if c.emoji.name != "" { let _ = picture(mut v, a, "e", 0, emoji_pic(c.emoji, 26.0, a.scene()), 9.0, 6.0, 20.0, 20.0, 0.0); left = 36.0 }
         else if c.color != 0 { plate(mut v, 12.0, 11.0, 10.0, 10.0, 5.0, hue(c.color)); left = 30.0 }
-        let label = cut(mut v, c.label, 14.5, ui.FACE_MEDIUM, a.field_w() * 0.6)
-        tell_line(mut v, a, label, left, 0.0, a.field_w() * 0.65, PICK - 2.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
+        let label = cut(mut v, c.label, 14.0, ui.FACE_MEDIUM, a.field_w() * 0.6)
+        tell_line(mut v, a, label, left, 0.0, a.field_w() * 0.65, PICK - 2.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
         let note = cut(mut v, c.note, 13.0, 0, a.field_w() * 0.3)
         tell_line(mut v, a, note, a.field_w() * 0.6, 0.0, a.field_w() * 0.4 - if lit { 34.0 } else { 12.0 }, PICK - 2.0, Pen { size: 13.0, color: s.faint, end: true })
         if lit { icon(mut v, "c", 0, .Check, a.field_w() - 26.0, 8.0, 16.0, s.iris) }
@@ -291,8 +349,8 @@ priv fn draw_pick(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32
     let open = a.form.open == .Some(i)
     tap(mut v, "pick", i, x, y, a.field_w(), FIELD, s.presses(open), .Unfold { n: i }) { mut v =>
         let names = std.text.join([a.pick_name(e, c) for c in e.chosen], ", ")
-        let shown = cut(mut v, if names != "" { names } else if e.hint != "" { e.hint.clone() } else { "Choose" }, 14.5, 0, a.field_w() - 50.0)
-        tell_line(mut v, a, shown, 12.0, 0.0, a.field_w() - 44.0, FIELD, Pen { size: 14.5, color: if names != "" { s.text } else { s.faint } })
+        let shown = cut(mut v, if names != "" { names } else if e.hint != "" { e.hint.clone() } else { "Choose" }, 14.0, 0, a.field_w() - 50.0)
+        tell_line(mut v, a, shown, 12.0, 0.0, a.field_w() - 44.0, FIELD, Pen { size: 14.0, color: if names != "" { s.text } else { s.faint } })
         icon(mut v, "i", 0, if open { .Up } else { .Down }, a.field_w() - 28.0, 11.0, 17.0, s.faint)
     }
     if !open { return }
@@ -303,7 +361,7 @@ priv fn draw_pick(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32
         top += 44.0
     }
     let shown = a.picks(e, a.form.query)
-    if shown.len() == 0 { say(mut v, "Nothing by that name", x, top, a.field_w(), PICK, Pen { size: 14.5, color: s.dim, mid: true }) }
+    if shown.len() == 0 { say(mut v, "Nothing by that name", x, top, a.field_w(), PICK, Pen { size: 14.0, color: s.dim, mid: true }) }
     let from = std.num.min(a.form.from, if shown.len() > PICKS { shown.len() - PICKS } else { 0 })
     put_in(mut v, "picks", i, x, top, a.field_w(), std.num.min(shown.len(), PICKS).to_f32() * PICK, ui.Style { cursor: .Some(.Pointer) }, { move ev => pick_reply(from, shown.len(), move ev) }) { mut v =>
         for k in 0..std.num.min(shown.len() - from, PICKS) {
@@ -394,11 +452,11 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: SHELF_W }, h: .Fixed { pt: room }, style: clip }) { mut v =>
-            if k.view.len() == 0 { say(mut v, if k.busy { "Looking…" } else if k.wrong != "" && k.most == 0 { k.wrong.clone() } else if k.query != "" { "Nothing by that name" } else { "Nothing here yet" }, 0.0, 20.0, SHELF_W, 40.0, Pen { size: 14.5, color: s.dim, mid: true }) }
+            if k.view.len() == 0 { say(mut v, if k.busy { if k.query != "" { "Looking…" } else { "Fetching…" } } else if k.wrong != "" && k.most == 0 { k.wrong.clone() } else if k.query != "" { "Nothing by that name" } else { "Nothing here yet" }, 0.0, 20.0, SHELF_W, 40.0, Pen { size: 14.0, color: s.dim, mid: true }) }
             roll(a, mut v, .Shelf, SHELF_W, room) { mut v => for j in 0..k.view.len() {
                 let (i, x, y, w, sh) = k.view[j]
                 if y + sh < a.slides[at] || y > a.slides[at] + room { continue }
-                if k.rows[i].head { let t = cut(mut v, k.rows[i].label, 13.5, ui.FACE_SEMIBOLD, w - 20.0); tell_line(mut v, a, t, x + 8.0, y + 6.0, w, 24.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim }) }
+                if k.rows[i].head { let t = cut(mut v, k.rows[i].label, 13.0, ui.FACE_SEMIBOLD, w - 20.0); tell_line(mut v, a, t, x + 8.0, y + 6.0, w, 24.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.dim }) }
                 else if k.tiles { draw_tile(a, s, mut v, i, x, y, w, sh, j == k.at) } else { draw_slip(a, s, mut v, i, x, y, w, sh, j == k.at) }
             }; for j in 0..k.view.len() { let (i, x, y, w, sh) = k.view[j]; if k.tiles && !k.rows[i].head { draw_tile_tip(a, s, mut v, i, x, y, w, sh) } } }
             slider(a, s, mut v, .Shelf, SHELF_W, 4.0, room - 8.0)
@@ -419,7 +477,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
             }
             if k.most > 0 {
                 let ready = k.picked.len() >= k.least
-                say(mut v, if k.wrong != "" { k.wrong.clone() } else if k.picked.len() > 0 { "${k.picked.len()} chosen" } else { "" }, 22.0, by, 260.0, 36.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: if k.wrong != "" { if s.blood { s.rose } else { s.love } } else { s.dim } })
+                say(mut v, if k.wrong != "" { k.wrong.clone() } else if k.picked.len() > 0 { "${k.picked.len()} chosen" } else { "" }, 22.0, by, 260.0, 36.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if k.wrong != "" { if s.blood { s.rose } else { s.love } } else { s.dim } })
                 word_button(mut v, a, s, "yes", 0, k.yes, SHELF_W - 16.0 - 112.0, by, 112.0, 36.0, if ready { s.iris } else { s.raise }, if ready { s.back } else { s.faint }, .TakeShelf)
             }
         }
@@ -450,8 +508,8 @@ priv fn draw_slip(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f32, 
         let when = if r.at != 0 { stamp_of(r.at, a.now, a.local()) } else { "" }
         let tw = if when != "" { width_of(mut v, when, 12.0, FACE_NOTE) + 12.0 } else { 0.0 }
         let two = r.note != ""
-        let label = cut(mut v, if a.shelf.stock is .Invites { .. } && a.hides_codes() { "An invitation" } else { r.label }, 14.5, ui.FACE_MEDIUM, right - 54.0 - tw)
-        tell_line(mut v, a, label, 52.0, if two { 5.0 } else { 0.0 }, right - 48.0, if two { 20.0 } else { h - 2.0 }, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: if r.color != 0 { s.named(r.color) } else { s.text } })
+        let label = cut(mut v, if a.shelf.stock is .Invites { .. } && a.hides_codes() { "An invitation" } else { r.label }, 14.0, ui.FACE_MEDIUM, right - 54.0 - tw)
+        tell_line(mut v, a, label, 52.0, if two { 5.0 } else { 0.0 }, right - 48.0, if two { 20.0 } else { h - 2.0 }, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: if r.color != 0 { s.named(r.color) } else { s.text } })
         if two { let note = cut(mut v, r.note, 13.0, 0, right - 54.0 - tw); tell_line(mut v, a, note, 52.0, 24.5, right - 48.0, 17.0, Pen { size: 13.0, color: s.faint }) }
         if when != "" { say(mut v, when, right - tw, 0.0, tw, h - 2.0, Pen { size: 12.0, face: FACE_NOTE, color: s.faint, end: true }) }
         if a.shelf.most > 0 && !dead {

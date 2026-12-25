@@ -62,6 +62,8 @@ pub const PLACE_RIGHT: u8 = 3
 
 /// Whether two lists are open.
 pub fn App.two(a: App) -> bool { a.rest.open != 0 }
+/// Whether the list that is worked in is a thread or a post beside what it belongs to.
+pub fn App.aside_list(a: App) -> bool { a.two() && a.turned || a.post_beside() }
 
 /// Exchanges the list that is worked in with the other.
 pub fn App.turn(mut a: App) {

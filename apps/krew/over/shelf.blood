@@ -577,11 +577,11 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
         if k.user != 0 && k.label == "" { k.label = a.store.name_in(a.guild(), k.user); k.note = if k.note == "" { a.store.user(k.user).name.clone() } else { k.note } }
         match what {
             .Bans { guild } => k.more = [Item { label: "Let back in", icon: .Check, deed: call(.Delete, "/guilds/$guild/bans/${k.user}", "", "The ban could not be lifted", "The ban is lifted") }]
-            .Invites { .. } => k.more = [Item { label: "Copy the link", icon: .Copy, deed: .Copy("https://discord.gg/${k.value}") }, Item { label: "Take back", icon: .Trash, hot: true, deed: call(.Delete, "/invites/${k.value}", "", "The invitation could not be taken back", "The invitation no longer works") }]
+            .Invites { .. } => k.more = [Item { label: "Copy link", icon: .Copy, deed: .Copy("https://discord.gg/${k.value}") }, Item { label: "Take back", icon: .Trash, hot: true, deed: call(.Delete, "/invites/${k.value}", "", "The invitation could not be taken back", "The invitation no longer works") }]
             .Events { guild } => {
                 let id = num_in(k.value)
                 let base = "/guilds/$guild/scheduled-events/$id"
-                k.more = [Item { label: "I am interested", icon: .Bell, deed: call(.Put, "$base/users/@me", "{\"response\":1}", "That could not be noted", "Noted") }, Item { label: "Not interested", icon: .BellOff, deed: call(.Delete, "$base/users/@me", "", "That could not be noted", "Noted") }, Item { label: "Copy the link", icon: .Link, deed: .Copy("https://discord.com/events/$guild/$id") }]
+                k.more = [Item { label: "I am interested", icon: .Bell, deed: call(.Put, "$base/users/@me", "{\"response\":1}", "That could not be noted", "Noted") }, Item { label: "Not interested", icon: .BellOff, deed: call(.Delete, "$base/users/@me", "", "That could not be noted", "Noted") }, Item { label: "Copy link", icon: .Link, deed: .Copy("https://discord.com/events/$guild/$id") }]
                 if a.store.may(guild, MANAGE_EVENTS) {
                     k.more.push(Item { label: "Change", icon: .Edit, deed: .Fill(.Event { guild, id }) })
                     k.more.push(if k.color != 0 { Item { label: "End it", icon: .Check, deed: call(.Patch, base, "{\"status\":3}", "The event could not be ended", "") } } else { Item { label: "Start it now", icon: .Live, deed: call(.Patch, base, "{\"status\":2}", "The event could not be started", "") } })
