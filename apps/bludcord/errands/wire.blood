@@ -10,7 +10,8 @@ pub struct Site {
     pub qr: str = "wss://remote-auth-gateway.discord.gg"
     pub web: str = "https://discord.com"
     /// What GitHub says of the newest release of this program.
-    pub releases: str = "https://api.github.com/repos/binoverfl0w/bludcord/releases/latest"
+    /// This look has releases of its own: the original's would put another program in its place.
+    pub releases: str = "https://api.github.com/repos/0xCydral/bludcord/releases/latest"
     /// Allows addresses on this machine and connections without encryption.
     pub near: bool = false
 }

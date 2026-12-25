@@ -5,7 +5,7 @@ namespace bludcord
 const NEWER_EVERY: i64 = 86_400_000
 /// How much room the word takes above the panels at the foot of the list.
 pub const NEWER_H: f32 = 42.0
-pub const RELEASES: str = "${HOME_PAGE}/releases"
+pub const RELEASES: str = "https://github.com/0xCydral/bludcord/releases"
 
 /// The numbers of a version such as `v1.12.3`; none when it is something else.
 fn numbers_of(tag: str) -> Vec<u64> {

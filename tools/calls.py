@@ -626,13 +626,13 @@ def leave():
         click 143 85
         wait 1500
         shot 6.png
-        click 1200 268
+        click 927 278
         wait 1500
         shot 7.png
     """.replace("BESIDE", BESIDE), told).go(during)
     # Each way is seen to work before the next one is tried.
     see = lambda n, box: share(os.path.join(shots, f"leave-{n}.png"), RED, box)
-    tile, small = (486, 84, 841, 282), (903, 70, 1222, 248)
+    tile, small = (486, 84, 841, 282), (713, 82, 948, 230)
     r.check("the screen is there, and is gone at once each time", see(1, tile) > 0.25 and see(2, tile) < 0.05 and see(4, tile) < 0.05, (see(1, tile), see(2, tile), see(4, tile)))
     r.check("also the small one", see(6, small) > 0.25 and see(7, small) < 0.05, (see(6, small), see(7, small)))
     return r

@@ -1098,7 +1098,7 @@ def main():
         asks = [l["release"] for l in c.lines if "release" in l]
         check("filmed: asks once for the newest version, and tells nothing", len(asks) == 1 and asks[0].get("User-Agent") == "bludcord" and not {k.lower() for k in asks[0]} - {"user-agent", "accept", "host", "connection", "accept-encoding"}, asks)
         p = json.load(open(f"{c.home}/config/bludcord/prefs.json"))
-        check("filmed: remembers the size, close messages and the version", p.get("size") == 110 and p.get("tight") is True and p.get("newer_is") == "v9.8.7" and p.get("newer_at", 0), p)
+        check("filmed: remembers the size, close messages and the version", p.get("size") == 110 and p.get("tight") is True and p.get("newer_own") == "v9.8.7" and p.get("newer_at", 0), p)
         check("filmed: streamer mode is off again after the program", p.get("stream") is False and p.get("stream_self") is False, p)
         if WINDOWS:
             skip("filmed: what notifications say", "they are the system's own here")
