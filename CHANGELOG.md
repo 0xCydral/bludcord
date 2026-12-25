@@ -15,12 +15,6 @@ What people who use Krew will notice, newest first.
 
 ## 0.5.1
 
-- **The small picture of a call stays where you put it.** It can stand anywhere in the window, and is pulled larger or smaller at its corners. Krew
-  remembers both. A double click on one of its corners puts it back.
-- Krew has an icon of its own: a glass speech bubble, half full of blood.
-
-## 0.5.0
-
 - **Forums can be searched.** Over the posts stand a search, the forum's marks and the order, last active or newest. Titles that are there are
   found while you type, by any of their words and without accents; Discord looks through the rest, old posts too, and more come as you scroll.
   Marks and order are remembered for each forum. Ctrl+F goes to the search, the arrows from post to post, Enter opens, Escape empties it.
@@ -28,6 +22,12 @@ What people who use Krew will notice, newest first.
   locked. In a wide window two or three stand side by side. The way back from a post leads to where you were.
 - In the list of channels at most five of the posts you follow stand under a forum, the last ones written in, with **Show N more** for the others.
 - **New post** opens a form with title, text, marks and files. It stays until Discord has the post, so a refusal loses nothing.
+- **The small picture of a call stays where you put it.** It can stand anywhere in the window, and is pulled larger or smaller at its corners. Krew
+  remembers both. A double click on one of its corners puts it back.
+- Krew has an icon of its own: a glass speech bubble, half full of blood.
+
+## 0.5.0
+
 - The soundboard has a loudness of its own, **Soundboard** under Voice and video, in the menu of the headphones and at the top of
   the shelf of sounds. A sound someone plays is heard at their loudness times that one; 0 is silent. "Mute their sounds" in the menu
   of someone in a call silences their soundboard alone, and who is silent for you with "Mute for me" is silent here too.
