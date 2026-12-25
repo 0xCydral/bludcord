@@ -1800,6 +1800,61 @@ def direct_ends():
     finally:
         r.close()
 
+@test
+def direct_many():
+    """Three watch over one line of 20 Mbit/s; then the way to one of them gets thin, which costs the others nothing."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, count=4, group=7, line=True, env={"KREW_AV_TEST_DIRECT_FILL": "1"})
+    try:
+        a, *watching = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.06
+        r.share()
+        for b in watching: r.wait_way(b, "direct", timeout=25)
+        def measure(seconds):
+            marks, went, t = [len(b.h.events) for b in watching], dict(r.net.went), time.monotonic()
+            time.sleep(seconds)
+            span = time.monotonic() - t
+            return ([len(b.h.all(since=i, on="frame")) / span for b, i in zip(watching, marks)],
+                    [(r.net.went.get((0, j), 0) - went.get((0, j), 0)) * 8e-6 / span for j in (1, 2, 3)])
+        time.sleep(5)
+        shown, rate = measure(5)
+        ok(min(shown) >= 50 / SLOW, "pictures a second", shown, rate)
+        ok(9 < sum(rate) < 20.5, "of 20 Mbit/s", rate)
+        one = "alike %s a second, %s Mbit/s" % ([round(x) for x in shown], [round(x, 1) for x in rate])
+        r.net.rate[0] = 45e6                      # room for all, but not to the last one
+        r.net.thin[0, 3] = 4e6
+        time.sleep(18)
+        shown, rate = measure(5)
+        ok(min(rate[:2]) > 1.6 * rate[2] and rate[2] < 4.1, "the thin one holds the others down", rate)
+        ok(min(shown[:2]) >= 50 / SLOW and shown[2] >= 24 / SLOW, "pictures a second", shown)
+        ok(all(r.watch(b)["way"] == "direct" for b in watching), [r.watch(b) for b in watching])
+        print("note: %s; one thin: %s a second, %s Mbit/s" % (one, [round(x) for x in shown], [round(x, 1) for x in rate]))
+        # A limit of the user's own holds for all together.
+        a.h.do("direct_limits", most=12, relay=False)
+        time.sleep(3)
+        shown, rate = measure(4)
+        ok(sum(rate) < 12.5, "more than the user's limit", rate)
+    finally:
+        r.close()
+
+@test
+def direct_thin():
+    """A line too thin for anything good: Discord's stream, and no going to and fro."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, count=2, group=8, line=True, env={"KREW_AV_TEST_DIRECT_FILL": "1"})
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 1.5e6, 0.06
+        r.share()
+        time.sleep(26)
+        ways = [w["way"] for e in b.h.all(since=0, on="direct") for w in e["watches"]]
+        ok(ways and ways[-1] == "discord" and sum(x != y for x, y in zip(ways, ways[1:])) <= 5, ways)
+        i = len(b.h.events)
+        time.sleep(2)
+        ok(len(b.h.all(since=i, on="frame")) >= 40 / SLOW, "pictures by Discord")
+    finally:
+        r.close()
+
 # ---- running them
 
 def run_one(name):

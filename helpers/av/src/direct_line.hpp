@@ -47,7 +47,6 @@ class Session {
 
 // One encoded picture, the same for everybody who watches.
 struct Picture {
-    uint32_t number = 0;
     int64_t at_us = 0;
     Codec codec = Codec::H264;
     bool key = false;
@@ -71,6 +70,8 @@ class Outlet {
     void key_wanted(bool waiting, int64_t now_us);  // `waiting`: nothing else is of use to the viewer
     bool take_wants_key() { return std::exchange(wants_key_, false); }
 
+    // Its pictures come from another encoder now: only a key picture of that one goes on.
+    void new_source();
     int encoder_bps() const;  // what is left for the pictures themselves
     int target_bps() const { return cc_.target_bps(); }
     int rtt_ms() const { return rtt_ms_; }
@@ -86,6 +87,7 @@ class Outlet {
     };
     struct Item {
         std::shared_ptr<const Picture> p;
+        uint32_t number = 0;
         uint16_t index = 0;
         uint8_t parity = 0;
         bool again = false;
@@ -94,6 +96,7 @@ class Outlet {
     static Bytes write(const Item& i);
 
     Congestion cc_;
+    uint32_t number_ = 0;  // of the pictures this viewer was sent, so that none seems to be missing that never went
     std::map<uint32_t, Kept> kept_;
     std::deque<Item> queue_, again_;
     size_t queued_ = 0;

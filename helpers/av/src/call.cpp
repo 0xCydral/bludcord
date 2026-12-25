@@ -352,6 +352,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     void apply_rate();
     void direct_tick();
     void start_direct();
+    void end_direct(const std::string& user, Look& k);
     void direct_way(const std::string& user, direct::Way way);
 
     const std::string id_;
@@ -540,7 +541,7 @@ void Call::start_direct()
             if (k == c->looks_.end() || !k->second.watcher) return;
             if (k->second.way == direct::Way::Discord) {
                 // We look anew, or Discord's took over: the direct side does not know it yet.
-                if (c->direct_) c->direct_->overtaken(user);
+                if (c->direct_) c->direct_->let_go(user, false);
                 return;
             }
             k->second.watcher->frame(codec, std::move(*f));
@@ -561,6 +562,14 @@ void Call::direct_way(const std::string& user, direct::Way way)
     k.since = now_ms();
     k.asked = 0;
     wants_dirty_ = true;
+}
+
+// They show nothing any more: what is still under way from there belongs to nobody.
+void Call::end_direct(const std::string& user, Look& k)
+{
+    if (k.way == direct::Way::Discord) return;
+    k.way = direct::Way::Discord;
+    if (direct_) direct_->let_go(user, false);
 }
 
 // What the direct side needs to know, once a turn.
@@ -659,6 +668,7 @@ void Call::forget_user(const std::string& user)
     std::erase_if(audio_of_, [&](auto& a) { return a.second == user; });
     voices_->remove(user);
     if (auto k = looks_.find(user); k != looks_.end()) {
+        end_direct(user, k->second);
         k->second.ssrc = k->second.rtx = 0;
         k->second.in.reset();
         k->second.watcher.reset();
@@ -990,6 +1000,7 @@ void Call::choose(const std::string& user)
             if (!best || (small ? l.quality < best->quality : l.quality > best->quality)) best = &l;
         }
     if (!best) {
+        end_direct(user, k);
         k.ssrc = k.rtx = 0;
         k.in.reset();
         k.watcher.reset();
@@ -1190,7 +1201,7 @@ void Call::frames(const std::string& user, Look& k)
         if (k.way == direct::Way::Both) {
             // Discord's are here while the direct ones are silent: enough waiting.
             k.way = direct::Way::Discord;
-            if (direct_) direct_->overtaken(user);
+            if (direct_) direct_->let_go(user, true);
         }
         if (k.watcher) k.watcher->frame(k.codec, std::move(f));
         f = {};
@@ -1712,6 +1723,7 @@ void Call::timers()
         if (u.talking && now - u.heard > 350) talking(user, false);
     uint32_t self = out_.audio.ssrc;
     for (auto& [user, k] : looks_) {
+        if (k.way == direct::Way::Direct && direct_ && k.bad->exchange(false)) direct_->need_key(user);
         if (!k.ssrc || k.way == direct::Way::Direct) continue;
         if (k.in) {
             if (k.bad->exchange(false)) k.in->need_key();

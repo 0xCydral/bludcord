@@ -106,7 +106,7 @@ Result run(const Case& c, unsigned seed)
             rate = std::min(out.encoder_bps(), c.ceiling);
             double most = rate / 8 / 60;
             auto p = std::make_shared<Picture>();
-            p->number = ++number;
+            ++number;
             p->at_us = now;
             p->key = key && now - last_key > 300000;
             double size = most * (0.7 + double(r() % 600) / 1000);
@@ -270,12 +270,12 @@ void junk(int seconds, unsigned seed)
         Outlet out(20000000);
         Session s(9, k1, k2);
         int64_t now = 5000000;
-        uint32_t number = upto(3) ? 1 : 0xFFEFFF00u + upto(255);
+        uint32_t number = 0;
         for (int i = 0; i < 400; ++i) {
             now += upto(9000);
             size_t size = 1 + upto(upto(5) ? 6000 : 200000);
             auto p = std::make_shared<Picture>();
-            p->number = number++;
+            ++number;
             p->at_us = now;
             p->key = upto(20) == 0 || i == 0;
             p->data.assign(size, uint8_t(i));

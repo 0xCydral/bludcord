@@ -35,6 +35,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `sound` | `url`, `gain` | Plays a short sound once (soundboard). |
 | `chime` | `what` (`join`, `leave`, `mute`, `unmute`, `ring`, `off`, `message`, `live`) | Made up on the spot, no files. `ring` goes on until `off`. `message` is for something meant for the user, `live` for somebody showing their screen in the call. |
 | `seen` | `key` | The last picture of `key` has been taken; the next may be told. |
+| `direct_limits` | `most`, `relay` | For screens shared directly: at most `most` Mbit/s for all who watch together (0: what the line has), and whether what goes through Overlan's server may be as much as between two members (`relay` false: 8 Mbit/s for each, 20 together). |
 | `direct_who` | `id`, `member`, `user`, `ok` | The answer to `direct_ask` for that stream call: is that Overlan member really that Discord user? Remembered for this helper's life; the program keeps it across starts and passes it in `direct_known`. |
 
 ## Events

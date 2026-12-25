@@ -56,8 +56,11 @@ class Direct : public std::enable_shared_from_this<Direct> {
     void start();
     void stop();
     void set(View v);
-    // Discord's pictures of this user are there again while ours are silent.
-    void overtaken(const std::string& user);
+    // The call shows this user's direct pictures no longer: Discord's were there again while ours were
+    // silent (a fault of the way), or what they came for has ended.
+    void let_go(const std::string& user, bool fault);
+    // The decoder could not go on with what came directly.
+    void need_key(const std::string& user);
     void voice_spike(double excess_ms);
 
     // On the engine's thread. tick() says how long it can wait in microseconds, or -1 once it is over.
@@ -84,7 +87,8 @@ class Direct : public std::enable_shared_from_this<Direct> {
         std::unique_ptr<Session> session;
         Outlet out;
         bool wants = false;
-        int64_t heard_at = 0, wants_at = 0, thin_at = 0;
+        int stage = 0;  // which of the two encoders
+        int64_t heard_at = 0, wants_at = 0, thin_at = 0, other_at = 0;
     };
     enum class Step { Resting, Joining, Trying, On };
     struct Watching {
@@ -97,7 +101,7 @@ class Direct : public std::enable_shared_from_this<Direct> {
         std::unique_ptr<Inlet> in;
         Gauge gauge;
         Arrivals arrivals;
-        bool wants = false, ready = false, fallen = false, overtaken = false;
+        bool wants = false, ready = false, fallen = false, over = false, fault = false;
         int rtt = 80;
         double loss = 0;
         int w = 0, h = 0, fps = 0, kbit = 0;
@@ -121,11 +125,24 @@ class Direct : public std::enable_shared_from_this<Direct> {
     size_t say_to(Viewer& v, const Bytes& plain, const Send& send);
     void say_to(Watching& w, const Bytes& plain, const Send& send);
 
-    void encoded(const uint8_t* data, size_t size, bool key, int64_t at_us);
+    // One encoder and everybody it is for. The second is for those with a much worse line, so that
+    // they do not make the picture worse for the others.
+    struct Stage {
+        std::unique_ptr<Share> share;  // only the engine's thread touches it
+        std::shared_ptr<Feed> feed;    // what it was made for
+        std::atomic<int> rate{0};
+        int64_t since = 0, idle_at = 0, low_at = 0, high_at = 0;
+        int size = 0;  // which of the sizes
+        std::mutex m;
+        std::deque<std::shared_ptr<const Picture>> fresh;
+    };
+    void encoded(Stage& s, const uint8_t* data, size_t size, bool key, int64_t at_us);
+    void sort_viewers(const overlan::Snapshot& snap, const Send& send);
+    int64_t play(int which, const Send& send);
     int64_t serve(const overlan::Snapshot& snap, const Send& send);
-    void size_up(int bps);
+    void size_up(Stage& s, int bps);
     int64_t watch(const std::string& user, Watching& w, const overlan::Snapshot& snap, const Send& send);
-    void fall(const std::string& user, Watching& w, const char* why, int64_t rest_ms, const Send& send);
+    void fall(const std::string& user, Watching& w, const char* why, bool fault, int64_t rest_ms, const Send& send);
     void go(const std::string& user, Watching& w, Way way);
     void tell(const overlan::Snapshot& snap);
 
@@ -143,15 +160,10 @@ class Direct : public std::enable_shared_from_this<Direct> {
     std::string told_;
     bool closing_ = false;
 
-    // Sending: one encoder for all viewers, one paced line for each.
-    std::unique_ptr<Share> share_;  // only the engine's thread touches it
-    std::atomic<int> share_rate_{0};
+    // Sending: one paced line for each viewer.
     std::map<uint32_t, std::unique_ptr<Viewer>> viewers_;
-    int64_t share_at_ = 0, unwatched_at_ = 0, low_at_ = 0, high_at_ = 0;
-    int size_ = 0;  // which of the sizes
-    std::mutex inbox_m_;
-    std::deque<std::shared_ptr<const Picture>> inbox_;
-    uint32_t number_ = 0;
+    Stage stages_[2];
+    int64_t refused_at_ = 0;
 
     // Receiving, by Discord user.
     std::map<std::string, Watching> watching_;
@@ -161,6 +173,9 @@ class Direct : public std::enable_shared_from_this<Direct> {
 // `direct_known` in a call carries what the program remembered from before.
 void seed_known(const Json& list);
 void confirm(uint32_t member, const std::string& user, bool ok);
+// The most that sharing directly may send in all, in bits a second (0: what the line has), and whether
+// Overlan's server, which somebody pays for, may carry as much as a line between two members.
+void limits(int most_bps, bool relay_freely);
 
 // Leaves every direct stream and stops the network thread.
 void shutdown();

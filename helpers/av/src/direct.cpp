@@ -39,7 +39,10 @@ struct Size {
 constexpr Size kSizes[] = {{2560, 1440, 60, 8000000, 25000000}, {1920, 1080, 60, 4500000, 16000000}, {1920, 1080, 30, 0, 10000000}};
 constexpr int kSizeCount = int(std::size(kSizes));
 constexpr int kLeastBps = 2000000;     // below, Discord's stream is no worse
-constexpr int kRelayedMost = 8000000;  // through Overlan's server, which somebody pays for
+// Through Overlan's server, which somebody pays for: for each, and together.
+constexpr int kRelayedMost = 8000000, kRelayedTogether = 20000000;
+std::atomic<int> g_most{0};
+std::atomic<bool> g_relay_freely{false};
 
 // Who the user said somebody is, shared by all stream calls in this helper:
 // (Overlan member, Discord user id) -> what is known about it.
@@ -278,10 +281,20 @@ void Direct::set(View v)
     view_ = std::move(v);
 }
 
-void Direct::overtaken(const std::string& user)
+void Direct::let_go(const std::string& user, bool fault)
 {
     std::lock_guard lock(m_);
-    if (auto it = watching_.find(user); it != watching_.end()) it->second.overtaken = true;
+    auto it = watching_.find(user);
+    if (it == watching_.end() || it->second.step != Step::On) return;
+    it->second.over = true;
+    it->second.fault = fault;
+    it->second.why = fault ? "silent" : "ended";
+}
+
+void Direct::need_key(const std::string& user)
+{
+    std::lock_guard lock(m_);
+    if (auto it = watching_.find(user); it != watching_.end() && it->second.in) it->second.in->need_key();
 }
 
 void Direct::voice_spike(double excess)
@@ -386,7 +399,10 @@ void Direct::on_hello(const uint8_t* p, size_t n, const overlan::Member& from, c
     peer.name = from.name;
     peer.address = from.address;
     peer.codecs = b[0];
-    peer.sharing = b[1] & 1;
+    bool sharing = b[1] & 1;
+    if (sharing && !peer.sharing)
+        if (auto w = watching_.find(user); w != watching_.end() && !w->second.fallen) w->second.rest_until = 0;
+    peer.sharing = sharing;
     peer.heard_at = now_;
     if (!fresh) return;
     // Heard for the first time: answer at once, so that they need not wait for our next hello.
@@ -416,7 +432,7 @@ void Direct::on_join(const uint8_t* p, size_t n, const overlan::Member& from, co
             if (!v) viewers_.erase(from.node_id);
             return;
         }
-        v = std::make_unique<Viewer>(from.path == "relay" ? kRelayedMost : kSizes[0].most);
+        v = std::make_unique<Viewer>(from.path == "relay" && !g_relay_freely ? kRelayedMost : kSizes[0].most);
         v->member = from.node_id;
         v->address = from.address;
         v->user = peer->second.user;
@@ -484,7 +500,7 @@ void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
         pong.resize(14);
         int w = 0, h = 0;
         if (view_.feed) view_.feed->size(w, h);
-        auto& s = kSizes[size_];
+        auto& s = kSizes[stages_[v.stage].size];
         if (w > 0) fit(w, h, s.w, s.h, w, h);
         put16(&pong[5], uint16_t(w));
         put16(&pong[7], uint16_t(h));
@@ -499,111 +515,163 @@ void Direct::from_viewer(Viewer& v, const Bytes& b, const Send& send)
 }
 
 // On the encoder's thread.
-void Direct::encoded(const uint8_t* data, size_t size, bool key, int64_t at)
+void Direct::encoded(Stage& s, const uint8_t* data, size_t size, bool key, int64_t at)
 {
     auto p = std::make_shared<Picture>();
     p->data.assign(data, data + size);
     p->at_us = at;
     p->key = key;
-    fill(p->data, share_rate_.load(), key);
+    fill(p->data, s.rate.load(), key);
     {
-        std::lock_guard lock(inbox_m_);
-        p->number = ++number_;
-        if (inbox_.size() < 120) inbox_.push_back(std::move(p));
+        std::lock_guard lock(s.m);
+        if (s.fresh.size() < 120) s.fresh.push_back(std::move(p));
     }
     Engine::get().wake();
 }
 
 // Smaller when the line has too little for this size for two seconds, larger again after eight good
 // ones: a change is a key picture, and going up and down is seen more than a size is.
-void Direct::size_up(int bps)
+void Direct::size_up(Stage& s, int bps)
 {
     int w = 0, h = 0;
     view_.feed->size(w, h);
     int first = h > 0 && h <= 1080 && w <= 1920 ? 1 : 0;
-    int want = std::max(size_, first);
-    if (now_ - share_at_ > 6 * kSecond) {
+    int want = std::max(s.size, first);
+    if (s.share && now_ - s.since > 6 * kSecond) {
         bool low = want + 1 < kSizeCount && bps < kSizes[want].least * 0.8;
         bool high = want > first && bps > kSizes[want - 1].least * 1.2;
-        if (!low) low_at_ = 0;
-        else if (!low_at_) low_at_ = now_;
-        if (!high) high_at_ = 0;
-        else if (!high_at_) high_at_ = now_;
-        if (low_at_ && now_ - low_at_ > 2 * kSecond) ++want;
-        else if (high_at_ && now_ - high_at_ > 8 * kSecond) --want;
+        if (!low) s.low_at = 0;
+        else if (!s.low_at) s.low_at = now_;
+        if (!high) s.high_at = 0;
+        else if (!s.high_at) s.high_at = now_;
+        if (s.low_at && now_ - s.low_at > 2 * kSecond) ++want;
+        else if (s.high_at && now_ - s.high_at > 8 * kSecond) --want;
     }
-    if (want == size_ && share_) return;
-    size_ = want;
-    low_at_ = high_at_ = 0;
+    if (want == s.size && s.share) return;
+    s.size = want;
+    s.low_at = s.high_at = 0;
     Share::Plan plan;
     plan.what = "screen";
-    plan.w = kSizes[size_].w;
-    plan.h = kSizes[size_].h;
-    plan.fps = kSizes[size_].fps;
-    plan.most = kSizes[size_].most;
+    plan.w = kSizes[want].w;
+    plan.h = kSizes[want].h;
+    plan.fps = kSizes[want].fps;
+    plan.most = kSizes[want].most;
     plan.from = view_.feed;
-    if (share_) return share_->change(plan);
-    share_at_ = now_;
-    share_ = std::make_unique<Share>(plan, [this](const uint8_t* p, size_t n, bool key, int64_t at) { encoded(p, n, key, at); }, [] {},
-                                     [](std::string) {}, [](std::string) {});
+    if (s.share) return s.share->change(plan);
+    s.since = now_;
+    s.feed = view_.feed;
+    for (auto& [member, v] : viewers_)
+        if (&stages_[v->stage] == &s) v->out.new_source();
+    s.share = std::make_unique<Share>(plan, [this, &s](const uint8_t* p, size_t n, bool key, int64_t at) { encoded(s, p, n, key, at); }, [] {},
+                                      [](std::string) {}, [](std::string) {});
 }
 
-int64_t Direct::serve(const overlan::Snapshot& snap, const Send& send)
+// Who is still there, what each may have, who shares an encoder with whom, and who is better off
+// with Discord's stream.
+void Direct::sort_viewers(const overlan::Snapshot& snap, const Send& send)
 {
+    int wanting = 0, relayed = 0;
+    for (auto& [member, v] : viewers_) {
+        auto* m = snap.by_id(member);
+        wanting += v->wants;
+        relayed += v->wants && m && m->path == "relay";
+    }
+    auto bye = [&](Viewer& v, uint8_t why) {
+        for (int i = 0; i < 2; ++i) say_to(v, {kBye, why}, send);
+    };
     std::erase_if(viewers_, [&](auto& x) {
         auto& v = *x.second;
         auto* m = snap.by_id(v.member);
-        bool ended = !view_.feed;
-        bool thin = v.thin_at && now_ - v.thin_at > 5 * kSecond;
         bool gone = now_ - v.heard_at > 3 * kSecond || !m || !m->online || m->address != v.address || !view_.users.contains(v.user);
-        if (!gone && !ended && !thin) {
-            v.out.set_ceiling(m->path == "relay" ? kRelayedMost : kSizes[0].most);
-            return false;
+        if (gone || !view_.feed) {
+            if (!gone) bye(v, 1);
+            say("direct: member %u is no longer served", unsigned(v.member));
+            return true;
         }
-        if (!gone)
-            for (int i = 0; i < 2; ++i) say_to(v, {kBye, uint8_t(thin ? 2 : 1)}, send);
-        say("direct: member %u is no longer served%s", unsigned(v.member), thin ? ", the line is too thin" : "");
-        return true;
+        int most = kSizes[0].most;
+        if (m->path == "relay" && !g_relay_freely) most = std::min(kRelayedMost, kRelayedTogether / std::max(1, relayed));
+        if (int all = g_most) most = std::min(most, all / std::max(1, wanting));
+        v.out.set_ceiling(most);
+        return false;
     });
+    // The best line leads. Who has little more than half of it for three seconds goes to the second
+    // encoder, and comes back when the two have been alike for ten.
+    int best = 0;
+    for (auto& [member, v] : viewers_)
+        if (v->wants && now_ - v->wants_at > 6 * kSecond) best = std::max(best, v->out.encoder_bps());
+    Viewer* worst = nullptr;
+    for (auto& [member, x] : viewers_) {
+        auto& v = *x;
+        if (!v.wants || now_ - v.wants_at < 8 * kSecond) continue;
+        int bps = v.out.encoder_bps();
+        bool other = v.stage ? bps > best * 0.8 : bps < best * 0.55;
+        if (!other) v.other_at = 0;
+        else if (!v.other_at) v.other_at = now_;
+        if (v.other_at && now_ - v.other_at > (v.stage ? 10 : 3) * kSecond) {
+            v.stage = !v.stage;
+            v.other_at = 0;
+            v.out.new_source();
+        }
+        if (bps >= kLeastBps) v.thin_at = 0;
+        else if (!v.thin_at) v.thin_at = now_;
+        if (v.thin_at && now_ - v.thin_at > 5 * kSecond && (!worst || bps < worst->out.encoder_bps())) worst = &v;
+    }
+    // One at a time, the worst line first: what they had goes to the others, which may be enough.
+    if (worst && now_ - refused_at_ > 5 * kSecond) {
+        refused_at_ = now_;
+        bye(*worst, 2);
+        say("direct: the line to member %u is too thin", unsigned(worst->member));
+        viewers_.erase(worst->member);
+    }
+}
+
+int64_t Direct::play(int which, const Send& send)
+{
+    auto& s = stages_[which];
+    if (s.share && s.feed != view_.feed) s.share.reset();  // that screen is no longer shared
     int bps = 0;
     for (auto& [member, v] : viewers_) {
-        if (!v->wants) continue;
+        if (!v->wants || v->stage != which) continue;
         int b = v->out.encoder_bps();
         bps = bps ? std::min(bps, b) : b;
-        bool thin = b < kLeastBps && now_ - v->wants_at > 8 * kSecond;
-        if (!thin) v->thin_at = 0;
-        else if (!v->thin_at) v->thin_at = now_;
     }
     if (!bps) {
         // Nobody watches: the encoder goes, a few seconds later in case somebody comes back.
-        if (!share_) return 50000;
-        if (!unwatched_at_) unwatched_at_ = now_;
-        if (view_.feed && now_ - unwatched_at_ < 3 * kSecond) return 50000;
-        share_.reset();
-        unwatched_at_ = 0;
-        std::lock_guard lock(inbox_m_);
-        inbox_.clear();
+        if (!s.share) return 50000;
+        if (!s.idle_at) s.idle_at = now_;
+        if (view_.feed && now_ - s.idle_at < 3 * kSecond) return 50000;
+        s.share.reset();
+        s.idle_at = 0;
+        std::lock_guard lock(s.m);
+        s.fresh.clear();
         return 50000;
     }
-    unwatched_at_ = 0;
-    size_up(bps);
-    share_rate_ = std::min(bps, kSizes[size_].most);
-    share_->set_rate(share_rate_);
+    s.idle_at = 0;
+    size_up(s, bps);
+    s.rate = std::min(bps, kSizes[s.size].most);
+    s.share->set_rate(s.rate);
     std::deque<std::shared_ptr<const Picture>> fresh;
     {
-        std::lock_guard lock(inbox_m_);
-        fresh.swap(inbox_);
+        std::lock_guard lock(s.m);
+        fresh.swap(s.fresh);
     }
     int64_t wait = 5000;
     for (auto& [member, v] : viewers_) {
-        if (!v->wants) continue;
+        if (!v->wants || v->stage != which) continue;
         for (auto& p : fresh) v->out.picture(p, now_);
-        if (v->out.take_wants_key()) share_->need_key();
+        if (v->out.take_wants_key()) s.share->need_key();
         Bytes plain;
         for (int i = 0; i < 64 && v->out.take(plain, now_us()); ++i) say_to(*v, plain, send);
         wait = std::min(wait, v->out.wait_us());
     }
     return wait;
+}
+
+int64_t Direct::serve(const overlan::Snapshot& snap, const Send& send)
+{
+    sort_viewers(snap, send);
+    int64_t first = play(0, send);
+    return std::min(first, play(1, send));
 }
 
 // ---- the one who watches
@@ -623,11 +691,11 @@ void Direct::go(const std::string& user, Watching& w, Way way)
     if (sink_.way) sink_.way(user, way);
 }
 
-void Direct::fall(const std::string& user, Watching& w, const char* why, int64_t rest_ms, const Send& send)
+void Direct::fall(const std::string& user, Watching& w, const char* why, bool fault, int64_t rest_ms, const Send& send)
 {
     if (w.session)
         for (int i = 0; i < 2; ++i) say_to(w, {kBye, 0}, send);
-    if (w.step == Step::On) {
+    if (fault && w.step == Step::On) {
         w.fallen = true;
         w.changes.push_back(now_);
         while (now_ - w.changes.front() > kManyChanges) w.changes.pop_front();
@@ -642,7 +710,7 @@ void Direct::fall(const std::string& user, Watching& w, const char* why, int64_t
     w.in.reset();
     w.step = Step::Resting;
     w.rest_until = now_ + rest_ms * 1000;
-    w.wants = w.ready = w.overtaken = false;
+    w.wants = w.ready = w.over = false;
     go(user, w, Way::Discord);
 }
 
@@ -662,8 +730,9 @@ void Direct::from_sharer(const std::string&, Watching& w, const Bytes& b, uint64
         w.kbit = int(std::min<uint32_t>(be32(&b[10]), 1000000));
     }
     else if (b[0] == kBye) {
-        w.overtaken = true;
-        w.why = b.size() > 1 && b[1] == 2 ? "thin" : "ended";
+        w.over = true;
+        w.fault = b.size() > 1 && b[1] == 2;
+        w.why = w.fault ? "thin" : "ended";
     }
 }
 
@@ -689,15 +758,15 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
         w.arrivals = {};
     }
     if (!here) {
-        // Looked away, or the network is gone; the first is no fault of the way.
+        // Looked away or nothing shared any more, which is no fault of the way; or the network is gone.
         bool away = !view_.looks.contains(user);
-        if (away && w.step == Step::On) w.step = Step::Trying;
-        fall(user, w, away ? "nobody looks" : "Overlan does not reach them", 0, send);
+        bool ended = std::any_of(peers_.begin(), peers_.end(), [&](auto& p) { return p.second.user == user && !p.second.sharing; });
+        fall(user, w, away ? "nobody looks" : ended ? "ended" : "Overlan does not reach them", !away && !ended, 0, send);
         return 50000;
     }
     if (w.step == Step::Joining) {
         if (now_ - w.since > 4 * kSecond) {
-            fall(user, w, "no answer", 15000, send);
+            fall(user, w, "no answer", false, 15000, send);
             return 50000;
         }
         if (now_ - w.joined_at > 400000) {
@@ -709,13 +778,12 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
     }
 
     int64_t silent = now_ - w.heard_at;
-    if (w.overtaken) {
-        bool thin = w.why == "thin";
-        fall(user, w, w.why == "ended" || thin ? std::string(w.why).c_str() : "silent", thin ? 60000 : 0, send);
+    if (w.over) {
+        fall(user, w, std::string(w.why).c_str(), w.fault, w.why == "thin" ? 60000 : 0, send);
         return 50000;
     }
     if (silent > kSilent) {
-        fall(user, w, "silent", 0, send);
+        fall(user, w, "silent", true, 0, send);
         return 50000;
     }
     if (w.step == Step::On) go(user, w, silent > kQuiet ? Way::Both : Way::Direct);
@@ -792,13 +860,13 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
             say_to(w, {kKey, 0}, send);
             w.ask_at = now_ + kSecond;
         }
-        else if (tried > 15 * kSecond) fall(user, w, "not good enough", 30000, send);
+        else if (tried > 15 * kSecond) fall(user, w, "not good enough", false, 30000, send);
     }
     else if (w.step == Step::Trying && now_ >= w.ask_at) say_to(w, {kKey, 0}, send);
     if (w.step == Step::On) {
         if (now_ - w.frozen.back().first > kSecond) w.frozen.emplace_back(now_, told.frozen_ms);
         while (now_ - w.frozen.front().first > 11 * kSecond) w.frozen.pop_front();
-        if (told.frozen_ms - w.frozen.front().second > kMostFrozenMs) fall(user, w, "it stands still too often", 0, send);
+        if (told.frozen_ms - w.frozen.front().second > kMostFrozenMs) fall(user, w, "it stands still too often", true, 0, send);
     }
     return 2500;
 }
@@ -850,11 +918,11 @@ int64_t Direct::tick(int64_t now, const overlan::Snapshot& snap, const Send& sen
     if (closing_) {
         sink_ = {};
         for (auto& [user, w] : watching_)
-            if (w.session) fall(user, w, "the call is over", 0, send);
+            if (w.session) fall(user, w, "the call is over", false, 0, send);
         for (auto& [member, v] : viewers_)
             for (int i = 0; i < 2; ++i) say_to(*v, {kBye, 1}, send);
         viewers_.clear();
-        auto last = std::move(share_);
+        std::unique_ptr<Share> last[2] = {std::move(stages_[0].share), std::move(stages_[1].share)};
         lock.unlock();
         return -1;
     }
@@ -907,6 +975,12 @@ void confirm(uint32_t member, const std::string& user, bool ok)
         g_who[{member, user}] = {true, ok, true};
     }
     Engine::get().wake();
+}
+
+void limits(int most, bool relay)
+{
+    g_most = most;
+    g_relay_freely = relay;
 }
 
 void shutdown() { Engine::get().stop(); }

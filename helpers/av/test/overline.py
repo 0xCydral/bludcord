@@ -11,6 +11,7 @@ class Net:
         self.real, self.n = real, len(real)
         self.base = base                                      # "127.x.y."
         self.rate = [0.0] * self.n                            # bits a second out of each, 0: no limit
+        self.thin = {}                                        # (i, j): bits a second of that way alone
         self.queue = 0.3                                      # seconds
         self.rtt = 0.0
         self.loss, self.bursts = 0.0, False
@@ -20,6 +21,7 @@ class Net:
         self.random = random.Random(7)
         self._busy, self._run = [0.0] * self.n, 0
         self._heap, self._count = [], 0
+        self._way, self.went = {}, {}                         # and what went each way, in bytes
         self._stop = False
         self._socks = {}
         for i in range(self.n):
@@ -67,6 +69,11 @@ class Net:
                 if busy - now > self.queue: continue
                 at = self._busy[i] = busy + wire * 8 / self.rate[i]
             self.sent[i] += wire
+            if (i, j) in self.thin:
+                busy = max(self._way.get((i, j), 0.0), at)
+                if busy - at > self.queue: continue
+                at = self._way[i, j] = busy + wire * 8 / self.thin[i, j]
+            self.went[i, j] = self.went.get((i, j), 0) + wire
             if (i, j) in self.dead or self._lost(): continue
             self._count += 1
             heapq.heappush(self._heap, (at + self.rtt / 2, self._count, i, j, p))

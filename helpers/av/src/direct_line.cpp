@@ -131,8 +131,8 @@ void Outlet::picture(std::shared_ptr<const Picture> p, int64_t now)
     size_t n = pieces_of(p->data.size());
     double share = share_parity();
     int parity = share > 0 ? std::clamp(int(std::ceil(double(n) * share)), 1, 255) : 0;
-    kept_[p->number] = {p, parity, {}};
-    for (size_t i = 0; i < n + size_t(parity); ++i) queue_.push_back({p, uint16_t(i), uint8_t(parity), false});
+    kept_[++number_] = {p, parity, {}};
+    for (size_t i = 0; i < n + size_t(parity); ++i) queue_.push_back({p, number_, uint16_t(i), uint8_t(parity), false});
     queued_ += (n + size_t(parity)) * (kMtu + 28);
 }
 
@@ -148,6 +148,13 @@ void Outlet::key_wanted(bool waiting, int64_t now)
     starved_ = true;
 }
 
+void Outlet::new_source()
+{
+    // What is waiting still goes, so that nothing is missing before the key picture.
+    starved_ = wants_key_ = true;
+    key_at_ = 0;
+}
+
 Bytes Outlet::write(const Item& i)
 {
     auto& data = i.p->data;
@@ -157,7 +164,7 @@ Bytes Outlet::write(const Item& i)
     b[1] = uint8_t((i.p->key ? 1 : 0) | (i.again ? 2 : 0));
     b[2] = uint8_t(i.p->codec);
     b[3] = i.parity;
-    put32(&b[4], i.p->number);
+    put32(&b[4], i.number);
     put16(&b[8], i.index);
     put16(&b[10], uint16_t(n));
     put32(&b[12], uint32_t(data.size()));
@@ -232,7 +239,7 @@ void Outlet::again(const uint8_t* p, size_t n, int64_t now)
             auto& at = k.again[uint16_t(i)];
             if (at && now - at < rtt_ms_ * 700) continue;
             at = now;
-            again_.push_back({k.p, uint16_t(i), uint8_t(k.parity), true});
+            again_.push_back({k.p, it->first, uint16_t(i), uint8_t(k.parity), true});
         }
     }
 }

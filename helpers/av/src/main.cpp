@@ -60,6 +60,7 @@ static void command(const Json& c)
     else if (what == "direct_who") {
         direct::confirm(uint32_t(std::clamp<double>(c.num("member", 0), 0, 4294967295.0)), c.str("user"), c.flag("ok"));
     }
+    else if (what == "direct_limits") direct::limits(int(std::clamp(c.num("most", 0), 0.0, 1000.0) * 1e6), c.flag("relay"));
     else if (what == "devices") devices();
     else if (what == "camera") calls::share(c, false);
     else if (what == "screen") calls::share(c, true);

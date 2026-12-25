@@ -117,6 +117,11 @@ class StreamRoom:
         def there(ws): return any(w["way"] == way for w in ws)
         return party.h.wait(on="direct", id=party.call_id, timeout=timeout, since=since, watches=there)["watches"][0]
 
+    def viewers(self):
+        """The newest word of the one who shares on who watches directly, by user."""
+        es = self.parties[0].h.all(since=0, on="direct", id="mine")
+        return {v["user"]: v for v in es[-1]["viewers"]} if es else {}
+
     def watch(self, party):
         """The newest word on what this one watches."""
         es = [e for e in party.h.all(since=0, on="direct", id=party.call_id) if e["watches"]]
