@@ -315,6 +315,31 @@ def voice():
     return r
 
 
+def parts():
+    """Krew is ended in the middle of a call: the others see it leave at once."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def during(r):
+        until(lambda: r.said(2))
+        r.check("is in the call", until(lambda: r.voice.rooms.get(HALL) and ME in r.voice.rooms[HALL].conns, 12))
+
+    r = Run("parts", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 4000
+    """, told).go(during)
+    time.sleep(0.3)
+    places = [json.loads(l)["d"]["channel_id"] for l in open(r.log) if '"gateway": 4' in l]
+    r.check("says that it leaves before it ends", places[-1:] == [None], places)
+    return r
+
+
 def falls():
     """The helper ends twice before it says hello, and the call comes about all the same. Then it is killed in the middle of the call."""
     first = os.path.join(work.name, "falls-helper")
@@ -1132,7 +1157,7 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small}
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "parts": parts}
 if not WINDOWS:
     runs["falls"] = falls
 if WINDOWS:

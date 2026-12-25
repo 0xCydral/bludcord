@@ -2,6 +2,10 @@
 
 What people who use Krew will notice, newest first.
 
+## Unreleased
+
+- Quitting Krew in a call, also for an update, tells Discord first, so the others see you leave at once.
+
 ## 0.7.0
 
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
