@@ -695,6 +695,25 @@ def doubled_voices():
     who[0].none(10, on="echo")
     [x.close() for x in who]
 
+@test
+def voice_bitrate():
+    """A voice is sent at what the channel allows, and at 64 kbit/s when nobody says."""
+    mics = speech()
+    if not mics: return print("no speech on this computer to try with")
+    s = server(dave=0)
+    got = {}
+    for rate in (None, 32000, 256000):
+        a = person("1", mics[0])
+        a.do("call", id="c", kind="voice", endpoint=s.endpoint, server="500", channel="77", user="1", session="s1", token="tok-1", group="77",
+             own=False, **({"rate": rate} if rate else {}))
+        a.wait(on="call", id="c", state="up")
+        time.sleep(5)
+        sizes = [len(p[4]) for p in s.conn("500", "1").audio if len(p[4]) > 20]
+        ok(len(sizes) > 40, "little was said", len(sizes))
+        got[rate] = sum(sizes) / len(sizes) * 8 * 50 / 1000
+        a.close()
+    ok(20 < got[32000] < 40 and 48 < got[None] < 80 and 180 < got[256000] < 290, "bitrates", got)
+
 # ---- pictures in calls
 
 def sees(h, key, red=(.1, .9), blue=(.9, .9)):

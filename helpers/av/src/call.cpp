@@ -64,6 +64,7 @@ class Hiccup {
 struct Server {
     std::string endpoint, server, channel, user, session, token;
     uint64_t group = 0;
+    int rate = 64000;  // of a voice, as the channel has it
 };
 
 // What the call plays, kept for the streams that are heard beside it. Only the thread of the speakers uses it.
@@ -528,6 +529,7 @@ void Call::run()
             forget_server();
             tries_ = 0;
         }
+        if (!stream_) sound::set_rate(server_.rate);
         ws_ = std::make_unique<web::Socket>();
         std::string endpoint = server_.endpoint;
         if (endpoint.find("://") == std::string::npos) endpoint = "wss://" + endpoint;
@@ -1858,7 +1860,7 @@ void join(const Json& c)
 {
     std::string id = c.str("id");
     Server s{c.str("endpoint"), c.str("server"), c.str("channel"), c.str("user"), c.str("session"), c.str("token"),
-             strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10)};
+             strtoull(c.str("group", c.str("channel")).c_str(), nullptr, 10), c.integer("rate", 64000, 8000, 384000)};
     if (id.empty() || s.endpoint.empty() || s.user.empty()) return;
     if (auto old = find(id)) return old->move(std::move(s));
     auto call = std::make_shared<Call>(id, c.str("kind") == "stream", c.flag("own"), std::move(s));

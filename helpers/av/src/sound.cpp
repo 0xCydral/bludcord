@@ -84,7 +84,7 @@ std::string out_device;
 float out_gain = 1;
 bool mute = false, deaf = false, talk = false;
 std::map<std::pair<std::string, bool>, float> volumes;
-std::atomic<int> loss{5};
+std::atomic<int> loss{5}, rate{64000};
 std::atomic<int64_t> latency{60000};
 std::atomic<bool> rendering{false};
 int64_t frames_played = 0;  // the thread of the speakers alone
@@ -235,10 +235,10 @@ class Mic {
         noise_ = rnnoise_create(nullptr);
         int err;
         opus_ = opus_encoder_create(kRate, 2, OPUS_APPLICATION_VOIP, &err);
-        opus_encoder_ctl(opus_, OPUS_SET_BITRATE(64000));
         opus_encoder_ctl(opus_, OPUS_SET_FORCE_CHANNELS(1));
+        opus_encoder_ctl(opus_, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
         opus_encoder_ctl(opus_, OPUS_SET_INBAND_FEC(1));
-        opus_encoder_ctl(opus_, OPUS_SET_COMPLEXITY(8));
+        opus_encoder_ctl(opus_, OPUS_SET_COMPLEXITY(10));
         time_ = uint32_t(now_us() * 48 / 1000);
     }
     ~Mic()
@@ -326,7 +326,7 @@ class Mic {
     float before_[2][kFrame];   // what was said just before the gate opened
     int before_n_ = 0;
     int level_ = 0, level_ticks_ = 0;
-    int loss_ = -1;
+    int loss_ = -1, rate_ = 0;
     std::vector<float> far_;
     const Trial* trial_ = nullptr;
 };
@@ -367,6 +367,10 @@ void send_frame(Mic& k, const std::vector<std::shared_ptr<Talker>>& to, const fl
     if (int l = loss; l != k.loss_) {
         k.loss_ = l;
         opus_encoder_ctl(k.opus_, OPUS_SET_PACKET_LOSS_PERC(l));
+    }
+    if (int r = rate; r != k.rate_) {
+        k.rate_ = r;
+        opus_encoder_ctl(k.opus_, OPUS_SET_BITRATE(r));
     }
     uint8_t b[1275];
     int n = opus_encode_float(k.opus_, stereo, kFrame, b, sizeof b);
@@ -625,6 +629,7 @@ float volume(const std::string& user, bool stream)
 }
 
 void set_loss(int percent) { loss = std::clamp(percent, 2, 30); }
+void set_rate(int bps) { rate = std::clamp(bps, 8000, 384000); }
 
 void set_latency(int64_t us) { latency = us; }
 int64_t latency_us() { return latency; }

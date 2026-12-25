@@ -58,6 +58,7 @@ void set_talk(bool on);
 void set_volume(const std::string& user, bool stream, double percent);
 float volume(const std::string& user, bool stream);
 void set_loss(int percent);  // how much of what we send gets lost, for Opus's own repair
+void set_rate(int bps);      // of our voice: what the channel allows
 
 // The user hears what others would hear of them: "hear" takes in what is said, and no call gets it
 // meanwhile; "play" plays it back, which also happens by itself after a while; "stop" ends it.
