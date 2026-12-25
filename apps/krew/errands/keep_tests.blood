@@ -60,3 +60,17 @@ test "what could not be written is told once, tried again after 30 seconds, and 
     k.gone()
     assert !k.ended(true, 5_000) && k.due("d", 5_000)
 }
+
+test "taking the program away takes the sign-in and the messages, not the settings" {
+    provide { std.sys.Fs = std.sys.MemFs(), desk.Desk = NoSecrets } {
+        for dir in ["/cfg/krew", "/cfg/bludcord", "/cache/krew", "/cache/bludcord", "/cache/other"] { std.sys.Fs.make_dir_all(dir) catch { _ => {} } }
+        let home = Home { config: "/cfg/krew", cache: "/cache/krew", near: true }
+        assert save_prefs(home, Prefs { skin: 2 }) && save_past(home, "{}") && save_drafts(home, "{}")
+        for path in ["/cfg/krew/token", "/cfg/bludcord/token", "/cfg/bludcord/prefs.json", "/cache/bludcord/past.json", "/cache/other/x"] { std.sys.Fs.write_atomic(path, std.bytes.of_str("x")) catch { _ => {} } }
+        assert forget_all(home)
+        for path in ["/cfg/krew/token", "/cfg/bludcord/token", "/cache/krew", "/cache/bludcord"] { assert !(std.sys.Fs.exists(path) catch { _ => true }) }
+        for path in ["/cfg/krew/prefs.json", "/cfg/bludcord/prefs.json", "/cache/other/x"] { assert std.sys.Fs.exists(path) catch { _ => false } }
+        // Again, with nothing there, is no trouble.
+        assert forget_all(home)
+    }
+}

@@ -214,6 +214,23 @@ pub fn forget_token(home: Home) needs { std.sys.Fs, desk.Desk } {
 
 // ---- what was last on screen ----
 
+/// For whoever takes the program away: the sign-in and all that was kept of messages go, under the name before too. The settings stay.
+/// False when something of it is still there.
+pub fn forget_all(home: Home) -> bool needs { std.sys.Fs, desk.Desk } {
+    forget_token(home)
+    let left = false
+    let before = Home { config: before_of(home.config), cache: before_of(home.cache) }
+    if before.config != "" { std.sys.Fs.remove("${before.config}/token") catch { _ => {} } }
+    for dir in [home.cache.clone(), before.cache.clone()] {
+        // Without a folder of the system's it is "./krew", and nobody knows whose that is.
+        if dir == "" || dir.starts_with("./") { continue }
+        std.sys.Fs.remove_tree(dir) catch { _ => {} }
+        if std.sys.Fs.exists(dir) catch { _ => true } { left = true }
+    }
+    for dir in [home.config.clone(), before.config.clone()] { if dir != "" { if std.sys.Fs.exists("$dir/token") catch { _ => true } { left = true } } }
+    !left
+}
+
 const PAST_FILE: str = "past.json"
 
 /// Messages are in it, so it is as private as the token.

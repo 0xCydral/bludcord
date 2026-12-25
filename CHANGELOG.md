@@ -2,10 +2,15 @@
 
 What people who use Krew will notice, newest first.
 
-## Unreleased
+## 0.7.0
 
 - On Windows the blood in the icon beside the clock and on the taskbar button moves too: for two seconds when a message is told, and gently
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
+- On Windows the wheel moves the list under the mouse at once, also when the mouse has not moved since the window came up.
+- The number on the taskbar button is no longer lost for good when Windows does not hand over the taskbar at once: Krew keeps trying.
+- `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts
+  Krew again as it was. `krew --forget` takes the sign-in, drafts and last messages from this computer; removing Krew does that too.
+- Quitting saves settings and drafts before anything else, and the window is gone at once.
 
 ## 0.6.0
 
@@ -43,7 +48,6 @@ And besides:
 - When the program for sound falls over at its start it is tried again, and the call goes on by itself. What cannot be saved is said, and tried again.
 - Huge moving stickers no longer hold Krew up, a hidden link hides its preview too, and channels that need a role stay after connecting again.
 - On Linux the screen can be shared again where the desktop refused it.
-- On Windows the wheel moves the list under the mouse at once, also when the mouse has not moved since the window came up.
 
 ## 0.5.1
 
