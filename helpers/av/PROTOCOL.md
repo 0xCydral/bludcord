@@ -17,7 +17,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `hang` | `id` | Leaves. |
 | `mute` / `deaf` | `on` | The microphone / everything heard. |
 | `volume` | `user`, `stream`, `to` | 0 to 200 percent, for one person: their voice, or with `stream` true the sound of the screen they show. |
-| `input` | `device`, `gain`, `gate`, `clean`, `echo`, `hold` | `device` is "" for the system's own; `gain` and `gate` 0–100 (`gate` 0: automatic); `clean` and `echo` switch noise and echo removal; `hold` true: only while `talk` is on. |
+| `input` | `device`, `gain`, `gate`, `noise`, `echo`, `open`, `hold` | `device` is "" for the system's own; `gain` and `gate` 0–100 (`gate` 0: automatic); `noise` is how it is taken out, `strong`, `gentle` or `off` (without it `clean` true or false means `strong` or `off`); `echo` switches echo removal; `open` true: all is sent, and `gate` does not count; `hold` true: only while `talk` is on. |
 | `output` | `device`, `gain` | |
 | `talk` | `on` | For `hold`. |
 | `devices` | | Answered by `devices`. |
@@ -30,6 +30,7 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `seek` | `id`, `to` | Seconds. |
 | `loud` | `id`, `to` | 0–100. |
 | `stop` | `id` | |
+| `try` | `what` (`hear`, `play`, `stop`) | The user hears themselves as others would. `hear` takes in what is said, muted or not, and no call gets it meanwhile; `play` plays it back, which happens by itself after 10 seconds; `stop` ends it. |
 | `record` | `path` | Records the microphone into an Ogg Opus file. `path` must be under `$XDG_RUNTIME_DIR`, `/tmp` or `~/.cache/krew` on Linux, or under the system's temporary folder (`%TEMP%`, `%TMP%` or `%SystemRoot%\Temp`) on Windows: the helper can write nowhere else. |
 | `recorded` | `keep` | Ends that. |
 | `sound` | `url`, `gain` | Plays a short sound once (soundboard). |
@@ -52,7 +53,8 @@ Snowflakes are strings, both ways. Unknown commands and fields are ignored.
 | `dark` | `key` | No more pictures. |
 | `time` | `id`, `at`, `of`, `held` | A player's place, four times a second and at each change. |
 | `end` | `id`, `why` | A player is done; `why` is empty unless it failed. |
-| `level` | `to` | The microphone's loudness 0–100, ten times a second, while recording or in a call. |
+| `level` | `to` | The microphone's loudness 0–100, ten times a second, while recording, trying the microphone or in a call. |
+| `try` | `what` (`plays`, `over`), `secs`, `heard` | `plays`: what was said is played back, so long. `over`: the microphone is the calls' again; `heard` false if nothing of it would have been sent. |
 | `voices` | `id`, `all` | `all` is `{"<user>": 0..100, ...}`, how loud each of the others in that call is right now as heard before the person's own loudness for them: smoothed (fast up, slower down), ten times a second while somebody in that call speaks, then once with every value 0 when it is quiet, and nothing at all while quiet. Normal speech is about 40 to 70. Voice calls only, not a stream (`kind` `stream`). |
 | `encoder` | `name`, `card` | What turns a share's pictures into H264, H265 or AV1 now, as `h264_nvenc` or `openh264`; `card` when it is the graphics card. Said at the start of a share and when it changes. |
 | `echo` | `id`, `user` | The sound of the stream `id`, shown by `user`, carries the call's voices a second time (others' or the person's own). Said at most once for each stream watched, some seconds after somebody spoke. Nothing is changed in the sound. |
