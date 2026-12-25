@@ -914,10 +914,10 @@ def main():
             do sounds
             wait 1500
             shot 1.png
-            right 620 268
+            right 600 287
             wait 500
             shot 2.png
-            click 455 268
+            click 455 287
             wait 700
             shot 3.png
             key esc
@@ -931,7 +931,7 @@ def main():
             wheel 700 400 400
             wait 500
             shot 4.png
-            pick Soundboard
+            pick How loud the
             wait 500
             shot 5.png
             key esc
@@ -1440,7 +1440,7 @@ def main():
         check("board: asks for the names of the soundboard", "/api/v9/guilds/2000/soundboard-sounds" in asked and "/api/v9/soundboard-default-sounds" in asked, asked)
         sent = [l["body"] for l in c.rest("POST", "/channels/2001/send-soundboard-sound")]
         check("board: the sound kept at hand stands first, and plays when the first tile is clicked", len(sent) == 1 and sent[0].get("sound_id") == "702" and sent[0].get("source_guild_id") == "2000", sent)
-        check("board: the changed order is seen in the shelf", differ("board", 1, 2, "300x44+378+246") > 0.02, differ("board", 1, 2, "300x44+378+246"))
+        check("board: the changed order is seen in the shelf", differ("board", 1, 2, "300x74+378+235") > 0.02, differ("board", 1, 2, "300x74+378+235"))
         check("board: the track in the settings page moves when it is clicked", differ("board", 4, 5, "400x120+460+520") > 0.005, differ("board", 4, 5, "400x120+460+520"))
         p = json.load(open(f"{c.home}/config/krew/prefs.json"))
         check("board: the favourite sound and the loudness of the soundboard are kept", p.get("sound_favs") == ["702"] and p.get("ears", {}).get("board") == 50, (p.get("sound_favs"), p.get("ears", {}).get("board")))

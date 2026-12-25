@@ -361,6 +361,9 @@ priv fn draw_tall(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32
 
 // ---- a shelf ----
 
+/// What the track of the soundboard says.
+pub const BOARD_LOUD: str = "How loud"
+
 pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.tray_now() is .Some(t) { draw_tray_shelf(a, s, mut v, t); return }
     let k = a.shelf
@@ -369,14 +372,17 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
     let foot: f32 = if k.most > 0 || k.also.len() > 0 { 58.0 } else { 10.0 }
     let h = top + room + foot
     let at = Pane.Shelf.ix()
-    floating(mut v, s, "shelf", (a.w - SHELF_W) * 0.5, std.num.max((a.h - h) * 0.42, 14.0), SHELF_W, h, 18.0, { move ev => wheel(.Shelf, move ev) }) { mut v =>
+    floating(mut v, s, "shelf", (a.w - SHELF_W) * 0.5, a.shelf_y(), SHELF_W, h, 18.0, { move ev => wheel(.Shelf, move ev) }) { mut v =>
         let title = cut(mut v, k.title.clone(), s.title(27.0), ui.FACE_BOLD, SHELF_W - 90.0)
         tell_line(mut v, a, title, 22.0, 14.0, SHELF_W - 80.0, 30.0, Pen { size: s.title(27.0), face: ui.FACE_BOLD, color: s.text })
         if k.note != "" { let t = cut(mut v, if k.stock is .SendInvite { .. } && a.hides_codes() { "Its address is on your clipboard" } else { k.note }, 14.0, 0, SHELF_W - 60.0); tell_line(mut v, a, t, 22.0, 42.0, SHELF_W - 60.0, 18.0, Pen { size: 14.0, color: s.dim }) }
         if k.stock is .Sounds { .. } {
-            say(mut v, "Soundboard", 22.0, 47.0, 200.0, 22.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.dim })
-            track_number(a, s, mut v, "back", 0, Dial.Board, worth("%", a.gauge(.Board).now), SHELF_W - 22.0, 47.0)
-            track(a, s, mut v, "track", 0, Dial.Board, 16.0, 70.0, SHELF_W - 32.0)
+            // Its title says what it is, so the track only says what it sets.
+            icon(mut v, "loud", 0, if a.prefs.ears.board == 0 { .DeafOff } else { .Speaker }, 22.0, 51.0, 18.0, s.dim)
+            say(mut v, BOARD_LOUD, 48.0, 49.0, 90.0, 22.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
+            let from = 48.0 + std.f32.ceil(width_of(mut v, BOARD_LOUD, 14.0, ui.FACE_MEDIUM)) + 10.0
+            track(a, s, mut v, "track", 0, Dial.Board, from, 48.0, SHELF_W - 100.0 - from)
+            track_number(a, s, mut v, "back", 0, Dial.Board, worth("%", a.gauge(.Board).now), SHELF_W - 22.0, 49.0)
         }
         knob(mut v, s, "shut", .Cross, SHELF_W - 46.0, 12.0, 34.0, false, "", .Close)
         line_field(mut v, s, "query", .Search, k.hint, k.query, 16.0, top - 50.0, SHELF_W - 32.0, 40.0, { move t => Msg.Shelf(move t) })
@@ -458,9 +464,7 @@ priv fn draw_slip(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f32, 
 /// Where the rows of the shelf start in the window.
 pub fn App.shelf_top(a: App) -> f32 {
     if a.tray_now() is .Some(_) { return a.tray_shelf_top() }
-    let top = a.shelf_head()
-    let foot: f32 = if a.shelf.most > 0 || a.shelf.also.len() > 0 { 58.0 } else { 10.0 }
-    std.num.max((a.h - top - a.shelf_room() - foot) * 0.42, 14.0) + top
+    a.shelf_y() + a.shelf_head()
 }
 
 pub fn draw_tile(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f32, w: f32, h: f32, lit: bool) {
@@ -471,22 +475,33 @@ pub fn draw_tile(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f32, w
     let sticker = r.icon is .Sticker
     let sound = r.icon is .Speaker
     let locked = r.lock != .None
-    tap_in(mut v, "tile", i, x, y, w, h, ui.Style { radius: 10.0, opacity: if locked { FADED } else { 1.0 }, cursor: if locked { .Some(.Default) } else { .None }, bg: .Some(if sticker { ui.Color.clear() } else { s.raise }), hover_bg: .Some(if locked { ui.Color.clear() } else if sticker { s.fade(s.text, 0.08) } else { mix(s.raise, s.text, 0.12) }), hover_opacity: .Some(if locked { FADED } else if bare || sticker { 1.0 } else { 0.82 }), clip_children: true }, .Slip { n: i }, { move ev => slip_reply(a, i, more, move ev) }) { mut v =>
-        if r.pic is .Some(p) { let m: f32 = if sticker { 8.0 } else { 0.0 }; let _ = picture(mut v, a, "p", 0, p, m, m, w - m * 2.0, h - m * 2.0, 10.0) }
-        // A sound is its emoji and its name, with a star while it is kept at hand; a kind of GIF has its name across it.
+    let id = if sound { num_in(r.value) } else { 0 }
+    let star = sound && a.prefs.sound_favs.contains(id)
+    // Somebody in the call played it just now.
+    let plays = sound && a.sound_plays(id)
+    let near = sound && (on(mut v, "tile", i) || on(mut v, "fav", i))
+    tap_in(mut v, "tile", i, x, y, w, h, if sound && !s.office { s.make(if plays { .Lit } else { .Button }) } else { ui.Style { radius: 10.0, opacity: if locked { FADED } else { 1.0 }, cursor: if locked { .Some(.Default) } else { .None }, bg: .Some(if sticker { ui.Color.clear() } else { s.raise }), hover_bg: .Some(if locked { ui.Color.clear() } else if sticker { s.fade(s.text, 0.08) } else { mix(s.raise, s.text, 0.12) }), hover_opacity: .Some(if locked { FADED } else if bare || sticker { 1.0 } else { 0.82 }), clip_children: true } }, .Slip { n: i }, { move ev => slip_reply(a, i, more, move ev) }) { mut v =>
+        if r.pic is .Some(p) && !sound { let m: f32 = if sticker { 8.0 } else { 0.0 }; let _ = picture(mut v, a, "p", 0, p, m, m, w - m * 2.0, h - m * 2.0, 10.0) }
+        // A sound is its sign and its name; a kind of GIF has its name across it.
         if sound {
-            let star = a.prefs.sound_favs.contains(num_in(r.value))
-            let left: f32 = if r.note != "" { 36.0 } else { 10.0 }
-            if r.note != "" { tell_line(mut v, a, r.note, 10.0, 0.0, 24.0, h, Pen { size: 16.0, color: if star { s.hi } else { s.text } }) }
-            let room = w - left - if star { 28.0 } else { 10.0 }
+            coat(mut v, s, if plays { .Lit } else { .Button }, w, h)
+            let signed = r.pic is .Some(_) || r.note != ""
+            let left: f32 = if signed { 38.0 } else { 12.0 }
+            if r.pic is .Some(p) { let _ = picture(mut v, a, "p", 0, p, 10.0, (h - 20.0) * 0.5, 20.0, 20.0, 0.0) } else if r.note != "" { tell_line(mut v, a, r.note, 10.0, 0.0, 24.0, h, Pen { size: 17.0, color: s.text }) }
+            let room = w - left - if star || near { 32.0 } else { 10.0 }
             let t = cut(mut v, r.label, 14.0, ui.FACE_SEMIBOLD, room)
-            tell_line(mut v, a, t, left, 0.0, room + 4.0, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if star { s.hi } else { s.text } })
-            if star { icon(mut v, "fav", i, .Star, w - 24.0, h * 0.5 - 8.0, 15.0, s.gold) }
+            tell_line(mut v, a, t, left, 0.0, room + 4.0, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if near || plays { s.hi } else { s.text } })
+            if plays { outline_round(mut v, 0.0, 0.0, w, h, if s.office { 4.0 } else { 10.0 }, 1.5, s.rose) }
         } else if bare || r.value.starts_with("?") {
             if !bare { plate(mut v, 0.0, 0.0, w, h, 10.0, fade(hue(0x08070d), 0.5)) }
             let t = cut(mut v, r.label, 14.0, ui.FACE_SEMIBOLD, w - 14.0)
             tell_line(mut v, a, t, 0.0, 0.0, w, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: if bare { s.text } else { hue(0xf2f0fa) }, mid: true })
         }
+    }
+    // Its star: full while the sound is kept at hand, and under the mouse on every sound.
+    if star || near {
+        let lit = on(mut v, "fav", i)
+        tap(mut v, "fav", i, x + w - 32.0, y + (h - 28.0) * 0.5, 28.0, 28.0, ui.Style {}, .Do(.SoundFav { id })) { mut v => icon(mut v, "i", 0, .Star, 6.0, 6.0, 16.0, if star { s.gold } else if lit { s.hi } else { s.faint }) }
     }
     if locked {
         plate(mut v, x + w - 27.0, y + h - 27.0, 20.0, 20.0, 10.0, s.raise)
@@ -499,8 +514,11 @@ pub fn draw_tile_tip(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, x: f32, y: f3
     let r = a.shelf.rows[i].clone()
     let locked = r.lock != .None
     let sound = r.icon is .Speaker
-    if !(on(mut v, "tile", i) && (r.icon is .Sticker || sound) && !(r.pic is .None)) && !(on(mut v, "tile", i) && sound) { return }
-    let t = if locked { "${r.label} · ${r.lock.why()}" } else if sound && a.prefs.sound_favs.contains(num_in(r.value)) { "${r.label} · Favourite" } else { r.label }
+    let star = sound && on(mut v, "fav", i)
+    if !on(mut v, "tile", i) && !star || !sound && (!(r.icon is .Sticker) || r.pic is .None) { return }
+    // A sound has its name on it: it is only said again where it was cut.
+    if sound && !star && width_of(mut v, r.label, 14.0, ui.FACE_SEMIBOLD) <= w - if r.note != "" || r.pic is .Some(_) { 70.0 } else { 44.0 } { return }
+    let t = if star { if a.prefs.sound_favs.contains(num_in(r.value)) { "Not at hand any more" } else { "Keep at hand" } } else if locked { "${r.label} · ${r.lock.why()}" } else { r.label }
     let half = width_of(mut v, t, 13.0, ui.FACE_MEDIUM) * 0.5 + 18.0
     tip(mut v, s, t, std.num.min(std.num.max(x + w * 0.5, half), SHELF_W - half), if y + h + 21.0 > a.slides[Pane.Shelf.ix()] + a.shelf_room() { y + h - 34.0 } else { y + h - 6.0 })
 }

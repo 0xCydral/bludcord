@@ -275,8 +275,8 @@ pub fn demo_answer(j: Job, me: User, now: i64) -> Vec<News> {
         }
         .Form { turn } => [.Reply(.Formed { turn, what: Formed { id: id_at(now), code: "m4d3up" } })]
         .Stock { turn, what } => {
-            let json = if what is .Sounds { .. } && j.path.starts_with("/guilds/") { "{\"items\":[{\"sound_id\":\"1\",\"name\":\"quack\",\"emoji_name\":\"🦆\"},{\"sound_id\":\"2\",\"name\":\"airhorn\",\"emoji_name\":\"🔊\"}]}" }
-                else if what is .Sounds { .. } { "[{\"sound_id\":\"3\",\"name\":\"ba-dum\",\"emoji_name\":\"🥁\"}]" }
+            let json = if what is .Sounds { .. } && j.path.starts_with("/guilds/") { "{\"items\":[{\"sound_id\":\"1\",\"name\":\"quack\",\"emoji_name\":\"🦆\"},{\"sound_id\":\"2\",\"name\":\"airhorn\",\"emoji_name\":\"🔊\"},{\"sound_id\":\"4\",\"name\":\"fog bell\",\"emoji_name\":\"🔔\"},{\"sound_id\":\"5\",\"name\":\"the kettle is ready, everybody\",\"emoji_name\":\"🫖\"},{\"sound_id\":\"6\",\"name\":\"splash\"}]}" }
+                else if what is .Sounds { .. } { "[{\"sound_id\":\"3\",\"name\":\"ba-dum\",\"emoji_name\":\"🥁\"},{\"sound_id\":\"7\",\"name\":\"cricket\",\"emoji_name\":\"🦗\"},{\"sound_id\":\"8\",\"name\":\"golf clap\",\"emoji_name\":\"👏\"}]" }
                 else { demo_stock(what, now) }
             let doc = std.json.Doc.parse(json) catch { _ => return [] }
             let people: Vec<User> = []

@@ -59,6 +59,8 @@ pub struct Slip {
     /// Why it cannot be used, if so.
     pub lock: Lock = .None
     pub more: Vec<Item> = []
+    /// The sign of a sound.
+    pub emoji: Emoji = Emoji {}
     /// What an event is, for the form that changes it.
     pub plan: Option<Plan> = .None
     pub w: f32 = 0.0
@@ -72,6 +74,8 @@ pub struct Shelf {
     pub hint: str = "Find"
     pub query: str = ""
     pub rows: Vec<Slip> = []
+    /// How high all of them are, when none is looked for.
+    pub whole: f32 = 0.0
     /// Which of them are shown, and where: x, y, width and height.
     pub view: Vec<(u64, f32, f32, f32, f32)> = []
     pub tall: f32 = 0.0
@@ -550,7 +554,7 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
         let own: Vec<BoardSound> = []
         let defaults: Vec<BoardSound> = []
         for x in slips {
-            let s = BoardSound { id: num_in(x.value), name: x.label.clone(), emoji: Emoji { name: x.note.clone() } }
+            let s = BoardSound { id: num_in(x.value), name: x.label.clone(), emoji: x.emoji.clone() }
             if x.color != 0 { own.push(s) } else { defaults.push(s) }
         }
         if own.len() > 0 { a.board_sounds.insert(guild, own) }
@@ -583,15 +587,22 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
             }
             .Threads { channel, .. } => { if a.store.bot && k.color != channel.to_u32() && a.store.channels.get_view(k.channel) is .Some(c) { if c.parent != channel { continue } }; k.color = 0; k.more = a.thread_items(k.channel) }
             .Audit { .. } => { if k.channel != 0 { k.note = if a.store.channels.contains(k.channel) { "${k.note} #${a.store.title(k.channel)}" } else { k.note } } }
-            .Sounds { channel } => k.deed = .Some(.Sound { channel, id: num_in(k.value), guild: if k.color != 0 { a.store.home_of(channel) } else { 0 } })
+            .Sounds { channel } => {
+                k.deed = .Some(.Sound { channel, id: num_in(k.value), guild: if k.color != 0 { a.store.home_of(channel) } else { 0 } })
+                if k.emoji.id != 0 { k.pic = .Some(emoji_pic(k.emoji, 20.0, sc)) }
+            }
             .Reacted { .. } | .Voters { .. } => k.deed = .Some(.Card { user: k.user })
             .Gifs { channel } => if k.value.starts_with("?") { k.deed = .Some(.FindGif(part(k.value, 1, k.value.len()))) } else { k.deed = .Some(.SendGif { channel, url: k.value.clone(), q: a.shelf.query.clone() }) }
             _ => {}
         }
         a.shelf.rows.push(k)
     }
-    // A server's own sounds stand before Discord's, whichever answer came first.
-    if what is .Sounds { .. } { a.shelf.rows.sort_by_key { r => if r.color != 0 { 0u64 } else { 1u64 } } }
+    // A server's own sounds stand before Discord's, whichever answer came first; the names over them are behind all.
+    if what is .Sounds { channel } {
+        a.shelf.rows.retain { r => !r.head }
+        a.shelf.rows.sort_by_key { r => if r.color != 0 { 0u64 } else { 1u64 } }
+        for name in ["At hand".clone(), a.store.guild_name(a.store.home_of(channel)), "From Discord".clone()] { a.shelf.rows.push(Slip { head: true, label: name.clone() }) }
+    }
     a.sift()
 }
 
@@ -665,7 +676,7 @@ pub fn slips_of(what: Stock, n: std.json.DocNode, mut people: Vec<User>) -> Vec<
     out
 }
 
-priv fn sound_slip(s: std.json.DocNode, own: bool) -> Slip { Slip { label: jstr(s, "name"), value: "${jid(s, "sound_id")}", note: jstr(s, "emoji_name"), icon: .Speaker, color: if own { 1 } else { 0 }, w: 154.0, h: 44.0 } }
+priv fn sound_slip(s: std.json.DocNode, own: bool) -> Slip { Slip { label: jstr(s, "name"), value: "${jid(s, "sound_id")}", note: jstr(s, "emoji_name"), emoji: Emoji { id: jid(s, "emoji_id"), name: jstr(s, "emoji_name") }, icon: .Speaker, color: if own { 1 } else { 0 }, w: 154.0, h: 44.0 } }
 
 /// A GIF as the shelf shows it. What is sent is its page's address, which Discord shows moving.
 priv fn gif_slip(g: std.json.DocNode) -> Slip {
@@ -708,14 +719,7 @@ pub fn App.sift(mut a: App) {
     }
     good.sort_by_key { p => (p.0, p.1) }
     for (_, i) in good { show.push(i) }
-    // Sounds kept at hand stand first.
-    if a.shelf.stock is .Sounds { .. } {
-        let first: Vec<u64> = []
-        let rest: Vec<u64> = []
-        for i in show { let r = a.shelf.rows[i].clone(); if !r.head && a.prefs.sound_favs.contains(num_in(r.value)) { first.push(i) } else { rest.push(i) } }
-        show = move first
-        for i in rest { show.push(i) }
-    }
+    if a.shelf.stock is .Sounds { .. } { show = a.sounds_in_order(show, want == "") }
     let view: Vec<(u64, f32, f32, f32, f32)> = []
     let y: f32 = 4.0
     if a.shelf.tiles {
@@ -743,8 +747,28 @@ pub fn App.sift(mut a: App) {
     }
     a.shelf.view = move view
     a.shelf.tall = y + 6.0
+    if want == "" { a.shelf.whole = a.shelf.tall }
     a.shelf.at = 0
     while a.shelf.at + 1 < a.shelf.view.len() && a.shelf.rows[a.shelf.view[a.shelf.at].0].head { a.shelf.at += 1 }
+}
+
+/// Sounds kept at hand stand first, then the server's own, then Discord's. `named`: each kind under its name, where there is more than one.
+priv fn App.sounds_in_order(a: App, show: Vec<u64>, named: bool) -> Vec<u64> {
+    let kinds: [Vec<u64>; 3] = [[], [], []]
+    let heads: Vec<u64> = []
+    for i in show {
+        let r = a.shelf.rows[i].clone()
+        if r.head { heads.push(i) } else if a.prefs.sound_favs.contains(num_in(r.value)) { kinds[0].push(i) } else if r.color != 0 { kinds[1].push(i) } else { kinds[2].push(i) }
+    }
+    let n: u64 = 0
+    for k in 0..3 { if kinds[k].len() > 0 { n += 1 } }
+    let out: Vec<u64> = []
+    for k in 0..3 {
+        if kinds[k].len() == 0 { continue }
+        if named && n > 1 && heads.len() == 3 { out.push(heads[k]) }
+        for i in kinds[k] { out.push(i) }
+    }
+    out
 }
 
 pub fn App.seek_shelf(mut a: App, text: str) {
@@ -774,14 +798,23 @@ pub fn App.step_shelf(mut a: App, by: i64) {
 /// Where the rows of the shelf begin, under its title and search: the soundboard has its track there too.
 pub fn App.shelf_head(a: App) -> f32 {
     let top: f32 = if a.shelf.note != "" { 122.0 } else { 104.0 }
-    top + if a.shelf.stock is .Sounds { .. } { 52.0 } else { 0.0 }
+    top + if a.shelf.stock is .Sounds { .. } { 34.0 } else { 0.0 }
 }
 
 pub fn App.shelf_room(a: App) -> f32 {
     if a.tray_now() is .Some(_) { return a.tray_shelf_room() }
     let top = a.shelf_head()
     let foot: f32 = if a.shelf.most > 0 || a.shelf.also.len() > 0 { 58.0 } else { 10.0 }
-    std.num.max(std.num.min(a.h - 60.0 - top - foot, SHELF_ROOM), 120.0)
+    let most = std.num.max(std.num.min(a.h - 60.0 - top - foot, SHELF_ROOM), 120.0)
+    // The soundboard is as high as its sounds need, and does not change that while one searches in it.
+    if a.shelf.stock is .Sounds { .. } { std.num.min(std.num.max(a.shelf.whole, 220.0), most) } else { most }
+}
+
+/// Where a shelf begins in the window. The soundboard begins where it would be at its highest, so that it only grows downwards.
+pub fn App.shelf_y(a: App) -> f32 {
+    let foot: f32 = if a.shelf.most > 0 || a.shelf.also.len() > 0 { 58.0 } else { 10.0 }
+    let room = if a.shelf.stock is .Sounds { .. } { std.num.min(a.h - 60.0 - a.shelf_head() - foot, SHELF_ROOM) } else { a.shelf_room() }
+    std.num.max((a.h - a.shelf_head() - room - foot) * 0.42, 14.0)
 }
 
 /// A click on slip `n`: it is chosen, or does what it does.

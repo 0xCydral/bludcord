@@ -183,7 +183,7 @@ priv fn App.beat_of(a: App) -> i64 {
     if a.form.hold is .Some(_) && a.over is .Form && a.caret_blinks() { return 265_000_000 }
     if a.toasts.len() > 0 || a.about_to_go() { return 500_000_000 }
     // Who played which sound stays four seconds; a few more turns let it go.
-    if a.board_live() { return 250_000_000 }
+    if a.board_beat() is .Some(ns) { return ns }
     // A slow mode countdown is shown once a second, only while one looks at that channel.
     if a.slow_shown() { return 1_000_000_000 }
     // The moment the ten minutes without input are up.

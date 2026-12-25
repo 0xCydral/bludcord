@@ -109,6 +109,7 @@ pub struct PlayedSound { pub user: u64 = 0, pub guild: u64 = 0, pub sound: u64 =
 
 /// How long who played what stays in sight, in milliseconds.
 pub const BOARD_SHOW: i64 = 4_000
+const BOARD_FADE: i64 = 200
 /// The most sounds kept for the list on the button.
 const BOARD_KEEP: u64 = 8
 
@@ -436,6 +437,28 @@ pub fn App.heard_now(a: App) -> Option<PlayedSound> {
         if a.now - h.at < BOARD_SHOW { return .Some(h) }
     }
     .None
+}
+
+/// Whether that sound was played in the call a moment ago.
+pub fn App.sound_plays(a: App, sound: u64) -> bool { a.heard.any { h => h.sound == sound && a.now - h.at < BOARD_SHOW } }
+
+/// How much of a plate is there: it comes and goes softly.
+pub fn App.plate_part(a: App, at: i64) -> f32 {
+    if a.prefs.calm { return 1.0 }
+    let gone = std.num.max(a.now - at, 0)
+    std.num.min(ui.clamp01(gone.to_f32() / BOARD_FADE.to_f32()), ui.clamp01((BOARD_SHOW - gone).to_f32() / BOARD_FADE.to_f32()))
+}
+
+/// How long until a plate changes, in nanoseconds.
+pub fn App.board_beat(a: App) -> Option<i64> {
+    let best: Option<i64> = .None
+    for h in a.heard {
+        let gone = a.now - h.at
+        if gone >= BOARD_SHOW { continue }
+        let next = if a.prefs.calm { BOARD_SHOW - gone } else if gone < BOARD_FADE || gone >= BOARD_SHOW - BOARD_FADE { 16 } else { BOARD_SHOW - BOARD_FADE - gone }
+        best = .Some(std.num.min(best ?? 10_000, std.num.max(next, 1)))
+    }
+    match best { .Some(ms) => .Some(ms * 1_000_000), .None => .None }
 }
 
 pub fn App.board_live(a: App) -> bool { a.heard_now() is .Some(_) }
