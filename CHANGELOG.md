@@ -2,6 +2,17 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.4.0
+
+- The messages of a call no longer go when a stream gets large: they stand beside it, with the box to write in. The edge between them can be
+  pulled, and a double click puts it back. In a narrow window they take the page, and the call stands small in its corner.
+- A sign in the head of the page opens and closes them, as does Ctrl+J. Each channel remembers it. While they are closed the sign counts
+  what comes, and what is written passes once at the foot of the call; a click opens the messages.
+- **Back to everyone** stands over a stream that has the stage for itself. Escape does the same.
+- The two signs at the right say what they do: Larger or Smaller, and Whole window.
+- Beside the messages a call uses all of its height: the others stand in rows below the picture, and in a crowd the other streams keep
+  their pictures while everybody else has a seat with a name.
+
 ## 0.3.0
 
 **bludcord is called Krew now.** Krew is the Polish word for blood, and sounds like the people you call. It goes its own way from here: a name, a
@@ -96,15 +107,6 @@ old name. Krew comes from [bludcord](https://github.com/binoverfl0w/bludcord) by
   a new one in the same window.
 
 **Calls**
-
-- The messages of a call no longer go when a stream gets large: they stand beside it, with the box to write in. The edge between them can be
-  pulled, and a double click puts it back. In a narrow window they take the page, and the call stands small in its corner.
-- A sign in the head of the page opens and closes them, as does Ctrl+J. Each channel remembers it. While they are closed the sign counts
-  what comes, and what is written passes once at the foot of the call; a click opens the messages.
-- **Back to everyone** stands over a stream that has the stage for itself. Escape does the same.
-- The two signs at the right say what they do: Larger or Smaller, and Whole window.
-- Beside the messages a call uses all of its height: the others stand in rows below the picture, and in a crowd the other streams keep
-  their pictures while everybody else has a seat with a name.
 
 - Shared screens and cameras can be looked at closer: the wheel zooms to what is under the mouse, up to four times, pulling
   moves the picture, and Ctrl +, Ctrl - and Ctrl 0 do it by keys. A click gives it the stage, two clicks the whole window, Escape
