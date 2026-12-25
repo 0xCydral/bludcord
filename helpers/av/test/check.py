@@ -1468,6 +1468,100 @@ def ends_with_its_parent():
     os.kill(pid, 9)
     raise Fail("still there")
 
+@test
+def overlan_pipe():
+    """The snapshot from a made-up Overlan service: absent, wrong version, garbage, then right."""
+    from overlan import OverlanFake, make_state
+    folder = os.path.join(FOLDER, "ovl")
+    os.makedirs(folder, exist_ok=True)
+    me = (1, "Me", "127.0.0.2")
+    members = [{"id": 2, "name": "AkiraRub", "address": "127.0.0.3", "online": True, "path": "direct", "rtt": 81, "loss": 0, "jitter": 2},
+               {"id": 3, "name": "Bao", "address": "127.0.0.4", "online": False, "path": "relay", "rtt": None, "loss": 5, "jitter": 3}]
+    fake = OverlanFake(folder)
+    path = fake.path
+    fake.close()
+    h = None
+    try:
+        h = Helper(BINARY, folder, name="ovl", env={"KREW_AV_TEST_OVERLAN": path, "KREW_AV_TEST_OVERLAN_EVERY_MS": "100"})
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "found a service that is not there", e)
+        # Watching: still nothing, then a wrong version, then garbage, then the right one.
+        h.mark()
+        h.do("overlan")
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], e)
+        fake = OverlanFake(folder, state=make_state(me, members), path=path)
+        fake.hello_version = 2
+        time.sleep(0.5)
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "took another version", e)
+        fake.hello_version = 1
+        fake.garbage = True
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "took garbage", e)
+        fake.garbage = False
+        # The watch looks again by itself within its retry time.
+        end = time.monotonic() + 3
+        good = None
+        while time.monotonic() < end and good is None:
+            h.mark()
+            h.do("overlan")
+            try:
+                e = h.wait(on="overlan_probe", timeout=1)
+                if e["ok"]: good = e
+            except Fail:
+                pass
+            time.sleep(0.05)
+        ok(good is not None, "the watch never found the service")
+        ok(good["self"] == "127.0.0.2" and good["self_id"] == 1, good)
+        ok(len(good["members"]) == 2, good)
+        a, b = good["members"]
+        ok((a["id"], a["name"], a["address"], a["online"], a["path"], a["rtt"], a["loss"], a["jitter"]) == (2, "AkiraRub", "127.0.0.3", True, "direct", 81, 0, 2), a)
+        ok((b["id"], b["online"], b["path"], b["rtt"], b["loss"]) == (3, False, "relay", -1, 5), b)
+        ok(good["generation"] >= 1, good)
+        # Only the snapshot request was ever sent.
+        ok(fake.requests, "no request reached the service")
+        for r in fake.requests:
+            ok(json.loads(r) == {"id": 1, "command": {"type": "get_state"}}, r)
+        # An answer that is not the state is not taken.
+        fake.state = {"hello": "world"}
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "took a state that was none", e)
+        # The service goes away: absent again, at once and in the watch.
+        fake.close()
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], e)
+        end = time.monotonic() + 3
+        gone = False
+        while time.monotonic() < end and not gone:
+            h.mark()
+            h.do("overlan")
+            e = h.wait(on="overlan_probe", timeout=1)
+            gone = not e["ok"]
+            time.sleep(0.05)
+        ok(gone, "the watch still had the service after it closed")
+        # Nothing of the chat or of the outside address is written down.
+        h.close()
+        log = open(h.log.name, "rb").read()
+        ok(b"SECRET-CHAT-SENTINEL" not in log and b"203.0.113" not in log, "chat or outside address in the log")
+        h = None
+    finally:
+        if h is not None:
+            try: h.close()
+            except Exception: pass
+        try: fake.close()
+        except Exception: pass
+
+
 # ---- running them
 
 def run_one(name):

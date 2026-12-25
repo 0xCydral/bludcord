@@ -12,6 +12,7 @@ extern "C" {
 #include "dave.hpp"
 #include "film.hpp"
 #include "json.hpp"
+#include "overlan.hpp"
 #include "play.hpp"
 #include "sandbox.hpp"
 #include "sound.hpp"
@@ -73,6 +74,31 @@ static void command(const Json& c)
         bool good = pulse::choose_test(why);
         emit(Obj().s("on", "sound_choose").b("ok", good).s("why", why).done());
     }
+    else if (what == "overlan" && testing()) {
+        overlan::Snapshot s;
+        std::string why;
+        bool ok = false;
+        uint64_t generation = 0;
+        if (c.flag("now")) {
+            ok = overlan::read(s, &why);
+        }
+        else {
+            overlan::watch().start();
+            overlan::watch().latest(s, generation);
+            ok = s.usable();
+            if (!ok) why = "not there";
+        }
+        std::string members = "[";
+        for (size_t i = 0; i < s.members.size(); ++i) {
+            auto& m = s.members[i];
+            members += (i ? "," : "") + Obj().i("id", m.node_id).s("name", m.name).s("address", m.address).b("online", m.online)
+                           .s("path", m.path).i("rtt", m.has_rtt ? m.rtt_ms : -1).i("loss", m.has_loss ? m.loss_pct : -1)
+                           .i("jitter", m.has_jitter ? m.jitter_ms : -1).done();
+        }
+        members += "]";
+        emit(Obj().s("on", "overlan_probe").b("ok", ok).s("why", why).s("status", s.status).s("self", s.self_address)
+                 .i("self_id", s.self_id).i("generation", int64_t(generation)).raw("members", members).done());
+    }
 }
 
 int main()
@@ -127,6 +153,7 @@ int main()
     screens_stop();
     players::stop_all();
     calls::leave_all();
+    overlan::watch().stop();
     sound::stop();
     Film::sweep();
     emit_finish();
