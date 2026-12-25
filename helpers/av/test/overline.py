@@ -5,6 +5,17 @@ import heapq, os, random, select, socket, threading, time
 PORTS = [49800 + 1024 * k for k in range(16)]          # as direct.hpp has them
 
 
+def deaf_to_resets(s):
+    """On Windows a packet to a port nobody has makes the next call on that socket fail, and what it was for is lost."""
+    if os.name != "nt": return
+    import ctypes
+    from ctypes import wintypes
+    ws = ctypes.WinDLL("ws2_32", use_last_error=True)
+    off, done = wintypes.DWORD(0), wintypes.DWORD(0)
+    if ws.WSAIoctl(ctypes.c_size_t(s.fileno()), wintypes.DWORD(0x9800000C), ctypes.byref(off), 4, None, 0, ctypes.byref(done), None, None):
+        raise OSError("SIO_UDP_CONNRESET: %d" % ctypes.get_last_error())
+
+
 class Net:
     """`real` are the helpers' own addresses. address(i, j) is where i finds j."""
     def __init__(self, real, base):
@@ -37,6 +48,7 @@ class Net:
                     for what in (socket.SO_RCVBUF, socket.SO_SNDBUF): s.setsockopt(socket.SOL_SOCKET, what, 4 << 20)
                     s.bind((self.address(i, j), port))
                     s.setblocking(False)
+                    deaf_to_resets(s)
                     self._socks[i, j, port] = s
         self._which = {s.fileno(): ijp for ijp, s in self._socks.items()}
         self._thread = threading.Thread(target=self._go, daemon=True)

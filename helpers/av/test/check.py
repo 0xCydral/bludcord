@@ -1858,6 +1858,33 @@ def direct_hello():
         r.close()
 
 
+QEMU = "10.0.2.15"                             # what it gives its guest; the host is 10.0.2.2
+
+def direct_unasked():
+    """Windows' firewall asks nothing about the socket on a real address."""
+    import directkit, winreg
+    from overline import PORTS
+    me, friend = QEMU, "10.0.2.2"
+    def rules():
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules") as k:
+            every = [winreg.EnumValue(k, i)[1] for i in range(winreg.QueryInfoKey(k)[1])]
+        return [r for r in every if os.path.basename(BINARY).lower() in r.lower()]
+    before, was = rules(), directkit.loopback
+    directkit.loopback = lambda n, group=1: [me, friend][:n]
+    folder = os.path.join(FOLDER, "dunasked")
+    os.makedirs(folder, exist_ok=True)
+    r = None
+    try:
+        r = directkit.StreamRoom(BINARY, folder, count=2, group=1)
+        time.sleep(3)
+        bound = subprocess.run(["netstat", "-an", "-p", "udp"], capture_output=True, text=True).stdout
+        ok(rules() == before, "the firewall asked, and blocks until it is answered", rules())
+        ok(any(f"{me}:{p} " in bound for p in PORTS), "not bound to one of the ports", bound)
+    finally:
+        directkit.loopback = was
+        if r: r.close()
+
+
 @test
 def direct_known():
     """What the program remembered is used without asking again."""
@@ -2143,6 +2170,9 @@ def main():
         tests["window_auto"] = window_auto
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
+        import socket
+        tests["direct_unasked"] = direct_unasked
+        if QEMU not in socket.gethostbyname_ex(socket.gethostname())[2]: skip["direct_unasked"] = "only in the Windows made for tests: elsewhere it would send into a real network"
         if not all(OUTPUTS): skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
     if not shutil.which("c++"): skip["line_control"] = "no c++ here; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
