@@ -94,8 +94,12 @@ pub struct Channel {
     /// How many fit into a voice channel, 0 for any number.
     pub limit: u64 = 0
     pub rate: u64 = 0
-    /// The user is in this thread.
+    /// The user is in this thread, what of it they want to be told as in `Quiet.level`, and whether they muted it.
     pub joined: bool = false
+    pub tell: u64 = 3
+    pub hushed: bool = false
+    /// Someone's first words to the user, who has not said yet that they want them.
+    pub stranger: bool = false
 }
 
 /// A mark for posts in a forum.

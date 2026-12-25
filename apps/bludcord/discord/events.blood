@@ -24,6 +24,8 @@ pub struct Start {
     pub reads: Vec<(u64, Read)> = []
     pub quiet: Vec<(u64, Quiet)> = []
     pub bonds: Vec<(u64, Bond)> = []
+    /// Those whose words the user does not want to see.
+    pub ignored: Vec<u64> = []
     pub seen: Vec<(u64, Presence)> = []
     pub folders: Vec<Folder> = []
     pub status: str = ""
@@ -73,7 +75,7 @@ pub enum Event {
     StreamGone { key: str, why: str }
     /// A sound someone in a call plays for all. `gain` goes to 100.
     Played { channel: u64, user: u64, sound: u64, gain: u64 }
-    InThread { channel: u64, on: bool }
+    InThread { channel: u64, on: bool, tell: u64 = 3, hushed: bool = false }
     RoleSet { guild: u64, role: Role }
     RoleGone { guild: u64, id: u64 }
     ChannelSet { channel: Channel, people: Vec<User> }
@@ -94,7 +96,7 @@ pub enum Event {
     ReadTo { channel: u64, message: u64, pings: u64 }
     /// All that is muted in a server, itself included; 0 stands for private conversations.
     Muted { guild: u64, all: Vec<(u64, Quiet)> }
-    BondSet { user: u64, bond: Bond, person: Option<User> }
+    BondSet { user: u64, bond: Bond, person: Option<User>, ignored: bool = false }
     Voiced(Voice)
     /// The user, and what they pay for: 0 nothing, 1 Classic, 2 Nitro, 3 Basic.
     Me { user: User, nitro: Option<u64> }
@@ -167,6 +169,7 @@ pub fn start_of(n: std.json.DocNode) -> Start {
     entries(n, "user_guild_settings") { q => quiet_of(q, mut s.quiet) }
     jeach(n, "relationships") { r =>
         s.bonds.push((jid(r, "id"), bond_of(jnum(r, "type"))))
+        if jbool(r, "user_ignored") { s.ignored.push(jid(r, "id")) }
         if jget(r, "user") is .Some(u) { s.people.push(user_of(u)) }
     }
     jeach(n, "presences") { p => s.seen.push(seen_of(p)) }
@@ -313,8 +316,12 @@ pub fn event_of(kind: str, n: std.json.DocNode, me: u64) -> Option<Event> {
             let gain = if jget(n, "sound_volume") is .Some(v) { v.as_f64() ?? 1.0 } else { 1.0 }
             .Some(.Played { channel: jid(n, "channel_id"), user: jid(n, "user_id"), sound, gain: (std.num.min(std.num.max(gain, 0.0), 1.0) * 100.0).to_u64() })
         }
-        "THREAD_MEMBER_UPDATE" => .Some(.InThread { channel: jid(n, "id"), on: true })
-        "THREAD_MEMBERS_UPDATE" => if jids(n, "removed_member_ids").contains(me) { .Some(.InThread { channel: jid(n, "id"), on: false }) } else { .None }
+        "THREAD_MEMBER_UPDATE" => .Some(.InThread { channel: jid(n, "id"), on: true, tell: thread_level(jnum(n, "flags")), hushed: jbool(n, "muted") })
+        "THREAD_MEMBERS_UPDATE" => if jids(n, "removed_member_ids").contains(me) { .Some(.InThread { channel: jid(n, "id"), on: false }) } else {
+            let came: Option<Event> = .None
+            jeach(n, "added_members") { m => if jid(m, "user_id") == me { came = .Some(.InThread { channel: jid(n, "id"), on: true, tell: thread_level(jnum(m, "flags")), hushed: jbool(m, "muted") }) } }
+            came
+        }
         "GUILD_ROLE_CREATE" | "GUILD_ROLE_UPDATE" => {
             let .Some(r) = jget(n, "role") else { return .None }
             .Some(.RoleSet { guild: jid(n, "guild_id"), role: role_of(r) })
@@ -379,7 +386,7 @@ pub fn event_of(kind: str, n: std.json.DocNode, me: u64) -> Option<Event> {
         }
         "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" => {
             let person: Option<User> = if jget(n, "user") is .Some(u) { .Some(user_of(u)) } else { .None }
-            .Some(.BondSet { user: jid(n, "id"), bond: bond_of(jnum(n, "type")), person })
+            .Some(.BondSet { user: jid(n, "id"), bond: bond_of(jnum(n, "type")), person, ignored: jbool(n, "user_ignored") })
         }
         "RELATIONSHIP_REMOVE" => .Some(.BondSet { user: jid(n, "id"), bond: .None, person: .None })
         "VOICE_STATE_UPDATE" => .Some(.Voiced(voice_of(n, jid(n, "guild_id"))))

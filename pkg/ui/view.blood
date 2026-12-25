@@ -68,6 +68,8 @@ pub struct View<Msg> {
     pub look: u8 = 0u8
     /// How wide the thinnest line is, in points: whole pixels, so that all of them come out alike.
     pub hair: f32 = 1.0
+    /// The program's own number for the window this is in: each has pictures of its own.
+    pub place: u8 = 0u8
     /// Process-unique nonzero token stamped on `ui.Group` handles for this view and draw/scope.
     priv group_gen: u64 = 0u64
 }

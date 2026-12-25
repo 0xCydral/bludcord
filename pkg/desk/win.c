@@ -393,6 +393,18 @@ static void icon_size(int *cx, int *cy) {
 
 typedef struct { wchar_t title[64], body[256]; } Note;
 
+/// As much of a text as there is room for, never half of a sign that takes two places.
+static void fit_text(wchar_t *out, size_t room, const wchar_t *from) {
+    size_t n = wcslen(from);
+    if (n >= room) {
+        n = room - 2;
+        if (from[n - 1] >= 0xD800 && from[n - 1] < 0xDC00) n--;
+        out[n] = 0x2026;
+        out[n + 1] = 0;
+    } else out[n] = 0;
+    memcpy(out, from, n * sizeof *out);
+}
+
 /// One belongs to a sign beside the clock, so there is one for as long as the note is shown.
 static DWORD WINAPI show_note(void *arg) {
     Note *note = arg;
@@ -426,9 +438,9 @@ uint64_t desk_notify(const uint8_t *title, uint64_t title_len, const uint8_t *bo
     Note    *note = calloc(1, sizeof *note);
     HANDLE   thread = NULL;
     if (t && b && note) {
-        wcsncpy(note->title, t, 63);
+        fit_text(note->title, 64, t);
         // Without words there is no note.
-        wcsncpy(note->body, *b ? b : L" ", 255);
+        fit_text(note->body, 256, *b ? b : L" ");
         thread = CreateThread(NULL, 0, show_note, note, 0, NULL);
     }
     free(t);
@@ -1571,3 +1583,90 @@ uint64_t desk_idle_ms(void) {
 
 /// Lets the system part of the program find its window and listen to the desktop's word about it.
 uint64_t desk_window_attach(void) { return ui_ensure_attached() ? 1 : 0; }
+
+// ---- the small window for what came ----
+
+/// What stands over the screen now: 0 nothing, 1 a game or a film over all of it, 2 someone presents, has the screen for a program
+/// alone or is new here and is to have quiet, 3 nobody is there. Windows' own "do not disturb" is not among what it tells programs.
+uint64_t desk_screen_busy(void) {
+    QUERY_USER_NOTIFICATION_STATE s = QUNS_ACCEPTS_NOTIFICATIONS;
+    if (FAILED(SHQueryUserNotificationState(&s))) return 0;
+    switch (s) {
+        case QUNS_NOT_PRESENT: return 3;
+        case QUNS_BUSY: return 1;
+        case QUNS_RUNNING_D3D_FULL_SCREEN:
+        case QUNS_PRESENTATION_MODE:
+        case QUNS_QUIET_TIME: return 2;
+        default: return 0;
+    }
+}
+
+uint64_t desk_clock_room(uint8_t *out, uint64_t cap) {
+    if (cap < 20) return 0;
+    HWND        bar = FindWindowW(L"Shell_TrayWnd", NULL);
+    const POINT zero = { 0, 0 };
+    HMONITOR    on = bar ? MonitorFromWindow(bar, MONITOR_DEFAULTTOPRIMARY) : MonitorFromPoint(zero, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = { .cbSize = sizeof mi };
+    if (!on || !GetMonitorInfoW(on, &mi)) return 0;
+    UINT dpi = bar ? GetDpiForWindow(bar) : GetDpiForSystem();
+    if (dpi < 48) dpi = 96;
+    const int32_t all[5] = { mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom, (int32_t)dpi };
+    memcpy(out, all, sizeof all);
+    return 1;
+}
+
+typedef struct { const wchar_t *title; HWND found; } SlipSearch;
+
+static BOOL CALLBACK slip_seen(HWND w, LPARAM arg) {
+    SlipSearch *s = (SlipSearch *)arg;
+    wchar_t     name[128];
+    if (GetWindowTextW(w, name, 128) > 0 && wcscmp(name, s->title) == 0) { s->found = w; return FALSE; }
+    return TRUE;
+}
+
+/// This thread's window of that name. The last one found is asked first.
+static HWND slip_window(const uint8_t *title, uint64_t len) {
+    static HWND last = NULL;
+    wchar_t    *t = wide(title, len);
+    if (!t) return NULL;
+    SlipSearch s = { .title = t };
+    if (last && IsWindow(last) && GetWindowThreadProcessId(last, NULL) == GetCurrentThreadId()) (void)slip_seen(last, (LPARAM)&s);
+    if (!s.found) EnumThreadWindows(GetCurrentThreadId(), slip_seen, (LPARAM)&s);
+    free(t);
+    last = s.found;
+    return s.found;
+}
+
+uint64_t desk_slip_place(const uint8_t *title, uint64_t len, int64_t x, int64_t y, uint64_t w, uint64_t h) {
+    HWND win = slip_window(title, len);
+    if (!win) return 0;
+    // Twice: on a screen of another DPI the first step changes its size.
+    for (int i = 0; i < 2; i++) SetWindowPos(win, HWND_TOPMOST, (int)x, (int)y, (int)w, (int)h, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    return 1;
+}
+
+uint64_t desk_slip_cut(const uint8_t *title, uint64_t len, int64_t x, int64_t y, uint64_t w, uint64_t h) {
+    HWND win = slip_window(title, len);
+    if (!win) return 0;
+    HRGN part = CreateRectRgn((int)x, (int)y, (int)(x + (int64_t)w), (int)(y + (int64_t)h));
+    if (!part) return 0;
+    // The window owns the region from then on.
+    if (!SetWindowRgn(win, part, FALSE)) { DeleteObject(part); return 0; }
+    return 1;
+}
+
+uint64_t desk_slip_keys(const uint8_t *title, uint64_t len, uint64_t on) {
+    static HWND before = NULL;
+    HWND        win = slip_window(title, len);
+    HWND        front = GetForegroundWindow();
+    if (on) {
+        if (!win) return 0;
+        if (front != win) before = front;
+        return SetForegroundWindow(win) ? 1 : 0;
+    }
+    HWND to = before;
+    before = NULL;
+    // Whoever has gone on to another window by themselves stays there.
+    if (!win || front != win || !to || !IsWindow(to)) return 0;
+    return SetForegroundWindow(to) ? 1 : 0;
+}

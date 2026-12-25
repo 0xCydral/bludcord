@@ -369,6 +369,8 @@ pub struct Runner<WinId, Msg> {
     priv shell_input: ui.engine.InputDriver = ui.engine.InputDriver.idle()
     priv shell_dirty: bool = false
     priv post_route: bool = false
+    /// The message under way is of a timer that belongs to one window.
+    priv shell_alone: bool = false
     priv quit_fired: bool = false
     priv shell_then_step: bool = false
     priv open_errs: Vec<ui.app.OpenError<WinId>>
@@ -1214,7 +1216,8 @@ priv fn compute_wait_ms<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> u64 {
         r.idle_wait_ms
     }
     // Cap multi-window wait so secondary windows without a shared wake queue do not stall indefinitely.
-    if r.live.len() > 1u64 && cap > ui.app.ACTIVE_WAIT_MS {
+    // On Windows all of them are of one thread, and what comes for any of them ends its wait.
+    if r.live.len() > 1u64 && cap > ui.app.ACTIVE_WAIT_MS && !(std.os.target() is .Windows) {
         cap = ui.app.ACTIVE_WAIT_MS
     }
     let best = ui.Wakeup.wait_ms(r.sh.wakeup(), r.now_ns(), cap)
@@ -1509,7 +1512,7 @@ priv fn at_queued_or_inflight<WinId, Msg>(r: ui.app.Runner<WinId, Msg>, ti: u64)
     false
 }
 
-priv fn fire_due_shell_timers<WinId, Msg: std.Clone>(mut r: ui.app.Runner<WinId, Msg>, now: u64) {
+priv fn fire_due_shell_timers<WinId: std.Eq, Msg: std.Clone>(mut r: ui.app.Runner<WinId, Msg>, now: u64) {
     let di: u64 = 0u64
     while di < r.sh.everies.len() {
         let d = r.sh.everies[di]
@@ -1537,7 +1540,9 @@ priv fn fire_due_shell_timers<WinId, Msg: std.Clone>(mut r: ui.app.Runner<WinId,
                     }
                     if !every_queued_or_inflight(r, t) {
                         let msg = r.sh.msgs[d.msg_idx].clone()
-                        r.pending_shell.push(PendingShell<Msg>.Msg { seq: 0u64, commit: .Every { idx: t, new_due_ns }, msg: move msg })
+                        let seq = 0u64
+                        if d.own is .Some(w) { if find_live(r, r.sh.items[w].id) is .Some(ix) { seq = r.live[ix].seq } }
+                        r.pending_shell.push(PendingShell<Msg>.Msg { seq, commit: .Every { idx: t, new_due_ns }, msg: move msg })
                     }
                 }
             }
@@ -1869,6 +1874,7 @@ priv fn advance_shell<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>) ->
                 if seq != 0u64 {
                     match find_live_seq(r, seq) {
                         .Some(ix) => {
+                            r.shell_alone = commit is .Every { .. }
                             r.cur_slot = ix
                             r.shell_on_window = true
                             r.shell_cmd_floor = r.live[ix].session.cmd_floor()
@@ -2446,7 +2452,8 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
 
 pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, slot: u64, move sink: ui.Cmds<Msg>) -> ui.app.TurnPump<Msg> {
     r.end_on(slot, move sink)
-    r.invalidate_others(slot)
+    if !r.shell_alone { r.invalidate_others(slot) }
+    r.shell_alone = false
     if r.phase is .Shell {
         r.shell_input = ui.engine.InputDriver.for_dispatch(r.shell_cmd_floor)
         r.measure_passes = 0u8

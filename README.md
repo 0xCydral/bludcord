@@ -100,7 +100,8 @@ both is worked out in `coat.blood` and lit in `liquid.blood`. **Calm** in the se
   does not say what it is
 - Markdown, code with colours, embeds, Discord's own and the usual emoji
 - what is meant for you, a mention or an answer to you, stands on red
-- notifications, four looks after [blood-lang.org](https://blood-lang.org) and one after Microsoft Teams, with its own
+- notifications: on Windows cards of its own above the clock, to open, answer or put away; elsewhere the desktop's own
+- four looks after [blood-lang.org](https://blood-lang.org) and one after Microsoft Teams, with its own
   letters or the system's
 - it starts with the page you left, before Discord has answered
 

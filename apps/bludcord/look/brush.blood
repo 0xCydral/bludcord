@@ -358,6 +358,9 @@ pub fn tip(mut v: ui.View<Msg>, s: Skin, name: str, mid: f32, y: f32) {
 
 // ---- pictures ----
 
+/// Which window is drawn (`View.place`): the program's own, or that of the cards on the desktop.
+pub const PLACE_CARDS: u8 = 1
+
 /// The picture to show now, if it is here. Moving ones go by the clock.
 pub fn App.frame_of(a: App, p: Pic) -> Option<ui.ImageId> {
     let .Some(s) = a.pics.get_view(p.key()) else { return .None }
@@ -371,11 +374,12 @@ pub fn App.frame_of(a: App, p: Pic) -> Option<ui.ImageId> {
 }
 
 pub fn picture(mut v: ui.View<Msg>, a: App, key: str, ix: u64, p: Pic, x: f32, y: f32, w: f32, h: f32, radius: f32) -> bool {
-    let .Some(id) = a.frame_of(p) else { return false }
+    let near = v.place == PLACE_CARDS
+    let .Some(id) = if near { a.card_frame(p) } else { a.frame_of(p) } else { return false }
     // Pictures that only had to fit may be smaller than their room.
     let pw = w
     let ph = h
-    if a.pics.get_view(p.key()) is .Some(k) {
+    if (if near { a.cards.pics.get_view(p.key()) } else { a.pics.get_view(p.key()) }) is .Some(k) {
         if k.w > 0 && k.h > 0 && p.fits() {
             let f = std.num.min(w / k.w.to_f32(), h / k.h.to_f32())
             pw = k.w.to_f32() * f

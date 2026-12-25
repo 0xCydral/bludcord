@@ -194,3 +194,38 @@ test "the evening at the shore starts, with its call and its talk" {
     assert tide_talk(now, 0).len() == 5 && tide_people().len() == 26 && s.pings(TIDE + 1 + 2_000_000) == 4
     for i in 0u64..100 { let v = tide_voice(i.to_f32() * 0.1); assert v >= 0.0 && v <= 1.0 }
 }
+
+const TIDE_PRIVATE: u64 = 910_301u64 << 22
+
+priv fn tide_words(folk: Vec<User>, now: i64, name: str, text: str, channel: u64, n: u64) -> Message {
+    let k: u64 = 0
+    for i in 0..folk.len() { if folk[i].global == name { k = i } }
+    Message { id: id_at(now) + n, channel, guild: if channel == TIDE_PRIVATE { 0 } else { TIDE }, author: folk[k].clone(), text: text.clone(), at: now }
+}
+
+/// What comes from the shore while one looks elsewhere, for the cards on the desktop.
+pub fn tide_told(what: str, me: u64, now: i64) -> Vec<Event> {
+    let folk = tide_people()
+    let you = "<@$me>"
+    let one = match what {
+        "private" => tide_words(folk, now, "Juniper", "are you still up? the tide is in and I can't find my boots", TIDE_PRIVATE, 1u64)
+        "long" => tide_words(folk, now, "Juniper", "are you still up? the tide is in and I can't find my boots, and somebody has taken the lamp again, was that you? it is always the lamp, never the kettle", TIDE_PRIVATE, 1)
+        "called" => tide_words(folk, now, "Wren", "$you this is the tide table I meant. High water is at 20:40", ENGINE, 2)
+        "picture" => tide_words(folk, now, "Sable", "from fog to dusk, same light as in the game", 8_300_103, 3)
+        "many" => tide_words(folk, now, "Okto", "$you two lines in autoexec.lua, restart once, and north stays where you look", 8_300_102, 4)
+        "rich" => tide_words(folk, now, "Wren", "**North** is *wrong* again 🌊 ask <@${at_shore("Maren")}> or look into `autoexec.lua` ||not here||", 8_300_102, 5)
+        "emoji" => tide_words(folk, now, "Juniper", "🌊🌊☀️", TIDE_PRIVATE, 6)
+        "wide" => tide_words(folk, now, "Juniper", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", TIDE_PRIVATE, 7)
+        "right" => tide_words(folk, now, "Noor", "$you שלום, הגאות מגיעה בשמונה וחצי ואני לא מוצאת את המגפיים", ENGINE, 8)
+        _ => tide_words(folk, now, "Juniper", "", TIDE_PRIVATE, 9)
+    }
+    if what == "wide" { one.author.global = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" }
+    if what == "bare" { one.author.avatar = "" ; one.text = "a face that nobody has" }
+    if one.text.contains(you) { one.mentions = [folk[25].clone()] }
+    if what == "picture" { one.files = [File { id: 1, name: "noon.jpg", mime: "image/jpeg", url: "demo:tide/noon", size: 210_000, w: 1280, h: 720 }]; one.mentions = [folk[25].clone()] }
+    let out: Vec<Event> = [.ChannelSet { channel: Channel { id: TIDE_PRIVATE, kind: .Dm, people: [one.author.id] }, people: [] }]
+    if what == "call" { return [.ChannelSet { channel: Channel { id: TIDE_PRIVATE + 1, kind: .Dm, people: [at_shore("Maren")] }, people: [] }, .Ring { channel: TIDE_PRIVATE + 1, who: [me], over: false, voices: [] }] }
+    if what == "many" { for i in 0u64..4 { out.push(.Said { message: Message { id: one.id - 10 + i, ..one.clone() }, member: .None }) } }
+    out.push(.Said { message: move one, member: .None })
+    out
+}

@@ -1,0 +1,121 @@
+/// The cards on the desktop: how they are laid and what is under the mouse.
+namespace bludcord
+
+priv fn desk_app() -> App {
+    let a = App { now: 1_800_000_000_000, tick: 5_000_000_000, signed: true, link: .Up, focused: false }
+    a.cards.here = true
+    a.cards.w = 432.0
+    a.cards.h = 650.0
+    let s = Store.new()
+    s.ready = true
+    s.me = User { id: 1, name: "me" }
+    s.guilds.insert(100, Guild { id: 100, name: "Hall", owner: 9, roles: [Role { id: 100, name: "@everyone", perms: VIEW | SEND }] })
+    for id in [101u64, 102, 103, 104] { s.channels.insert(id, Channel { id, guild: 100, name: "c$id" }); s.inside.push_entry(100, id); s.reads.insert(id, Read { last: 1 }) }
+    a.store = move s
+    a
+}
+
+priv fn comes(mut a: App, channel: u64, id: u64, text: str) {
+    a.hear(.Event(.Said { message: Message { id, channel, guild: 100, author: User { id: 201, name: "u201" }, text: text.clone(), at: a.now }, member: .None }))
+    provide { Meter.Fixed } { a.lay_cards() }
+}
+
+priv fn goes_by(mut a: App, ms: u64) { for _ in 0..ms / 10 { a.tick += 10_000_000; a.cards_turn() }; provide { Meter.Fixed } { a.lay_cards() } }
+
+test "the newest stands nearest to the corner, and the others glide out of its way" {
+    let a = desk_app()
+    comes(mut a, 101, 10, "one")
+    let one = a.cards.all[0].tall
+    assert a.cards.all[0].at == 0.0 && one >= 72.0 && one < 92.0
+    comes(mut a, 102, 11, "two")
+    // The first is on its way up, and the second is where it belongs at once.
+    assert a.cards.all[1].at_now == 0.0 && a.cards.all[0].at > one && a.cards.all[0].at_now == 0.0
+    goes_by(mut a, 40)
+    assert a.cards.all[0].at_now > 10.0 && a.cards.all[0].at_now < a.cards.all[0].at
+    goes_by(mut a, 600)
+    assert a.cards.all[0].at_now == a.cards.all[0].at
+    // Who goes leaves the place to the others.
+    let low = a.cards.all[1].id
+    a.card_do(.Shut(low))
+    provide { Meter.Fixed } { a.lay_cards() }
+    assert a.cards.all[0].at == 0.0
+}
+
+test "a card has three lines at most, however much was written" {
+    let a = desk_app()
+    let long = ""
+    for _ in 0u64..2_000 { long.push("W") }
+    comes(mut a, 101, 10, long)
+    let c = a.cards.all[0]
+    assert c.sheet.h <= 61.0 && c.tall < 112.0 && c.sheet.words[c.sheet.words.len() - 1].text.ends_with("…")
+    for w in c.sheet.words { assert w.y < 60.0 && w.x + w.w <= 301.0 }
+    // Neither does code, nor a heap of empty lines.
+    comes(mut a, 102, 11, "look\n\n\n\n\n\n\n```lua\na\nb\nc\nd\ne\nf\n```")
+    assert a.cards.all[1].tall < 112.0
+    comes(mut a, 103, 12, "# Large\nand small")
+    assert a.cards.all[2].tall < 92.0
+}
+
+test "the mouse finds the card it is on, and all of them wait for it" {
+    let a = desk_app()
+    comes(mut a, 101, 10, "one")
+    comes(mut a, 102, 11, "two")
+    goes_by(mut a, 600)
+    assert a.cards_point(200.0, 650.0 - 20.0 - 10.0) && a.cards.on == a.cards.all[1].id && a.cards.over
+    // It opens upwards, so the mouse stays on it.
+    let was = a.cards.all[1].tall
+    provide { Meter.Fixed } { a.lay_cards() }
+    assert a.cards.all[1].tall == was + 50.0
+    goes_by(mut a, 9_000)
+    assert a.cards.all.len() == 2
+    // Between two of them they still wait, beside them they do not.
+    assert a.cards_point(200.0, 650.0 - 20.0 - a.cards.all[1].tall_now - 5.0) && a.cards.over && a.cards.on == 0
+    assert a.cards_point(5.0, 620.0) && !a.cards.over && !a.cards_point(-1.0, -1.0)
+    goes_by(mut a, 9_000)
+    assert a.cards.all.len() == 0
+}
+
+test "only the part with cards in it is there for the mouse" {
+    let a = desk_app()
+    comes(mut a, 101, 10, "one")
+    let (y, tall) = a.cards_part()
+    assert y + tall == 650.0 && tall < 150.0
+    a.prefs.nook = .HighLeft
+    assert a.cards_part().0 == 0.0
+    let (x, top) = a.card_spot(a.cards.all[0])
+    assert x == 20.0 && top == 20.0
+}
+
+test "what stands there makes way for a game, and is told afterwards" {
+    let a = desk_app()
+    comes(mut a, 101, 10, "one")
+    comes(mut a, 101, 11, "two")
+    comes(mut a, 102, 12, "three")
+    a.screen_is(.Covered)
+    goes_by(mut a, 200)
+    assert a.cards.all.len() == 0 && a.cards.missed == 3
+    comes(mut a, 103, 13, "four")
+    assert a.cards.all.len() == 0 && a.cards.missed == 4
+    a.screen_is(.Free)
+    goes_by(mut a, 20)
+    assert a.cards.all.len() == 1 && a.cards.all[0].kind is .More && a.cards.all[0].count == 4
+    assert a.more_from(a.cards.all[0]) == "while you were away, from #c101, #c102, #c103"
+}
+
+test "one can be shown to see how it looks, and leads nowhere" {
+    let a = desk_app()
+    a.focused = true
+    a.card_do(.Try)
+    provide { Meter.Fixed } { a.lay_cards() }
+    goes_by(mut a, 3_000)
+    assert a.cards.all.len() == 1 && !a.card_open(a.cards.all[0])
+    let id = a.cards.all[0].id
+    a.wishes = []
+    a.card_do(.Open(id))
+    goes_by(mut a, 200)
+    assert a.cards.all.len() == 0 && a.wishes.len() == 0
+}
+
+test "how long ago is said in a word" {
+    assert ago(-5) == "now" && ago(59_000) == "now" && ago(61_000) == "1 min" && ago(3_600_000) == "1 h" && ago(90_000_000) == "1 d"
+}

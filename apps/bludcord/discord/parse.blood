@@ -87,6 +87,9 @@ pub fn emojis_of(n: std.json.DocNode, mut bound: Vec<(u64, Vec<u64>)>) -> Vec<Em
     out
 }
 
+/// What the user wants to be told of a thread, by the flags Discord keeps for it: 2 all, 4 mentions, 8 nothing.
+pub fn thread_level(flags: u64) -> u64 { if (flags & 8) != 0 { 2 } else if (flags & 4) != 0 { 1 } else if (flags & 2) != 0 { 0 } else { 3 } }
+
 /// `people` receives the users a private conversation names.
 pub fn channel_of(n: std.json.DocNode, guild: u64, mut people: Vec<User>) -> Channel {
     let c = Channel {
@@ -94,8 +97,9 @@ pub fn channel_of(n: std.json.DocNode, guild: u64, mut people: Vec<User>) -> Cha
         kind: ChannelKind.of(jnum(n, "type")), name: jstr(n, "name"), topic: jstr(n, "topic"), position: jint(n, "position"),
         parent: jid(n, "parent_id"), last: jid(n, "last_message_id"), icon: jstr(n, "icon"), nsfw: jbool(n, "nsfw"),
         slow: jnum(n, "rate_limit_per_user"), owner: jid(n, "owner_id"), count: jnum(n, "message_count"),
-        tagged: jids(n, "applied_tags"), limit: jnum(n, "user_limit"), rate: jnum(n, "bitrate"), joined: jget(n, "member") is .Some(_),
+        tagged: jids(n, "applied_tags"), limit: jnum(n, "user_limit"), rate: jnum(n, "bitrate"), joined: jget(n, "member") is .Some(_), stranger: jbool(n, "is_message_request") || jbool(n, "is_spam"),
     }
+    if jget(n, "member") is .Some(m) { c.tell = thread_level(jnum(m, "flags")); c.hushed = jbool(m, "muted") }
     jeach(n, "available_tags") { t => c.tags.push(Label { id: jid(t, "id"), name: jstr(t, "name"), emoji: Emoji { id: jid(t, "emoji_id"), name: jstr(t, "emoji_name") } }) }
     jeach(n, "permission_overwrites") { o =>
         // The type is a number now and was a word before.

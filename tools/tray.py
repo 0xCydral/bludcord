@@ -2,7 +2,9 @@
 """Runs a built bludcord.exe on Windows against tools/fake_discord.py and checks its window icon and
 the icon beside the clock.
 
-    tools/tray.py path/to/bludcord.exe [FOLDER FOR PICTURES]
+    tools/tray.py path/to/bludcord.exe [FOLDER FOR PICTURES [cards]]
+
+With `cards` only the cards for what came are tried. They stand off the screen, where nobody sees them.
 
 Its settings, cache and saved files go to a temporary folder of their own, and the tray and the one
 copy of the program use a name of their own, so a bludcord that is already running is left alone.
@@ -89,6 +91,7 @@ WM_LBUTTONUP, WM_RBUTTONUP = 0x0202, 0x0205
 TRAY_SHOW, TRAY_MUTE, TRAY_LEAVE, TRAY_QUIT = 1, 2, 3, 4
 SW_SHOWNOACTIVATE, SW_MAXIMIZE, SW_RESTORE = 4, 3, 9
 PW_RENDERFULLCONTENT = 2
+CARDS = "bludcord notifications"
 
 
 def check(what, good, more=""):
@@ -166,7 +169,14 @@ def main_window(pid):
 def ui_window(pid):
     """The program's window whatever its title says."""
     for w in windows_of(pid):
-        if w["class"] == "BloodUiWindowClass":
+        if w["class"] == "BloodUiWindowClass" and w["title"] != CARDS:
+            return w
+    return None
+
+
+def cards_window(pid):
+    for w in windows_of(pid):
+        if w["class"] == "BloodUiWindowClass" and w["title"] == CARDS:
             return w
     return None
 
@@ -394,6 +404,119 @@ class Run:
             return ""
 
 
+def picture_of(hwnd):
+    """What stands in a window, with how much of it is there, as PrintWindow draws it."""
+    r = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    w, h = r.right - r.left, r.bottom - r.top
+    bmi = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=w, biHeight=-h, biPlanes=1, biBitCount=32, biCompression=0)
+    bits = ctypes.c_void_p()
+    dc = user32.GetDC(None)
+    mem = gdi32.CreateCompatibleDC(dc)
+    bmp = gdi32.CreateDIBSection(dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+    old = gdi32.SelectObject(mem, bmp)
+    ok = user32.PrintWindow(hwnd, mem, PW_RENDERFULLCONTENT)
+    from PIL import Image
+    im = Image.frombuffer("RGBA", (w, h), ctypes.string_at(bits, w * h * 4), "raw", "BGRA", 0, 1).copy() if ok else None
+    gdi32.SelectObject(mem, old)
+    gdi32.DeleteObject(bmp)
+    gdi32.DeleteDC(mem)
+    user32.ReleaseDC(None, dc)
+    return im
+
+
+def processor_ms(pid):
+    """How long a program has kept the processor busy."""
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    h = kernel32.OpenProcess(0x1000, False, pid)
+    t = [wintypes.FILETIME() for _ in range(4)]
+    kernel32.GetProcessTimes(wintypes.HANDLE(h), *[ctypes.byref(x) for x in t])
+    kernel32.CloseHandle(wintypes.HANDLE(h))
+    return sum((x.dwHighDateTime << 32 | x.dwLowDateTime) for x in t[2:]) / 10000
+
+
+def try_cards(port, log, control, runs):
+    """The cards for what comes while the window is not in front: with a window beside the clock and never shown."""
+    def prefs(cfg):
+        os.makedirs(cfg, exist_ok=True)
+        json.dump({"keep": True, "keep_told": True, "place": 2000, "last": {"2000": "2001"}}, open(os.path.join(cfg, "prefs.json"), "w"))
+
+    r = Run("cards", port, prefs, args=["--hidden"])
+    runs.append(r)
+    r.launch()
+    check("cards: signs in", until(lambda: signed_in(log), 12), r.said_text())
+    time.sleep(1.5)
+    check("cards: no window for them while there is nothing to tell", cards_window(r.pid) is None)
+    before = processor_ms(r.pid)
+    time.sleep(4)
+    quiet = (processor_ms(r.pid) - before) / 4
+    front = user32.GetForegroundWindow()
+    mention = {"mentions": [{"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0"}]}
+    t0 = time.monotonic()
+    control({"say": "hey <@1000001>, the **lamp** is gone again", "in": "2001", "with": mention})
+    w = until(lambda: (lambda c: c if c and c["visible"] else None)(cards_window(r.pid)), 5)
+    check(f"cards: a mention puts one there ({(time.monotonic() - t0) * 1000:.0f} ms)", w is not None, (windows_of(r.pid), r.said_text()))
+    if not w:
+        return
+    hwnd = w["hwnd"]
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    style = user32.GetWindowLongW(hwnd, -20)
+    check("cards: over the others, without a taskbar button and without taking the keyboard", style & 0x08000088 == 0x08000088, hex(style))
+    check("cards: whoever had the keyboard still has it", user32.GetForegroundWindow() in (front, 0) or user32.GetForegroundWindow() != hwnd)
+    check("cards: a test's stand off the screen", until(lambda: cards_window(r.pid)["rect"][0] < -20000, 2), w["rect"])
+    time.sleep(0.6)
+
+    def part():
+        box = wintypes.RECT()
+        user32.GetWindowRgnBox.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        kind = user32.GetWindowRgnBox(hwnd, ctypes.byref(box))
+        return box.bottom - box.top if kind else None
+
+    scale = user32.GetDpiForWindow(hwnd) / 96
+    w = cards_window(r.pid) or w
+    all_of_it = w["rect"][3] - w["rect"][1]
+    one = part()
+    check("cards: beside the card the mouse goes to what lies below", one is not None and one < all_of_it * 0.35, (one, all_of_it))
+    im = picture_of(hwnd)
+    if im:
+        im.save(os.path.join(shots, "card-window.png"))
+        check("cards: around it there is nothing", im.getpixel((2, 2))[:3] == (0, 0, 0), im.getpixel((2, 2)))
+        check("cards: the card is drawn", len(im.convert("RGB").crop((0, im.height - int(100 * scale), im.width, im.height)).getcolors(1 << 24) or []) > 200)
+    before = processor_ms(r.pid)
+    time.sleep(3)
+    with_one = (processor_ms(r.pid) - before) / 3
+    control({"say": "are you there", "in": "3001"})
+    time.sleep(0.1)
+    for i in range(40):
+        control({"say": f"<@1000001> number {i}", "in": "2001", "with": mention})
+    time.sleep(0.8)
+    two = part()
+    check("cards: forty messages in a moment are one card that counts, beside the other", one < two < one * 2.6 and len([c for c in windows_of(r.pid) if c["title"] == CARDS]) == 1, (one, two))
+    im = picture_of(hwnd)
+    if im:
+        im.save(os.path.join(shots, "card-window-two.png"))
+    # The middle button puts the lowest away.
+    at = lambda x, y: (int(y * scale) << 16) | int(x * scale)
+    low = all_of_it / scale - 60
+    user32.PostMessageW(hwnd, 0x0200, 0, at(200, low))
+    user32.PostMessageW(hwnd, 0x0207, 0x10, at(200, low))
+    user32.PostMessageW(hwnd, 0x0208, 0, at(200, low))
+    # The mouse is gone again; the other card would open under it.
+    time.sleep(0.1)
+    user32.PostMessageW(hwnd, 0x02A3, 0, 0)
+    check("cards: the middle button puts one away", until(lambda: cards_window(r.pid) is None or (part() or 0) < two - 40, 2), part())
+    if cards_window(r.pid):
+        user32.PostMessageW(hwnd, 0x02A3, 0, 0)
+    check("cards: the last one goes by itself, and its window with it", until(lambda: cards_window(r.pid) is None, 12))
+    check("cards: the window itself was never shown", not (ui_window(r.pid) or {"visible": True})["visible"])
+    time.sleep(1)
+    before = processor_ms(r.pid)
+    time.sleep(4)
+    after = (processor_ms(r.pid) - before) / 4
+    print(f"      of the processor in a second: {quiet:.1f} ms before, {with_one:.1f} ms with a card, {after:.1f} ms afterwards")
+    check("cards: afterwards it costs what it did before", after < quiet + 6, (quiet, after))
+
+
 def main():
     port, log = free_port(), os.path.join(work.name, "fake.log")
     server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(port), log], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -410,6 +533,11 @@ def main():
 
     runs = []
     try:
+        try_cards(port, log, control, runs)
+        for r in runs:
+            r.stop()
+        if sys.argv[3:] == ["cards"]:
+            return
         # ---- closing leaves it beside the clock, the icon is the exe's, a second start brings it back ----
         r = Run("keep", port)
         runs.append(r)

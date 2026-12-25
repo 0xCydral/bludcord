@@ -8,6 +8,8 @@ pub enum Verb { Get, Post, Put, Patch, Delete }
 pub enum Tag {
     /// Nothing to show unless it fails; the text then says what could not be done.
     Do(str)
+    /// An answer that was written on a card.
+    Card { channel: u64, to: u64, text: str }
     /// The same for something that is already shown as done; `fix` takes that back.
     Fix { what: str, fix: Fix }
     /// Not worth a word even when it fails.
@@ -364,7 +366,7 @@ priv fn messages_in(n: std.json.DocNode) -> Vec<Message> {
 }
 
 priv fn read_reply(j: Job, resp: http.ClientResponse) -> Option<Reply> {
-    if j.tag is .Do(_) | .Fix { .. } | .Hush { return .None }
+    if j.tag is .Do(_) | .Fix { .. } | .Hush | .Card { .. } { return .None }
     if j.tag is .DismissMention { id } { return .Some(.MentionGone { id }) }
     if j.tag is .Call(e) { return .Some(.Called { said: e.said.clone(), again: e.again }) }
     // Some say yes without a word.
@@ -372,7 +374,7 @@ priv fn read_reply(j: Job, resp: http.ClientResponse) -> Option<Reply> {
     let doc = std.json.Doc.parse_bytes(resp.body) catch { _ => return failed(j, resp.status, "Discord's answer made no sense") }
     let n = doc.root()
     match j.tag {
-        .Do(_) | .Fix { .. } | .Hush | .Call(_) => .None
+        .Do(_) | .Fix { .. } | .Hush | .Card { .. } | .Call(_) => .None
         .Form { turn } => .Some(.Formed { turn, what: Formed { id: jid(n, "id"), code: jstr(n, "code"), guild: if jget(n, "guild") is .Some(g) { jid(g, "id") } else { 0 }, channel: if jget(n, "channel") is .Some(c) { jid(c, "id") } else { jid(n, "system_channel_id") } } })
         .Stock { turn, what } => { let people: Vec<User> = []; let slips = slips_of(what, n, mut people); .Some(.Stocked { turn, what: what.clone(), slips, people }) }
         .Index { home } => .Some(.Index { home, commands: commands_of(n) })

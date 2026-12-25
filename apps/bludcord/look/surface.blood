@@ -36,6 +36,8 @@ pub enum Make {
     Dock
     /// What lies over the page.
     Sheet
+    /// A card on the desktop.
+    Slip
     /// Red that lies flat: Live, New, a button that ends something for good.
     Stamp
     /// A full button in the colour that leads on.
@@ -60,7 +62,7 @@ pub fn shade(alpha: f32) -> f32 { 1.0 - std.f32.pow(1.0 - alpha, 2.2) }
 priv fn Skin.owned(s: Skin, c: u32) -> Option<ui.Color> { if s.blood { .Some(hue(c)) } else { .None } }
 
 /// A colour of the program's own look, or what stands for it in the others.
-priv fn Skin.own(s: Skin, c: u32, other: ui.Color) -> ui.Color { if s.blood { hue(c) } else { other } }
+pub fn Skin.own(s: Skin, c: u32, other: ui.Color) -> ui.Color { if s.blood { hue(c) } else { other } }
 
 priv fn Skin.tone(s: Skin, m: Make) -> Tone {
     let up = mix(s.card, s.raise, 0.5)
@@ -82,6 +84,7 @@ priv fn Skin.tone(s: Skin, m: Make) -> Tone {
         .Pit => Tone { bg: s.own(0x090708, s.back), radius: 14.0, ring: 0.055, sunk: 0.55 }
         .Dock => Tone { bg: s.own(0x1a1617, s.card), radius: 17.0, light: 0.18, ring: 0.07, blur: 15.0, dy: 10.0, dark: 0.66 }
         .Sheet => Tone { bg: s.own(0x241e1f, s.card), radius: 14.0, shade: 0.045, light: 0.19, ring: 0.075, blur: 30.0, dy: 22.0, dark: 0.72 }
+        .Slip => Tone { bg: s.own(0x1d1819, s.card), radius: 16.0, top: .Some(s.own(0x2c2627, mix(s.card, s.raise, 0.35))), light: 0.25, ring: 0.065, blur: 22.0, dy: 14.0, dark: 0.72 }
         .Stamp => Tone { bg: s.own(0xbd1a36, s.love), radius: 8.0, top: .Some(s.own(0xea3a55, mix(s.love, hue(0xffffff), 0.14))), light: 0.35 }
         .Lead => Tone { bg: s.own(0xddd6d3, s.iris), radius: 10.0, shade: if s.blood { 0.5 } else if s.dark { 0.12 } else { 0.02 }, light: if s.dark { 0.6 } else { 0.1 }, blur: 2.5, dy: 2.0, dark: 0.53 }
     }
@@ -92,7 +95,7 @@ pub fn Skin.make(s: Skin, m: Make) -> ui.Style {
     if s.office { return office_make(s, m) }
     let c = s.tone(m)
     let on = if s.dark { s.hi } else { s.text }
-    let still = m is .Well | .WellLit | .Panel | .PanelFoot | .Sheet | .Bar | .Card | .Stamp | .Page | .People | .Pit | .Dock
+    let still = m is .Well | .WellLit | .Panel | .PanelFoot | .Sheet | .Slip | .Bar | .Card | .Stamp | .Page | .People | .Pit | .Dock
     ui.Style { radius: c.radius, border_w: if c.ring > 0.0 && c.top is .None { s.hair } else { 0.0 }, border: .Some(s.ring_of(c)), bg: .Some(c.bg), hover_bg: .Some(if still { c.bg } else { mix(c.bg, on, 0.09) }), pressed_bg: .Some(if still { c.bg } else { mix(c.bg, s.back, 0.25) })
         shadow_blur: c.blur, shadow_dy: c.dy, shadow_alpha: if s.dark { shade(c.dark) } else { c.dark * 0.35 } }
 }
@@ -238,7 +241,7 @@ priv fn office_make(s: Skin, m: Make) -> ui.Style {
         .Panel | .PanelFoot | .Page | .People => ui.Style { bg: .Some(s.ground) }
         .Home => ui.Style {}
         .Pit | .Dock => ui.Style { bg: .Some(s.back) }
-        .Sheet => ui.Style { bg: .Some(s.card), radius: 8.0, border_w: 1.0, border: .Some(hue(0xe0e0e0)), shadow_blur: 28.0, shadow_dy: 14.0, shadow_alpha: 0.24 }
+        .Sheet | .Slip => ui.Style { bg: .Some(s.card), radius: 8.0, border_w: 1.0, border: .Some(hue(0xe0e0e0)), shadow_blur: 28.0, shadow_dy: 14.0, shadow_alpha: 0.24 }
         .Stamp => ui.Style { radius: 4.0, bg: .Some(s.love) }
     }
 }

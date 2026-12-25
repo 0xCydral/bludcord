@@ -21,7 +21,8 @@ pub enum Wish {
     CopyPicture(Vec<str>)
     Paste
     PickFiles
-    Notify { title: str, body: str }
+    /// `channel` and `message` are where a click on it leads, where the system tells of one.
+    Notify { title: str, body: str, channel: u64 = 0, message: u64 = 0 }
     Enter { token: str, keep: bool }
     /// Keeps the token Discord gave instead of the old one.
     Renew(str)
@@ -31,6 +32,8 @@ pub enum Wish {
     Knock(Knock)
     Save
     FocusBox
+    /// Brings the window to the front, also from beside the clock.
+    Front
     /// Puts the caret into the search field that just opened.
     FocusField
     Title(str)
@@ -72,6 +75,8 @@ pub enum Tab { Online, All, Waiting, Blocked }
 /// Things a menu can do.
 @derive(Eq, Show)
 pub enum Deed {
+    /// Shows a card, to see how they look.
+    TryCard
     Reply { id: u64 }
     /// Shows the conversation a message is part of by itself.
     Chain { id: u64 }
@@ -295,6 +300,7 @@ pub enum Msg {
     Film(FilmDo)
     Lens(LensDo)
     Showing(ShowDo)
+    Told(CardDo)
     /// Ends a voice message, to send it or not.
     Spoken { send: bool }
     Inbox(InboxDo)
@@ -383,11 +389,16 @@ pub struct Prefs {
     pub skin: u8 = 0
     pub letters: bool = true
     pub people: bool = true
-    pub notify: bool = true
+    /// How one is told of messages, and whether with their words.
+    pub telling: Telling = .Cards
+    pub told_words: bool = true
     /// A soft sound for messages meant for the user.
     pub chime: bool = true
     /// The badge on the taskbar button and the dot on the icon beside the clock.
     pub badge: bool = true
+    /// The taskbar button flashes; and in which corner the cards stand.
+    pub flash: bool = true
+    pub nook: Nook = .LowRight
     pub calm: bool = false
     /// What was last on screen is kept on disk, to be there at once the next time.
     pub past: bool = true
@@ -644,6 +655,8 @@ pub struct App {
     pub lens: Lens = Lens {}
     /// Choosing what to show, and what is shown.
     pub show: Showing = Showing {}
+    /// What tells of messages while one looks elsewhere.
+    pub cards: Cards = Cards {}
     /// The call while one reads elsewhere.
     pub corner: Corner = Corner {}
     /// What is dragged inside the window.
@@ -1430,6 +1443,7 @@ pub fn App.read_here(mut a: App) {
     let loaded = if a.store.logs.get_view(a.open) is .Some(l) { l.tail } else { false }
     if !loaded || !a.store.mark_read(a.open) { return }
     a.left_on = false
+    a.cards_read(a.open, last)
     a.ack(a.open, last)
 }
 

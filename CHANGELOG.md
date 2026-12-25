@@ -44,6 +44,19 @@ What people who use bludcord will notice, newest first.
 - A server's banner stands above its channels again, under the server's name; in a low window it is lower. The server's menu opens
   below it.
 
+**Being told**
+
+- On Windows bludcord has cards of its own for what comes while you look elsewhere, above the clock: the face, the server, the name,
+  where, and up to three lines as they were written, with a small picture. A place has one card, which counts, and no more than three
+  stand there. They wait while the mouse is on them.
+- A click opens the message. Under the mouse you can answer right there or mark it as read; the keyboard goes back to where it was.
+- A private call has a card with buttons to take it or not, and stays until it is over.
+- Nothing is put over a game, a film or a presentation, or while you are set to "do not disturb": afterwards one card says how many came.
+- The settings say how you are told, whether with the words, in which corner, and whether the taskbar button flashes. A button shows one.
+- Threads you are in, answers and mentions in muted places are told of as at Discord, and nobody you ignore is. Notices say what was sent: a
+  picture, a sticker, a voice message.
+- On Linux a click on the desktop's own notice opens the message, where its `notify-send` knows of clicks.
+
 **Sending**
 
 - Files wait in the box as cards: a small picture, the size, and buttons to cover, name, describe and remove each. Drag one to

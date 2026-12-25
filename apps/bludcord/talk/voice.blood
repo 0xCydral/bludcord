@@ -401,12 +401,13 @@ pub fn App.call_news(mut a: App, e: Event) {
         }
         .Ring { channel, who, over, .. } => {
             let mine = !over && who.contains(a.store.me.id) && !a.in_call(channel)
-            if !mine { a.hush_ring(channel); return }
+            if !mine { let rang = a.ringing.any { r => r.0 == channel }; a.hush_ring(channel); if rang && !a.in_call(channel) { a.call_missed(channel) }; return }
             for r in a.ringing { if r.0 == channel { return } }
             a.ringing.push((channel, a.now))
             if a.store.status == "dnd" { return }
             a.av("chime", "\"what\":\"ring\"")
-            if !a.focused && a.prefs.notify { let (title, body) = a.told_plainly(a.store.title(channel), "is calling"); a.wish(.Notify { title, body }) }
+            a.ring_cards()
+            if !a.focused && a.telling() is .System { let (title, body) = a.told_plainly(a.store.title(channel), "is calling"); a.wish(.Notify { title, body, channel }) }
         }
         .Stream { key, server, channel, .. } => {
             for i in 0..a.shares.len() { if a.shares[i].key == key { a.shares[i].server = server; a.shares[i].channel = channel } }
@@ -463,6 +464,7 @@ priv fn App.count_call(mut a: App) {
 priv fn App.hush_ring(mut a: App, channel: u64) {
     let had = a.ringing.len()
     a.ringing.retain { r => r.0 != channel }
+    a.ring_cards()
     if had > 0 && a.ringing.len() == 0 && a.helper.runs() { a.av("chime", "\"what\":\"off\"") }
 }
 
@@ -473,7 +475,7 @@ pub fn App.call_tick(mut a: App) {
         a.hang_up(true)
     }
     let late: Vec<u64> = [r.0 for r in a.ringing if a.now - r.1 > RINGS]
-    for c in late { a.hush_ring(c) }
+    for c in late { a.hush_ring(c); a.call_missed(c) }
     a.rest_clips()
     a.av_rest()
 }

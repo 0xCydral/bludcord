@@ -25,7 +25,7 @@ pub fn wet_light(nx: f32, ny: f32, nz: f32, base: f32, dark: f32, tight: f32, gl
 }
 
 /// Smooths a field of numbers by about `s` steps each way.
-fn soften(mut v: Vec<f32>, w: u64, h: u64, s: f32) {
+pub fn soften(mut v: Vec<f32>, w: u64, h: u64, s: f32) {
     if s < 0.3 || w == 0 || h == 0 { return }
     // Three boxes after each other are as good as a bell.
     let r = std.num.max((std.f32.sqrt(s * s * 4.0 + 1.0) * 0.5).to_u64(), 1)
@@ -136,16 +136,21 @@ const HALO_IN: f32 = 24.0
 
 pub fn bead_w(signs: u64) -> f32 { if signs <= 1 { 20.0 } else if signs == 2 { 27.0 } else { 36.0 } }
 
+/// The button that hangs up.
+pub fn Gem.paint_bye(g: Gem, mut out: Sheen) {
+    g.paint_wet(0.0 - BYE_PAD, 0.0 - BYE_PAD, BYE_W + BYE_PAD * 2.0, BYE_H + BYE_PAD * 2.0, Blow { depth: 9.0, soft: 2.4, base: 0.62, dark: 0.12, tall: BYE_H, glow: 0.62, glow_dy: 4.0, glow_soft: 6.0 }, mut out) { x, y =>
+        let e = 0.5 * std.f32.sin(x / 7.0) + 0.4 * std.f32.sin(x / 3.9 + 2.0)
+        far_box(x, y, 1.5, 1.5 + 0.3 * e, BYE_W - 1.5, BYE_H - 1.5 + 0.5 * e, 15.0)
+    }
+}
+
 /// Paints them for the look and scale of now. Tells whether it did.
 pub fn App.settle_wets(mut a: App) -> bool {
     if a.office() { return false }
     let _ = a.settle_gem()
     if !a.gem.other(a.wets.bye) { return false }
     let g = a.gem
-    g.paint_wet(0.0 - BYE_PAD, 0.0 - BYE_PAD, BYE_W + BYE_PAD * 2.0, BYE_H + BYE_PAD * 2.0, Blow { depth: 9.0, soft: 2.4, base: 0.62, dark: 0.12, tall: BYE_H, glow: 0.62, glow_dy: 4.0, glow_soft: 6.0 }, mut a.wets.bye) { x, y =>
-        let e = 0.5 * std.f32.sin(x / 7.0) + 0.4 * std.f32.sin(x / 3.9 + 2.0)
-        far_box(x, y, 1.5, 1.5 + 0.3 * e, BYE_W - 1.5, BYE_H - 1.5 + 0.5 * e, 15.0)
-    }
+    g.paint_bye(mut a.wets.bye)
     let b = Blow { depth: 6.0, soft: 1.2, base: 0.72, dark: 0.08, tight: 90.0, tall: BEAD }
     for i in 0u64..3 {
         let w = bead_w(i + 1)
@@ -268,7 +273,7 @@ pub fn draw_home(a: App, mut v: ui.View<Msg>) {
 
 /// The button that hangs up; it gives way a little while it is pressed.
 pub fn draw_bye(a: App, mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, pressed: bool) {
-    let p = a.wets.bye
+    let p = if v.place == PLACE_CARDS { a.cards.bye } else { a.wets.bye }
     if p.image.is_none() { return }
     let k = if pressed { 0.96 } else { 1.0 }
     let sx = w / BYE_W * k

@@ -58,6 +58,7 @@ pub struct Store {
     pub reads: Map<u64, Read> = Map.new()
     pub quiet: Map<u64, Quiet> = Map.new()
     pub bonds: Map<u64, Bond> = Map.new()
+    pub ignored: Vec<u64> = []
     pub voices: Map<u64, Voice> = Map.new()
     pub logs: Map<u64, Log> = Map.new()
     pub typing: Vec<Typist> = []
@@ -211,7 +212,10 @@ priv fn Store.put_channel(mut s: Store, c: Channel) {
         s.inside.with_value_mut(at) { mut ids => if !ids.contains(c.id) { ids.push(c.id) } }
     }
     let last = if s.channels.get_view(c.id) is .Some(old) { std.num.max(old.last, c.last) } else { c.last }
-    s.channels.insert(c.id, Channel { last, ..c.clone() })
+    let new = Channel { last, ..c.clone() }
+    // What Discord says of a thread that changed leaves out whether the user is in it.
+    if s.channels.get_view(c.id) is .Some(old) { if old.kind is .Thread && old.joined && !c.joined { new.joined = true; new.tell = old.tell; new.hushed = old.hushed } }
+    s.channels.insert(c.id, new)
 }
 
 priv fn Store.drop_channel(mut s: Store, id: u64) {
@@ -295,6 +299,7 @@ priv fn Store.newest(s: Store, id: u64) -> u64 {
 pub fn Store.is_muted(s: Store, channel: u64) -> bool {
     if s.quiet.get_view(channel) is .Some(q) { if q.muted { return true } }
     let .Some(c) = s.channels.get_view(channel) else { return false }
+    if c.hushed { return true }
     if c.parent != 0 { if s.quiet.get_view(c.parent) is .Some(q) { if q.muted { return true } } }
     false
 }
@@ -366,28 +371,6 @@ pub fn Store.to_me(s: Store, m: Message) -> bool {
     for u in m.mentions { if u.id == s.me.id { return true } }
     let .Some(c) = s.channels.get_view(m.channel) else { return false }
     c.guild != 0 && (m.everyone || m.roles.len() > 0) && s.addressed(m)
-}
-
-/// How much of a channel is worth a notice: 0 everything, 1 what addresses the user, 2 nothing.
-pub fn Store.level(s: Store, channel: u64) -> u64 {
-    let .Some(c) = s.channels.get_view(channel) else { return 1 }
-    if c.guild == 0 { return 0 }
-    // The nearest that says something counts: the channel, its category, the server for this user, the server.
-    for id in [channel, c.parent, c.guild] { if s.quiet.get_view(id) is .Some(q) { if q.level < 3 { return q.level } } }
-    if s.guilds.get_view(c.guild) is .Some(g) { std.num.min(g.level, 1) } else { 1 }
-}
-
-priv fn Store.is_loud(s: Store, channel: u64, ping: bool) -> bool {
-    let l = s.level(channel)
-    if l == 2 || s.is_muted(channel) { return false }
-    if let_guild_be(s, channel) { return false }
-    l == 0 || ping
-}
-
-/// Whether the whole server is muted.
-priv fn let_guild_be(s: Store, channel: u64) -> bool {
-    let g = if s.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
-    if s.quiet.get_view(g) is .Some(q) { q.muted && g != 0 } else { false }
 }
 
 /// Ends the mutes whose time is over.
@@ -638,6 +621,7 @@ priv fn Store.begin(mut s: Store, b: Start) {
     for (id, q) in b.quiet { s.quiet.insert(id, q) }
     s.bonds.clear()
     for (id, k) in b.bonds { s.bonds.insert(id, k) }
+    s.ignored = [u for u in b.ignored]
     for (id, p) in b.seen { s.seen.insert(id, p.clone()) }
     s.ready = true
     s.epoch += 1
@@ -735,7 +719,7 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
         .Emojis { guild, emojis, bound } => { s.guilds.modify(guild) { mut g => g.emojis = emojis.clone(); g.bound = [(b.0, b.1.clone()) for b in bound] } }
         .Stickers { guild, stickers } => { s.guilds.modify(guild) { mut g => g.stickers = stickers.clone() } }
         .Folders(all) => { s.sort_rail(all); s.proto1 = "" }
-        .InThread { channel, on } => { s.channels.modify(channel) { mut c => c.joined = on } }
+        .InThread { channel, on, tell, hushed } => { s.channels.modify(channel) { mut c => c.joined = on; c.tell = tell; c.hushed = hushed } }
         // For the window, not for what is kept.
         .Answered { .. } | .Modal(_) | .Offers { .. } | .CallAt { .. } | .Seated { .. } | .Stream { .. } | .StreamAt { .. } | .StreamGone { .. } | .Played { .. } => {}
         .RoleSet { guild, role } => {
@@ -812,7 +796,9 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
             if guild != 0 { s.quiet.remove(guild) }
             for (id, q) in all { s.quiet.insert(id, q) }
         }
-        .BondSet { user, bond, person } => {
+        .BondSet { user, bond, person, ignored } => {
+            s.ignored.retain { u => u != user }
+            if ignored { s.ignored.push(user) }
             if person is .Some(u) { s.meet(u) }
             if bond is .None { s.bonds.remove(user) } else { s.bonds.insert(user, bond) }
         }
@@ -850,7 +836,8 @@ priv fn Store.said(mut s: Store, message: Message, member: Option<Member>, now: 
     s.learn(m)
     if member is .Some(who) { s.join(guild, who) }
     let mine = m.author.id == s.me.id
-    let ping = !mine && s.addressed(m)
+    // Whom the user does not want to hear does not count.
+    let ping = !mine && !s.shuns(m.author.id) && s.addressed(m)
     let channel = m.channel
     // A mention in a server joins the inbox by itself.
     if ping && guild != 0 { s.inbox_hear(m.clone()) }
@@ -865,7 +852,7 @@ priv fn Store.said(mut s: Store, message: Message, member: Option<Member>, now: 
     s.typing.retain { t => !(t.channel == channel && t.user == m.author.id) && t.until > now }
     // Without the newest page the message would sit next to a gap.
     s.logs.modify(channel) { mut l => if l.tail { l.put(m.clone()) } else if l.busy { l.late.push(m.clone()) } }
-    if mine || again { [] } else { [.Heard { loud: s.is_loud(channel, ping), message: move m, ping }] }
+    if mine || again { [] } else { [.Heard { loud: s.tells(m, ping), message: move m, ping }] }
 }
 
 priv fn Roll.shuffle(mut r: Roll, m: Shuffle) {
