@@ -208,9 +208,9 @@ static void normalize(Share::Plan& plan)
 }
 
 Share::Share(Plan plan, Send send, std::function<void()> began, std::function<void(std::string)> ended,
-             std::function<void(std::string)> renewed, Coded coded)
+             std::function<void(std::string)> renewed, std::function<bool()> room, Coded coded)
   : plan_(std::move(plan)), send_(std::move(send)), began_(std::move(began)), ended_(std::move(ended)),
-    renewed_(std::move(renewed)), coded_(std::move(coded)), newest_(av_frame_alloc())
+    renewed_(std::move(renewed)), room_(std::move(room)), coded_(std::move(coded)), newest_(av_frame_alloc())
 {
     normalize(plan_);
     next_plan_ = plan_;
@@ -374,6 +374,8 @@ void Share::run()
             av_frame_unref(newest_);
             if (av_frame_ref(newest_, f) == 0) fresh_ = true;
             ++cost_offered_;
+            int64_t gap = now_us() - std::exchange(offered_at_, now_us());
+            if (gap < 500000) offered_apart_ = offered_apart_ ? offered_apart_ + (gap - offered_apart_) / 8 : gap;
             wake_.notify_all();
         };
         auto gone = [&, my](std::string reason) {
@@ -416,7 +418,7 @@ void Share::run()
                         cost.scale_most / 1e3, cost.encode / 1e3 / cost.n, cost.encode_most / 1e3);
         cost = {};
     };
-    int64_t step = 1000000 / plan.fps, next = now_us(), began = next, last_key = 0, last_sent = 0, apart = 0;
+    int64_t step = 1000000 / plan.fps, next = now_us(), began = next, last_key = 0, last_sent = 0;
     int still = 0, settled = 0;  // times the same picture was sent, and how often that brought hardly anything
     int w = 0, h = 0;
     std::unique_lock lock(m_);
@@ -441,7 +443,6 @@ void Share::run()
                 }
                 plan = target;
                 yield_.reset();
-                apart = 0;
                 step = 1000000 / plan.fps;
                 last_key = 0;
                 key_ = true;
@@ -487,7 +488,6 @@ void Share::run()
             source = std::move(next_source);
             plan = target;
             yield_.reset();
-            apart = 0;
             step = 1000000 / plan.fps;
             still = settled = 0;
             last_key = 0;
@@ -513,9 +513,14 @@ void Share::run()
                            [&] { return stop_ || over || mirror_poked_ || change_pending_; });
             continue;
         }
+        if (room_ && !room_()) {
+            wake_.wait_for(lock, std::chrono::milliseconds(4), [&] { return stop_ || over || mirror_poked_ || change_pending_; });
+            continue;
+        }
         int64_t beat = plan.clear && yield_.level() ? step * (yield_.level() == 1 ? 3 : 6) / 2 : step;
         next = std::max(next + beat, now - beat);
         bool was_fresh = fresh_;
+        int64_t apart = offered_apart_;
         cost.offered += std::exchange(cost_offered_, 0);
         still = was_fresh ? 0 : still + 1;
         if (was_fresh) settled = 0;
@@ -570,9 +575,8 @@ void Share::run()
             }
             key_ = true;
         }
-        // How far apart pictures really come: a game may run slower than was chosen.
-        if (int64_t gap = now - last_sent; was_fresh && gap < step * 8) apart = apart ? apart + (std::max(gap, step) - apart) / 8 : std::max(gap, step);
-        double slow = enc_->by_time() || !apart ? 1 : std::min(double(apart) / double(step), 4.0);
+        // An encoder that takes the chosen pace for granted gets more for each picture when fewer come.
+        double slow = enc_->by_time() ? 1 : std::clamp(double(std::max(apart, beat)) / double(step), 1.0, 4.0);
         if (int r = int(std::min<int>(rate_, share_natural_rate(w, h, plan.fps)) * slow); std::abs(r - enc_rate_) > std::max(enc_rate_ / 20, 40000)) enc_->rate(enc_rate_ = r);
         const AVFrame* from = small ? small : src;
         AVFrame* give = enc_card_ ? small : yuv;

@@ -1598,6 +1598,11 @@ void Call::share(Share::Plan plan, bool on)
                 else sharing(what, true, why);
             });
         },
+        [this] {
+            // Half of what the queue may hold: past the whole it throws pictures away, and those who watch see nothing until the next key one.
+            std::lock_guard plock(pacer_m_);
+            return double(pacer_vid_bytes_) * 8e6 / std::max(pacer_bps_, 250000.0) < double(kPaceMaxQueueUs) / 2;
+        },
         [this](Codec c) { sent_codec_ = c; });
     if (own_) {
         card_codecs_look();
