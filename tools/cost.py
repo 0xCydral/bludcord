@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """What a built Krew costs while nobody touches it, on Windows: processor for each thread, wake-ups, graphics card, memory.
 
-    python tools/cost.py KREW.EXE [CASE...] [--seconds N] [--json FILE]
+    python tools/cost.py KREW.EXE [CASE...] [--seconds N] [--json FILE] [--game FRAMES.EXE]
 
 Cases: front (a still channel, in sight, with the keyboard), blur (in sight, another window has the keyboard), behind (another window
 covers it), small (minimised), tray (beside the clock), call (in a call, everybody silent), talk (somebody speaks), watch (a stream among the
 others), large (the stream has the window), demo and tide (the made-up accounts, in which somebody speaks all the time).
+
+With --game the made-up game of tools/frames_win.c, built by `clang -O2 frames_win.c -ld3d11 -ldxgi -ldxguid -luser32`, draws beside each
+case and without Krew before and after it: how much longer its pictures take is said for each, and it fails where the slowest hundredth is
+more than 2 % slower.
 
 It has a Discord, folders, sound and a camera of its own: nothing of this computer's or its owner's is touched. Its windows stand on the last
 screen, above the others, without taking the keyboard from anybody. It does not begin while something covers a whole screen.
@@ -358,9 +362,23 @@ def main():
         i = words.index("--json")
         out = words[i + 1]
         del words[i:i + 2]
+    game = None
+    if "--game" in words:
+        i = words.index("--game")
+        game = os.path.abspath(words[i + 1])
+        del words[i:i + 2]
     exe, cases = os.path.abspath(words[0]), words[1:] or ["front", "blur", "behind", "small", "tray", "call", "talk", "demo", "tide"]
-    got = {}
+    got, slower = {}, []
+
+    def play():
+        x, y = last_screen()
+        r = subprocess.run([game, "10", str(x + 1360), str(y + 60), "480", "270"], capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            sys.exit(f"cost: the made-up game ended with {r.returncode}")
+        return json.loads(r.stdout)
+
     for case in cases:
+        alone = play() if game else None
         if covered():
             sys.exit("cost: something covers a whole screen, not now")
         k = Krew(exe, demo={"demo": "", "tide": "tide"}.get(case))
@@ -369,11 +387,22 @@ def main():
             prepared(k, case)
             if os.environ.get("KREW_COST_SHOT"):
                 shot(k.hwnd, os.path.join(os.environ["KREW_COST_SHOT"], case + ".png"))
-            time.sleep(5)  # what the last things did has settled
+            time.sleep(14)  # what the last things did has settled, the blood in the sign as well
             pids = [k.p.pid, *children(k.p.pid)]
             m = got[case] = measure(set(pids), seconds)
+            beside = play() if game else None
         finally:
             text = k.close()
+        if game:
+            # The computer itself is not always as fast, so it is seen before and after.
+            after = play()
+            m["game"] = {"alone": alone, "beside": beside, "after": after}
+            base = (alone["worst1"] + after["worst1"]) / 2
+            more = 100 * (beside["worst1"] / base - 1)
+            unsure = 100 * abs(alone["worst1"] - after["worst1"]) / base
+            print(f"{case:7}game    average {beside['average']:.3f} ms (alone {(alone['average'] + after['average']) / 2:.3f}), slowest hundredth {beside['worst1']:.3f} ms (alone {base:.3f}): {more:+.1f} %, the same twice without Krew {unsure:.1f} %")
+            if more > max(2, unsure):
+                slower.append(case)
         for i, pid in enumerate(pids):
             if pid not in m["of"]:
                 continue
@@ -388,6 +417,8 @@ def main():
             print(f"{'':14}   {counted[0].strip()}")
     if out:
         json.dump(got, open(out, "w"), indent=1)
+    if slower:
+        sys.exit("WRONG: the game was slower beside " + ", ".join(slower))
 
 
 def shot(hwnd, path):
