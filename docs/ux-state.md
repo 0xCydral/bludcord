@@ -231,6 +231,17 @@ left off, uploads and favourites.
 - Saving: `OnDisk` in `errands/keep.blood` remembers for the settings, the drafts and the last messages what is on the disk, and waits
   `KEEP_EVERY` (30 s) after a write that failed. Each says so once until it works again; drafts and last messages share the sentence.
 
+## Languages
+
+- The English text is the key; its Spanish stands in `apps/krew/words/es.txt`, of which `tools/words.py --write` makes `words/table.blood`. `tools/words.py`
+  fails when a text has no Spanish, when the values in both differ, or when a text is shown past the table; its list of exceptions has a reason for each.
+- A text is made with `a.t("…")`, with values `a.tv("In {server}", [("server", name)])`, counted `a.tn(n, "{n} post", "{n} posts")`, and `a.tc("thread", "Put
+  away")` where one English word is two in Spanish. An `App`, a `Skin`, a `Store`, a `Scene` and a `Local` know the language; others are given a `Lang`.
+- Tasks and the helper know none: they write English down (`~` in `es.txt` when it has values in it), and `a.heard(why)` says it where it is shown. `App.say` does that by itself.
+- `App.speak()` runs in every turn of the loop: `Prefs.lang` (0 Discord, 1 English, 2 Spanish), then `Store.locale` (the account's), then what the system speaks. When
+  that changes, all that is kept laid out is made anew. `KREW_LANG=es-MX` stands for the system's language. What Discord is told of it (`discord/guise.blood`) has nothing to do with this.
+- In a script: `do tongue 0|1|2`, `do page N`, and `texts` writes what stands in the open form, page, menu, shelf or question.
+
 ## Trying it by script
 
 `do try filming` and `do try newer` show streamer mode and the word about a version in the made-up account. In a test

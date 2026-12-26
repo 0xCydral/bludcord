@@ -142,5 +142,5 @@ pub fn App.check_draft_files(mut a: App) needs { std.sys.Fs } {
     a.files.retain { p => !gone.contains(p) }
     a.veils.retain { p => !gone.contains(p) }
     for p in gone { let _ = a.file_meta.remove(p); let _ = a.file_sizes.remove(p) }
-    a.say(if gone.len() == 1 { "A file is gone, so it was left out" } else { "${gone.len()} files are gone, so they were left out" }, true)
+    a.say(if gone.len() == 1 { a.t("A file is gone, so it was left out") } else { a.tv("{n} files are gone, so they were left out", [("n", "${gone.len()}")]) }, true)
 }

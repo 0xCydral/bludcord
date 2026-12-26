@@ -11,14 +11,17 @@ const BEFORE: str = "bludcord"
 @derive(Eq)
 pub struct Home { pub config: str = "", pub cache: str = "", pub saves: str = "", pub browsers: Vec<str> = [], pub default_browser: str = "", pub near: bool = false, pub offscreen: bool = false, pub programs: str = "",
     /// In a test: how dates are written, as `M/d/yyyy|h:mm tt`, and a file with the words that are spelled wrong.
-    pub formats: str = "", pub words: str = "" }
+    pub formats: str = "", pub words: str = ""
+    /// The language the system speaks, such as `es-MX`; empty when it does not say.
+    pub tongue: str = "" }
 
 pub fn Home.find() -> Home needs { std.sys.Env, std.sys.Fs, desk.Native } {
     // A test must not get at the token of the one who runs it.
     let near = std.sys.Env.var_non_empty("KREW_TEST_SERVER") is .Some(_)
     let only = std.sys.Env.var_non_empty("KREW_TEST_BROWSER") ?? ""
     let browsers: Vec<str> = if near && only != "" { only.split("|") } else { desk.browsers() }
-    Home { near, formats: std.sys.Env.var_non_empty("KREW_TEST_FORMATS") ?? "", words: std.sys.Env.var_non_empty("KREW_TEST_WORDS") ?? "", programs: std.sys.Env.var_non_empty("KREW_TEST_PROGRAMS") ?? "", config: "${std.sys.config_dir() ?? "."}/krew", cache: "${std.sys.cache_dir() ?? "."}/krew", saves: desk.downloads_dir(), browsers, default_browser: desk.browser_default(), offscreen: std.sys.Env.var_non_empty("KREW_TEST_OFFSCREEN") is .Some(_) }
+    let tongue = if near { "" } else if std.os.target() is .Windows { desk.tongue() } else { std.sys.Env.var_non_empty("LC_ALL") ?? std.sys.Env.var_non_empty("LC_MESSAGES") ?? std.sys.Env.var_non_empty("LANG") ?? "" }
+    Home { near, tongue, formats: std.sys.Env.var_non_empty("KREW_TEST_FORMATS") ?? "", words: std.sys.Env.var_non_empty("KREW_TEST_WORDS") ?? "", programs: std.sys.Env.var_non_empty("KREW_TEST_PROGRAMS") ?? "", config: "${std.sys.config_dir() ?? "."}/krew", cache: "${std.sys.cache_dir() ?? "."}/krew", saves: desk.downloads_dir(), browsers, default_browser: desk.browser_default(), offscreen: std.sys.Env.var_non_empty("KREW_TEST_OFFSCREEN") is .Some(_) }
 }
 
 /// The folders alone, for `--forget`: that is run while Krew is being removed, from wherever the setup has put it, and asks for nothing else.
@@ -38,7 +41,7 @@ pub fn prefs_json(p: Prefs) -> str {
     p.forum_tags.for_each { k, v => { if forum_tags != "" { forum_tags.push(",") }; forum_tags.push("\"$k\":[${std.text.join(["\"$x\"" for x in v], ",")}]") } }
     let forum_order = ""
     p.forum_order.for_each { k, v => { if forum_order != "" { forum_order.push(",") }; forum_order.push("\"$k\":$v") } }
-    "{\"look\":${p.skin},\"letters\":${p.letters},\"native_bar\":${p.native_bar},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"chat_shut\":[${std.text.join(["\"$x\"" for x in p.chat_shut], ",")}],\"chat_w\":${p.chat_w},\"post_w\":${p.post_w},\"told_wide\":${p.told_wide},\"speakers\":${p.speakers},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"tts\":${p.tts},\"calm\":${p.calm},\"spell\":${p.spell},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},${if p.corner_spot is .Some(at) { "\"corner_x\":${at.0},\"corner_y\":${at.1}," } else { "" }}\"corner_w\":${p.corner_w},\"shut\":[$shut],\"thin\":[${std.text.join(["\"$x\"" for x in p.thin], ",")}],\"unfolded\":[$unfolded],\"last\":{$last},\"forum_tags\":{$forum_tags},\"forum_order\":{$forum_order},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"sound_favs\":[$sound_favs],\"ears\":${ears_json(p.ears)}}\n"
+    "{\"look\":${p.skin},\"letters\":${p.letters},\"native_bar\":${p.native_bar},\"people\":${p.people},\"notify\":${!(p.telling is .Nothing)},\"telling\":${p.telling.code()},\"told_words\":${p.told_words},\"chime\":${p.chime},\"badge\":${p.badge},\"flash\":${p.flash},\"nook\":${p.nook.code()},\"chat_shut\":[${std.text.join(["\"$x\"" for x in p.chat_shut], ",")}],\"chat_w\":${p.chat_w},\"post_w\":${p.post_w},\"told_wide\":${p.told_wide},\"speakers\":${p.speakers},\"size\":${p.size},\"tight\":${p.tight},\"stream\":${p.stream},\"stream_self\":${p.stream_self},\"stream_auto\":${p.stream_auto},\"hide_names\":${p.hide_names},\"hide_codes\":${p.hide_codes},\"hide_told\":${p.hide_told},\"newer\":${p.newer},\"newer_at\":${p.newer_at},\"newer_own\":${quoted(p.newer_is)},\"newer_put\":${quoted(p.newer_put)},\"tts\":${p.tts},\"lang\":${p.lang},\"calm\":${p.calm},\"spell\":${p.spell},\"past\":${p.past},\"keep\":${p.keep},\"keep_told\":${p.keep_told},\"folded\":${p.folded},\"place\":\"${p.place}\",\"corner\":${p.corner},${if p.corner_spot is .Some(at) { "\"corner_x\":${at.0},\"corner_y\":${at.1}," } else { "" }}\"corner_w\":${p.corner_w},\"shut\":[$shut],\"thin\":[${std.text.join(["\"$x\"" for x in p.thin], ",")}],\"unfolded\":[$unfolded],\"last\":{$last},\"forum_tags\":{$forum_tags},\"forum_order\":{$forum_order},\"handy\":[$handy],\"handy_stickers\":[$stickers],\"sound_favs\":[$sound_favs],\"ears\":${ears_json(p.ears)}}\n"
 }
 
 priv fn ears_json(e: Ears) -> str {
@@ -135,6 +138,7 @@ pub fn prefs_of(text: str) -> Prefs {
     // Another name than before: what stands there under the old one was a version of the original.
     p.newer_is = jstr(n, "newer_own")
     p.newer_put = jstr(n, "newer_put")
+    p.lang = std.num.min(jnum(n, "lang"), 2).to_u8()
     if jget(n, "tts") is .Some(_) { p.tts = std.num.min(jnum(n, "tts"), 2).to_u8() }
     p.shut = jids(n, "shut")
     p.unfolded = jids(n, "unfolded")

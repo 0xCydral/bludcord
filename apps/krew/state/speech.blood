@@ -79,21 +79,21 @@ pub fn spoken_text(s: Store, guild: u64, text: str) -> str {
     for b in read_mark(text) {
         for sp in b.spans {
             if sp.look.veil > 0 {
-                if sp.look.veil != veil { said_add(mut out, "hidden words"); veil = sp.look.veil }
+                if sp.look.veil != veil { said_add(mut out, s.t("hidden words")); veil = sp.look.veil }
                 continue
             }
             veil = 0
             if sp.look.code { said_add(mut out, "code"); continue }
             match sp.bit {
                 .Text(t) => said_add(mut out, t.clone())
-                .Link { .. } => said_add(mut out, "a link")
+                .Link { .. } => said_add(mut out, s.t("a link"))
                 .User { id } => {
                     let name = s.name_in(guild, id)
-                    said_add(mut out, if name == "unknown" { "someone" } else { name })
+                    said_add(mut out, if name == "unknown" { s.t("someone") } else { name })
                 }
                 .Role { id } => {
                     let name = role_named(s, guild, id)
-                    said_add(mut out, if name == "" { "a role" } else { name })
+                    said_add(mut out, if name == "" { s.t("a role") } else { name })
                 }
                 .Room { id } => said_add(mut out, s.title(id))
                 .Emoji(e) => {
@@ -119,7 +119,7 @@ pub fn said_words(s: Store, m: Message) -> str {
     if name == "unknown" || name == "" { name = m.author.shown() }
     let words = spoken_text(s, m.guild, m.text)
     if words == "" { return "" }
-    clip_chars("$name said $words", SPEECH_LETTERS)
+    clip_chars(s.tv("{name} said {words}", [("name", "$name"), ("words", "$words")]), SPEECH_LETTERS)
 }
 
 priv fn App.speech_start(mut a: App, item: Saying) {

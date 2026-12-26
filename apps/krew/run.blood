@@ -313,6 +313,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let a = App { site: site.clone(), demo, prefs: if demo { Prefs {} } else { load_prefs(home) }, tray: tray_on, hidden: hidden && tray_on }
     a.voice = !demo && desk.speech_ready()
     a.starts = desk.start_with_windows()
+    a.system_lang = std.sys.Env.var_non_empty("KREW_LANG") ?? home.tongue
+    a.speak()
     let hid = script != ""
     let tested = std.sys.Env.var_non_empty("KREW_TEST_SERVER") is .Some(_) && std.sys.Env.var_non_empty("KREW_TEST_CARDS") is .None
     desk.stamp("starting")
@@ -427,6 +429,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         { id, mut a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; shape_then = a.blood_shape(); draw(mut a, mut v) } },
         { mut a, move m, mut cmds =>
             a.tell_time()
+            a.speak()
             let handle = known
             a.cards.alone = if m is .Told(what) { what is .Beat } else { false }
             if a.cards.alone {
@@ -794,7 +797,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 }
                 .Spell(all) => { let _ = k.spells.try_send(.Words([w.clone() for w in all])) }
                 .SpellAdd(word) => { let _ = k.spells.try_send(.Add(word.clone())) }
-                .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
+                .PickFiles => { let _ = k.chores.try_send(.PickFiles(a.t("Send files"))) }
                 .Newest => { let _ = k.chores.try_send(.Newest) }
                 // On Linux the program that shows it can say that it was clicked.
                 .Notify { title, body, channel, message } => if channel != 0 && std.os.target() is .Linux { let _ = k.notes.try_send(Notice { title: title.clone(), body: body.clone(), channel, message }) }
@@ -865,7 +868,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         if (a.own_letters && a.prefs.letters) != lettered { lettered = !lettered; slant(mut r, lettered); fresh = true }
         if a.tray && known != 0 {
             let tip = desk.tray_tip(a.store.all_pings())
-            let menu = desk.tray_menu_text(!(a.call.state is .Off), a.prefs.ears.muted || a.prefs.ears.deaf)
+            let menu = std.text.join([a.t(line) for line in desk.tray_menu(!(a.call.state is .Off), a.prefs.ears.muted || a.prefs.ears.deaf)], "\n")
             if !tray_started {
                 tray_started = desk.tray_start(tip, menu)
                 if tray_started { last_tip = tip.clone(); last_menu = menu.clone() } else { a.tray = false }
@@ -1162,6 +1165,7 @@ priv fn Play.next(mut p: Play, a: App, now: Work) -> Move {
         "seen" => { p.until = a.tick; .Say("seen ${a.forum_seen()}") }
         "door" => { p.until = a.tick; .Say("seen ${a.door_seen()}") }
         "found" => { p.until = a.tick; .Say("seen ${a.find_seen()}") }
+        "texts" => { p.until = a.tick; .Say("seen ${a.texts_seen()}") }
         "do" => .Do(line.clone())
         "shot" => .Shot(w[1].clone())
         "shape" => .Shape(line.clone())
@@ -1232,7 +1236,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
             let left = a.form_left()
             if a.over is .Settings {
                 let n: f32 = 0.0
-                for (page, _, label) in PAGES { if page.fits(a.store.bot) { if label.starts_with(name) && a.page != page { return .Some((a.set_at().0 + 80.0, a.set_at().1 + SET_TOP + (n + 0.5) * a.leaf_h())) }; n += 1.0 } }
+                for (page, _, label) in PAGES { if page.fits(a.store.bot) { if (label.starts_with(name) || a.t(label).starts_with(name)) && a.page != page { return .Some((a.set_at().0 + 80.0, a.set_at().1 + SET_TOP + (n + 0.5) * a.leaf_h())) }; n += 1.0 } }
             }
             let foot = a.form_top() + a.form_room() + 33.0
             if f.yes == name { return .Some((left + FORM_W - 80.0, foot)) }
@@ -1244,7 +1248,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
                 if e.label.starts_with(name) && e.kind is .Slide { return .Some((left + FORM_PAD + a.field_w() * 0.5, at + 36.0)) }
                 if e.label.starts_with(name) && e.kind is .Do { return .Some((left + FORM_PAD + a.field_w() - 56.0, at + 28.0)) }
                 if e.kind is .Row { for k in 0..e.picks.len() { if e.picks[k].label == name { return .Some((left + FORM_PAD + (k.to_f32() + 0.5) * (a.row_w(e) + 6.0), at + 38.0)) } } }
-                if e.kind is .Meter && name == "Try it" { return .Some((left + 60.0, at + 18.0)) }
+                if e.kind is .Meter && (name == "Try it" || name == a.t("Try it")) { return .Some((left + 60.0, at + 18.0)) }
                 if e.label != "" && e.label.starts_with(name) { return .Some((if e.kind is .Tri { left + 410.0 } else { left + 60.0 }, at + if e.kind is .Tri | .Flag { 18.0 } else { 42.0 })) }
                 if f.open == .Some(i) || a.offers_shown(i) {
                     let all = a.picks(e, f.query)

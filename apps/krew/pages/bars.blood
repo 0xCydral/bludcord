@@ -43,18 +43,18 @@ pub fn App.arrange_bars(mut a: App) {
 priv fn since_when(ms: i64, now: i64, l: Local) -> str {
     if ms == 0 { return "" }
     let ago = day_of(now, l.zone).number - day_of(ms, l.zone).number
-    if ago == 0 { " since ${clock_of(ms, l)}" } else if ago == 1 { " since yesterday ${clock_of(ms, l)}" } else { " since ${date_of(ms, l)}" }
+    if ago == 0 { " ${l.tv("since {time}", [("time", clock_of(ms, l))])}" } else if ago == 1 { " ${l.tv("since yesterday {time}", [("time", clock_of(ms, l))])}" } else { " ${l.tv("since {date}", [("date", date_of(ms, l))])}" }
 }
 
 pub fn draw_bars(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.new_bar() is .Some(l) {
-        let text = "${l.title()}${since_when(l.since, a.now, a.local())}"
-        bar(a, s, mut v, "newbar", 0.0, text, .Up, .JumpUnread, "Mark as read", .Check, .MarkRead)
+        let text = "${l.title(a.lang)}${since_when(l.since, a.now, a.local())}"
+        bar(a, s, mut v, "newbar", 0.0, text, .Up, .JumpUnread, a.t("Mark as read"), .Check, .MarkRead)
     }
     if a.foot_bar() {
         let came = a.came_meanwhile()
-        let text = if came == 1 { "1 new message below" } else if came > 1 { "$came new messages below" } else { "You are reading older messages" }
-        bar(a, s, mut v, "footbar", a.log_h - BAR_H, text, .Clock, .JumpNewest, "To the newest", .Down, .JumpNewest)
+        let text = if came > 0 { a.tn(came, "{n} new message below", "{n} new messages below") } else { a.t("You are reading older messages") }
+        bar(a, s, mut v, "footbar", a.log_h - BAR_H, text, .Clock, .JumpNewest, a.t("To the newest"), .Down, .JumpNewest)
     }
 }
 
@@ -100,7 +100,7 @@ pub fn draw_slow(a: App, s: Skin, mut v: ui.View<Msg>, y: f32) {
     let plain = if a.store.channels.get_view(a.open) is .Some(c) { c.slow } else { 0 }
     if plain == 0 { return }
     let left = a.slow_left(a.open)
-    let text = if left > 0 { "Write again in ${left / 60}:${if left % 60 < 10 { "0" } else { "" }}${left % 60}" } else if every == 0 { "Slow mode, but not for you" } else { "Slow mode: one message every ${span_of(plain)}" }
+    let text = if left > 0 { a.tv("Write again in {time}", [("time", "${left / 60}:${if left % 60 < 10 { "0" } else { "" }}${left % 60}")]) } else if every == 0 { a.t("Slow mode, but not for you") } else { a.tv("Slow mode: one message every {time}", [("time", span_of(plain))]) }
     let right = a.log_w - a.box_x()
     let c = if left > 0 { s.gold } else { s.faint }
     let w = width_of(mut v, text, 13.0, 0)

@@ -74,12 +74,12 @@ pub fn App.menu_text(mut a: App, at: u64, x: f32, y: f32) {
         let word = part(text, w.0, w.1)
         let d = a.doubt(word) ?? Doubt { word: word.clone(), wrong: true }
         for m in d.meant { if all.len() < 5 { all.push(Item { label: m.clone(), icon: .Edit, deed: .Respell { from: w.0, to: w.1, was: word.clone(), new: m.clone() } }) } }
-        all.push(Item { label: "Add to dictionary", icon: .Plus, deed: .LearnWord(word.clone()) })
-        all.push(Item { label: "Ignore", icon: .Cross, deed: .SkipWord(word.clone()) })
+        all.push(Item { label: a.t("Add to dictionary"), icon: .Plus, deed: .LearnWord(word.clone()) })
+        all.push(Item { label: a.t("Ignore"), icon: .Cross, deed: .SkipWord(word.clone()) })
     }
-    if a.edit.chosen() != "" { all.push(Item { label: "Cut", icon: .Cross, deed: .Text(.Cut) }); all.push(Item { label: "Copy", icon: .Copy, deed: .Text(.Copy) }) }
-    all.push(Item { label: "Paste", icon: .File, deed: .Text(.Paste) })
-    if text != "" { all.push(Item { label: "Select all", icon: .Check, deed: .Text(.All) }) }
+    if a.edit.chosen() != "" { all.push(Item { label: a.t("Cut"), icon: .Cross, deed: .Text(.Cut) }); all.push(Item { label: a.t("Copy"), icon: .Copy, deed: .Text(.Copy) }) }
+    all.push(Item { label: a.t("Paste"), icon: .File, deed: .Text(.Paste) })
+    if text != "" { all.push(Item { label: a.t("Select all"), icon: .Check, deed: .Text(.All) }) }
     // Above the line, which is to be read meanwhile.
     a.menu(x, y - menu_h(all) - 16.0, all)
 }

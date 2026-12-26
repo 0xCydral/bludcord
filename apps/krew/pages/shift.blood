@@ -161,12 +161,12 @@ pub fn App.drop_room(mut a: App, id: u64, to: Notch) {
     for p in now { parts.push("{\"id\":\"${p.id}\",\"position\":${p.position}${if p.id == id && new_home { ",\"parent_id\":${if group == 0 { "null" } else { "\"$group\"" }}" } else { "" }}}") }
     a.store.put_stands(now)
     let place = a.store.stand(id).position
-    a.wish(.Mail(Job { tag: .Fix { what: "${a.store.title(id)} could not be put there", fix: .Rooms { was, now } }, verb: .Patch, path: "/guilds/${c.guild}/channels", body: "[${std.text.join(parts, ",")}]" }))
+    a.wish(.Mail(Job { tag: .Fix { what: a.tv("{channel} could not be put there", [("channel", a.store.title(id))]), fix: .Rooms { was, now } }, verb: .Patch, path: "/guilds/${c.guild}/channels", body: "[${std.text.join(parts, ",")}]" }))
     // Who sees it stays as it was until that is asked for: neither is a private one opened by the move, nor the other way round.
     if new_home && group != 0 && !a.store.same_access(id, group) && a.store.can(id, MANAGE_ROLES) && a.store.can(group, MANAGE_ROLES) {
         let (name, into) = (a.store.title(id), a.store.title(group))
-        a.deed(sure("Same rights as $into?", "$name is in $into now, but who may see it and write in it is as before. It can take over the rights of $into instead.", "Take over",
-            call(.Patch, "/guilds/${c.guild}/channels", "[{\"id\":\"$id\",\"position\":$place,\"parent_id\":\"$group\",\"lock_permissions\":true}]", "The rights could not be taken over", "$name has the rights of $into now")))
+        a.deed(sure(a.tv("Same rights as {into}?", [("into", "$into")]), a.tv("{name} is in {into} now, but who may see it and write in it is as before. It can take over the rights of {into} instead.", [("name", "$name"), ("into", "$into")]), a.t("Take over"),
+            call(.Patch, "/guilds/${c.guild}/channels", "[{\"id\":\"$id\",\"position\":$place,\"parent_id\":\"$group\",\"lock_permissions\":true}]", a.t("The rights could not be taken over"), a.tv("{name} has the rights of {into} now", [("name", "$name"), ("into", "$into")]))))
     }
 }
 

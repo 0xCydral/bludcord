@@ -296,7 +296,7 @@ pub fn App.send_beside(mut a: App, text: str) {
     if a.slow_hold(a.open) { return }
     if a.files_too_big(a.open) is .Some(why) { a.fail(why); return }
     let wire = a.wired(text)
-    if char_count(wire) > 2_000 { a.fail("Too long by ${char_count(wire) - 2_000} characters: Discord takes 2000"); return }
+    if char_count(wire) > 2_000 { a.fail(a.tv("Too long by {n} characters: Discord takes 2000", [("n", "${char_count(wire) - 2_000}")])); return }
     let to = a.chain_target()
     if to == 0 { a.fail("There is nothing left here to answer"); return }
     let m = a.find_message(to)
@@ -477,12 +477,12 @@ pub fn draw_chain(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
 
 /// Whose conversation it is. A face that is pale takes part too, but is left out; a click changes that.
 priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
-    say(mut v, "Chain", 16.0, 3.0, 100.0, CHAIN_TOP - 3.0, Pen { size: s.title(22.0), face: ui.FACE_BOLD, color: s.text })
-    let x = 16.0 + width_of(mut v, "Chain", s.title(22.0), ui.FACE_BOLD) + if s.office { 10.0 } else { 14.0 }
+    say(mut v, a.t("Chain"), 16.0, 3.0, 100.0, CHAIN_TOP - 3.0, Pen { size: s.title(22.0), face: ui.FACE_BOLD, color: s.text })
+    let x = 16.0 + width_of(mut v, a.t("Chain"), s.title(22.0), ui.FACE_BOLD) + if s.office { 10.0 } else { 14.0 }
     let root = a.find_message(a.chain.from).author.id
     let left: u64 = 0
     for p in a.chain.who { if !a.chain.with.contains(p.0) { left += 1 } }
-    let word = if a.chain.all { "Just us" } else { "Everyone" }
+    let word = if a.chain.all { a.t("Just us") } else { a.t("Everyone") }
     let ww = if left > 0 { width_of(mut v, word, 13.0, ui.FACE_SEMIBOLD) + 16.0 } else { 0.0 }
     let fit = std.num.max(((w - 52.0 - ww - x) / 33.0).to_u64(), 1)
     let shown: u64 = 0
@@ -502,7 +502,7 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
             if lit { plate(mut v, x, 42.0, 29.0, 2.0, 0.0, s.iris) }
             if over {
                 let name = a.store.name_in(a.guild(), id)
-                tip(mut v, s, cut(mut v, if fixed || p.0 == a.store.me.id { "$name · ${p.1}" } else if lit { "Leave $name out · ${p.1}" } else { "Take $name in · ${p.1}" }, 13.0, ui.FACE_MEDIUM, 260.0), std.num.max(x + 14.5, 110.0), 46.0)
+                tip(mut v, s, cut(mut v, if fixed || p.0 == a.store.me.id { "$name · ${p.1}" } else if lit { a.tv("Leave {name} out · {account}", [("name", "$name"), ("account", "${p.1}")]) } else { a.tv("Take {name} in · {account}", [("name", "$name"), ("account", "${p.1}")]) }, 13.0, ui.FACE_MEDIUM, 260.0), std.num.max(x + 14.5, 110.0), 46.0)
             }
             x += 33.0
         }
@@ -513,7 +513,7 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
             say(mut v, word, 0.0, 0.0, ww, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
         }
     }
-    knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, "Close", .Panel(.Chain))
+    knob(mut v, s, "shut", .Cross, w - 41.0, 10.0, 32.0, false, a.t("Close"), .Panel(.Chain))
     plate(mut v, 0.0, CHAIN_TOP - 1.0, w, 1.0, 0.0, if s.office { s.line } else { s.fade(s.text, 0.12) })
 }
 
@@ -530,8 +530,8 @@ priv fn knot_reply(a: App, id: u64, move ev: ui.InputEvent) -> ui.Reply<Msg> {
 priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
     let up = a.slides[Pane.Side2.ix()]
     let y = 4.0 + a.chain_more()
-    if a.chain.busy { say(mut v, "Fetching what came before…", 0.0, 4.0, w, 26.0, Pen { size: 13.0, color: s.dim, mid: true }) }
-    else if a.chain.missing != 0 { tap(mut v, "older", 0, w * 0.5 - 70.0, 3.0, 140.0, 28.0, soft(s, 7.0), .Side(.More)) { mut v => say(mut v, "What came before", 0.0, 0.0, 140.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.link, mid: true }) } }
+    if a.chain.busy { say(mut v, a.t("Fetching what came before…"), 0.0, 4.0, w, 26.0, Pen { size: 13.0, color: s.dim, mid: true }) }
+    else if a.chain.missing != 0 { tap(mut v, "older", 0, w * 0.5 - 70.0, 3.0, 140.0, 28.0, soft(s, 7.0), .Side(.More)) { mut v => say(mut v, a.t("What came before"), 0.0, 0.0, 140.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.link, mid: true }) } }
     let to = if a.store.can_send(a.open) { a.chain_target() } else { 0 }
     for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
         let id = a.hits[i].id
@@ -544,7 +544,7 @@ priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
                 draw_sheet(a, s, mut v, a.hit_sheets[i], id, a.hits[i].delivery is .Sending, SheetSpot { x: a.main_x() + a.beside_x(), y: a.lip() + a.head() + CHAIN_TOP + y - up, left: a.main_x() + a.beside_x(), right: a.w })
                 if first && a.hits[i].is_talk() { face(mut v, a, s, "f", 0, a.hits[i].author, seat(.Beside), avatar_top_of(a.hits[i], chain_top(a.hits, i).1), seat_w(.Beside), AVATAR) }
             }
-            if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, "To it", .Act { id, act: .Jump { channel: a.open, message: id } }) }
+            if near { knob(mut v, s, "go", .Left, w - 40.0, y + 5.0, 26.0, false, a.t("To it"), .Act { id, act: .Jump { channel: a.open, message: id } }) }
         }
         y += tall
     }
@@ -553,7 +553,7 @@ priv fn draw_knots(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
 priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
     let fw = w - SIDE_PAD * 2.0
     if !a.store.can_send(a.open) {
-        put(mut v, "sideshut", 0, SIDE_PAD, y, fw, 46.0, if s.office { ui.Style { bg: .Some(s.card) } } else { s.make(.Bar) }) { mut v => coat(mut v, s, .Bar, fw, 46.0); icon(mut v, "i", 0, .Lock, 14.0, 14.0, 18.0, s.faint); say(mut v, "You may read here, but not write", 40.0, 0.0, fw, 46.0, Pen { size: 14.0, color: s.dim }) }
+        put(mut v, "sideshut", 0, SIDE_PAD, y, fw, 46.0, if s.office { ui.Style { bg: .Some(s.card) } } else { s.make(.Bar) }) { mut v => coat(mut v, s, .Bar, fw, 46.0); icon(mut v, "i", 0, .Lock, 14.0, 14.0, 18.0, s.faint); say(mut v, a.t("You may read here, but not write"), 40.0, 0.0, fw, 46.0, Pen { size: 14.0, color: s.dim }) }
         return
     }
     let d = a.chain.desk.on
@@ -564,19 +564,19 @@ priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
         let own = m.author.id == a.store.me.id
         icon(mut v, "to", 0, .Reply, 12.0, 8.0, 14.0, s.iris)
         let known = a.store.name_in(a.guild(), m.author.id)
-        let name = cut(mut v, if own { "yourself" } else if known == "unknown" { m.author.shown() } else { known }, 13.0, ui.FACE_SEMIBOLD, 130.0)
+        let name = cut(mut v, if own { a.t("yourself") } else if known == "unknown" { m.author.shown() } else { known }, 13.0, ui.FACE_SEMIBOLD, 130.0)
         tell_line(mut v, a, name, 32.0, 0.0, 150.0, ANSWER_H, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text })
         let x = 40.0 + width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD)
         let said = flat_text(a.store, a.guild(), m.text)
         let picked = a.chain.answer != 0 && !a.chain.kept
         let short = cut(mut v, said, 13.0, 0, fw - x - if picked { 72.0 } else { 42.0 })
         tell_line(mut v, a, short, x, 0.0, fw - x, ANSWER_H, Pen { size: 13.0, color: s.faint })
-        if picked { knob(mut v, s, "unpick", .Cross, fw - 62.0, 2.0, 26.0, false, "Answer the last again", .Side(.Unpick)) }
-        if !own { knob(mut v, s, "ring", if a.chain.ping { .Bell } else { .BellOff }, fw - 33.0, 2.0, 26.0, a.chain.ping, if a.chain.ping { "Pings" } else { "No ping" }, .Side(.Ping)) }
+        if picked { knob(mut v, s, "unpick", .Cross, fw - 62.0, 2.0, 26.0, false, a.t("Answer the last again"), .Side(.Unpick)) }
+        if !own { knob(mut v, s, "ring", if a.chain.ping { .Bell } else { .BellOff }, fw - 33.0, 2.0, 26.0, a.chain.ping, if a.chain.ping { a.t("Pings") } else { a.t("No ping") }, .Side(.Ping)) }
         plate(mut v, 0.0, ANSWER_H - 1.0, fw, 1.0, 0.0, s.line)
         let top = ANSWER_H
         if a.chain.desk.files.len() > 0 { draw_files(a, s, mut v, a.chain.desk.files, a.chain.desk.veils, true, top, fw); top += 50.0 }
-        draw_box(a, s, mut v, a.chain.desk.edit, a.chain.desk.lines, a.chain.desk.stands, d, true, 14.0, top, a.side_box_w() + 8.0, a.chain.box_h, if own { "Go on" } else { "Answer $name" })
+        draw_box(a, s, mut v, a.chain.desk.edit, a.chain.desk.lines, a.chain.desk.stands, d, true, 14.0, top, a.side_box_w() + 8.0, a.chain.box_h, if own { a.t("Go on") } else { a.tv("Answer {name}", [("name", "$name")]) })
         let low = top + a.chain.box_h - 41.0
         knob(mut v, s, "smile", .Smile, fw - 77.0, low, 36.0, a.over is .Emoji { .. } && a.beside(), "", .Side(.Tray))
         let ready = std.text.trim(a.chain.desk.edit.text) != "" || a.chain.desk.files.len() > 0

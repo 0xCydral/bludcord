@@ -46,11 +46,11 @@ pub fn App.newer_ask(mut a: App) {
 /// What stands beside that button.
 pub fn App.newer_hint(a: App) -> str {
     match a.newer_asked {
-        .No => "This one is $VERSION"
-        .Now => "Asking GitHub…"
-        .Same => "You have the newest one, $VERSION"
-        .Newer => "There is one: ${a.prefs.newer_is.replace("v", "")}"
-        .Failed => "GitHub did not answer. Try again in a moment"
+        .No => a.tv("This one is {version}", [("version", VERSION)])
+        .Now => a.t("Asking GitHub…")
+        .Same => a.tv("You have the newest one, {version}", [("version", VERSION)])
+        .Newer => a.tv("There is one: {version}", [("version", "${a.prefs.newer_is.replace("v", "")}")])
+        .Failed => a.t("GitHub did not answer. Try again in a moment")
     }
 }
 
@@ -94,12 +94,12 @@ pub fn draw_newer(a: App, s: Skin, mut v: ui.View<Msg>) {
         let over = on(mut v, "go", 0)
         tap(mut v, "go", 0, 1.0, 1.0, w - 38.0, 34.0, s.ghost(), .Do(.Web(RELEASES))) { mut v =>
             icon(mut v, "i", 0, .Download, 10.0, 9.0, 16.0, s.foam)
-            let t = cut(mut v, "Version $version is out", 13.0, ui.FACE_MEDIUM, w - 78.0)
+            let t = cut(mut v, a.tv("Version {version} is out", [("version", "$version")]), 13.0, ui.FACE_MEDIUM, w - 78.0)
             say(mut v, t, 34.0, 0.0, w - 72.0, 34.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.text } })
         }
-        knob(mut v, s, "put", .Cross, w - 35.0, 3.0, 30.0, false, "Not now", .PutNewer)
+        knob(mut v, s, "put", .Cross, w - 35.0, 3.0, 30.0, false, a.t("Not now"), .PutNewer)
     }
-    if on_newer(mut v) { tip_over(a, s, mut v, "Opens the page of releases in your browser", w * 0.5, a.h - foot - 36.0) }
+    if on_newer(mut v) { tip_over(a, s, mut v, a.t("Opens the page of releases in your browser"), w * 0.5, a.h - foot - 36.0) }
 }
 
 priv fn on_newer(mut v: ui.View<Msg>) -> bool { let id = v.id_at("newer", 0).child("in").child("go").index(0).child("in"); v.is_hovered(id) }

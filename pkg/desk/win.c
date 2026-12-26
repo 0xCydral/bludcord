@@ -1809,6 +1809,14 @@ uint64_t desk_formats(uint8_t *out, uint64_t cap) {
     return got <= 1 ? 0 : (uint64_t)(got - 1);
 }
 
+/// The language Windows is shown in, such as `es-MX`.
+uint64_t desk_tongue(uint8_t *out, uint64_t cap) {
+    wchar_t name[LOCALE_NAME_MAX_LENGTH];
+    if (!out || !LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT), name, LOCALE_NAME_MAX_LENGTH, 0)) return 0;
+    const int got = WideCharToMultiByte(CP_UTF8, 0, name, -1, (char *)out, (int)cap, NULL, NULL);
+    return got <= 1 ? 0 : (uint64_t)(got - 1);
+}
+
 // ---- spelling ----
 
 // Windows' own checker, in the languages the user has: those of Windows and of their keyboards, and Spanish and English. All of it

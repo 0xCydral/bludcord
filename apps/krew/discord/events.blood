@@ -37,6 +37,7 @@ pub struct Start {
     pub resume: str = ""
     /// The settings proto 1 (base64), when READY carried it.
     pub proto: str = ""
+    pub locale: str = ""
 }
 
 /// One change to the member list on the right.
@@ -63,6 +64,8 @@ pub enum Event {
     Stickers { guild: u64, stickers: Vec<Sticker> }
     /// Someone changed the order or the folders of the servers, on whatever device.
     Folders(Vec<Folder>)
+    /// The account speaks another language now, such as `es-419`.
+    Locale(str)
     /// A bot's answer to a button, list or command: that it came, that it failed, a form to fill in,
     /// or what it suggests for what is being typed.
     Answered { nonce: str, good: bool }
@@ -179,6 +182,9 @@ pub fn start_of(n: std.json.DocNode) -> Start {
     let raw = jstr(n, "user_settings_proto")
     s.proto = raw.clone()
     let taste = taste_of(raw)
+    s.locale = taste.locale.clone()
+    if s.locale == "" { if jget(n, "user_settings") is .Some(u) { s.locale = jstr(u, "locale") } }
+    if s.locale == "" { if jget(n, "user") is .Some(u) { s.locale = jstr(u, "locale") } }
     s.folders = taste.folders.clone()
     s.status = taste.status.clone()
     s.text = taste.text.clone()
@@ -291,9 +297,10 @@ pub fn event_of(kind: str, n: std.json.DocNode, me: u64) -> Option<Event> {
         "USER_SETTINGS_PROTO_UPDATE" => {
             let .Some(s) = jget(n, "settings") else { return .None }
             if jnum(s, "type") != 1 { return .None }
-            let folders = taste_of(jstr(s, "proto")).folders.clone()
+            let taste = taste_of(jstr(s, "proto"))
+            let folders = taste.folders.clone()
             // A partial one may be about something else.
-            if folders.len() == 0 { .None } else { .Some(.Folders(folders)) }
+            if folders.len() == 0 { if taste.locale != "" { .Some(.Locale(taste.locale.clone())) } else { .None } } else { .Some(.Folders(folders)) }
         }
         "INTERACTION_SUCCESS" | "INTERACTION_FAILURE" => .Some(.Answered { nonce: jnonce(n), good: kind == "INTERACTION_SUCCESS" })
         "INTERACTION_MODAL_CREATE" => .Some(.Modal(modal_of(n)))

@@ -77,11 +77,11 @@ pub fn draw_cards(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
         v.on_click(sited(v.place, .Do(.Fill(.File { n: i }))))
         let shown = if a.card_pic(path) is .Some(p) { picture(mut v, a, "p", 0, p, 1.0, 1.0, SLAB - 2.0, 74.0, 0.0) } else { false }
         if !shown { icon(mut v, "f", 0, .File, SLAB * 0.5 - 13.0, 39.0, 26.0, s.faint) }
-        if veiled { plate(mut v, 1.0, 1.0, SLAB - 2.0, 74.0, 0.0, fade(hue(0x0a0a0a), 0.8)); say(mut v, "Spoiler", 0.0, 28.0, SLAB, 22.0, Pen { size: 13.0, face: FACE_SIGN, color: hue(0xf7f4ee), mid: true }) }
+        if veiled { plate(mut v, 1.0, 1.0, SLAB - 2.0, 74.0, 0.0, fade(hue(0x0a0a0a), 0.8)); say(mut v, a.t("Spoiler"), 0.0, 28.0, SLAB, 22.0, Pen { size: 13.0, face: FACE_SIGN, color: hue(0xf7f4ee), mid: true }) }
         for k in 0u64..3 {
-            let (sign, name, msg): (Icon, str, Msg) = if k == 0 { (if veiled { .Lock } else { .Eye }, if veiled { "Goes covered" } else { "Cover it" }, .Veil { n: i }) }
-                else if k == 1 { (.Edit, "Name and description", .Do(.Fill(.File { n: i }))) }
-                else { (.Cross, "Remove", .Detach { n: i }) }
+            let (sign, name, msg): (Icon, str, Msg) = if k == 0 { (if veiled { .Lock } else { .Eye }, if veiled { a.t("Goes covered") } else { a.t("Cover it") }, .Veil { n: i }) }
+                else if k == 1 { (.Edit, a.t("Name and description"), .Do(.Fill(.File { n: i }))) }
+                else { (.Cross, a.t("Remove"), .Detach { n: i }) }
             let bx = SLAB - 88.0 + k.to_f32() * 29.0
             let near = on(mut v, "do", k)
             tap(mut v, "do", k, bx, 3.0, 28.0, 28.0, s.on_picture(near), move msg) { mut v => icon(mut v, "i", 0, sign, 6.0, 6.0, 16.0, if near { hue(0xffffff) } else { hue(0xd8d3ca) }) }
@@ -91,7 +91,7 @@ pub fn draw_cards(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
         let name = cut(mut v, if meta.name != "" { meta.name } else { file_name(path) }, 13.0, ui.FACE_MEDIUM, SLAB - 18.0)
         tell_line(mut v, a, name, 9.0, 77.0, SLAB - 12.0, 20.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text })
         let size = if a.file_size(path) > 0 { size_of(a.file_size(path)) } else { "" }
-        let under = if much { "$size, over ${limit / UPLOAD_MB} MB" } else if meta.about != "" { "$size · described" } else { size }
+        let under = if much { a.tv("{size}, over {limit} MB", [("size", "$size"), ("limit", "${limit / UPLOAD_MB}")]) } else if meta.about != "" { a.tv("{size} · described", [("size", "$size")]) } else { size }
         say(mut v, under, 9.0, 95.0, SLAB - 12.0, 17.0, Pen { size: 12.0, face: FACE_NOTE, color: if much { s.gold } else { s.dim } })
         v.end(move g)
         let place = v.place
@@ -118,15 +118,15 @@ pub fn draw_going(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
     for id in a.going() {
         let .Some(u) = a.uploads.get_cloned(id) else { continue }
         let bad = u.state is .Failed
-        let what = if u.files.len() == 1 { u.files[0].name.replace("SPOILER_", "") } else { "${u.files.len()} files" }
-        let much = "${size_of(u.sent)} of ${size_of(u.total)}"
-        let told = if bad { "$what did not go: ${u.why}" } else { what.clone() }
+        let what = if u.files.len() == 1 { u.files[0].name.replace("SPOILER_", "") } else { a.tv("{n} files", [("n", "${u.files.len()}")]) }
+        let much = a.tv("{size} of {size2}", [("size", size_of(u.sent)), ("size2", size_of(u.total))])
+        let told = if bad { a.tv("{what} did not go: {why}", [("what", "$what"), ("why", a.heard(u.why))]) } else { what.clone() }
         let end = w - 12.0 - if bad { 146.0 } else { 40.0 }
         icon(mut v, "going", id, if bad { .Warn } else { .Up }, 16.0, top + 11.0, 16.0, if bad { s.gold } else { s.dim })
         let mw = if bad { 0.0 } else { width_of(mut v, much, 13.0, FACE_NOTE) + 12.0 }
         let shown = cut(mut v, told, 14.0, ui.FACE_MEDIUM, end - mw - 50.0)
         tell_line(mut v, a, shown, 40.0, top, end - mw - 40.0, GOING_H - 4.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
-        if bad { word_button(mut v, a, s, "again", id, "Once more", end + 4.0, top + 4.0, 104.0, 30.0, s.raise, s.text, .Upload(.Retry(id))) }
+        if bad { word_button(mut v, a, s, "again", id, a.t("Once more"), end + 4.0, top + 4.0, 104.0, 30.0, s.raise, s.text, .Upload(.Retry(id))) }
         else {
             say(mut v, much, end - mw, top, mw, GOING_H - 4.0, Pen { size: 13.0, face: FACE_NOTE, color: s.dim, end: true })
             plate(mut v, 16.0, top + GOING_H - 5.0, w - 32.0, 3.0, 1.5, mix(s.raise, s.faint, 0.3))
@@ -134,7 +134,7 @@ pub fn draw_going(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
         }
         let near = on(mut v, "off", id)
         tap(mut v, "off", id, w - 42.0, top + 3.0, 32.0, 32.0, s.ghost(), .Upload(.Cancel(id))) { mut v => icon(mut v, "i", 0, .Cross, 8.0, 8.0, 16.0, if near { s.hi } else { s.dim }) }
-        if near { tip(mut v, s, "Back into the box", w - 70.0, top - 28.0) }
+        if near { tip(mut v, s, a.t("Back into the box"), w - 70.0, top - 28.0) }
         top += GOING_H
     }
 }
@@ -149,8 +149,8 @@ pub fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
     let x = if form { a.form_left() } else { a.log_x() + if side { a.log_w } else { 0.0 } }
     let w = if form { FORM_W } else if side { a.panel_w() } else { a.log_w }
     put(mut v, "drag", 0, 0.0, 0.0, a.w, a.h, ui.Style { bg: .Some(s.fade(s.back, 0.8)), overlay: true, fade_enter: true }) { mut v =>
-        let title = if form { "Into this form" } else if !yes { "Nothing can be sent here" } else if side { "To the chain beside" } else if a.is_forum() { "Into a new post" } else if a.guild() == 0 { "To ${a.store.title(a.open)}" } else { "To #${a.store.title(a.open)}" }
-        let note = if form { "The first of them is taken" } else if yes && a.is_forum() { "Its form opens with them. Up to ${a.upload_limit(a.open) / UPLOAD_MB} MB each, ten at most." } else if yes { "They wait in the box until you send. Up to ${a.upload_limit(a.open) / UPLOAD_MB} MB each, ten at most." } else { "Open a channel in which you may write" }
+        let title = if form { a.t("Into this form") } else if !yes { a.t("Nothing can be sent here") } else if side { a.t("To the chain beside") } else if a.is_forum() { a.t("Into a new post") } else if a.guild() == 0 { a.tv("To {channel}", [("channel", a.store.title(a.open))]) } else { a.tv("To #{channel}", [("channel", a.store.title(a.open))]) }
+        let note = if form { a.t("The first of them is taken") } else if yes && a.is_forum() { a.tv("Its form opens with them. Up to {limit} MB each, ten at most.", [("limit", "${a.upload_limit(a.open) / UPLOAD_MB}")]) } else if yes { a.tv("They wait in the box until you send. Up to {limit} MB each, ten at most.", [("limit", "${a.upload_limit(a.open) / UPLOAD_MB}")]) } else { a.t("Open a channel in which you may write") }
         let k = std.num.min(w - 32.0, 460.0)
         let cx = x + (w - k) * 0.5
         let y = std.f32.floor(a.h * 0.42) - 70.0

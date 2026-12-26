@@ -37,7 +37,7 @@ pub fn App.slow_refused(mut a: App, channel: u64, seconds: u64) {
 pub fn App.slow_hold(mut a: App, channel: u64) -> bool {
     let n = a.slow_left(channel)
     if n == 0 { return false }
-    a.say("Slow mode: write again in ${n}s", true)
+    a.say(a.tv("Slow mode: write again in {n}s", [("n", "$n")]), true)
     true
 }
 
@@ -50,5 +50,5 @@ pub fn App.slow_shown(a: App) -> bool {
 /// A short line about the wait in a channel, empty when there is none.
 pub fn App.slow_text(a: App, channel: u64) -> str {
     let n = a.slow_left(channel)
-    if n == 0 { "" } else { "Slow mode: write again in ${n}s" }
+    if n == 0 { "" } else { a.tv("Slow mode: write again in {n}s", [("n", "$n")]) }
 }

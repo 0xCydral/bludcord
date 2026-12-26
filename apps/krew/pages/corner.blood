@@ -174,20 +174,20 @@ pub fn draw_corner(a: App, s: Skin, mut v: ui.View<Msg>) {
     v.on_click(.Corner(.Go))
     plate(mut v, 0.0, 0.0, w, ph, 0.0, hue(0x050505))
     if !moving_picture(mut v, a, film_name(user, screen), 0.0, 0.0, w, ph, 0.0) { face(mut v, a, s, "f", 0, a.store.user(user), w * 0.5 - 32.0, ph * 0.5 - 32.0, 64.0, AVATAR) }
-    let name = cut(mut v, "${a.store.name_in(a.call.guild, user)}${if screen { "'s screen" } else { "" }}", 13.0, FACE_NOTE, w - 40.0)
+    let name = cut(mut v, if screen { a.tv("{name}'s screen", [("name", a.store.name_in(a.call.guild, user))]) } else { a.store.name_in(a.call.guild, user) }, 13.0, FACE_NOTE, w - 40.0)
     name_plate(mut v, a, s, "name", name, .None, 7.0, ph - 29.0, 22.0, 6.0)
     glass(mut v, s, w, h, 14.0, 0.28, 0.10)
     let up = a.call.state is .Up
     icon(mut v, "how", 0, .Signal, 11.0, ph + 11.0, 18.0, if up { s.foam } else { s.gold })
-    let title = cut(mut v, if up { a.store.title(a.call.channel) } else { "trying again…" }, 14.0, ui.FACE_MEDIUM, w - 160.0)
+    let title = cut(mut v, if up { a.store.title(a.call.channel) } else { a.t("trying again…") }, 14.0, ui.FACE_MEDIUM, w - 160.0)
     tell_line(mut v, a, title, 37.0, ph, w - 150.0, CORNER_FOOT, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
     let e = a.prefs.ears
     let off = e.muted || e.deaf
     for i in 0u64..3 {
-        let (sign, said, msg): (Icon, str, Msg) = if i == 0 { (if off { .MicOff } else { .Mic }, if off { "Speak" } else { "Mute" }, .InCall(.Mic)) }
-            else if i == 1 { (.HangUp, "Leave", .InCall(.Hang)) }
-            else if screen { (.ScreenOff, "Stop watching", .InCall(.Unwatch(user))) }
-            else { (.Cross, "Put away", .Corner(.Away)) }
+        let (sign, said, msg): (Icon, str, Msg) = if i == 0 { (if off { .MicOff } else { .Mic }, if off { a.t("Speak") } else { a.t("Mute") }, .InCall(.Mic)) }
+            else if i == 1 { (.HangUp, a.t("Leave"), .InCall(.Hang)) }
+            else if screen { (.ScreenOff, a.t("Stop watching"), .InCall(.Unwatch(user))) }
+            else { (.Cross, a.t("Put away"), .Corner(.Away)) }
         let bx = w - 107.0 + i.to_f32() * 34.0
         let near = on(mut v, "do", i)
         tap(mut v, "do", i, bx, ph + 4.0, 32.0, 32.0, s.ghost(), move msg) { mut v => icon(mut v, "i", 0, sign, 7.0, 7.0, 18.0, if i == 1 || (i == 0 && off) { if s.blood { s.rose } else { s.love } } else if near { s.hi } else { s.dim }) }

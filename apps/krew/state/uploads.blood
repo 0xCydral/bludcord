@@ -131,7 +131,7 @@ pub fn App.files_too_big(a: App, channel: u64) -> Option<str> {
     let limit = a.upload_limit(channel)
     for p in a.files {
         let size = a.file_size(p)
-        if size > limit { return .Some("${file_name(p)} is ${size_of(size)}; the limit here is ${limit / UPLOAD_MB} MB") }
+        if size > limit { return .Some(a.tv("{file} is {size}; the limit here is {limit} MB", [("file", file_name(p)), ("size", size_of(size)), ("limit", "${limit / UPLOAD_MB}")])) }
     }
     .None
 }

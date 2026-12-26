@@ -323,6 +323,7 @@ pub struct Scene {
     pub now: i64 = 0
     pub zone: i64 = 0
     pub dates: Dates = Dates {}
+    pub lang: Lang = .English
     /// How many pixels one point has, so pictures come sharp.
     pub scale: f32 = 1.0
     pub cdn: str = ""
@@ -396,7 +397,7 @@ pub fn set_mark(s: Store, g: Scene, mut c: Widths, blocks: Vec<Block>, left: f32
                 from = x + std.num.max(14.0, w) + 7.0
             }
             .Code { lang } => {
-                let code = code_sheet(mut c, b.spans, lang, g.guild == HOME_OF_BLOOD, if g.cast is .Page { std.num.min(right - from, CODE_MOST) } else { right - from }, if g.cast is .Page { 14.0 } else { size - 1.5 })
+                let code = code_sheet(mut c, g.lang, b.spans, lang, g.guild == HOME_OF_BLOOD, if g.cast is .Page { std.num.min(right - from, CODE_MOST) } else { right - from }, if g.cast is .Page { 14.0 } else { size - 1.5 })
                 let tall = code.h
                 t.sheet.lay(move code, from, t.y + if g.cast is .Page { 5.0 } else { 3.0 })
                 t.y += tall + 9.0
@@ -484,14 +485,14 @@ priv fn Setter.span(mut t: Setter, mut c: Widths, s: Store, g: Scene, sp: Span, 
         .Link { text, url } => t.linked(mut c, text, Hand { ink: .Link, ..k }, url)
         .User { id } => t.chip(mut c, "@${s.name_in(g.guild, id)}", Hand { ink: if id == s.me.id { .Called } else { .Mention }, face: if g.cast is .Page { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, ..k }, if id == s.me.id { .Call } else { .Mention }, .Who { user: id })
         .Role { id } => {
-            let name = "deleted role"
+            let name = s.t("deleted role")
             let hue: u32 = 0
             if s.guilds.get_view(g.guild) is .Some(gu) { if gu.role(id) is .Some(r) { name = r.name.clone(); hue = r.color } }
             t.chip(mut c, "@$name", Hand { ink: if hue != 0 { .Hue(hue) } else { .Mention }, face: ui.FACE_MEDIUM, ..k }, .Mention, .None)
         }
         .Room { id } => {
             let known = s.channels.contains(id)
-            t.chip(mut c, if known { "# ${s.title(id)}" } else { "# unknown" }, Hand { ink: .Mention, face: ui.FACE_MEDIUM, ..k }, .Mention, if known { .Room { id } } else { .None })
+            t.chip(mut c, if known { "# ${s.title(id)}" } else { "# ${g.t("unknown")}" }, Hand { ink: .Mention, face: ui.FACE_MEDIUM, ..k }, .Mention, if known { .Room { id } } else { .None })
         }
         .Everyone(name) => t.chip(mut c, name, Hand { ink: .Called, face: ui.FACE_MEDIUM, ..k }, .Call, .None)
         .Command(name) => t.chip(mut c, "/$name", Hand { ink: .Mention, face: ui.FACE_MEDIUM, ..k }, .Mention, .None)
@@ -523,7 +524,7 @@ const CODE_MOST: f32 = 780.0
 const BLOOD_WORDS: str = " needs fails priv provide service test assert loop catch bench comptime inline derive "
 const KEYWORDS: str = " abstract and as async await auto bool boolean break case catch char class const constexpr continue def default defer del delete do double elif else elsif end enum except export extends extern false final finally float fn for from func function global go goto if impl implements import in include inline int interface is lambda let long loop match mod module move mut namespace new nil none None not null nullptr object of operator or package pass private protected pub public raise ref return self Self short signed sizeof static str string struct super switch template then this throw throws trait true True False try type typedef typename typeof union unless unsafe unsigned until use using val var virtual void volatile when where while with yield select insert update set "
 
-priv fn code_sheet(mut c: Widths, spans: Vec<Span>, said: str, home: bool, width: f32, size: f32) -> Sheet needs { Meter } {
+priv fn code_sheet(mut c: Widths, l: Lang, spans: Vec<Span>, said: str, home: bool, width: f32, size: f32) -> Sheet needs { Meter } {
     let text = ""
     for s in spans { if s.bit is .Text(x) { text.push(x) } }
     let lang = if home && said == "" && reads_like_blood(text) { "blood" } else { said.clone() }
@@ -535,7 +536,7 @@ priv fn code_sheet(mut c: Widths, spans: Vec<Span>, said: str, home: bool, width
     let h = out.h
     out.lay(t.sheet.clone(), 0.0, 0.0)
     out.pics.push(Shown { x: width - 27.0, y: 7.0, w: 16.0, h: 16.0, what: .Icon(.Copy), ink: .Faint })
-    out.spots.push(Spot { x: width - 32.0, y: 2.0, w: 26.0, h: 26.0, act: .Copy(text), touch: .Glow, radius: 7.0, hint: "Copy" })
+    out.spots.push(Spot { x: width - 32.0, y: 2.0, w: 26.0, h: 26.0, act: .Copy(text), touch: .Glow, radius: 7.0, hint: l.t("Copy") })
     out.h = h
     out
 }

@@ -58,7 +58,7 @@ pub fn App.gather_emoji(mut a: App) {
     if want == "" {
         for e in a.star_emoji(guilds, r) { out.push(e.clone()) }
         let stars = out.len()
-        if stars > 0 { heads.push((0, STARRED, false)) }
+        if stars > 0 { heads.push((0, a.t(STARRED), false)) }
         for h in a.prefs.handy {
             if h.id == 0 { out.push(h.clone()); continue }
             for g in guilds {
@@ -66,7 +66,7 @@ pub fn App.gather_emoji(mut a: App) {
                 for e in gu.emojis { if e.id == h.id && lock_emoji(r, gu, e) == .None { out.push(e.clone()) } }
             }
         }
-        if out.len() > stars { heads.push((stars, RECENT, false)) }
+        if out.len() > stars { heads.push((stars, a.t(RECENT), false)) }
     }
     for g in guilds {
         let .Some(gu) = a.store.guilds.get_view(g) else { continue }
@@ -82,7 +82,7 @@ pub fn App.gather_emoji(mut a: App) {
     }
     if want == "" {
         let last: u64 = 99
-        each_emoji { g, glyph, _, _ => { if g != last { last = g; heads.push((out.len(), EMOJI_NAMES[g].clone(), false)) }; out.push(Emoji { name: std.text.from_utf8_lossy(glyph) }) } }
+        each_emoji { g, glyph, _, _ => { if g != last { last = g; heads.push((out.len(), a.t(EMOJI_NAMES[g]), false)) }; out.push(Emoji { name: std.text.from_utf8_lossy(glyph) }) } }
     } else {
         let good: Vec<(u64, u64, str)> = []
         each_emoji { _, glyph, names, tags => {
@@ -91,9 +91,9 @@ pub fn App.gather_emoji(mut a: App) {
         } }
         good.sort_by_key { p => (p.0, p.1) }
         for (_, _, e) in good { out.push(Emoji { name: e.clone() }) }
-        if out.len() > 0 { heads.push((0, "Found", false)) }
-        if late.len() > 0 { late_heads.push((0, "Not for you to use here")) }
-        if out.len() + late.len() == 0 { heads.push((0, "Nothing by that name", false)) }
+        if out.len() > 0 { heads.push((0, a.t("Found"), false)) }
+        if late.len() > 0 { late_heads.push((0, a.t("Not for you to use here"))) }
+        if out.len() + late.len() == 0 { heads.push((0, a.t("Nothing by that name"), false)) }
     }
     let locks: Vec<Lock> = Vec.filled(out.len(), Lock.None)
     for (from, name) in late_heads { heads.push((out.len() + from, name.clone(), true)) }
@@ -156,7 +156,7 @@ pub fn App.gather_leads(mut a: App) {
         let fit = near(label, text)
         let pings = a.store.pings(id)
         let last = if a.store.channels.get_view(id) is .Some(c) { c.last } else { 0 }
-        if fit > 0 { found.push((9 - fit - if pings > 0 { 4 } else { 0 }, ALL - last, Lead { what: .Channel(id), label, note: "Private", news: pings > 0 })) }
+        if fit > 0 { found.push((9 - fit - if pings > 0 { 4 } else { 0 }, ALL - last, Lead { what: .Channel(id), label, note: a.t("Private"), news: pings > 0 })) }
     }
     if text != "" || only != "" {
         a.store.channels.for_each { id, c =>
@@ -175,13 +175,13 @@ pub fn App.gather_leads(mut a: App) {
             if only == "#" || only == "@" { break }
             let name = a.store.guild_name(g)
             let fit = near(name, text)
-            if fit > 0 { found.push((9 - fit, 0, Lead { what: .Guild(g), label: name, note: "Server" })) }
+            if fit > 0 { found.push((9 - fit, 0, Lead { what: .Guild(g), label: name, note: a.t("Server") })) }
         }
         a.store.bonds.for_each { id, b =>
             if b is .Friend && only != "#" && only != "*" {
                 let name = a.store.name_in(0, id)
                 let fit = near(name, text)
-                if fit > 0 { found.push((11 - fit, 1, Lead { what: .User(id), label: name, note: "Friend" })) }
+                if fit > 0 { found.push((11 - fit, 1, Lead { what: .User(id), label: name, note: a.t("Friend") })) }
             }
         }
         // Others in the open server, once their name begins that way.
@@ -190,18 +190,18 @@ pub fn App.gather_leads(mut a: App) {
                 if id == a.store.me.id || a.store.bonds.get_view(id) is .Some(.Friend) { continue }
                 let name = a.store.name_in(a.place, id)
                 let fit = std.num.max(near(name, text), near(a.store.user(id).name, text))
-                if fit > 2 { found.push((12 - fit, 2, Lead { what: .User(id), label: name, note: "In ${a.store.guild_name(a.place)}" })) }
+                if fit > 2 { found.push((12 - fit, 2, Lead { what: .User(id), label: name, note: a.tv("In {server}", [("server", a.store.guild_name(a.place))]) })) }
             }
         } }
         // The settings: their pages, and each line of them.
         if only == "" && text.len() > 1 {
             for (leaf, _, page) in PAGES {
                 if !leaf.fits(a.store.bot) { continue }
-                let fit = near(page, text)
-                if fit > 1 { found.push((13 - fit, 3, Lead { what: .Page { leaf, label: "" }, label: page.clone(), note: "Settings" })) }
+                let fit = std.num.max(near(a.t(page), text), a.lang.other(a.t(page), text))
+                if fit > 1 { found.push((13 - fit, 3, Lead { what: .Page { leaf, label: "" }, label: a.t(page), note: a.t("Settings") })) }
                 for e in a.page_form(leaf).entries {
                     if e.label == "" || e.kind is .Head | .Note | .Caps { continue }
-                    if near(e.label, text) > 2 || text.len() > 2 && forum_fits(e.label, text) { found.push((13, 3, Lead { what: .Page { leaf, label: e.label.clone() }, label: e.label.clone(), note: "Settings  ·  $page" })) }
+                    if near(e.label, text) > 2 || a.lang.other(e.label, text) > 2 || text.len() > 2 && forum_fits(e.label, text) { found.push((13, 3, Lead { what: .Page { leaf, label: e.label.clone() }, label: e.label.clone(), note: a.tv("Settings  ·  {page}", [("page", a.t(page))]) })) }
                 }
             }
         }
@@ -277,8 +277,8 @@ pub fn App.suggest(mut a: App) {
             }
         }
         if a.store.guilds.get_view(guild) is .Some(gu) {
-            for r in gu.roles { if r.id != guild && r.mentionable { let fit = near(r.name, want); if fit > 1 { found.push((10 - fit, r.name.clone(), Hint { label: r.name.clone(), note: "Role", put: "@${r.name}", wire: "<@&${r.id}>" })) } } }
-            for n in ["everyone", "here"] { if fits(std.bytes.of_str(n), std.bytes.of_str(want)) > 1 && want != "" { found.push((8, n.clone(), Hint { label: n.clone(), note: "Tells the whole channel", put: "@$n", wire: "@$n" })) } }
+            for r in gu.roles { if r.id != guild && r.mentionable { let fit = near(r.name, want); if fit > 1 { found.push((10 - fit, r.name.clone(), Hint { label: r.name.clone(), note: a.t("Role"), put: "@${r.name}", wire: "<@&${r.id}>" })) } } }
+            for n in ["everyone", "here"] { if fits(std.bytes.of_str(n), std.bytes.of_str(want)) > 1 && want != "" { found.push((8, n.clone(), Hint { label: n.clone(), note: a.t("Tells the whole channel"), put: "@$n", wire: "@$n" })) } }
             // Names not known yet are asked for.
             if word.len() >= 2 && a.asked != "$guild $want" { a.asked = "$guild $want"; a.wish(.Say(members_json(guild, word, 20))) }
         }
@@ -286,7 +286,7 @@ pub fn App.suggest(mut a: App) {
         a.store.channels.for_each { id, c =>
             if c.guild == guild && !(c.kind is .Category) && a.store.can(id, VIEW) {
                 let fit = near(c.name, want)
-                if fit > 0 { found.push((9 - fit, c.name.clone(), Hint { label: c.name.clone(), note: "Channel", put: "#${c.name}", wire: "<#$id>" })) }
+                if fit > 0 { found.push((9 - fit, c.name.clone(), Hint { label: c.name.clone(), note: a.t("Channel"), put: "#${c.name}", wire: "<#$id>" })) }
             }
         }
     } else if sign == ':' {

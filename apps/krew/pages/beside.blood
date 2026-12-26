@@ -330,7 +330,7 @@ pub fn chat_knob(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, k: f32 = 
         else { icon(mut v, "i", 0, .Chat, i, 8.0, 20.0, if lit || over || n > 0 { s.hi } else { s.dim }) }
     }
     if n > 0 { let _ = badge(mut v, a, s, n, x + k + 4.0, y + 7.0) }
-    if over { tip(mut v, s, if lit { "Close the messages  $CTRL J" } else { "Messages  $CTRL J" }, x + k * 0.5, y + 42.0) }
+    if over { tip(mut v, s, if lit { a.t("Close the messages  $CTRL J") } else { a.t("Messages  $CTRL J") }, x + k * 0.5, y + 42.0) }
 }
 
 /// Where that button stands: above the picture where there is room for it, else on the picture, never on its edge.
@@ -358,7 +358,7 @@ test "the arrow is seen on a white picture and on a black one" {
 pub fn draw_everyone(a: App, s: Skin, mut v: ui.View<Msg>) {
     if !a.lens.alone || !a.in_call(a.open) { return }
     let (x, y) = a.everyone_at()
-    let word = "Back to everyone"
+    let word = a.t("Back to everyone")
     let part = a.words_part()
     let whole = std.f32.ceil(width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD)) + 48.0
     let w = ARROW + (whole - ARROW) * part
@@ -399,7 +399,7 @@ pub fn draw_pass(a: App, s: Skin, mut v: ui.View<Msg>, wide: f32, foot: f32) {
     if most < 180.0 { return }
     let foot = a.pass_foot(wide, foot)
     let plain = a.prefs.shows_plain()
-    let who = if plain { "New message" } else { a.store.name_in(a.guild(), m.author.id) }
+    let who = if plain { a.t("New message") } else { a.store.name_in(a.guild(), m.author.id) }
     let name = cut(mut v, who, 14.0, ui.FACE_SEMIBOLD, most * 0.4)
     let nw = width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD)
     let left: f32 = 44.0

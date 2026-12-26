@@ -144,6 +144,13 @@ pub fn formats() -> (str, str) needs { Native } {
     if two.len() < 2 { ("", "") } else { (two[0].clone(), two[1].clone()) }
 }
 
+/// The language Windows shows itself in, such as `es-MX`, which need not be the one its dates are written in; empty elsewhere.
+pub fn tongue() -> str needs { Native } {
+    let out: Vec<u8> = Vec.filled(256, 0)
+    let n = match std.os.target() { .Windows => Native.tongue(mut out), _ => 0 }
+    if n == 0 || n > 256 { "" } else { std.text.from_utf8_lossy(out.view_of()[0..n]) }
+}
+
 /// What the system's own checker of spelling says of a word. It stays with the task that asked first.
 @derive(Eq, Show)
 pub enum Spelled { NoChecker, Right, Wrong(Vec<str>) }

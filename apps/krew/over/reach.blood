@@ -41,13 +41,15 @@ pub fn Reach.fit(r: Reach, fine: u64, smooth: u64, swift: bool) -> (u64, u64) {
     (out, std.num.min(pace, r.most(out)))
 }
 
-pub fn Reach.fine_why(r: Reach, fine: u64) -> str {
-    match fine { 0 => "The full size needs Nitro", 1080 => "1080p needs Nitro Basic${r.or_boosts(2)}", _ => "${fine}p needs Nitro" }
+pub fn Reach.fine_why(r: Reach, fine: u64, l: Lang = .English) -> str {
+    match fine {
+        0 => l.t("The full size needs Nitro")
+        1080 => if r.hall { l.t("1080p needs Nitro Basic or a server boosted to level 2") } else { l.t("1080p needs Nitro Basic") }
+        _ => l.tv("{lines}p needs Nitro", [("lines", "$fine")])
+    }
 }
 
-pub fn Reach.smooth_why(r: Reach, smooth: u64) -> str { "$smooth frames need Nitro Basic${r.or_boosts(1)}" }
-
-priv fn Reach.or_boosts(r: Reach, tier: u64) -> str { if r.hall { " or a server boosted to level $tier" } else { "" } }
+pub fn Reach.smooth_why(r: Reach, smooth: u64, l: Lang = .English) -> str { l.tv(if r.hall { "{n} frames need Nitro Basic or a server boosted to level 1" } else { "{n} frames need Nitro Basic" }, [("n", "$smooth")]) }
 
 /// What is open in the call the user is in.
 pub fn App.reach(a: App) -> Reach {

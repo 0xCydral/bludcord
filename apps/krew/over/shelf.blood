@@ -65,6 +65,8 @@ pub struct Slip {
     pub plan: Option<Plan> = .None
     pub w: f32 = 0.0
     pub h: f32 = 0.0
+    /// The program's own words in the note, which is made where nobody knows the language, and what is in them.
+    pub words: Vec<(str, Vec<(str, str)>)> = []
 }
 
 pub struct Shelf {
@@ -140,47 +142,47 @@ pub fn App.open_shelf_at(mut a: App, stock: Stock, look: str) {
 priv fn App.shelf_for(a: App, stock: Stock) -> Shelf {
     match stock {
         .Hall { guild } => Shelf { title: a.store.guild_name(guild), note: a.members_said(guild) }
-        .Roles { guild } => Shelf { title: "Roles", note: "The higher one counts for the colour", also: [Item { label: "New role", icon: .Plus, deed: .Fill(.Role { guild, id: 0 }) }, back_to(guild)] }
-        .Emojis { guild } => Shelf { title: "Emoji", also: [Item { label: "New emoji", icon: .Plus, deed: .Fill(.Emoji { guild }) }, back_to(guild)] }
-        .OwnStickers { guild } => Shelf { title: "Stickers", tiles: true, also: [Item { label: "New sticker", icon: .Plus, deed: .Fill(.Sticker { guild }) }, back_to(guild)] }
-        .Bans { guild } => Shelf { title: "Banned", also: [back_to(guild)] }
-        .Invites { guild } => Shelf { title: "Invitations", also: [back_to(guild)] }
-        .Audit { guild } => Shelf { title: "Audit log", note: "Who changed what, newest first", also: [back_to(guild)] }
-        .Events { guild } => Shelf { title: "Events", also: if a.store.may(guild, MANAGE_EVENTS) { [Item { label: "New event", icon: .Plus, deed: .Fill(.Event { guild, id: 0 }) }] } else { [] } }
-        .People { guild } => Shelf { title: "Members", note: a.members_said(guild), hint: "Find someone", also: [back_to(guild)] }
-        .Holders { guild, role } => Shelf { title: "With ${a.who_named(0, role, false)}", note: "As far as they are known here", also: [Item { label: "Roles", icon: .Left, deed: .List(.Roles { guild }) }] }
-        .Rooms { guild } => Shelf { title: "Channels", also: [Item { label: "New channel", icon: .Plus, deed: .Fill(.NewRoom { guild, parent: 0, group: false }) }, Item { label: "New category", icon: .Plus, deed: .Fill(.NewRoom { guild, parent: 0, group: true }) }, back_to(guild)] }
-        .Access { channel } => Shelf { title: "Who may do what", note: "In #${a.store.title(channel)}, where it differs from their roles", also: [Item { label: "Someone else", icon: .Plus, deed: .List(.NewAccess { channel }) }] }
-        .NewAccess { channel } => Shelf { title: "For whom?", also: [Item { label: "Back", icon: .Left, deed: .List(.Access { channel }) }] }
-        .Threads { channel, old } => Shelf { title: if old { "Put away" } else { "Threads" }, note: "In #${a.store.title(channel)}", also: [Item { label: "New thread", icon: .Plus, deed: .Fill(.Thread { channel, message: 0 }) }, Item { label: if old { "Open ones" } else { "Older ones" }, icon: .Thread, deed: .List(.Threads { channel, old: !old }) }] }
+        .Roles { guild } => Shelf { title: a.t("Roles"), note: a.t("The higher one counts for the colour"), also: [Item { label: a.t("New role"), icon: .Plus, deed: .Fill(.Role { guild, id: 0 }) }, back_to(a.lang, guild)] }
+        .Emojis { guild } => Shelf { title: a.t("Emoji"), also: [Item { label: a.t("New emoji"), icon: .Plus, deed: .Fill(.Emoji { guild }) }, back_to(a.lang, guild)] }
+        .OwnStickers { guild } => Shelf { title: a.t("Stickers"), tiles: true, also: [Item { label: a.t("New sticker"), icon: .Plus, deed: .Fill(.Sticker { guild }) }, back_to(a.lang, guild)] }
+        .Bans { guild } => Shelf { title: a.t("Banned"), also: [back_to(a.lang, guild)] }
+        .Invites { guild } => Shelf { title: a.t("Invitations"), also: [back_to(a.lang, guild)] }
+        .Audit { guild } => Shelf { title: a.t("Audit log"), note: a.t("Who changed what, newest first"), also: [back_to(a.lang, guild)] }
+        .Events { guild } => Shelf { title: a.t("Events"), also: if a.store.may(guild, MANAGE_EVENTS) { [Item { label: a.t("New event"), icon: .Plus, deed: .Fill(.Event { guild, id: 0 }) }] } else { [] } }
+        .People { guild } => Shelf { title: a.t("Members"), note: a.members_said(guild), hint: a.t("Find someone"), also: [back_to(a.lang, guild)] }
+        .Holders { guild, role } => Shelf { title: a.tv("With {name}", [("name", "${a.who_named(0, role, false)}")]), note: a.t("As far as they are known here"), also: [Item { label: a.t("Roles"), icon: .Left, deed: .List(.Roles { guild }) }] }
+        .Rooms { guild } => Shelf { title: a.t("Channels"), also: [Item { label: a.t("New channel"), icon: .Plus, deed: .Fill(.NewRoom { guild, parent: 0, group: false }) }, Item { label: a.t("New category"), icon: .Plus, deed: .Fill(.NewRoom { guild, parent: 0, group: true }) }, back_to(a.lang, guild)] }
+        .Access { channel } => Shelf { title: a.t("Who may do what"), note: a.tv("In #{channel}, where it differs from their roles", [("channel", a.store.title(channel))]), also: [Item { label: a.t("Someone else"), icon: .Plus, deed: .List(.NewAccess { channel }) }] }
+        .NewAccess { channel } => Shelf { title: a.t("For whom?"), also: [Item { label: a.t("Back"), icon: .Left, deed: .List(.Access { channel }) }] }
+        .Threads { channel, old } => Shelf { title: if old { a.tc("threads", "Put away") } else { a.t("Threads") }, note: a.tv("In #{channel}", [("channel", a.store.title(channel))]), also: [Item { label: a.t("New thread"), icon: .Plus, deed: .Fill(.Thread { channel, message: 0 }) }, Item { label: if old { a.t("Open ones") } else { a.t("Older ones") }, icon: .Thread, deed: .List(.Threads { channel, old: !old }) }] }
         .Reacted { channel, message, emoji } => {
             // The other reactions of the message are one click away.
             let also: Vec<Item> = []
             for r in a.find_message(message).reacts { if !same_emoji(r.emoji, emoji) && also.len() < 5 { also.push(Item { label: "${if r.emoji.id == 0 { r.emoji.name.clone() } else { ":${r.emoji.name}:" }} ${r.count}", icon: .Smile, deed: .List(.Reacted { channel, message, emoji: r.emoji.clone() }) }) } }
-            Shelf { title: if emoji.id == 0 { "Who chose ${emoji.name}" } else { "Who chose :${emoji.name}:" }, also }
+            Shelf { title: if emoji.id == 0 { a.tv("Who chose {name}", [("name", "${emoji.name}")]) } else { a.tv("Who chose :{name}:", [("name", "${emoji.name}")]) }, also }
         }
-        .Voters { .. } => Shelf { title: "Who chose this" }
-        .Shared { user } => Shelf { title: "In common with ${a.store.name_in(a.guild(), user)}" }
-        .Gifs { .. } => Shelf { title: "GIFs", hint: "Find a GIF", tiles: true }
-        .Stickers { .. } => Shelf { title: "Stickers", hint: "Find a sticker", tiles: true }
-        .Sounds { .. } => Shelf { title: "Soundboard", hint: "Find a sound", tiles: true }
-        .Forward { .. } => Shelf { title: "Forward to", note: "Up to five", most: 5, least: 1, yes: "Send" }
-        .SendInvite { code } => Shelf { title: "Send the invitation", note: "discord.gg/$code", most: 10, least: 1, yes: "Send" }
-        .NewGroup => Shelf { title: "New group", note: "Up to nine friends", most: 9, least: 1, yes: "Start" }
-        .AddPeople { channel } => Shelf { title: "Bring people in", note: a.store.title(channel), most: 9, least: 1, yes: "Add" }
-        .GiveRoles { guild, user } => Shelf { title: "Roles of ${a.store.name_in(guild, user)}", most: 250, yes: "Save", picked: if a.store.member(guild, user) is .Some(m) { ["$r" for r in m.roles] } else { [] } }
-        .Tags { channel } => Shelf { title: "Tags", note: "Up to five", most: 5, yes: "Save", picked: if a.store.channels.get_view(channel) is .Some(c) { ["$t" for t in c.tagged] } else { [] } }
+        .Voters { .. } => Shelf { title: a.t("Who chose this") }
+        .Shared { user } => Shelf { title: a.tv("In common with {name}", [("name", a.store.name_in(a.guild(), user))]) }
+        .Gifs { .. } => Shelf { title: a.t("GIFs"), hint: a.t("Find a GIF"), tiles: true }
+        .Stickers { .. } => Shelf { title: a.t("Stickers"), hint: a.t("Find a sticker"), tiles: true }
+        .Sounds { .. } => Shelf { title: a.t("Soundboard"), hint: a.t("Find a sound"), tiles: true }
+        .Forward { .. } => Shelf { title: a.t("Forward to"), note: a.t("Up to five"), most: 5, least: 1, yes: a.t("Send") }
+        .SendInvite { code } => Shelf { title: a.t("Send the invitation"), note: "discord.gg/$code", most: 10, least: 1, yes: a.t("Send") }
+        .NewGroup => Shelf { title: a.t("New group"), note: a.t("Up to nine friends"), most: 9, least: 1, yes: a.t("Start") }
+        .AddPeople { channel } => Shelf { title: a.t("Bring people in"), note: a.store.title(channel), most: 9, least: 1, yes: a.t("Add") }
+        .GiveRoles { guild, user } => Shelf { title: a.tv("Roles of {name}", [("name", a.store.name_in(guild, user))]), most: 250, yes: a.t("Save"), picked: if a.store.member(guild, user) is .Some(m) { ["$r" for r in m.roles] } else { [] } }
+        .Tags { channel } => Shelf { title: a.t("Tags"), note: a.t("Up to five"), most: 5, yes: a.t("Save"), picked: if a.store.channels.get_view(channel) is .Some(c) { ["$t" for t in c.tagged] } else { [] } }
         .Select { channel, message, n } => a.select_shelf(channel, message, n)
-        .Move { .. } => Shelf { title: "Move to" }
+        .Move { .. } => Shelf { title: a.t("Move to") }
         .None => Shelf {}
     }
 }
 
-priv fn back_to(guild: u64) -> Item { Item { label: "Server", icon: .Left, deed: .List(.Hall { guild }) } }
+priv fn back_to(l: Lang, guild: u64) -> Item { Item { label: l.t("Server"), icon: .Left, deed: .List(.Hall { guild }) } }
 
 priv fn App.members_said(a: App, guild: u64) -> str {
     let n = if a.store.roll.guild == guild && a.store.roll.total > 0 { a.store.roll.total } else if a.store.guilds.get_view(guild) is .Some(g) { g.members } else { 0 }
-    if n == 0 { "" } else if n == 1 { "One member" } else { "$n members" }
+    if n == 0 { "" } else { a.tn(n, "One member", "{n} members") }
 }
 
 /// Whether the user may do something in the whole server.
@@ -231,16 +233,16 @@ priv fn App.hall(a: App, g: u64) -> Vec<Slip> {
     let out: Vec<Slip> = []
     let may = a.store.guilds.get_cloned(g) ?? Guild { id: g }
     let p = base_perms(may, a.store.me.id)
-    if (p & MANAGE_GUILD) != 0 { out.push(row(.Gear, "Server", "Name, picture, where greetings go", .Fill(.Server { guild: g }))) }
-    if (p & MANAGE_CHANNELS) != 0 { out.push(row(.Hash, "Channels", "New ones, their order and rights", .List(.Rooms { guild: g }))) }
-    if (p & MANAGE_ROLES) != 0 { out.push(row(.Shield, "Roles", "What people may do", .List(.Roles { guild: g }))) }
-    out.push(row(.People, "Members", "Names, roles, who has to go", .List(.People { guild: g })))
-    if (p & MANAGE_EMOJI) != 0 { out.push(row(.Smile, "Emoji", "${may.emojis.len()} of its own", .List(.Emojis { guild: g }))); out.push(row(.Sticker, "Stickers", "${may.stickers.len()} of its own", .List(.OwnStickers { guild: g }))) }
-    out.push(row(.Clock, "Events", "What is planned", .List(.Events { guild: g })))
-    if (p & MANAGE_GUILD) != 0 { out.push(row(.Link, "Invitations", "Who let whom in", .List(.Invites { guild: g }))) }
-    if (p & BAN) != 0 { out.push(row(.Warn, "Banned", "And letting them back in", .List(.Bans { guild: g }))) }
-    if (p & AUDIT) != 0 { out.push(row(.Eye, "Audit log", "Who changed what", .List(.Audit { guild: g }))) }
-    if may.owner == a.store.me.id { out.push(Slip { color: 0xEB6F92, ..row(.Trash, "Delete the server", "For everyone, for good", sure("Delete ${may.name}?", "Everything in it is gone for everyone, and nobody can bring it back.", "Delete", .Call(Errand { verb: .Post, path: "/guilds/$g/delete", body: "{}", what: "The server could not be deleted", said: "The server is gone" }))) }) }
+    if (p & MANAGE_GUILD) != 0 { out.push(row(.Gear, a.t("Server"), a.t("Name, picture, where greetings go"), .Fill(.Server { guild: g }))) }
+    if (p & MANAGE_CHANNELS) != 0 { out.push(row(.Hash, a.t("Channels"), a.t("New ones, their order and rights"), .List(.Rooms { guild: g }))) }
+    if (p & MANAGE_ROLES) != 0 { out.push(row(.Shield, a.t("Roles"), a.t("What people may do"), .List(.Roles { guild: g }))) }
+    out.push(row(.People, a.t("Members"), a.t("Names, roles, who has to go"), .List(.People { guild: g })))
+    if (p & MANAGE_EMOJI) != 0 { out.push(row(.Smile, a.t("Emoji"), a.tv("{n} of its own", [("n", "${may.emojis.len()}")]), .List(.Emojis { guild: g }))); out.push(row(.Sticker, a.t("Stickers"), a.tv("{n} of its own", [("n", "${may.stickers.len()}")]), .List(.OwnStickers { guild: g }))) }
+    out.push(row(.Clock, a.t("Events"), a.t("What is planned"), .List(.Events { guild: g })))
+    if (p & MANAGE_GUILD) != 0 { out.push(row(.Link, a.t("Invitations"), a.t("Who let whom in"), .List(.Invites { guild: g }))) }
+    if (p & BAN) != 0 { out.push(row(.Warn, a.t("Banned"), a.t("And letting them back in"), .List(.Bans { guild: g }))) }
+    if (p & AUDIT) != 0 { out.push(row(.Eye, a.t("Audit log"), a.t("Who changed what"), .List(.Audit { guild: g }))) }
+    if may.owner == a.store.me.id { out.push(Slip { color: 0xEB6F92, ..row(.Trash, a.t("Delete the server"), a.t("For everyone, for good"), sure(a.tv("Delete {name}?", [("name", "${may.name}")]), a.t("Everything in it is gone for everyone, and nobody can bring it back."), a.t("Delete"), .Call(Errand { verb: .Post, path: "/guilds/$g/delete", body: "{}", what: a.t("The server could not be deleted"), said: a.t("The server is gone") }))) }) }
     out
 }
 
@@ -255,14 +257,14 @@ priv fn App.role_slips(a: App, g: u64) -> Vec<Slip> {
         let under = r.position < mine
         let more: Vec<Item> = []
         if r.id != g {
-            more.push(Item { label: "Who has it", icon: .People, deed: .List(.Holders { guild: g, role: r.id }) })
-            if under && i > 0 { if all[i - 1].position < mine { more.push(Item { label: "Higher", icon: .Up, deed: a.swap_roles(g, r, all[i - 1]) }) } }
-            if under && i + 1 < all.len() { if all[i + 1].id != g { more.push(Item { label: "Lower", icon: .Down, deed: a.swap_roles(g, r, all[i + 1]) }) } }
-            more.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id: r.id } })
-            if under { more.push(Item { label: "Delete", icon: .Trash, hot: true, deed: sure("Delete ${r.name}?", "Everyone who has this role loses it.", "Delete", call(.Delete, "/guilds/$g/roles/${r.id}", "", "The role could not be deleted", "The role is gone")) }) }
+            more.push(Item { label: a.t("Who has it"), icon: .People, deed: .List(.Holders { guild: g, role: r.id }) })
+            if under && i > 0 { if all[i - 1].position < mine { more.push(Item { label: a.t("Higher"), icon: .Up, deed: a.swap_roles(g, r, all[i - 1]) }) } }
+            if under && i + 1 < all.len() { if all[i + 1].id != g { more.push(Item { label: a.t("Lower"), icon: .Down, deed: a.swap_roles(g, r, all[i + 1]) }) } }
+            more.push(Item { label: a.t("Copy id"), icon: .Copy, deed: .CopyId { id: r.id } })
+            if under { more.push(Item { label: a.t("Delete"), icon: .Trash, hot: true, deed: sure(a.tv("Delete {name}?", [("name", "${r.name}")]), a.t("Everyone who has this role loses it."), a.t("Delete"), call(.Delete, "/guilds/$g/roles/${r.id}", "", a.t("The role could not be deleted"), a.t("The role is gone"))) }) }
         }
-        let note = if r.id == g { "What anyone may do" } else if !under { "Above yours" } else if r.hoist { "Listed apart" } else { "" }
-        out.push(Slip { label: if r.id == g { "Everyone" } else { r.name.clone() }, icon: .Shield, color: r.color, note, deed: if under || r.id == g { Option<Deed>.Some(.Fill(.Role { guild: g, id: r.id })) } else { .None }, more })
+        let note = if r.id == g { a.t("What anyone may do") } else if !under { a.t("Above yours") } else if r.hoist { a.t("Listed apart") } else { "" }
+        out.push(Slip { label: if r.id == g { a.t("Everyone") } else { r.name.clone() }, icon: .Shield, color: r.color, note, deed: if under || r.id == g { Option<Deed>.Some(.Fill(.Role { guild: g, id: r.id })) } else { .None }, more })
     }
     out
 }
@@ -271,16 +273,16 @@ priv fn App.swap_roles(a: App, g: u64, x: Role, y: Role) -> Deed {
     let _ = a
     // Two with the same place would stay where they are.
     let up = if x.position == y.position { y.position + 1 } else { y.position }
-    call(.Patch, "/guilds/$g/roles", "[{\"id\":\"${x.id}\",\"position\":$up},{\"id\":\"${y.id}\",\"position\":${x.position}}]", "The order could not be changed", "")
+    call(.Patch, "/guilds/$g/roles", "[{\"id\":\"${x.id}\",\"position\":$up},{\"id\":\"${y.id}\",\"position\":${x.position}}]", a.t("The order could not be changed"), "")
 }
 
 priv fn App.emoji_slips(a: App, g: u64) -> Vec<Slip> {
     let out: Vec<Slip> = []
     let .Some(gd) = a.store.guilds.get_view(g) else { return out }
     let sc = a.scene()
-    for e in gd.emojis { out.push(Slip { label: e.name.clone(), note: if e.animated { "Moves" } else { "" }, pic: .Some(emoji_pic(e, 26.0, sc)), more: [
-        Item { label: "Copy its name", icon: .Copy, deed: .Copy(":${e.name}:") }
-        Item { label: "Delete", icon: .Trash, hot: true, deed: sure("Delete :${e.name}:?", "Where it was used, only its name remains.", "Delete", call(.Delete, "/guilds/$g/emojis/${e.id}", "", "The emoji could not be deleted", "The emoji is gone")) }
+    for e in gd.emojis { out.push(Slip { label: e.name.clone(), note: if e.animated { a.t("Moves") } else { "" }, pic: .Some(emoji_pic(e, 26.0, sc)), more: [
+        Item { label: a.t("Copy its name"), icon: .Copy, deed: .Copy(":${e.name}:") }
+        Item { label: a.t("Delete"), icon: .Trash, hot: true, deed: sure(a.tv("Delete :{name}:?", [("name", "${e.name}")]), a.t("Where it was used, only its name remains."), a.t("Delete"), call(.Delete, "/guilds/$g/emojis/${e.id}", "", a.t("The emoji could not be deleted"), a.t("The emoji is gone"))) }
     ] }) }
     out
 }
@@ -291,7 +293,7 @@ priv fn App.sticker_slips(a: App, g: u64) -> Vec<Slip> {
     let .Some(gd) = a.store.guilds.get_view(g) else { return out }
     for k in gd.stickers { out.push(Slip {
         label: k.name.clone(), icon: .Sticker, pic: .Some(sticker_pic(k, 96.0, true, sc)), w: 112.0, h: 112.0
-        more: [Item { label: "Delete", icon: .Trash, hot: true, deed: sure("Delete ${k.name}?", "It disappears from the messages it is in.", "Delete", call(.Delete, "/guilds/$g/stickers/${k.id}", "", "The sticker could not be deleted", "The sticker is gone")) }]
+        more: [Item { label: a.t("Delete"), icon: .Trash, hot: true, deed: sure(a.tv("Delete {name}?", [("name", "${k.name}")]), a.t("It disappears from the messages it is in."), a.t("Delete"), call(.Delete, "/guilds/$g/stickers/${k.id}", "", a.t("The sticker could not be deleted"), a.t("The sticker is gone"))) }]
     }) }
     out
 }
@@ -319,15 +321,15 @@ pub fn App.rule_items(a: App, g: u64, id: u64) -> Vec<Item> {
     let name = a.store.name_in(g, id)
     let above = me || a.store.rank(g, a.store.me.id) > a.store.rank(g, id)
     let there = a.store.member(g, id) is .Some(_)
-    if me && a.store.may(g, OWN_NICK) || !me && there && above && a.store.may(g, MANAGE_NICKS) { out.push(Item { label: "Change the name here", icon: .Edit, deed: .Fill(.Nick { guild: g, user: id }) }) }
-    if there && above && a.store.may(g, MANAGE_ROLES) { out.push(Item { label: "Roles", icon: .Shield, deed: .List(.GiveRoles { guild: g, user: id }) }) }
+    if me && a.store.may(g, OWN_NICK) || !me && there && above && a.store.may(g, MANAGE_NICKS) { out.push(Item { label: a.t("Change the name here"), icon: .Edit, deed: .Fill(.Nick { guild: g, user: id }) }) }
+    if there && above && a.store.may(g, MANAGE_ROLES) { out.push(Item { label: a.t("Roles"), icon: .Shield, deed: .List(.GiveRoles { guild: g, user: id }) }) }
     if me || !above { return out }
     if there && a.store.may(g, TIME_OUT) {
         let still = if a.store.member(g, id) is .Some(m) { m.paused > a.now } else { false }
-        out.push(if still { Item { label: "End the time-out", icon: .Clock, deed: call(.Patch, "/guilds/$g/members/$id", "{\"communication_disabled_until\":null}", "The time-out could not be ended", "$name may speak again") } } else { Item { label: "Time out", icon: .Clock, deed: .Fill(.Pause { guild: g, user: id }) } })
+        out.push(if still { Item { label: a.t("End the time-out"), icon: .Clock, deed: call(.Patch, "/guilds/$g/members/$id", "{\"communication_disabled_until\":null}", a.t("The time-out could not be ended"), a.tv("{name} may speak again", [("name", "$name")])) } } else { Item { label: a.t("Time out"), icon: .Clock, deed: .Fill(.Pause { guild: g, user: id }) } })
     }
-    if there && a.store.may(g, KICK) { out.push(Item { label: "Kick", icon: .Leave, deed: .Fill(.Kick { guild: g, user: id }), hot: true }) }
-    if a.store.may(g, BAN) { out.push(Item { label: "Ban", icon: .Warn, deed: .Fill(.Ban { guild: g, user: id }), hot: true }) }
+    if there && a.store.may(g, KICK) { out.push(Item { label: a.t("Kick"), icon: .Leave, deed: .Fill(.Kick { guild: g, user: id }), hot: true }) }
+    if a.store.may(g, BAN) { out.push(Item { label: a.t("Ban"), icon: .Warn, deed: .Fill(.Ban { guild: g, user: id }), hot: true }) }
     out
 }
 
@@ -343,13 +345,13 @@ priv fn App.room_slips(a: App, g: u64) -> Vec<Slip> {
         let under: Vec<(bool, i64, u64)> = []
         for id in ids { if a.store.channels.get_view(id) is .Some(c) { if c.parent == top && !(c.kind is .Category | .Thread) { under.push((c.kind is .Voice | .Stage, c.position, id)) } } }
         under.sort_by_key { p => (p.0, p.1, p.2) }
-        if top != 0 { out.push(Slip { label: a.store.title(top), icon: .Down, channel: top, note: "Category", deed: .Some(.Fill(.Room { id: top })), more: a.room_items(top) }) }
+        if top != 0 { out.push(Slip { label: a.store.title(top), icon: .Down, channel: top, note: a.t("Category"), deed: .Some(.Fill(.Room { id: top })), more: a.room_items(top) }) }
         for i in 0..under.len() {
             let id = under[i].2
             let more: Vec<Item> = []
             // Only within its own kind and category; the rest is a matter of the category in its form.
-            if i > 0 && under[i - 1].0 == under[i].0 { more.push(Item { label: "Higher", icon: .Up, deed: a.swap_rooms(g, id, under[i - 1].2) }) }
-            if i + 1 < under.len() && under[i + 1].0 == under[i].0 { more.push(Item { label: "Lower", icon: .Down, deed: a.swap_rooms(g, id, under[i + 1].2) }) }
+            if i > 0 && under[i - 1].0 == under[i].0 { more.push(Item { label: a.t("Higher"), icon: .Up, deed: a.swap_rooms(g, id, under[i - 1].2) }) }
+            if i + 1 < under.len() && under[i + 1].0 == under[i].0 { more.push(Item { label: a.t("Lower"), icon: .Down, deed: a.swap_rooms(g, id, under[i + 1].2) }) }
             for x in a.room_items(id) { more.push(x.clone()) }
             out.push(Slip { label: a.store.title(id), icon: channel_icon(a, id), channel: id, deed: .Some(.Fill(.Room { id })), more })
         }
@@ -361,7 +363,7 @@ priv fn App.swap_rooms(a: App, g: u64, x: u64, y: u64) -> Deed {
     let at: i64 = if a.store.channels.get_view(x) is .Some(c) { c.position } else { 0 }
     let to: i64 = if a.store.channels.get_view(y) is .Some(c) { c.position } else { 0 }
     if at == to { to = if x < y { at + 1 } else { std.num.max(at - 1, 0) } }
-    call(.Patch, "/guilds/$g/channels", "[{\"id\":\"$x\",\"position\":$to},{\"id\":\"$y\",\"position\":$at}]", "The order could not be changed", "")
+    call(.Patch, "/guilds/$g/channels", "[{\"id\":\"$x\",\"position\":$to},{\"id\":\"$y\",\"position\":$at}]", a.t("The order could not be changed"), "")
 }
 
 /// What can be changed about one channel.
@@ -371,20 +373,20 @@ pub fn App.room_items(a: App, id: u64) -> Vec<Item> {
     if c.guild == 0 { return out }
     let thread = c.kind is .Thread
     let own = thread && c.owner == a.store.me.id
-    if !thread && !(c.kind is .Category) && a.store.can(id, INVITE) { out.push(Item { label: "Invite people", icon: .Link, deed: .Fill(.Invite { channel: id }) }) }
-    if thread && (own || a.store.can(id, MANAGE_THREADS)) || !thread && a.store.can(id, MANAGE_CHANNELS) { out.push(Item { label: "Change", icon: .Gear, deed: .Fill(.Room { id }) }) }
+    if !thread && !(c.kind is .Category) && a.store.can(id, INVITE) { out.push(Item { label: a.t("Invite people"), icon: .Link, deed: .Fill(.Invite { channel: id }) }) }
+    if thread && (own || a.store.can(id, MANAGE_THREADS)) || !thread && a.store.can(id, MANAGE_CHANNELS) { out.push(Item { label: a.t("Change"), icon: .Gear, deed: .Fill(.Room { id }) }) }
     if thread {
         if own || a.store.can(id, MANAGE_THREADS) {
-            out.push(Item { label: if c.archived { "Open again" } else { "Put away" }, icon: .Check, deed: call(.Patch, "/channels/$id", "{\"archived\":${!c.archived}}", "The thread could not be changed", "") })
-            if a.store.channels.get_view(c.parent) is .Some(p) { if p.tags.len() > 0 { out.push(Item { label: "Tags", icon: .Hash, deed: .List(.Tags { channel: id }) }) } }
+            out.push(Item { label: if c.archived { a.t("Open again") } else { a.tc("thread", "Put away") }, icon: .Check, deed: call(.Patch, "/channels/$id", "{\"archived\":${!c.archived}}", a.t("The thread could not be changed"), "") })
+            if a.store.channels.get_view(c.parent) is .Some(p) { if p.tags.len() > 0 { out.push(Item { label: a.t("Tags"), icon: .Hash, deed: .List(.Tags { channel: id }) }) } }
         }
-        if a.store.can(id, MANAGE_THREADS) { out.push(Item { label: "Delete", icon: .Trash, hot: true, deed: sure("Delete this thread?", "All of its messages go with it.", "Delete", call(.Delete, "/channels/$id", "", "The thread could not be deleted", "")) }) }
+        if a.store.can(id, MANAGE_THREADS) { out.push(Item { label: a.t("Delete"), icon: .Trash, hot: true, deed: sure(a.t("Delete this thread?"), a.t("All of its messages go with it."), a.t("Delete"), call(.Delete, "/channels/$id", "", a.t("The thread could not be deleted"), "")) }) }
         return out
     }
-    if a.store.can(id, MANAGE_ROLES) { out.push(Item { label: "Who may do what", icon: .Shield, deed: .List(.Access { channel: id }) }) }
+    if a.store.can(id, MANAGE_ROLES) { out.push(Item { label: a.t("Who may do what"), icon: .Shield, deed: .List(.Access { channel: id }) }) }
     if a.store.can(id, MANAGE_CHANNELS) {
-        if c.kind is .Category { out.push(Item { label: "New channel in it", icon: .Plus, deed: .Fill(.NewRoom { guild: c.guild, parent: id, group: false }) }) }
-        out.push(Item { label: "Delete", icon: .Trash, hot: true, deed: sure("Delete ${c.name}?", if c.kind is .Category { "Its channels stay, without a category." } else { "All of its messages go with it." }, "Delete", call(.Delete, "/channels/$id", "", "The channel could not be deleted", "")) })
+        if c.kind is .Category { out.push(Item { label: a.t("New channel in it"), icon: .Plus, deed: .Fill(.NewRoom { guild: c.guild, parent: id, group: false }) }) }
+        out.push(Item { label: a.t("Delete"), icon: .Trash, hot: true, deed: sure(a.tv("Delete {name}?", [("name", "${c.name}")]), if c.kind is .Category { a.t("Its channels stay, without a category.") } else { a.t("All of its messages go with it.") }, a.t("Delete"), call(.Delete, "/channels/$id", "", a.t("The channel could not be deleted"), "")) })
     }
     out
 }
@@ -400,7 +402,7 @@ priv fn App.access_slips(a: App, channel: u64) -> Vec<Slip> {
     for o in all {
         let yes = bits(o.allow)
         let no = bits(o.deny)
-        let note = if yes + no == 0 { "Nothing differs" } else { "${if yes > 0 { "$yes allowed" } else { "" }}${if yes > 0 && no > 0 { ", " } else { "" }}${if no > 0 { "$no denied" } else { "" }}" }
+        let note = if yes + no == 0 { a.t("Nothing differs") } else { "${if yes > 0 { a.tv("{n} allowed", [("n", "$yes")]) } else { "" }}${if yes > 0 && no > 0 { ", " } else { "" }}${if no > 0 { a.tv("{n} denied", [("n", "$no")]) } else { "" }}" }
         out.push(Slip { label: a.who_named(channel, o.id, o.member), note, icon: .Shield, user: if o.member { o.id } else { 0 }, deed: .Some(.Fill(.Access { channel, who: o.id, member: o.member })) })
     }
     out
@@ -412,7 +414,7 @@ priv fn App.new_access(a: App, channel: u64) -> Vec<Slip> {
     let out: Vec<Slip> = []
     let .Some(c) = a.store.channels.get_view(channel) else { return out }
     let has: Vec<u64> = [o.id for o in c.overwrites]
-    if a.store.guilds.get_view(c.guild) is .Some(g) { for r in g.roles { if r.id != g.id && !has.contains(r.id) { out.push(Slip { label: r.name.clone(), note: "Role", icon: .Shield, color: r.color, deed: .Some(.Fill(.Access { channel, who: r.id, member: false })) }) } } }
+    if a.store.guilds.get_view(c.guild) is .Some(g) { for r in g.roles { if r.id != g.id && !has.contains(r.id) { out.push(Slip { label: r.name.clone(), note: a.t("Role"), icon: .Shield, color: r.color, deed: .Some(.Fill(.Access { channel, who: r.id, member: false })) }) } } }
     for s in a.people_slips(c.guild, 0) { if !has.contains(s.user) { out.push(Slip { deed: .Some(.Fill(.Access { channel, who: s.user, member: true })), more: [], at: 0, ..s.clone() }) } }
     out
 }
@@ -420,9 +422,9 @@ priv fn App.new_access(a: App, channel: u64) -> Vec<Slip> {
 priv fn App.shared_slips(a: App, user: u64) -> Vec<Slip> {
     let out: Vec<Slip> = []
     let p = a.profiles.get_cloned(user) ?? Profile {}
-    if p.guilds.len() > 0 { out.push(Slip { head: true, label: "Servers" }) }
+    if p.guilds.len() > 0 { out.push(Slip { head: true, label: a.t("Servers") }) }
     for (g, nick) in p.guilds { out.push(Slip { label: a.store.guild_name(g), note: nick.clone(), icon: .Home, pic: if a.store.guilds.get_view(g) is .Some(k) { if k.icon != "" { Option<Pic>.Some(server_pic(a, g, k.icon)) } else { .None } } else { .None }, deed: .Some(.Go { guild: g }) }) }
-    if p.friends.len() > 0 { out.push(Slip { head: true, label: "Friends" }) }
+    if p.friends.len() > 0 { out.push(Slip { head: true, label: a.t("Friends") }) }
     for f in p.friends { out.push(Slip { label: a.store.name_in(0, f), note: a.account(a.store.user(f).name), user: f, deed: .Some(.Card { user: f }) }) }
     out
 }
@@ -432,7 +434,7 @@ priv fn App.talk_slips(a: App, rooms: bool) -> Vec<Slip> {
     let out: Vec<Slip> = []
     for id in a.store.talks() {
         let .Some(c) = a.store.channels.get_view(id) else { continue }
-        out.push(Slip { label: a.store.title(id), note: "Private", channel: id, icon: channel_icon(a, id), user: if c.kind is .Dm && c.people.len() > 0 { c.people[0] } else { 0 }, value: "$id" })
+        out.push(Slip { label: a.store.title(id), note: a.t("Private"), channel: id, icon: channel_icon(a, id), user: if c.kind is .Dm && c.people.len() > 0 { c.people[0] } else { 0 }, value: "$id" })
     }
     if !rooms { return out }
     let here = a.place
@@ -460,7 +462,7 @@ priv fn App.give_slips(a: App, g: u64, user: u64) -> Vec<Slip> {
     let .Some(gd) = a.store.guilds.get_view(g) else { return out }
     let all: Vec<Role> = [r.clone() for r in gd.roles]
     all.sort_by_key { r => 0 - r.position }
-    for r in all { if r.id != g { out.push(Slip { label: r.name.clone(), icon: .Shield, color: r.color, note: if r.position >= mine { "Not yours to give" } else { "" }, value: if r.position < mine { "${r.id}" } else { "" } }) } }
+    for r in all { if r.id != g { out.push(Slip { label: r.name.clone(), icon: .Shield, color: r.color, note: if r.position >= mine { a.t("Not yours to give") } else { "" }, value: if r.position < mine { "${r.id}" } else { "" } }) } }
     out
 }
 
@@ -474,7 +476,7 @@ priv fn App.tag_slips(a: App, channel: u64) -> Vec<Slip> {
 priv fn App.move_slips(a: App, g: u64, user: u64) -> Vec<Slip> {
     let out: Vec<Slip> = []
     for id in a.store.inside.get_cloned(g) ?? [] {
-        if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Voice | .Stage && a.can_move_to(user, id) { out.push(Slip { label: c.name.clone(), icon: .Speaker, deed: .Some(.Call(Errand { verb: .Patch, path: "/guilds/$g/members/$user", body: "{\"channel_id\":\"$id\"}", what: "They could not be moved" })) }) } }
+        if a.store.channels.get_view(id) is .Some(c) { if c.kind is .Voice | .Stage && a.can_move_to(user, id) { out.push(Slip { label: c.name.clone(), icon: .Speaker, deed: .Some(.Call(Errand { verb: .Patch, path: "/guilds/$g/members/$user", body: "{\"channel_id\":\"$id\"}", what: a.t("They could not be moved") })) }) } }
     }
     out
 }
@@ -536,7 +538,7 @@ priv fn App.sticker_tray(a: App) -> Vec<Slip> {
     for x in a.packs { good.push(if x.deed is .Some(.SendSticker(k)) { sticker_slip(k, sc, .None) } else { x.clone() }) }
     for h in a.prefs.handy_stickers { for x in good { if x.deed is .Some(.SendSticker(k)) { if k.id == h.id && last.len() < HANDY_STICKERS { last.push(x.clone()); break } } } }
     let out: Vec<Slip> = []
-    if last.len() > 0 { out.push(Slip { head: true, label: RECENT }); for x in last { out.push(x.clone()) } }
+    if last.len() > 0 { out.push(Slip { head: true, label: a.t(RECENT) }); for x in last { out.push(x.clone()) } }
     for x in good { out.push(x.clone()) }
     for x in late { out.push(x.clone()) }
     out
@@ -574,18 +576,24 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
     let sc = a.scene()
     for x in slips {
         let k = x.clone()
+        // Its first or last words are the program's: they come into the language here.
+        for (key, with) in x.words {
+            let (was, now) = (Lang.English.tv(key, with), a.tv(key, with))
+            if k.note.starts_with(was) { k.note = "$now${part(k.note, was.len(), k.note.len())}" } else if k.note.ends_with(was) { k.note = "${part(k.note, 0, k.note.len() - was.len())}$now" }
+        }
+        if k.label == SOMEONE { k.label = a.t(SOMEONE) }
         if k.user != 0 && k.label == "" { k.label = a.store.name_in(a.guild(), k.user); k.note = if k.note == "" { a.store.user(k.user).name.clone() } else { k.note } }
         match what {
-            .Bans { guild } => k.more = [Item { label: "Let back in", icon: .Check, deed: call(.Delete, "/guilds/$guild/bans/${k.user}", "", "The ban could not be lifted", "The ban is lifted") }]
-            .Invites { .. } => k.more = [Item { label: "Copy link", icon: .Copy, deed: .Copy("https://discord.gg/${k.value}") }, Item { label: "Take back", icon: .Trash, hot: true, deed: call(.Delete, "/invites/${k.value}", "", "The invitation could not be taken back", "The invitation no longer works") }]
+            .Bans { guild } => k.more = [Item { label: a.t("Let back in"), icon: .Check, deed: call(.Delete, "/guilds/$guild/bans/${k.user}", "", a.t("The ban could not be lifted"), a.t("The ban is lifted")) }]
+            .Invites { .. } => k.more = [Item { label: a.t("Copy link"), icon: .Copy, deed: .Copy("https://discord.gg/${k.value}") }, Item { label: a.t("Take back"), icon: .Trash, hot: true, deed: call(.Delete, "/invites/${k.value}", "", a.t("The invitation could not be taken back"), a.t("The invitation no longer works")) }]
             .Events { guild } => {
                 let id = num_in(k.value)
                 let base = "/guilds/$guild/scheduled-events/$id"
-                k.more = [Item { label: "I am interested", icon: .Bell, deed: call(.Put, "$base/users/@me", "{\"response\":1}", "That could not be noted", "Noted") }, Item { label: "Not interested", icon: .BellOff, deed: call(.Delete, "$base/users/@me", "", "That could not be noted", "Noted") }, Item { label: "Copy link", icon: .Link, deed: .Copy("https://discord.com/events/$guild/$id") }]
+                k.more = [Item { label: a.t("I am interested"), icon: .Bell, deed: call(.Put, "$base/users/@me", "{\"response\":1}", a.t("That could not be noted"), a.t("Noted")) }, Item { label: a.t("Not interested"), icon: .BellOff, deed: call(.Delete, "$base/users/@me", "", a.t("That could not be noted"), a.t("Noted")) }, Item { label: a.t("Copy link"), icon: .Link, deed: .Copy("https://discord.com/events/$guild/$id") }]
                 if a.store.may(guild, MANAGE_EVENTS) {
-                    k.more.push(Item { label: "Change", icon: .Edit, deed: .Fill(.Event { guild, id }) })
-                    k.more.push(if k.color != 0 { Item { label: "End it", icon: .Check, deed: call(.Patch, base, "{\"status\":3}", "The event could not be ended", "") } } else { Item { label: "Start it now", icon: .Live, deed: call(.Patch, base, "{\"status\":2}", "The event could not be started", "") } })
-                    k.more.push(Item { label: "Cancel it", icon: .Trash, hot: true, deed: sure("Cancel ${k.label}?", "Everyone interested is told.", "Cancel it", call(.Delete, base, "", "The event could not be cancelled", "")) })
+                    k.more.push(Item { label: a.t("Change"), icon: .Edit, deed: .Fill(.Event { guild, id }) })
+                    k.more.push(if k.color != 0 { Item { label: a.t("End it"), icon: .Check, deed: call(.Patch, base, "{\"status\":3}", a.t("The event could not be ended"), "") } } else { Item { label: a.t("Start it now"), icon: .Live, deed: call(.Patch, base, "{\"status\":2}", a.t("The event could not be started"), "") } })
+                    k.more.push(Item { label: a.t("Cancel it"), icon: .Trash, hot: true, deed: sure(a.tv("Cancel {name}?", [("name", "${k.label}")]), a.t("Everyone interested is told."), a.t("Cancel it"), call(.Delete, base, "", a.t("The event could not be cancelled"), "")) })
                 }
                 if k.channel != 0 { k.note = "${a.store.title(k.channel)}${if k.note != "" { " · ${k.note}" } else { "" }}" }
             }
@@ -605,7 +613,7 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
     if what is .Sounds { channel } {
         a.shelf.rows.retain { r => !r.head }
         a.shelf.rows.sort_by_key { r => if r.color != 0 { 0u64 } else { 1u64 } }
-        for name in ["At hand".clone(), a.store.guild_name(a.store.home_of(channel)), "From Discord".clone()] { a.shelf.rows.push(Slip { head: true, label: name.clone() }) }
+        for name in [a.t("At hand").clone(), a.store.guild_name(a.store.home_of(channel)), a.t("From Discord").clone()] { a.shelf.rows.push(Slip { head: true, label: name.clone() }) }
     }
     a.sift()
 }
@@ -613,11 +621,14 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
 pub fn App.thread_items(a: App, id: u64) -> Vec<Item> {
     let out: Vec<Item> = []
     let in_it = if a.store.channels.get_view(id) is .Some(c) { c.joined } else { false }
-    out.push(if in_it { Item { label: "Leave", icon: .Leave, deed: .InThread { channel: id, on: false } } } else { Item { label: "Join", icon: .Plus, deed: .InThread { channel: id, on: true } } })
-    out.push(Item { label: "Bring people in", icon: .People, deed: .List(.AddPeople { channel: id }) })
+    out.push(if in_it { Item { label: a.t("Leave"), icon: .Leave, deed: .InThread { channel: id, on: false } } } else { Item { label: a.t("Join"), icon: .Plus, deed: .InThread { channel: id, on: true } } })
+    out.push(Item { label: a.t("Bring people in"), icon: .People, deed: .List(.AddPeople { channel: id }) })
     for x in a.room_items(id) { out.push(x.clone()) }
     out
 }
+
+/// Who is not known by name.
+const SOMEONE: str = "Someone"
 
 /// Reads an answer into slips. What needs the rest of the account is filled in later.
 pub fn slips_of(what: Stock, n: std.json.DocNode, mut people: Vec<User>) -> Vec<Slip> {
@@ -626,19 +637,21 @@ pub fn slips_of(what: Stock, n: std.json.DocNode, mut people: Vec<User>) -> Vec<
         .Bans { .. } => each(n) { b => if jget(b, "user") is .Some(u) { let p = user_of(u); people.push(p.clone()); out.push(Slip { label: p.shown(), user: p.id, note: jstr(b, "reason") }) } }
         .Invites { .. } => each(n) { i =>
             let by = ""
-            if jget(i, "inviter") is .Some(u) { let p = user_of(u); people.push(p.clone()); by = " · by ${p.shown()}" }
+            if jget(i, "inviter") is .Some(u) { let p = user_of(u); people.push(p.clone()); by = p.shown() }
             let most = jnum(i, "max_uses")
-            let used = "${jnum(i, "uses")}${if most > 0 { " of $most" } else { "" }} came"
+            let used: (str, Vec<(str, str)>) = if most > 0 { ("{n} of {most} came", [("n", "${jnum(i, "uses")}"), ("most", "$most")]) } else { ("{n} came", [("n", "${jnum(i, "uses")}")]) }
+            let words: Vec<(str, Vec<(str, str)>)> = [used]
+            if by != "" { words.push(("by {name}", [("name", by.clone())])); by = " · ${Lang.English.tv("by {name}", words[1].1)}" }
             let room = if jget(i, "channel") is .Some(c) { " · #${jstr(c, "name")}" } else { "" }
-            out.push(Slip { label: jstr(i, "code"), icon: .Link, value: jstr(i, "code"), note: "$used$room$by", at: jtime(i, "expires_at") })
+            out.push(Slip { label: jstr(i, "code"), icon: .Link, value: jstr(i, "code"), note: "${Lang.English.tv(words[0].0, words[0].1)}$room$by", words, at: jtime(i, "expires_at") })
         }
         .Events { .. } => each(n) { e =>
             let live = jnum(e, "status") == 2
             let place = if jget(e, "entity_metadata") is .Some(m) { jstr(m, "location") } else { "" }
             let count = jnum(e, "user_count")
-            out.push(Slip { label: jstr(e, "name"), value: "${jid(e, "id")}", icon: if live { .Live } else { .Clock }, color: if live { 0xEB6F92 } else { 0 }, channel: jid(e, "channel_id"), at: jtime(e, "scheduled_start_time"), plan: .Some(Plan { name: jstr(e, "name"), about: jstr(e, "description"), place: place.clone(), channel: jid(e, "channel_id"), from: jtime(e, "scheduled_start_time"), to: jtime(e, "scheduled_end_time") }), note: "$place${if count > 0 { "${if place != "" { " · " } else { "" }}$count interested" } else { "" }}" })
+            out.push(Slip { label: jstr(e, "name"), value: "${jid(e, "id")}", icon: if live { .Live } else { .Clock }, color: if live { 0xEB6F92 } else { 0 }, channel: jid(e, "channel_id"), at: jtime(e, "scheduled_start_time"), plan: .Some(Plan { name: jstr(e, "name"), about: jstr(e, "description"), place: place.clone(), channel: jid(e, "channel_id"), from: jtime(e, "scheduled_start_time"), to: jtime(e, "scheduled_end_time") }), words: if count > 0 { [("{n} interested", [("n", "$count")])] } else { [] }, note: "$place${if count > 0 { "${if place != "" { " · " } else { "" }}$count interested" } else { "" }}" })
         }
-        .Threads { .. } => jeach(n, "threads") { t => { let c = channel_of(t, 0, mut people); out.push(Slip { label: c.name.clone(), icon: .Thread, channel: c.id, note: "${c.count} messages", at: made_at(std.num.max(c.last, c.id)), deed: .Some(.Enter { channel: c.id }) }) } }
+        .Threads { .. } => jeach(n, "threads") { t => { let c = channel_of(t, 0, mut people); out.push(Slip { label: c.name.clone(), icon: .Thread, channel: c.id, note: "${c.count} messages", words: [("{n} messages", [("n", "${c.count}")])], at: made_at(std.num.max(c.last, c.id)), deed: .Some(.Enter { channel: c.id }) }) } }
         .Reacted { .. } => each(n) { u => { let p = user_of(u); people.push(p.clone()); out.push(Slip { user: p.id }) } }
         .Voters { .. } => jeach(n, "users") { u => { let p = user_of(u); people.push(p.clone()); out.push(Slip { user: p.id }) } }
         .Audit { .. } => {
@@ -658,7 +671,7 @@ pub fn slips_of(what: Stock, n: std.json.DocNode, mut people: Vec<User>) -> Vec<
                 let what_done = audit_words(jnum(e, "action_type"))
                 let whom = names.get_cloned(to) ?? ""
                 let why = jstr(e, "reason")
-                out.push(Slip { label: names.get_cloned(jid(e, "user_id")) ?? "Someone", user: jid(e, "user_id"), note: "$what_done$changed${if whom != "" { " · $whom" } else { "" }}${if why != "" { " · “$why”" } else { "" }}", at: made_at(jid(e, "id")), channel: if jnum(e, "action_type") / 10 == 1 { to } else { 0 } })
+                out.push(Slip { label: names.get_cloned(jid(e, "user_id")) ?? SOMEONE, user: jid(e, "user_id"), words: [(what_done.clone(), [])], note: "$what_done$changed${if whom != "" { " · $whom" } else { "" }}${if why != "" { " · “$why”" } else { "" }}", at: made_at(jid(e, "id")), channel: if jnum(e, "action_type") / 10 == 1 { to } else { 0 } })
             }
         }
         .Gifs { .. } => {
@@ -827,13 +840,13 @@ pub fn App.take_slip(mut a: App, n: u64) {
     if n >= a.shelf.rows.len() { return }
     let r = a.shelf.rows[n].clone()
     if r.head { return }
-    if r.lock != .None { a.say("${r.label} · ${r.lock.why()}", true); return }
+    if r.lock != .None { a.say("${r.label} · ${r.lock.why(a.lang)}", true); return }
     if a.shelf.most > 0 {
         if r.value == "" { return }
         if a.shelf.picked.contains(r.value) { a.shelf.picked.retain { x => x != r.value } }
         else if a.shelf.most == 1 { a.shelf.picked = [r.value.clone()] }
         else if a.shelf.picked.len() < a.shelf.most { a.shelf.picked.push(r.value.clone()) }
-        else { a.shelf.wrong = "No more than ${a.shelf.most}"; return }
+        else { a.shelf.wrong = a.tv("No more than {most}", [("most", "${a.shelf.most}")]); return }
         a.shelf.wrong = ""
         // One of a bot's choices is sent at once, as there is nothing to add to it.
         if a.shelf.most == 1 && a.shelf.stock is .Select { .. } { a.take_shelf() }
@@ -845,31 +858,31 @@ pub fn App.take_slip(mut a: App, n: u64) {
 /// Does what the choice was for.
 pub fn App.take_shelf(mut a: App) {
     let k = a.shelf.picked.clone()
-    if k.len() < a.shelf.least { a.shelf.wrong = if a.shelf.least == 1 { "Choose someone" } else { "Choose ${a.shelf.least} or more" }; return }
+    if k.len() < a.shelf.least { a.shelf.wrong = if a.shelf.least == 1 { a.t("Choose someone") } else { a.tv("Choose {least} or more", [("least", "${a.shelf.least}")]) }; return }
     match a.shelf.stock.clone() {
         .Forward { channel, id } => {
             let g = a.store.home_of(channel)
             let add = a.shelf.query
             let _ = add
-            for to in k { a.wish(.Mail(Job { tag: .Do("The message could not be forwarded"), verb: .Post, path: "/channels/$to/messages", body: "{\"content\":\"\",\"nonce\":\"${a.nonce()}\",\"message_reference\":{\"type\":1,\"channel_id\":\"$channel\",\"message_id\":\"$id\"${if g != 0 { ",\"guild_id\":\"$g\"" } else { "" }}}}" })) }
-            a.say(if k.len() == 1 { "Forwarded" } else { "Forwarded to ${k.len()}" }, false)
+            for to in k { a.wish(.Mail(Job { tag: .Do(a.t("The message could not be forwarded")), verb: .Post, path: "/channels/$to/messages", body: "{\"content\":\"\",\"nonce\":\"${a.nonce()}\",\"message_reference\":{\"type\":1,\"channel_id\":\"$channel\",\"message_id\":\"$id\"${if g != 0 { ",\"guild_id\":\"$g\"" } else { "" }}}}" })) }
+            a.say(if k.len() == 1 { a.t("Forwarded") } else { a.tv("Forwarded to {n}", [("n", "${k.len()}")]) }, false)
         }
         .SendInvite { code } => {
-            for to in k { a.wish(.Mail(Job { tag: .Do("The invitation could not be sent"), verb: .Post, path: "/channels/$to/messages", body: "{\"content\":\"https://discord.gg/$code\",\"nonce\":\"${a.nonce()}\"}" })) }
+            for to in k { a.wish(.Mail(Job { tag: .Do(a.t("The invitation could not be sent")), verb: .Post, path: "/channels/$to/messages", body: "{\"content\":\"https://discord.gg/$code\",\"nonce\":\"${a.nonce()}\"}" })) }
             a.say("Sent", false)
         }
         .NewGroup => a.wish(.Mail(Job { tag: .Talk, verb: .Post, path: "/users/@me/channels", body: "{\"recipients\":[${std.text.join(["\"$x\"" for x in k], ",")}]}" }))
         .AddPeople { channel } => {
             let thread = if a.store.channels.get_view(channel) is .Some(c) { c.kind is .Thread } else { false }
-            for u in k { a.wish(.Mail(Job { tag: .Do("Someone could not be added"), verb: .Put, path: if thread { "/channels/$channel/thread-members/$u" } else { "/channels/$channel/recipients/$u" } })) }
+            for u in k { a.wish(.Mail(Job { tag: .Do(a.t("Someone could not be added")), verb: .Put, path: if thread { "/channels/$channel/thread-members/$u" } else { "/channels/$channel/recipients/$u" } })) }
             a.say("Asked for", false)
         }
         .GiveRoles { guild, user } => {
             let was: Vec<str> = if a.store.member(guild, user) is .Some(m) { ["$r" for r in m.roles] } else { [] }
-            for r in k { if !was.contains(r) { a.wish(.Mail(Job { tag: .Do("A role could not be given"), verb: .Put, path: "/guilds/$guild/members/$user/roles/$r" })) } }
-            for r in was { if !k.contains(r) { a.wish(.Mail(Job { tag: .Do("A role could not be taken"), verb: .Delete, path: "/guilds/$guild/members/$user/roles/$r" })) } }
+            for r in k { if !was.contains(r) { a.wish(.Mail(Job { tag: .Do(a.t("A role could not be given")), verb: .Put, path: "/guilds/$guild/members/$user/roles/$r" })) } }
+            for r in was { if !k.contains(r) { a.wish(.Mail(Job { tag: .Do(a.t("A role could not be taken")), verb: .Delete, path: "/guilds/$guild/members/$user/roles/$r" })) } }
         }
-        .Tags { channel } => a.wish(.Mail(Job { tag: .Do("The tags could not be changed"), verb: .Patch, path: "/channels/$channel", body: "{\"applied_tags\":[${std.text.join(["\"$x\"" for x in k], ",")}]}" }))
+        .Tags { channel } => a.wish(.Mail(Job { tag: .Do(a.t("The tags could not be changed")), verb: .Patch, path: "/channels/$channel", body: "{\"applied_tags\":[${std.text.join(["\"$x\"" for x in k], ",")}]}" }))
         .Select { channel, message, n } => a.send_choice(channel, message, n, k)
         _ => {}
     }

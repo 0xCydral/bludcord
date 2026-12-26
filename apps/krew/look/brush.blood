@@ -34,6 +34,7 @@ pub struct Skin {
     pub blood: bool = false
     /// Drawn as Microsoft Teams is: rounded, with bubbles and other letters and signs (`office.blood`).
     pub office: bool = false
+    pub lang: Lang = .English
     /// How wide one line of pixels is, in points.
     pub hair: f32 = 1.0
 }
@@ -522,12 +523,19 @@ pub fn field_with(mut v: ui.View<Msg>, s: Skin, key: str, n: u64, i: Option<Icon
 }
 
 /// A button with a word in it: a plate of what it is filled with, and blood where something cannot be taken back.
+/// How large a word is set so that it goes into `room`: as wished, or a little smaller where another language takes more.
+pub fn fitting(mut v: ui.View<Msg>, text: str, size: f32, face: u8, room: f32) -> f32 {
+    let wide = width_of(mut v, text, size, face)
+    if wide <= room { size } else { std.num.max(std.f32.floor(size * room / wide * 2.0) * 0.5, 11.0) }
+}
+
 pub fn word_button(mut v: ui.View<Msg>, a: App, s: Skin, key: str, ix: u64, label: str, x: f32, y: f32, w: f32, h: f32, fill: ui.Color, color: ui.Color, move msg: Msg) {
     if s.office { office_button(mut v, s, key, ix, label, x, y, w, h, fill, color, move msg); return }
     let make: Make = if fill == s.love { .Stamp } else if fill == s.iris || fill == s.foam { .Lead } else { .Button }
     let ink = match make { .Stamp => s.on_wet, .Lead => if s.dark { s.back } else { s.ground }, _ => if color == s.back { s.text } else { color } }
     let st = s.make(make)
-    press(mut v, key, ix, x, y, w, h, s, make, move msg) { mut v => say(mut v, label, 0.0, 0.0, w, h, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: ink, mid: true }) }
+    let size = fitting(mut v, label, 14.0, ui.FACE_SEMIBOLD, w - 10.0)
+    press(mut v, key, ix, x, y, w, h, s, make, move msg) { mut v => say(mut v, cut(mut v, label, size, ui.FACE_SEMIBOLD, w - 8.0), 0.0, 0.0, w, h, Pen { size, face: ui.FACE_SEMIBOLD, color: ink, mid: true }) }
     let _ = st
     let _ = a
 }

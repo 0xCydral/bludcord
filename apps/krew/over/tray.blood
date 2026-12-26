@@ -13,13 +13,13 @@ pub enum Tool { Voice, Gifs, Stickers, Emoji }
 @derive(Copy, Eq, Show)
 pub enum Lock { None, Nitro, Room, Lost, Role }
 
-pub fn Lock.why(l: Lock) -> str {
-    match l {
+pub fn Lock.why(k: Lock, l: Lang) -> str {
+    match k {
         .None => ""
-        .Nitro => "needs Nitro"
-        .Room => "not allowed in this channel"
-        .Lost => "the server has too few boosts"
-        .Role => "only for some roles"
+        .Nitro => l.t("needs Nitro")
+        .Room => l.t("not allowed in this channel")
+        .Lost => l.t("the server has too few boosts")
+        .Role => l.t("only for some roles")
     }
 }
 
@@ -112,7 +112,7 @@ pub fn App.open_emoji(mut a: App, aim: Aim, look: str) {
 pub fn App.take_emoji(mut a: App, n: u64, stay: bool) {
     if n >= a.emoji_hits.len() { return }
     let e = a.emoji_hits[n].clone()
-    if a.emoji_locks[n] != .None { a.say("${named_emoji_of(e)} · ${a.emoji_locks[n].why()}", true); return }
+    if a.emoji_locks[n] != .None { a.say("${named_emoji_of(e)} · ${a.emoji_locks[n].why(a.lang)}", true); return }
     let aim: Aim = if a.over is .Emoji { aim } { aim } else { .Compose }
     a.used_emoji(e)
     match aim {
@@ -214,10 +214,10 @@ pub fn draw_tools(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, low: f32) {
     let x = w - 90.0 - all.len().to_f32() * 36.0
     for t in all {
         match t {
-            .Voice => knob(mut v, s, "voice", .Mic, x, low, 36.0, false, "Voice message", .Do(.Record { channel: a.open }))
-            .Gifs => knob(mut v, s, "gifs", .Gif, x, low, 36.0, now == .Some(.Gifs), "GIFs  $CTRL G", .Tray(.Gifs))
-            .Stickers => knob(mut v, s, "stickers", .Sticker, x, low, 36.0, now == .Some(.Stickers), "Stickers  $CTRL S", .Tray(.Stickers))
-            .Emoji => knob(mut v, s, "emoji", .Smile, x, low, 36.0, now == .Some(.Emoji), "Emoji  $CTRL E", .Tray(.Emoji))
+            .Voice => knob(mut v, s, "voice", .Mic, x, low, 36.0, false, a.t("Voice message"), .Do(.Record { channel: a.open }))
+            .Gifs => knob(mut v, s, "gifs", .Gif, x, low, 36.0, now == .Some(.Gifs), a.t("GIFs  $CTRL G"), .Tray(.Gifs))
+            .Stickers => knob(mut v, s, "stickers", .Sticker, x, low, 36.0, now == .Some(.Stickers), a.t("Stickers  $CTRL S"), .Tray(.Stickers))
+            .Emoji => knob(mut v, s, "emoji", .Smile, x, low, 36.0, now == .Some(.Emoji), a.t("Emoji  $CTRL E"), .Tray(.Emoji))
         }
         x += 36.0
     }
@@ -250,7 +250,7 @@ priv fn sheet(mut v: ui.View<Msg>, s: Skin, a: App, key: str, hear: |move ui.Inp
 }
 
 priv fn draw_tabs(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
-    let all: Vec<(Tray, str)> = if a.store.bot { [(Tray.Stickers, "Stickers"), (Tray.Emoji, "Emoji")] } else if a.editing != 0 { [(Tray.Emoji, "Emoji")] } else { [(Tray.Gifs, "GIFs"), (Tray.Stickers, "Stickers"), (Tray.Emoji, "Emoji")] }
+    let all: Vec<(Tray, str)> = if a.store.bot { [(Tray.Stickers, a.t("Stickers")), (Tray.Emoji, a.t("Emoji"))] } else if a.editing != 0 { [(Tray.Emoji, a.t("Emoji"))] } else { [(Tray.Gifs, a.t("GIFs")), (Tray.Stickers, a.t("Stickers")), (Tray.Emoji, a.t("Emoji"))] }
     let step = (SHELF_W - 24.0) / all.len().to_f32()
     for i in 0..all.len() {
         let (t, name) = all[i].clone()
@@ -271,16 +271,16 @@ pub fn draw_tray_shelf(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
     sheet(mut v, s, a, "shelf", { move ev => wheel(.Shelf, move ev) }) { mut v =>
         draw_tabs(a, s, mut v, now)
         let gifs = now is .Gifs
-        line_field(mut v, s, "query", .Search, if gifs && a.only_stars { "Find among your favourites" } else { k.hint }, k.query, 12.0, 51.0, SHELF_W - 24.0 - if gifs { 46.0 } else { 0.0 }, 38.0, { move t => Msg.Shelf(move t) })
+        line_field(mut v, s, "query", .Search, if gifs && a.only_stars { a.t("Find among your favourites") } else { a.t(k.hint) }, k.query, 12.0, 51.0, SHELF_W - 24.0 - if gifs { 46.0 } else { 0.0 }, 38.0, { move t => Msg.Shelf(move t) })
         if gifs {
             let near = on(mut v, "stars", 0)
             tap(mut v, "stars", 0, SHELF_W - 50.0, 51.0, 38.0, 38.0, if a.only_stars { s.row(true) } else { s.ghost() }, .Stars(!a.only_stars)) { mut v => star(mut v, s, a.only_stars, 9.0, 9.0, 20.0, if a.only_stars { s.gold } else if near { s.hi } else { s.dim }) }
-            if near { tip(mut v, s, if a.only_stars { "All GIFs" } else { "Only favourites" }, SHELF_W - 70.0, 92.0) }
+            if near { tip(mut v, s, if a.only_stars { a.t("All GIFs") } else { a.t("Only favourites") }, SHELF_W - 70.0, 92.0) }
         }
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: TRAY_TOP } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: SHELF_W }, h: .Fixed { pt: room }, style: clip }) { mut v =>
-            if k.view.len() == 0 { say(mut v, if k.busy { if k.query != "" { "Looking…" } else { "Fetching…" } } else if k.wrong != "" { k.wrong.clone() } else if k.query != "" { "Nothing by that name" } else if a.only_stars { "The star on a GIF keeps it here" } else { "Nothing here yet" }, 0.0, 20.0, SHELF_W, 40.0, Pen { size: 14.0, color: s.dim, mid: true }) }
+            if k.view.len() == 0 { say(mut v, if k.busy { if k.query != "" { a.t("Looking…") } else { a.t("Fetching…") } } else if k.wrong != "" { a.heard(k.wrong) } else if k.query != "" { a.t("Nothing by that name") } else if a.only_stars { a.t("The star on a GIF keeps it here") } else { a.t("Nothing here yet") }, 0.0, 20.0, SHELF_W, 40.0, Pen { size: 14.0, color: s.dim, mid: true }) }
             roll(a, mut v, .Shelf, SHELF_W, room) { mut v => for j in 0..k.view.len() {
                 let (i, x, y, w, sh) = k.view[j]
                 if y + sh < up || y > up + room { continue }
@@ -317,13 +317,13 @@ pub fn draw_emoji(a: App, s: Skin, mut v: ui.View<Msg>) {
     let room = a.emoji_room()
     sheet(mut v, s, a, "emoji", { move ev => wheel(.Emoji, move ev) }) { mut v =>
         if a.tabbed() { draw_tabs(a, s, mut v, .Emoji) }
-        line_field(mut v, s, "query", .Search, "Find an emoji", a.emoji_query, 12.0, top - 47.0, w - 24.0, 38.0, { move t => Msg.Emojis(move t) })
+        line_field(mut v, s, "query", .Search, a.t("Find an emoji"), a.emoji_query, 12.0, top - 47.0, w - 24.0, 38.0, { move t => Msg.Emojis(move t) })
         let hold = v.open_stack_at("cells", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
             let up = a.slides[Pane.Emoji.ix()]
             let said: (str, f32, f32) = ("", 0.0, 0.0)
-            if a.emoji_hits.len() == 0 { say(mut v, "No emoji by that name", 0.0, 30.0, w, 30.0, Pen { size: 14.0, color: s.dim, mid: true }) }
+            if a.emoji_hits.len() == 0 { say(mut v, a.t("No emoji by that name"), 0.0, 30.0, w, 30.0, Pen { size: 14.0, color: s.dim, mid: true }) }
             let g = a.scene()
             roll(a, mut v, .Emoji, w, room) { mut v =>
             let cy: f32 = 4.0
@@ -372,7 +372,7 @@ pub fn App.jumps(a: App) -> Vec<u64> {
         let (from, name, locked) = a.emoji_heads[i].clone()
         if from >= a.emoji_hits.len() { continue }
         if locked { out.push(i); break }
-        if name != RECENT && name != STARRED && a.emoji_hits[from].id != 0 { own += 1; if own > 5 { continue } }
+        if name != a.t(RECENT) && name != a.t(STARRED) && a.emoji_hits[from].id != 0 { own += 1; if own > 5 { continue } }
         out.push(i)
     }
     out
@@ -390,7 +390,7 @@ priv fn draw_groups(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
     if s.office { plate(mut v, 0.0, y, w, 1.0, 0.0, s.raise) } else { sheet_foot(mut v, s, w, y + GROUPS_H, GROUPS_H) }
     let all = a.jumps()
     let n = all.len()
-    if n < 2 { say(mut v, "Shift keeps this open for more than one", 15.0, y, w - 30.0, GROUPS_H, Pen { size: 13.0, color: s.dim }); return }
+    if n < 2 { say(mut v, a.t("Shift keeps this open for more than one"), 15.0, y, w - 30.0, GROUPS_H, Pen { size: 13.0, color: s.dim }); return }
     let step = std.num.min((w - 16.0) / n.to_f32(), 44.0)
     let g = a.scene()
     for i in 0..n {
@@ -398,11 +398,11 @@ priv fn draw_groups(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
         let (from, name, locked) = a.emoji_heads[h].clone()
         let e = a.emoji_hits[from].clone()
         tap(mut v, "group", i, 8.0 + i.to_f32() * step, y + 4.0, step, 33.0, soft(s, 8.0), .EmojiGroup { n: h }) { mut v =>
-            if locked || name == RECENT || name == STARRED { icon(mut v, "i", 0, if locked { .Lock } else if name == STARRED { .Star } else { .Clock }, (step - 18.0) * 0.5, 7.5, 18.0, s.dim) }
+            if locked || name == a.t(RECENT) || name == a.t(STARRED) { icon(mut v, "i", 0, if locked { .Lock } else if name == a.t(STARRED) { .Star } else { .Clock }, (step - 18.0) * 0.5, 7.5, 18.0, s.dim) }
             else { emoji_in(mut v, a, s, emoji_pic(e, 26.0, g), (step - 20.0) * 0.5, 6.5, 20.0) }
         }
         if on(mut v, "group", i) {
-            let t = if locked { "Locked" } else { name }
+            let t = if locked { a.t("Locked") } else { name }
             let half = width_of(mut v, t, 13.0, ui.FACE_MEDIUM) * 0.5 + 18.0
             tip(mut v, s, t, std.num.max(8.0 + (i.to_f32() + 0.5) * step, half), y - 26.0)
         }

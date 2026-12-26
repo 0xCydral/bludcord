@@ -173,7 +173,7 @@ pub fn App.ack_bulk(mut a: App, targets: Vec<(u64, u64)>) {
             let p = clean[i]
             parts.push("{\"read_state_type\":0,\"channel_id\":\"${p.0}\",\"message_id\":\"${p.1}\"}")
         }
-        a.wish(.Ask(Job { tag: .Do("The channels could not be marked as read"), verb: .Post, path: "/read-states/ack-bulk", body: "{\"read_states\":[${std.text.join(parts, ",")}]}" }))
+        a.wish(.Ask(Job { tag: .Do(a.t("The channels could not be marked as read")), verb: .Post, path: "/read-states/ack-bulk", body: "{\"read_states\":[${std.text.join(parts, ",")}]}" }))
         at = end
     }
 }

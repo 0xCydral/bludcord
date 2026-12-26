@@ -354,7 +354,7 @@ pub fn lens_note(mut v: ui.View<Msg>, a: App, user: u64, screen: bool, w: f32, h
 pub fn loud_button(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, x: f32, y: f32, k: f32, there: f32 = 1.0) {
     let quiet = a.prefs.ears.shown.get_cloned(user) == .Some(0)
     put_in(mut v, "loudness", 0, x, y, k, k, ui.Style { cursor: .Some(.Pointer), opacity: there, ..film_button() }, { move ev => match ev.kind { .Down { .. } => ui.Reply<Msg>.Send(.MenuAt { what: .Loud(user), x: ev.rect.x, y: ev.rect.y + k + 6.0 - a.barred }), _ => .Pass } }) { mut v => icon(mut v, "i", 0, if quiet { .DeafOff } else { .Speaker }, (k - 18.0) * 0.5, (k - 18.0) * 0.5, 18.0, hue(BONE)) }
-    if on(mut v, "loudness", 0) { tip(mut v, s, "How loud this screen is", x + k * 0.5 - 40.0, y + k + 6.0) }
+    if on(mut v, "loudness", 0) { tip(mut v, s, a.t("How loud this screen is"), x + k * 0.5 - 40.0, y + k + 6.0) }
 }
 
 /// The ground of a button that lies on a moving picture.

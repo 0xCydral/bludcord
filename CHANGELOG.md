@@ -4,6 +4,11 @@ What people who use Krew will notice, newest first.
 
 ## 0.9.0
 
+- **Krew speaks Spanish**, as it is spoken in Latin America: every page, menu, tip, notification and error, days and dates, the page for signing in and the
+  menu beside the clock. By itself it takes the language of your account in Discord, and before you are signed in that of Windows. **Settings, Look,
+  Language** puts it to English or Spanish for good, at once and without a restart. What people write stays as they wrote it.
+- The settings are found by their Spanish and their English words, with or without the signs over letters, and the search over messages takes `de:`,
+  `en:` or `tiene:` as well as `from:`, `in:` and `has:`.
 - **Krew has its own bar at the top of the window**, on Windows, instead of the grey one: on the same dark ground as everything else, with back and
   forward at the left, the server or the person you are with in the middle, and quiet signs to minimise, maximise and close. It does all that the old one did:
   drag it, double click it, right click it, pull it to an edge, or rest the mouse on maximise to arrange windows. In the Teams look the buttons stand in its own bar.

@@ -6,7 +6,7 @@ pub fn draw(mut a: App, mut v: ui.View<Msg>) {
     v.look = a.look_no()
     let fine = std.num.max(a.scale, 1.0)
     v.hair = std.f32.floor(fine + 0.01) / fine
-    let s = Skin { hair: v.hair, ..s }
+    let s = Skin { hair: v.hair, lang: a.lang, ..s }
     if a.own_bar { v.title(a.barred) }
     if a.barred > 0.0 { if s.office && a.signed { draw_office_bar(a, s, mut v) } else { draw_top(a, s, mut v) } }
     v.stack("all", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h + a.barred }, pad: ui.Insets { top: a.barred } }) { mut v =>
@@ -214,7 +214,7 @@ priv fn draw_rail(a: App, s: Skin, mut v: ui.View<Msg>) {
     if named != 0 {
         let name = a.store.guild_name(named)
         let up = if a.store.guilds.get_view(named) is .Some(g) { g.up } else { false }
-        let shown = cut(mut v, if up { name } else { "$name is unavailable" }, 14.0, ui.FACE_SEMIBOLD, 420.0)
+        let shown = cut(mut v, if up { name } else { a.tv("{name} is unavailable", [("name", "$name")]) }, 14.0, ui.FACE_SEMIBOLD, 420.0)
         side_tip(a, s, mut v, shown, 72.0, beside + 9.0)
     }
 }
@@ -259,8 +259,8 @@ priv fn rail_rows(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (u64, str, f3
         n += 1
         y += a.rung()
     }
-    if a.store.ready && !a.store.bot && y < up + h { if rail_tool(s, mut v, "add", y, .Plus, .MenuAt { what: .Add, x: 66.0, y: y - up }) { shut = "Make or join a server"; beside = y - up }; y += a.rung() }
-    if a.store.ready && y < up + h { if rail_tool(s, mut v, "go", y, .Compass, .OpenQuick) { shut = "Go anywhere  $CTRL K"; beside = y - up } }
+    if a.store.ready && !a.store.bot && y < up + h { if rail_tool(s, mut v, "add", y, .Plus, .MenuAt { what: .Add, x: 66.0, y: y - up }) { shut = a.t("Make or join a server"); beside = y - up }; y += a.rung() }
+    if a.store.ready && y < up + h { if rail_tool(s, mut v, "go", y, .Compass, .OpenQuick) { shut = a.t("Go anywhere  $CTRL K"); beside = y - up } }
     (named, shut, beside)
 }
 
@@ -363,7 +363,7 @@ pub fn menu_reply(a: App, pane: Pane, what: Target, move ev: ui.InputEvent) -> u
 // ---- channels ----
 
 priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
-    let name = if a.place == 0 { "Messages" } else { a.store.guild_name(a.place) }
+    let name = if a.place == 0 { a.t("Messages") } else { a.store.guild_name(a.place) }
     let top = a.side_top()
     let h = a.side_room()
     let clip = v.style(if s.office { ui.Style { clip_children: true, bg: .Some(s.back) } } else { ui.Style { clip_children: true } })
@@ -380,7 +380,7 @@ priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
         let x = RAIL + std.f32.floor((a.side_w() - 128.0) * 0.5)
         press(mut v, "mention", 0, x, if calls < 0.0 { top + 4.0 } else { top + h - 34.0 }, 128.0, 28.0, s, .Stamp, .Slide { pane: .Side, by: calls }) { mut v =>
             icon(mut v, "i", 0, if calls < 0.0 { .Up } else { .Down }, 11.0, 7.0, 14.0, s.on_wet)
-            say(mut v, "Mentions", 32.0, 0.0, 90.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.on_wet })
+            say(mut v, a.t("Mentions"), 32.0, 0.0, 90.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.on_wet })
         }
     }
     // The whole of a name that was cut: outside of the list, whose edge would cut it again.
@@ -392,7 +392,7 @@ priv fn draw_side(a: App, s: Skin, mut v: ui.View<Msg>) {
         // Where to is asked where Discord asks it.
         put(mut v, "sidehead", 0, RAIL + 8.0, a.lip(), w, BANNER_BARE, ui.Style {}) { mut v =>
             press(mut v, "quick", 0, 0.0, 7.0, w, 36.0, s, .Well, .OpenQuick) { mut v =>
-                say(mut v, "Go anywhere", 12.0, 0.0, w - 60.0, 36.0, Pen { size: 14.0, color: s.faint })
+                say(mut v, a.t("Go anywhere"), 12.0, 0.0, w - 60.0, 36.0, Pen { size: 14.0, color: s.faint })
                 icon(mut v, "i", 0, .Search, w - 28.0, 10.0, 16.0, s.faint)
             }
         }
@@ -502,7 +502,7 @@ priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, 
 /// On a voice channel: the way to its messages, without joining. It stays while something there is new.
 pub fn chat_way(mut v: ui.View<Msg>, s: Skin, id: u64, x: f32, y: f32, over: bool, news: bool) {
     tap(mut v, "tochat", id, x, y, 30.0, 30.0, s.ghost(), .InCall(.Read(id))) { mut v => icon(mut v, "i", 0, .Chat, 6.0, 6.0, 18.0, if over || news { s.hi } else { s.dim }) }
-    if over { tip(mut v, s, "Open chat", x - 14.0, y + 34.0) }
+    if over { tip(mut v, s, s.t("Open chat"), x - 14.0, y + 34.0) }
 }
 
 /// The way to the server's events.
@@ -511,7 +511,7 @@ priv fn plans_line(a: App, s: Skin, mut v: ui.View<Msg>, count: u64, y: f32) {
     let over = on(mut v, "plans", 0)
     tap(mut v, "plans", 0, 8.0, y, w, 34.0, s.row(false), .Do(.List(.Events { guild: a.place }))) { mut v =>
         icon(mut v, "i", 0, .Date, 8.0, 7.0, 20.0, s.faint)
-        say(mut v, "Events", 36.0, 0.0, 120.0, 34.0, Pen { size: 15.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim } })
+        say(mut v, a.t("Events"), 36.0, 0.0, 120.0, 34.0, Pen { size: 15.0, face: ui.FACE_MEDIUM, color: if over { s.hi } else { s.dim } })
         say(mut v, "$count", w - 78.0, 0.0, 70.0, 34.0, Pen { size: 13.0, face: FACE_NOTE, color: s.faint, end: true })
     }
 }
@@ -523,7 +523,7 @@ priv fn more_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, count: u64, all
     let ink = if over { s.text } else { s.dim }
     tap(mut v, "unroll", id, 36.0, y + 1.0, w - 36.0, 28.0, soft(s, 8.0), .Unroll { forum: id }) { mut v =>
         icon(mut v, "i", 0, if all { .Up } else { .Down }, 8.0, 7.0, 14.0, ink)
-        say(mut v, if all { "Show fewer" } else { "Show $count more" }, 32.0, 0.0, w - 76.0, 28.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: ink })
+        say(mut v, if all { a.t("Show fewer") } else { a.tv("Show {n} more", [("n", "$count")]) }, 32.0, 0.0, w - 76.0, 28.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: ink })
     }
 }
 
@@ -539,7 +539,7 @@ priv fn voice_line(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, y: f32) {
         face(mut v, a, s, "f", 0, a.store.user(user), 4.0, 4.0, 24.0, AVATAR)
         if talks { outline_round(mut v, 0.5, 0.5, 31.0, 31.0, 15.5, 2.0, s.rose) }
         let right = w - 8.0
-        if k.live { right -= sign_word(mut v, "Live", right, 16.0, s.love, s.on_wet) + 8.0 }
+        if k.live { right -= sign_word(mut v, a.t("Live"), right, 16.0, s.love, s.on_wet) + 8.0 }
         if k.camera { icon(mut v, "cam", 0, .Camera, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if k.deaf { icon(mut v, "deaf", 0, .DeafOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
         if k.muted { icon(mut v, "mute", 0, .MicOff, right - 16.0, 8.0, 16.0, s.faint); right -= 24.0 }
@@ -571,13 +571,13 @@ priv fn draw_talks(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) -> (str, f32) {
     if !a.store.bot {
         tap(mut v, "friends", 0, 8.0, y, a.side_w() - 16.0, 42.0, if here { ui.Style { radius: 9.0 } } else { s.row(false) }, .Open { id: 0 }) { mut v =>
             icon(mut v, "i", 0, .People, 14.0, 11.0, 20.0, if here { s.on_wet } else { s.dim })
-            say(mut v, "Friends", 50.0, 0.0, 120.0, 42.0, Pen { size: 15.0, face: if here { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, color: if here { s.on_wet } else { s.dim } })
+            say(mut v, a.t("Friends"), 50.0, 0.0, 120.0, 42.0, Pen { size: 15.0, face: if here { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, color: if here { s.on_wet } else { s.dim } })
             let _ = badge(mut v, a, s, waiting, a.side_w() - 24.0, 21.0)
         }
     }
     y += 52.0
-    say(mut v, "Conversations", 16.0, y, 160.0, 24.0, Pen { size: 13.0, face: FACE_CAP, color: mix(s.faint, s.dim, 0.35) })
-    if !a.store.bot { knob(mut v, s, "group", .Plus, a.side_w() - 40.0, y - 3.0, 30.0, false, "New group", .Do(.List(.NewGroup))) }
+    say(mut v, a.t("Conversations"), 16.0, y, 160.0, 24.0, Pen { size: 13.0, face: FACE_CAP, color: mix(s.faint, s.dim, 0.35) })
+    if !a.store.bot { knob(mut v, s, "group", .Plus, a.side_w() - 40.0, y - 3.0, 30.0, false, a.t("New group"), .Do(.List(.NewGroup))) }
     y += 28.0
     for id in a.store.talks() {
         if y + a.talk_h() > up && y < up + h { if talk_line(a, s, mut v, id, y) { named = (a.store.title(id), y + 8.0) } }
@@ -607,10 +607,10 @@ priv fn talk_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32) -> bool
             face(mut v, a, s, "f", 0, u, 10.0, 6.0, 32.0, AVATAR)
             let p = a.store.presence(u.id)
             if !(p.status is .Offline | .Hidden) { status_dot(mut v, s, "dot", 0, p.status, 32.0, 28.0, 16.0, under) }
-            note = p.doing.clone()
+            note = a.doing(p)
         } else {
             put(mut v, "f", 0, 10.0, 6.0, 32.0, 32.0, ui.Style { radius: 16.0, bg: .Some(mix(s.raise, s.text, 0.08)) }) { mut v => icon(mut v, "i", 0, .People, 7.0, 7.0, 18.0, s.text) }
-            note = "${c.people.len() + 1} people"
+            note = a.tn(c.people.len() + 1, a.t("{n} person"), a.t("{n} people"))
         }
         let pings = a.store.pings(id)
         let bw = if here { 0.0 } else { badge(mut v, a, s, pings, w - 8.0, 22.0) }
@@ -652,11 +652,11 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
             let name = cut(mut v, me.shown(), 15.0, ui.FACE_SEMIBOLD, room)
             tell_line(mut v, a, name, 46.0, 3.0, room + 4.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.hi })
             let (line, color) = match a.link {
-                .Up if a.prefs.stream => ("streamer", s.gold)
-                .Up => (if a.store.ready { std.text.lower(Status.of(a.store.status).label()) } else { "loading…" }, s.faint)
-                .Joining => ("connecting…", s.gold)
-                .Down(_) => ("reconnecting…", s.gold)
-                .Refused { .. } | .Barred(_) => ("not connected", if s.blood { s.rose } else { s.love })
+                .Up if a.prefs.stream => (a.t("streamer"), s.gold)
+                .Up => (if a.store.ready { std.text.lower(a.t(Status.of(a.store.status).label())) } else { a.t("loading…") }, s.faint)
+                .Joining => (a.t("connecting…"), s.gold)
+                .Down(_) => (a.t("reconnecting…"), s.gold)
+                .Refused { .. } | .Barred(_) => (a.t("not connected"), if s.blood { s.rose } else { s.love })
             }
             let short = cut(mut v, line, 13.0, 0, room)
             say(mut v, short, 46.0, 24.0, room + 4.0, 18.0, Pen { size: 13.0, color })
@@ -679,7 +679,7 @@ priv fn draw_me(a: App, s: Skin, mut v: ui.View<Msg>) {
         }
     }
     if a.gear is .Some(_) && a.over is .Menu { .. } { return }
-    let names: [str; 5] = [if e.muted { "Speak  $CTRL Shift M" } else { "Mute  $CTRL Shift M" }, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, "Settings  $CTRL ,", "Microphone", "Speakers"]
+    let names: [str; 5] = [if e.muted { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, if e.deaf { a.t("Hear  $CTRL Shift D") } else { a.t("Hear nothing  $CTRL Shift D") }, a.t("Settings  $CTRL ,"), a.t("Microphone"), a.t("Speakers")]
     let step: f32 = if w > 260.0 { 45.0 } else { 32.0 }
     let from = w - if w > 260.0 { 126.0 } else { 104.0 }
     let home = v.id_at("me", 0).child("in")
@@ -712,7 +712,7 @@ priv fn draw_main(mut a: App, s: Skin, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_page(mut a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
-    if a.open == 0 { if a.place == 0 { draw_friends(a, s, mut v, w, h) } else { nothing(a, s, mut v, w, h, "No channel here that you may read", "") }; return }
+    if a.open == 0 { if a.place == 0 { draw_friends(a, s, mut v, w, h) } else { nothing(a, s, mut v, w, h, a.t("No channel here that you may read"), "") }; return }
     if a.two() { draw_two(mut a, s, mut v, w, h); return }
     draw_head(a, s, mut v, if a.post_beside() { a.forum.of } else { a.open }, a.forum_shown_w(w))
     if a.post_beside() { draw_post_head(a, s, mut v); draw_forum(a, s, mut v, a.stage_w(), h) }
@@ -738,15 +738,15 @@ pub fn nothing(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, text: str, 
 }
 
 priv fn draw_wait(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
-    let line = match a.link { .Joining => "Finding the way in…", .Up => "Fetching everything…", .Down(_) => "Lost the line, trying again…", .Refused { .. } | .Barred(_) => "Discord said no" }
+    let line = match a.link { .Joining => a.t("Finding the way in…"), .Up => a.t("Fetching everything…"), .Down(_) => a.t("Lost the line, trying again…"), .Refused { .. } | .Barred(_) => a.t("Discord said no") }
     say(mut v, line, 0.0, h * 0.5 + 44.0, w, 28.0, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
-    say(mut v, a.trouble, 0.0, h * 0.5 + 72.0, w, 22.0, Pen { size: 14.0, color: s.dim, mid: true })
+    say(mut v, a.heard(a.trouble), 0.0, h * 0.5 + 72.0, w, 22.0, Pen { size: 14.0, color: s.dim, mid: true })
     draw_sign_large(a, mut v, a.main_x(), a.lip())
 }
 
 /// The sign of where one is, which also folds the list of channels away.
 pub fn fold_knob(a: App, s: Skin, mut v: ui.View<Msg>, sign: Icon) {
-    knob(mut v, s, "fold", sign, if s.office { 10.0 } else { 13.0 }, if s.office { 8.0 } else { 10.0 }, 36.0, false, if a.prefs.folded { "Show the channels  $CTRL L" } else { "Hide the channels  $CTRL L" }, .Fold)
+    knob(mut v, s, "fold", sign, if s.office { 10.0 } else { 13.0 }, if s.office { 8.0 } else { 10.0 }, 36.0, false, if a.prefs.folded { a.t("Show the channels  $CTRL L") } else { a.t("Hide the channels  $CTRL L") }, .Fold)
 }
 
 pub fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
@@ -781,24 +781,24 @@ pub fn draw_head(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, w: f32) {
     if finds && field > 0.0 {
         let k = field
         press(mut v, "find", 0, right - k, 11.0, k, 34.0, s, if a.panel is .Find && a.panel_here() { .WellLit } else { .Well }, .Panel(.Find)) { mut v =>
-            let hint = cut(mut v, "Search ${if a.place == 0 { a.store.title(id) } else { std.text.lower(a.store.guild_name(a.place)) }}", 14.0, 0, k - 46.0)
+            let hint = cut(mut v, a.tv("Search {channel}", [("channel", "${if a.place == 0 { a.store.title(id) } else { std.text.lower(a.store.guild_name(a.place)) }}")]), 14.0, 0, k - 46.0)
             tell_line(mut v, a, hint, 10.0, 0.0, k - 40.0, 34.0, Pen { size: 14.0, color: s.faint })
             icon(mut v, "i", 0, .Search, k - 27.0, 9.0, 16.0, s.faint)
         }
         right -= k + 12.0
-    } else if finds { head_knob(s, mut v, "find", .Search, right - k + if close { 0.0 } else { 2.0 }, k, a.panel is .Find && a.panel_here(), "Search  $CTRL F", .Panel(.Find)); right -= step }
-    if sign { head_knob(s, mut v, "find", .Search, right - k + 2.0, k, a.panel_now() is .Find, "Search messages", .Panel(.Find)); right -= step }
-    if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - k, k, a.panel_now() is .People && a.panel_here(), "People", .Panel(.People)); right -= step }
-    if !(c.kind is .Forum) { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins && a.panel_here(), "Pinned", .Panel(.Pins)); right -= step }
-    if !a.store.bot { head_knob(s, mut v, "bell", if a.store.is_muted(c.id) { .BellOff } else { .Bell }, right - k, k, false, "Notifications", .MenuAt { what: .Told(c.id), x: a.main_x() + right - 220.0, y: high + 2.0 }); right -= step }
+    } else if finds { head_knob(s, mut v, "find", .Search, right - k + if close { 0.0 } else { 2.0 }, k, a.panel is .Find && a.panel_here(), a.t("Search  $CTRL F"), .Panel(.Find)); right -= step }
+    if sign { head_knob(s, mut v, "find", .Search, right - k + 2.0, k, a.panel_now() is .Find, a.t("Search messages"), .Panel(.Find)); right -= step }
+    if !(c.kind is .Dm | .Forum) { head_knob(s, mut v, "people", .People, right - k, k, a.panel_now() is .People && a.panel_here(), a.t("People"), .Panel(.People)); right -= step }
+    if !(c.kind is .Forum) { head_knob(s, mut v, "pins", .Pin, right - k, k, a.panel is .Pins && a.panel_here(), a.t("Pinned"), .Panel(.Pins)); right -= step }
+    if !a.store.bot { head_knob(s, mut v, "bell", if a.store.is_muted(c.id) { .BellOff } else { .Bell }, right - k, k, false, a.t("Notifications"), .MenuAt { what: .Told(c.id), x: a.main_x() + right - 220.0, y: high + 2.0 }); right -= step }
     if a.in_call(c.id) { chat_knob(a, s, mut v, right - k, 10.0, k); right -= step }
-    if threads { head_knob(s, mut v, "threads", .Thread, right - k, k, false, "Threads", .Do(.List(.Threads { channel: id, old: false }))); right -= step }
-    if calls { head_knob(s, mut v, "phone", .Call, right - k, k, false, "Call", .InCall(.Join(c.id))); right -= step }
-    if away { head_knob(s, mut v, "tocall", .Live, right - k, k, true, "To the call", .InCall(.Goto)); right -= step }
+    if threads { head_knob(s, mut v, "threads", .Thread, right - k, k, false, a.t("Threads"), .Do(.List(.Threads { channel: id, old: false }))); right -= step }
+    if calls { head_knob(s, mut v, "phone", .Call, right - k, k, false, a.t("Call"), .InCall(.Join(c.id))); right -= step }
+    if away { head_knob(s, mut v, "tocall", .Live, right - k, k, true, a.t("To the call"), .InCall(.Goto)); right -= step }
     let name = cut(mut v, title, size, FACE_TALL, right - x - 8.0)
     let nw = width_of(mut v, name, size, FACE_TALL)
     tell_line(mut v, a, name, x, 0.0, nw + 8.0, high, Pen { size, face: FACE_TALL, color: s.hi })
-    let topic = if c.kind is .Dm && c.people.len() > 0 { a.store.presence(c.people[0]).doing.clone() } else { flat_text(a.store, c.guild, c.topic) }
+    let topic = if c.kind is .Dm && c.people.len() > 0 { a.doing(a.store.presence(c.people[0])) } else { flat_text(a.store, c.guild, c.topic) }
     let room = right - x - nw - 44.0
     if topic != "" && room > 80.0 {
         plate(mut v, x + nw + 16.0, 18.0, 1.0, 20.0, 0.0, s.fade(s.text, 0.14))
@@ -854,7 +854,7 @@ priv fn draw_toasts(a: App, s: Skin, mut v: ui.View<Msg>) {
     for i in 0..a.toasts.len() {
         let t = a.toasts[a.toasts.len() - 1 - i].clone()
         let text = cut(mut v, t.text, 14.0, ui.FACE_MEDIUM, std.num.min(a.w - 120.0, 620.0))
-        let more = if t.twice != 0 { width_of(mut v, "Silence the stream", 13.0, ui.FACE_SEMIBOLD) + 24.0 } else { 0.0 }
+        let more = if t.twice != 0 { width_of(mut v, a.t("Silence the stream"), 13.0, ui.FACE_SEMIBOLD) + 24.0 } else { 0.0 }
         let w = width_of(mut v, text, 14.0, ui.FACE_MEDIUM) + 60.0 + more
         let n = a.toasts.len() - 1 - i
         tap(mut v, "toast", n, (a.w - w) * 0.5, y, w, 40.0, s.notice(), .Toastless { n }) { mut v =>
@@ -864,7 +864,7 @@ priv fn draw_toasts(a: App, s: Skin, mut v: ui.View<Msg>) {
             if t.twice != 0 {
                 tap(mut v, "silence", 0, w - more - 6.0, 6.0, more, 28.0, s.make(.Button), .Untwice { user: t.twice }) { mut v =>
                     coat(mut v, s, .Button, more, 28.0)
-                    say(mut v, "Silence the stream", 12.0, 0.0, more, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+                    say(mut v, a.t("Silence the stream"), 12.0, 0.0, more, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.hi })
                 }
             }
         }

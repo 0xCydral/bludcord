@@ -84,9 +84,9 @@ pub fn draw_peep_card(a: App, s: Skin, mut v: ui.View<Msg>) {
     put(mut v, "peeps", 0, x, y, w, h, ui.Style { overlay: true, blocks_input: false, clip_children: true, ..s.make(.Sheet) }) { mut v =>
         coat(mut v, s, .Sheet, w, h)
         peep_or_word(a, s, mut v, at.user, 8.0, 8.0, PEEP_W, PEEP_H)
-        let name = cut(mut v, "${a.store.name_in(a.guild(), at.user)}’s screen", 14.0, ui.FACE_SEMIBOLD, PEEP_W - 60.0)
+        let name = cut(mut v, a.tv("{name}’s screen", [("name", a.store.name_in(a.guild(), at.user))]), 14.0, ui.FACE_SEMIBOLD, PEEP_W - 60.0)
         tell_line(mut v, a, name, 12.0, PEEP_H + 13.0, PEEP_W, 32.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.text })
-        let _ = sign_word(mut v, "Live", w - 12.0, PEEP_H + 29.0, s.love, s.on_wet)
+        let _ = sign_word(mut v, a.t("Live"), w - 12.0, PEEP_H + 29.0, s.love, s.on_wet)
     }
 }
 
@@ -96,7 +96,7 @@ pub fn peep_or_word(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: 
     if draw_peep(mut v, a, user, x, y, w, h, 10.0) { return }
     let told = if a.peeps.get_view(user) is .Some(p) { p.told } else { false }
     icon(mut v, "scr", 0, .Screen, x + w * 0.5 - 13.0, y + h * 0.5 - 30.0, 26.0, hue(0x9b9191))
-    say(mut v, if told { "No picture of it yet" } else { "One moment" }, x, y + h * 0.5 + 6.0, w, 22.0, Pen { size: 13.0, color: hue(0xb6adac), mid: true })
+    say(mut v, if told { a.t("No picture of it yet") } else { a.t("One moment") }, x, y + h * 0.5 + 6.0, w, 22.0, Pen { size: 13.0, color: hue(0xb6adac), mid: true })
 }
 
 test "the picture of a screen is asked for only in sight, once a minute, and no stream with it" {

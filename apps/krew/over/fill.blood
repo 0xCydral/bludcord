@@ -236,12 +236,12 @@ const SLOW: [(str, str); 13] = [("Off", "0"), ("5 seconds", "5"), ("10 seconds",
 priv fn listed(all: [(str, str)]) -> Vec<(str, str)> { [(p.0.clone(), p.1.clone()) for p in all] }
 
 /// The devices there are, after the one the system uses by itself.
-pub fn device_picks(all: Vec<Choice>, now: str) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = [("As the system has it", "")]
+pub fn device_picks(l: Lang, all: Vec<Choice>, now: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [(l.t("As the system has it"), "")]
     for c in all { if c.value != "" { out.push((c.label.clone(), c.value.clone())) } }
     let known = now == ""
     for c in all { if c.value == now { known = true } }
-    if !known { out.push(("$now (not there now)", now.clone())) }
+    if !known { out.push((l.tv("{now} (not there now)", [("now", "$now")]), now.clone())) }
     out
 }
 
@@ -250,7 +250,7 @@ pub fn App.name_devices(mut a: App) {
     if a.over is .Menu { x, .. } && a.gear is .Some(g) { a.open_gear(g, x); return }
     if !(a.over is .Settings) { return }
     let e = a.prefs.ears
-    for (key, all) in [("input", device_picks(a.devices.inputs, e.input)), ("output", device_picks(a.devices.outputs, e.output)), ("camera", device_picks(a.devices.cameras, e.camera))] {
+    for (key, all) in [("input", device_picks(a.lang, a.devices.inputs, e.input)), ("output", device_picks(a.lang, a.devices.outputs, e.output)), ("camera", device_picks(a.lang, a.devices.cameras, e.camera))] {
         for i in 0..a.form.entries.len() { if a.form.entries[i].key == key { a.form.entries[i].picks = [Choice { label: p.0.clone(), value: p.1.clone() } for p in all] } }
     }
 }
@@ -279,7 +279,7 @@ pub fn App.open_form(mut a: App, duty: Duty) {
     f.turn = a.form_turn
     f.duty = duty.clone()
     f.waiting = .None
-    if f.said == "" { f.said = "Saved" }
+    if f.said == "" { f.said = a.t("Saved") }
     a.form = move f
     a.post_from_box = false
     a.over = .Form
@@ -290,85 +290,85 @@ pub fn App.open_form(mut a: App, duty: Duty) {
 priv fn App.form_for(a: App, duty: Duty) -> Form {
     match duty {
         .Poll { .. } => {
-            let f = Form { title: "Ask everyone", yes: "Send", said: "Sent", entries: [Entry { needed: true, ..line("ask", "Question", "", "What do you want to know?", true, 300) }] }
-            for i in 0..10 { f.entries.push(Entry { needed: i < 2, after: if i < 2 { "" } else { "a${i - 1}" }, ..line("a$i", "Answer ${i + 1}", "", if i < 2 { "" } else { "One more, if you like" }, i < 2, 55) }) }
-            f.entries.push(pick("long", "Open for", [("1 hour", "1"), ("4 hours", "4"), ("8 hours", "8"), ("1 day", "24"), ("3 days", "72"), ("1 week", "168"), ("2 weeks", "336")], "24"))
-            f.entries.push(flag("many", "More than one answer", "Everyone may choose several", false))
+            let f = Form { title: a.t("Ask everyone"), yes: a.t("Send"), said: a.t("Sent"), entries: [Entry { needed: true, ..line("ask", a.t("Question"), "", a.t("What do you want to know?"), true, 300) }] }
+            for i in 0..10 { f.entries.push(Entry { needed: i < 2, after: if i < 2 { "" } else { "a${i - 1}" }, ..line("a$i", a.tv("Answer {n}", [("n", "${i + 1}")]), "", if i < 2 { "" } else { a.t("One more, if you like") }, i < 2, 55) }) }
+            f.entries.push(pick("long", a.t("Open for"), [(a.t("1 hour"), "1"), (a.t("4 hours"), "4"), (a.t("8 hours"), "8"), (a.t("1 day"), "24"), (a.t("3 days"), "72"), (a.t("1 week"), "168"), (a.t("2 weeks"), "336")], "24"))
+            f.entries.push(flag("many", a.t("More than one answer"), a.t("Everyone may choose several"), false))
             f
         }
-        .Status => Form { title: "What are you up to?", said: "Your status is set", entries: [
-            line("text", "Status", a.own_status.clone(), "Soldering, do not disturb the bench", false, 128)
-            line("emoji", "Emoji", "", "One emoji, or :its_name:", false, 40)
-            pick("until", "Clear it after", [("Never", "0"), ("30 minutes", "30"), ("1 hour", "60"), ("4 hours", "240"), ("Today", "day")], "0")
+        .Status => Form { title: a.t("What are you up to?"), said: a.t("Your status is set"), entries: [
+            line("text", a.t("Status"), a.own_status.clone(), a.t("Soldering, do not disturb the bench"), false, 128)
+            line("emoji", a.t("Emoji"), "", a.t("One emoji, or :its_name:"), false, 40)
+            pick("until", a.t("Clear it after"), [(a.t("Never"), "0"), (a.t("30 minutes"), "30"), (a.t("1 hour"), "60"), (a.t("4 hours"), "240"), (a.t("Today"), "day")], "0")
         ] }
         .Myself => {
             let me = a.store.me.clone()
             let p = a.profiles.get_cloned(me.id) ?? Profile {}
-            Form { title: "Your profile", said: "Your profile is changed", entries: [
-                line("name", "Display name", me.global, a.account(me.name), false, 32)
-                line("pronouns", "Pronouns", p.pronouns, "", false, 40)
-                tall("bio", "About me", p.bio, 190)
-                Entry { kind: .Swatch, ..line("color", "Colour", if p.accent == 0 { "" } else { hex_of(p.accent) }, "#c4a7e7", false, 7) }
-                art("avatar", "Picture", "Keep the one there is", false)
-                flag("bare", "No picture", "Take the picture away", false)
+            Form { title: a.t("Your profile"), said: a.t("Your profile is changed"), entries: [
+                line("name", a.t("Display name"), me.global, a.account(me.name), false, 32)
+                line("pronouns", a.t("Pronouns"), p.pronouns, "", false, 40)
+                tall("bio", a.t("About me"), p.bio, 190)
+                Entry { kind: .Swatch, ..line("color", a.t("Colour"), if p.accent == 0 { "" } else { hex_of(p.accent) }, "#c4a7e7", false, 7) }
+                art("avatar", a.t("Picture"), a.t("Keep the one there is"), false)
+                flag("bare", a.t("No picture"), a.t("Take the picture away"), false)
             ] }
         }
-        .Nick { guild, user } => Form { title: if user == a.store.me.id { "Your name in ${a.store.guild_name(guild)}" } else { "Name in ${a.store.guild_name(guild)}" }, said: "The name is changed", entries: [
-            line("nick", "Nickname", if a.store.member(guild, user) is .Some(m) { m.nick.clone() } else { "" }, a.store.user(user).shown(), false, 32)
+        .Nick { guild, user } => Form { title: if user == a.store.me.id { a.tv("Your name in {server}", [("server", a.store.guild_name(guild))]) } else { a.tv("Name in {server}", [("server", a.store.guild_name(guild))]) }, said: a.t("The name is changed"), entries: [
+            line("nick", a.t("Nickname"), if a.store.member(guild, user) is .Some(m) { m.nick.clone() } else { "" }, a.store.user(user).shown(), false, 32)
         ] }
-        .Note { user } => Form { title: "Note about ${a.store.name_in(a.guild(), user)}", note: "Only you can see this.", said: "Noted", entries: [tall("note", "Note", a.notes.get_cloned(user) ?? "", 256)] }
-        .Pal { user } => Form { title: "What you call ${a.store.user(user).shown()}", note: "In private and among your friends. Only you see it.", said: "The name is changed", entries: [
-            line("nick", "Name", a.store.pals.get_cloned(user) ?? "", a.store.user(user).shown(), false, 32)
+        .Note { user } => Form { title: a.tv("Note about {name}", [("name", a.store.name_in(a.guild(), user))]), note: a.t("Only you can see this."), said: a.t("Noted"), entries: [tall("note", a.t("Note"), a.notes.get_cloned(user) ?? "", 256)] }
+        .Pal { user } => Form { title: a.tv("What you call {name}", [("name", "${a.store.user(user).shown()}")]), note: a.t("In private and among your friends. Only you see it."), said: a.t("The name is changed"), entries: [
+            line("nick", a.t("Name"), a.store.pals.get_cloned(user) ?? "", a.store.user(user).shown(), false, 32)
         ] }
-        .NewServer => Form { title: "A server of your own", yes: "Create", said: "Your server is there", entries: [line("name", "Name", "${a.store.me.shown()}'s server", "", true, 100), art("icon", "Picture", "None yet", false)] }
-        .Join => Form { title: "Join a server", yes: "Join", said: "You are in", entries: [line("code", "Invitation", "", "https://discord.gg/…", true, 0)] }
-        .Invite { channel } => Form { title: "Invite people", note: "To #${a.store.title(channel)}", yes: "Make a link", said: "The link is on the clipboard", entries: [
-            pick("age", "Good for", [("30 minutes", "1800"), ("1 hour", "3600"), ("6 hours", "21600"), ("12 hours", "43200"), ("1 day", "86400"), ("7 days", "604800"), ("Ever", "0")], "604800")
-            pick("uses", "How often", [("As often as wanted", "0"), ("Once", "1"), ("5 times", "5"), ("10 times", "10"), ("25 times", "25"), ("50 times", "50"), ("100 times", "100")], "0")
-            flag("brief", "For a visit", "Who comes with it leaves again when they go offline, unless they got a role", false)
+        .NewServer => Form { title: a.t("A server of your own"), yes: a.t("Create"), said: a.t("Your server is there"), entries: [line("name", a.t("Name"), a.tv("{name}'s server", [("name", "${a.store.me.shown()}")]), "", true, 100), art("icon", a.t("Picture"), a.t("None yet"), false)] }
+        .Join => Form { title: a.t("Join a server"), yes: a.t("Join"), said: a.t("You are in"), entries: [line("code", a.t("Invitation"), "", "https://discord.gg/…", true, 0)] }
+        .Invite { channel } => Form { title: a.t("Invite people"), note: a.tv("To #{channel}", [("channel", a.store.title(channel))]), yes: a.t("Make a link"), said: a.t("The link is on the clipboard"), entries: [
+            pick("age", a.t("Good for"), [(a.t("30 minutes"), "1800"), (a.t("1 hour"), "3600"), (a.t("6 hours"), "21600"), (a.t("12 hours"), "43200"), (a.t("1 day"), "86400"), (a.t("7 days"), "604800"), (a.t("Ever"), "0")], "604800")
+            pick("uses", a.t("How often"), [(a.t("As often as wanted"), "0"), (a.t("Once"), "1"), (a.t("5 times"), "5"), (a.t("10 times"), "10"), (a.t("25 times"), "25"), (a.t("50 times"), "50"), (a.t("100 times"), "100")], "0")
+            flag("brief", a.t("For a visit"), a.t("Who comes with it leaves again when they go offline, unless they got a role"), false)
         ] }
         .Server { guild } => {
             let g = a.store.guilds.get_cloned(guild) ?? Guild { id: guild }
-            Form { title: "Server settings", said: "The server is changed", entries: [
-                line("name", "Name", g.name, "", true, 100)
-                tall("about", "Description", g.about, 300)
-                art("icon", "Picture", "Keep the one there is", false)
-                pick("system", "Greetings and notices go to", a.rooms(guild, [.Text, .News], "Nowhere"), "${g.system}")
-                pick("afk", "Channel for people who are away", a.rooms(guild, [.Voice], "None"), "${g.afk}")
-                pick("level", "Notifications, unless people choose otherwise", [("For every message", "0"), ("Only for mentions", "1")], "${g.level}")
-                pick("verify", "Who may write", [("Anyone", "0"), ("With a confirmed email", "1"), ("…and on Discord for 5 minutes", "2"), ("…and here for 10 minutes", "3"), ("With a confirmed phone", "4")], "${g.verify}")
-                pick("filter", "Check pictures for adult content", [("Never", "0"), ("From people without a role", "1"), ("From everyone", "2")], "${g.filter}")
+            Form { title: a.t("Server settings"), said: a.t("The server is changed"), entries: [
+                line("name", a.t("Name"), g.name, "", true, 100)
+                tall("about", a.t("Description"), g.about, 300)
+                art("icon", a.t("Picture"), a.t("Keep the one there is"), false)
+                pick("system", a.t("Greetings and notices go to"), a.rooms(guild, [.Text, .News], a.t("Nowhere")), "${g.system}")
+                pick("afk", a.t("Channel for people who are away"), a.rooms(guild, [.Voice], a.t("None")), "${g.afk}")
+                pick("level", a.t("Notifications, unless people choose otherwise"), [(a.t("For every message"), "0"), (a.t("Only for mentions"), "1")], "${g.level}")
+                pick("verify", a.t("Who may write"), [(a.t("Anyone"), "0"), (a.t("With a confirmed email"), "1"), (a.t("…and on Discord for 5 minutes"), "2"), (a.t("…and here for 10 minutes"), "3"), (a.t("With a confirmed phone"), "4")], "${g.verify}")
+                pick("filter", a.t("Check pictures for adult content"), [(a.t("Never"), "0"), (a.t("From people without a role"), "1"), (a.t("From everyone"), "2")], "${g.filter}")
             ] }
         }
-        .NewRoom { guild, parent, group } => if group { Form { title: "New category", yes: "Create", said: "The category is there", entries: [line("name", "Name", "", "Workshop", true, 100), flag("private", "Private", "Only for you and roles you let in", false)] } } else { Form { title: "New channel", yes: "Create", said: "The channel is there", entries: [
-            pick("kind", "Kind", [("Text", "0"), ("Voice", "2"), ("Announcements", "5"), ("Forum", "15"), ("Stage", "13")], "0")
-            line("name", "Name", "", "new-channel", true, 100)
-            pick("parent", "Category", a.rooms(guild, [.Category], "None"), "$parent")
-            flag("private", "Private", "Only for you and roles you let in", false)
+        .NewRoom { guild, parent, group } => if group { Form { title: a.t("New category"), yes: a.t("Create"), said: a.t("The category is there"), entries: [line("name", a.t("Name"), "", a.t("Workshop"), true, 100), flag("private", a.t("Private"), a.t("Only for you and roles you let in"), false)] } } else { Form { title: a.t("New channel"), yes: a.t("Create"), said: a.t("The channel is there"), entries: [
+            pick("kind", a.t("Kind"), [(a.t("Text"), "0"), (a.t("Voice"), "2"), (a.t("Announcements"), "5"), (a.t("Forum"), "15"), (a.t("Stage"), "13")], "0")
+            line("name", a.t("Name"), "", "new-channel", true, 100)
+            pick("parent", a.t("Category"), a.rooms(guild, [.Category], a.tc("category", "None")), "$parent")
+            flag("private", a.t("Private"), a.t("Only for you and roles you let in"), false)
         ] } }
         .Room { id } => a.room_form(id)
         .Thread { channel, message } => {
             let name = if message == 0 { "" } else { flat_text(a.store, a.guild(), a.find_message(message).text) }
             let short = if char_count(name) > 40 { "${part(name, 0, back(std.bytes.of_str(name), 40))}…" } else { name }
-            let f = Form { title: "Start a thread", yes: "Start", said: "The thread is there", entries: [line("name", "Name", short, "What is it about?", true, 100)] }
+            let f = Form { title: a.t("Start a thread"), yes: a.t("Start"), said: a.t("The thread is there"), entries: [line("name", a.t("Name"), short, a.t("What is it about?"), true, 100)] }
             let _ = channel
-            if message == 0 { f.entries.push(flag("private", "Private", "Only for people you bring in", false)) }
-            f.entries.push(pick("quiet", "Put away after", [("An hour of silence", "60"), ("A day", "1440"), ("3 days", "4320"), ("A week", "10080")], "4320"))
+            if message == 0 { f.entries.push(flag("private", a.t("Private"), a.t("Only for people you bring in"), false)) }
+            f.entries.push(pick("quiet", a.t("Put away after"), [(a.t("An hour of silence"), "60"), (a.t("A day"), "1440"), (a.t("3 days"), "4320"), (a.t("A week"), "10080")], "4320"))
             f
         }
-        .Name { channel } => Form { title: "Name this conversation", said: "Renamed", entries: [line("name", "Name", if a.store.channels.get_view(channel) is .Some(c) { c.name.clone() } else { "" }, a.store.title(channel), false, 100)] }
+        .Name { channel } => Form { title: a.t("Name this conversation"), said: a.t("Renamed"), entries: [line("name", a.t("Name"), if a.store.channels.get_view(channel) is .Some(c) { c.name.clone() } else { "" }, a.store.title(channel), false, 100)] }
         .NewPost { channel } => {
             let c = a.store.channels.get_cloned(channel) ?? Channel { id: channel }
             let need = c.wants_mark()
             let keeper = a.store.can(channel, MANAGE_THREADS)
-            let f = Form { title: "New post", note: "In #${a.store.title(channel)}", yes: "Post", said: "Posted", entries: [
-                line("name", "Title", "", "What is it about?", true, 100)
-                tall("text", "Text", "", 2000)
+            let f = Form { title: a.t("New post"), note: a.tv("In #{channel}", [("channel", a.store.title(channel))]), yes: a.t("Post"), said: a.t("Posted"), entries: [
+                line("name", a.t("Title"), "", a.t("What is it about?"), true, 100)
+                tall("text", a.t("Text"), "", 2000)
             ] }
             let marks = [Choice { label: t.name.clone(), value: "${t.id}", emoji: t.emoji.clone() } for t in c.tags if keeper || !t.kept]
-            if marks.len() > 0 { f.entries.push(Entry { key: "tags", label: if need { "Marks, at least one" } else { "Marks" }, kind: .Pick, hint: "Up to five", picks: marks, most: 5, needed: need }) }
+            if marks.len() > 0 { f.entries.push(Entry { key: "tags", label: if need { a.t("Marks, at least one") } else { a.t("Marks") }, kind: .Pick, hint: a.t("Up to five"), picks: marks, most: 5, needed: need }) }
             // Each file makes room for the next, ten at most.
-            for i in 0u64..10 { f.entries.push(Entry { after: if i == 0 { "" } else { "file${i - 1}" }, ..art("file$i", if i == 0 { "Files" } else { "" }, if i == 0 { "Pictures or other files, if you like" } else { "One more" }, false) }) }
+            for i in 0u64..10 { f.entries.push(Entry { after: if i == 0 { "" } else { "file${i - 1}" }, ..art("file$i", if i == 0 { a.t("Files") } else { "" }, if i == 0 { a.t("Pictures or other files, if you like") } else { a.t("One more") }, false) }) }
             f
         }
         .Role { guild, id } => a.role_form(guild, id)
@@ -376,49 +376,49 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             let o = Overwrite { id: who }
             let kind = ChannelKind.Text
             if a.store.channels.get_view(channel) is .Some(c) { kind = c.kind; for x in c.overwrites { if x.id == who { o = x } } }
-            let f = Form { title: a.who_named(channel, who, member), note: "In #${a.store.title(channel)}. The middle leaves it to the server's roles.", said: "Changed", entries: [] }
+            let f = Form { title: a.who_named(channel, who, member), note: a.tv("In #{channel}. The middle leaves it to the server's roles.", [("channel", a.store.title(channel))]), said: a.t("Changed"), entries: [] }
             for (bit, name, _, _) in RIGHTS {
                 if !right_in(bit, kind) { continue }
-                f.entries.push(Entry { key: "$bit", label: name.clone(), kind: .Tri, text: if (o.allow & bit) != 0 { "yes" } else if (o.deny & bit) != 0 { "no" } else { "" } })
+                f.entries.push(Entry { key: "$bit", label: a.t(name), kind: .Tri, text: if (o.allow & bit) != 0 { "yes" } else if (o.deny & bit) != 0 { "no" } else { "" } })
             }
-            if who != 0 { f.also = [Item { label: "Take away", icon: .Trash, deed: .Call(Errand { verb: .Delete, path: "/channels/$channel/permissions/$who", what: "That could not be taken away" }), hot: true }] }
+            if who != 0 { f.also = [Item { label: a.t("Take away"), icon: .Trash, deed: .Call(Errand { verb: .Delete, path: "/channels/$channel/permissions/$who", what: a.t("That could not be taken away") }), hot: true }] }
             f
         }
-        .Pause { guild, user } => Form { title: "Time out ${a.store.name_in(guild, user)}", note: "They can read, but neither write nor speak.", yes: "Time out", hot: true, said: "They are timed out", entries: [
-            pick("long", "For", [("1 minute", "1"), ("5 minutes", "5"), ("10 minutes", "10"), ("1 hour", "60"), ("1 day", "1440"), ("1 week", "10080"), ("4 weeks", "40320")], "10")
-            line("why", "Reason", "", "For the audit log", false, 512)
+        .Pause { guild, user } => Form { title: a.tv("Time out {name}", [("name", a.store.name_in(guild, user))]), note: a.t("They can read, but neither write nor speak."), yes: a.t("Time out"), hot: true, said: a.t("They are timed out"), entries: [
+            pick("long", a.t("For"), [(a.t("1 minute"), "1"), (a.t("5 minutes"), "5"), (a.t("10 minutes"), "10"), (a.t("1 hour"), "60"), (a.t("1 day"), "1440"), (a.t("1 week"), "10080"), (a.t("4 weeks"), "40320")], "10")
+            line("why", a.t("Reason"), "", a.t("For the audit log"), false, 512)
         ] }
-        .Kick { guild, user } => Form { title: "Kick ${a.store.name_in(guild, user)}?", note: "They can come back with a new invitation.", yes: "Kick", hot: true, said: "They are out", entries: [line("why", "Reason", "", "For the audit log", false, 512)] }
-        .Ban { guild, user } => Form { title: "Ban ${a.store.name_in(guild, user)}?", note: "They cannot come back until the ban is lifted.", yes: "Ban", hot: true, said: "They are banned", entries: [
-            pick("wipe", "Delete what they wrote", [("Nothing", "0"), ("In the last hour", "3600"), ("In the last 6 hours", "21600"), ("In the last day", "86400"), ("In the last 3 days", "259200"), ("In the last week", "604800")], "0")
-            line("why", "Reason", "", "For the audit log", false, 512)
+        .Kick { guild, user } => Form { title: a.tv("Kick {name}?", [("name", a.store.name_in(guild, user))]), note: a.t("They can come back with a new invitation."), yes: a.t("Kick"), hot: true, said: a.t("They are out"), entries: [line("why", a.t("Reason"), "", a.t("For the audit log"), false, 512)] }
+        .Ban { guild, user } => Form { title: a.tv("Ban {name}?", [("name", a.store.name_in(guild, user))]), note: a.t("They cannot come back until the ban is lifted."), yes: a.t("Ban"), hot: true, said: a.t("They are banned"), entries: [
+            pick("wipe", a.t("Delete what they wrote"), [(a.t("Nothing"), "0"), (a.t("In the last hour"), "3600"), (a.t("In the last 6 hours"), "21600"), (a.t("In the last day"), "86400"), (a.t("In the last 3 days"), "259200"), (a.t("In the last week"), "604800")], "0")
+            line("why", a.t("Reason"), "", a.t("For the audit log"), false, 512)
         ] }
         .Event { guild, id } => {
             let e = a.event_named(id)
-            Form { title: if id == 0 { "New event" } else { "Change the event" }, yes: if id == 0 { "Create" } else { "Save" }, said: "The event is set", entries: [
-                line("name", "Name", e.name, "Repair night", true, 100)
-                pick("room", "Where", a.rooms(guild, [.Voice, .Stage], "Somewhere else"), "${e.channel}")
-                line("place", "Which place, if somewhere else", e.place, "The workshop, or a link", false, 100)
-                line("from", "Starts", written(e.from, a.zone), "2026-12-24 20:00", true, 0)
-                line("to", "Ends, needed for somewhere else", written(e.to, a.zone), "2026-12-24 23:00", false, 0)
-                tall("about", "What happens there", e.about, 1000)
+            Form { title: if id == 0 { a.t("New event") } else { a.t("Change the event") }, yes: if id == 0 { a.t("Create") } else { a.t("Save") }, said: a.t("The event is set"), entries: [
+                line("name", a.t("Name"), e.name, a.t("Repair night"), true, 100)
+                pick("room", a.t("Where"), a.rooms(guild, [.Voice, .Stage], a.t("Somewhere else")), "${e.channel}")
+                line("place", a.t("Which place, if somewhere else"), e.place, a.t("The workshop, or a link"), false, 100)
+                line("from", a.t("Starts"), written(e.from, a.zone), "2026-12-24 20:00", true, 0)
+                line("to", a.t("Ends, needed for somewhere else"), written(e.to, a.zone), "2026-12-24 23:00", false, 0)
+                tall("about", a.t("What happens there"), e.about, 1000)
             ] }
         }
-        .Emoji { .. } => Form { title: "New emoji", yes: "Add", said: "The emoji is there", entries: [line("name", "Name", "", "letters, digits and _", true, 32), art("image", "Picture", "Up to 256 KB", true)] }
-        .Sticker { .. } => Form { title: "New sticker", yes: "Add", said: "The sticker is there", entries: [line("name", "Name", "", "", true, 30), line("tags", "Emoji it stands for", "", "🙂", true, 40), line("about", "Description", "", "", false, 100), art("file", "Picture", "PNG or GIF, 320 by 320, up to 512 KB", true)] }
+        .Emoji { .. } => Form { title: a.t("New emoji"), yes: a.t("Add"), said: a.t("The emoji is there"), entries: [line("name", a.t("Name"), "", a.t("letters, digits and _"), true, 32), art("image", a.t("Picture"), a.t("Up to 256 KB"), true)] }
+        .Sticker { .. } => Form { title: a.t("New sticker"), yes: a.t("Add"), said: a.t("The sticker is there"), entries: [line("name", a.t("Name"), "", "", true, 30), line("tags", a.t("Emoji it stands for"), "", "🙂", true, 40), line("about", a.t("Description"), "", "", false, 100), art("file", a.t("Picture"), a.t("PNG or GIF, 320 by 320, up to 512 KB"), true)] }
         .Folder { guild } => {
             let f = a.store.folder(guild) ?? Folder {}
-            Form { title: if f.id == 0 { "New folder" } else { "Folder" }, said: "Done", entries: [line("name", "Name", f.name, "Work", false, 32), Entry { kind: .Swatch, ..line("color", "Colour", if f.color == 0 { "" } else { hex_of(f.color) }, "#c4a7e7", false, 7) }] }
+            Form { title: if f.id == 0 { a.t("New folder") } else { a.t("Folder") }, said: a.t("Done"), entries: [line("name", a.t("Name"), f.name, a.t("Work"), false, 32), Entry { kind: .Swatch, ..line("color", a.t("Colour"), if f.color == 0 { "" } else { hex_of(f.color) }, "#c4a7e7", false, 7) }] }
         }
         .Set(p) => a.page_form(p)
         .File { n } => {
             if n >= a.files.len() { return Form {} }
             let path = a.files[n].clone()
             let m = a.file_meta.get_cloned(path) ?? FileMeta {}
-            Form { title: "This file", yes: "Keep", entries: [
-                line("name", "Name", if m.name != "" { m.name } else { file_name(path) }, file_name(path), true, 200)
-                tall("about", "Description, for who cannot see it", m.about, ABOUT_MOST)
-                flag("veil", "Spoiler", "It is covered until someone clicks on it", a.veils.contains(path))
+            Form { title: a.t("This file"), yes: a.t("Keep"), entries: [
+                line("name", a.t("Name"), if m.name != "" { m.name } else { file_name(path) }, file_name(path), true, 200)
+                tall("about", a.t("Description, for who cannot see it"), m.about, ABOUT_MOST)
+                flag("veil", a.t("Spoiler"), a.t("It is covered until someone clicks on it"), a.veils.contains(path))
             ] }
         }
         .Forward { .. } | .Modal { .. } | .Run { .. } | .None => Form {}
@@ -427,18 +427,18 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
 
 priv fn App.room_form(a: App, id: u64) -> Form {
     let c = a.store.channels.get_cloned(id) ?? Channel { id }
-    let f = Form { title: if c.kind is .Thread { "Thread" } else if c.kind is .Category { "Category" } else { "Channel" }, said: "Changed", entries: [line("name", "Name", c.name, "", true, 100)] }
-    if c.kind is .Text | .News | .Forum | .Stage { f.entries.push(tall("topic", if c.kind is .Forum { "Rules for posts" } else { "Topic" }, c.topic, 1024)) }
-    if c.kind is .Text | .Forum | .Thread | .Voice { f.entries.push(pick("slow", "Slow mode", listed(SLOW), "${c.slow}")) }
+    let f = Form { title: if c.kind is .Thread { a.t("Thread") } else if c.kind is .Category { a.t("Category") } else { a.t("Channel") }, said: a.t("Changed"), entries: [line("name", a.t("Name"), c.name, "", true, 100)] }
+    if c.kind is .Text | .News | .Forum | .Stage { f.entries.push(tall("topic", if c.kind is .Forum { a.t("Rules for posts") } else { a.t("Topic") }, c.topic, 1024)) }
+    if c.kind is .Text | .Forum | .Thread | .Voice { f.entries.push(pick("slow", a.t("Slow mode"), [(a.t(p.0), p.1.clone()) for p in SLOW], "${c.slow}")) }
     if c.kind is .Voice | .Stage {
-        f.entries.push(pick("rate", "Sound quality", [("Small, 32 kbit/s", "32000"), ("Normal, 64 kbit/s", "64000"), ("Good, 96 kbit/s", "96000"), ("Better, 128 kbit/s", "128000"), ("Best, 256 kbit/s", "256000"), ("Everything, 384 kbit/s", "384000")], "${c.rate}"))
-        f.entries.push(line("limit", "Most people, 0 for any number", "${c.limit}", "0", false, 2))
+        f.entries.push(pick("rate", a.t("Sound quality"), [(a.t("Small, 32 kbit/s"), "32000"), (a.t("Normal, 64 kbit/s"), "64000"), (a.t("Good, 96 kbit/s"), "96000"), (a.t("Better, 128 kbit/s"), "128000"), (a.t("Best, 256 kbit/s"), "256000"), (a.t("Everything, 384 kbit/s"), "384000")], "${c.rate}"))
+        f.entries.push(line("limit", a.t("Most people, 0 for any number"), "${c.limit}", "0", false, 2))
     }
     if !(c.kind is .Thread | .Category) {
-        f.entries.push(pick("parent", "Category", a.rooms(c.guild, [.Category], "None"), "${c.parent}"))
-        f.entries.push(flag("nsfw", "For adults", "Asks people for their age first", c.nsfw))
+        f.entries.push(pick("parent", a.t("Category"), a.rooms(c.guild, [.Category], a.tc("category", "None")), "${c.parent}"))
+        f.entries.push(flag("nsfw", a.t("For adults"), a.t("Asks people for their age first"), c.nsfw))
     }
-    if c.kind is .Thread { f.entries.push(flag("locked", "Locked", "Only moderators can open it again", c.locked)) }
+    if c.kind is .Thread { f.entries.push(flag("locked", a.t("Locked"), a.t("Only moderators can open it again"), c.locked)) }
     f
 }
 
@@ -446,20 +446,20 @@ priv fn App.role_form(a: App, guild: u64, id: u64) -> Form {
     let r = Role { id }
     if a.store.guilds.get_view(guild) is .Some(g) { if g.role(id) is .Some(x) { r = x } }
     let all = id == guild
-    let f = Form { title: if id == 0 { "New role" } else if all { "Everyone" } else { r.name.clone() }, yes: if id == 0 { "Create" } else { "Save" }, said: "The role is set", note: if all { "What anyone in the server may do." } else { "" }, entries: [] }
+    let f = Form { title: if id == 0 { a.t("New role") } else if all { a.t("Everyone") } else { r.name.clone() }, yes: if id == 0 { a.t("Create") } else { a.t("Save") }, said: a.t("The role is set"), note: if all { a.t("What anyone in the server may do.") } else { "" }, entries: [] }
     if !all {
-        f.entries.push(line("name", "Name", r.name, "Bench crew", true, 100))
-        f.entries.push(Entry { kind: .Swatch, ..line("color", "Colour", if r.color == 0 { "" } else { hex_of(r.color) }, "None", false, 7) })
-        f.entries.push(flag("hoist", "Listed apart", "Has a heading of its own in the list of people", r.hoist))
-        f.entries.push(flag("mention", "Anyone may address it", "With @ and its name", r.mentionable))
+        f.entries.push(line("name", a.t("Name"), r.name, a.t("Bench crew"), true, 100))
+        f.entries.push(Entry { kind: .Swatch, ..line("color", a.t("Colour"), if r.color == 0 { "" } else { hex_of(r.color) }, a.t("None"), false, 7) })
+        f.entries.push(flag("hoist", a.t("Listed apart"), a.t("Has a heading of its own in the list of people"), r.hoist))
+        f.entries.push(flag("mention", a.t("Anyone may address it"), a.t("With @ and its name"), r.mentionable))
     }
     let last = ""
     let mine = if a.store.guilds.get_view(guild) is .Some(g) { base_perms(g, a.store.me.id) } else { 0 }
     for (bit, name, note, group) in RIGHTS {
         // Nobody can hand out what they do not have.
         if (mine & bit) == 0 { continue }
-        if group != last { f.entries.push(heading(group)); last = group.clone() }
-        f.entries.push(flag("$bit", name, note, (r.perms & bit) != 0))
+        if group != last { f.entries.push(heading(a.t(group))); last = group.clone() }
+        f.entries.push(flag("$bit", a.t(name), a.t(note), (r.perms & bit) != 0))
     }
     f
 }
@@ -467,9 +467,9 @@ priv fn App.role_form(a: App, guild: u64, id: u64) -> Form {
 pub fn App.who_named(a: App, channel: u64, who: u64, member: bool) -> str {
     let g = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
     if member { return a.store.name_in(g, who) }
-    if who == g { return "Everyone" }
+    if who == g { return a.t("Everyone") }
     if a.store.guilds.get_view(g) is .Some(x) { if x.role(who) is .Some(r) { return r.name.clone() } }
-    "A role that is gone"
+    a.t("A role that is gone")
 }
 
 // ---- filling in ----
@@ -494,7 +494,7 @@ pub fn App.picks(a: App, e: Entry, query: str) -> Vec<Choice> {
             if want == "" || fit > 1 { found.push((9 - fit, std.text.lower(shown), Choice { label: shown, value: "$id", note: a.account(u.name) })) }
         }
     }
-    if e.from is .Roles | .Both { if a.store.guilds.get_view(guild) is .Some(g) { for r in g.roles { let fit = near(r.name, want); if r.id != guild && (want == "" || fit > 1) { found.push((9 - fit, "", Choice { label: r.name.clone(), value: "${r.id}", note: "Role", color: r.color })) } } } }
+    if e.from is .Roles | .Both { if a.store.guilds.get_view(guild) is .Some(g) { for r in g.roles { let fit = near(r.name, want); if r.id != guild && (want == "" || fit > 1) { found.push((9 - fit, "", Choice { label: r.name.clone(), value: "${r.id}", note: a.t("Role"), color: r.color })) } } } }
     if e.from is .Rooms {
         for id in a.store.inside.get_cloned(guild) ?? [] {
             let .Some(c) = a.store.channels.get_view(id) else { continue }
@@ -554,9 +554,9 @@ priv fn App.wrong_in(a: App) -> str {
         if !f.shows(i) { continue }
         let text = if e.kind is .Tall { e.edit.text } else { e.text }
         let empty = match e.kind { .Line | .Tall | .File | .Swatch => std.text.trim(text) == "", .Pick => e.chosen.len() == 0, _ => false }
-        if e.needed && empty { if e.key == "tags" { return "Choose at least one mark" }; return "“${e.label}” is still empty" }
-        if e.long > 0 && char_count(text) > e.long { return "“${e.label}” is too long by ${char_count(text) - e.long}" }
-        if e.kind is .Swatch && !empty && color_of(e.text) is .None { return "A colour looks like #c4a7e7" }
+        if e.needed && empty { if e.key == "tags" { return a.t("Choose at least one mark") }; return a.tv("“{name}” is still empty", [("name", "${e.label}")]) }
+        if e.long > 0 && char_count(text) > e.long { return a.tv("“{name}” is too long by {n}", [("name", "${e.label}"), ("n", "${char_count(text) - e.long}")]) }
+        if e.kind is .Swatch && !empty && color_of(e.text) is .None { return a.t("A colour looks like #c4a7e7") }
     }
     ""
 }
@@ -608,7 +608,7 @@ priv fn App.carry_out(mut a: App) -> str {
         .Poll { channel } => {
             let answers: Vec<str> = []
             for i in 0..10 { let t = f.text("a$i"); if t != "" { answers.push("{\"poll_media\":{\"text\":${quoted(t)}}}") } }
-            if answers.len() < 2 { return "A poll needs two answers or more" }
+            if answers.len() < 2 { return a.t("A poll needs two answers or more") }
             b.str("content", "")
             b.raw("poll", "{\"question\":{\"text\":${quoted(f.text("ask"))}},\"answers\":[${std.text.join(answers, ",")}],\"duration\":${f.pick("long")},\"allow_multiselect\":${f.on("many")},\"layout_type\":1}")
             a.form_job(.Post, "/channels/$channel/messages", b.done())
@@ -647,7 +647,7 @@ priv fn App.carry_out(mut a: App) -> str {
             more.word("pronouns", f.text("pronouns"))
             more.str("bio", f.text("bio"))
             more.raw("accent_color", if color_of(f.text("color")) is .Some(c) { "$c" } else { "null" })
-            a.wish(.Mail(Job { tag: .Do("Your profile could not be changed"), verb: .Patch, path: "/users/@me/profile", body: more.done() }))
+            a.wish(.Mail(Job { tag: .Do(a.t("Your profile could not be changed")), verb: .Patch, path: "/users/@me/profile", body: more.done() }))
             let _ = a.profiles.remove(a.store.me.id)
             b.word("global_name", f.text("name"))
             if f.on("bare") { b.raw("avatar", "null") } else if f.text("avatar") != "" { b.str("avatar", art_mark(0)) }
@@ -659,7 +659,7 @@ priv fn App.carry_out(mut a: App) -> str {
         .NewServer => { b.str("name", f.text("name")); if f.text("icon") != "" { b.str("icon", art_mark(0)) } else { b.raw("icon", "null") }; a.form_job(.Post, "/guilds", b.done()) }
         .Join => {
             let code = invite_code(f.text("code"))
-            if code == "" { return "That is no invitation: it looks like discord.gg/abc123" }
+            if code == "" { return a.t("That is no invitation: it looks like discord.gg/abc123") }
             b.word("session_id", a.session)
             a.form_job(.Post, "/invites/$code", b.done())
         }
@@ -703,11 +703,11 @@ priv fn App.carry_out(mut a: App) -> str {
         .NewPost { channel } => {
             let title = f.text("name")
             let text = a.wired(f.text("text"))
-            if char_count(text) > 2_000 { return "The text is too long by ${char_count(text) - 2_000}" }
+            if char_count(text) > 2_000 { return a.tv("The text is too long by {n}", [("n", "${char_count(text) - 2_000}")]) }
             let slow = a.slow_text(channel)
             if slow != "" { return slow }
             let files = a.arts()
-            for p in files { if a.file_size(p) > a.upload_limit(channel) { return "${file_name(p)} is ${size_of(a.file_size(p))}; the limit here is ${size_of(a.upload_limit(channel))}" } }
+            for p in files { if a.file_size(p) > a.upload_limit(channel) { return a.tv("{file} is {size}; the limit here is {size2}", [("file", file_name(p)), ("size", size_of(a.file_size(p))), ("size2", size_of(a.upload_limit(channel)))]) } }
             if text == "" && files.len() == 0 { text = title.clone() }
             let veils = if a.post_from_box { a.veils.clone() } else { [] }
             let names = [a.sent_file_name(p, veils) for p in files]
@@ -749,12 +749,12 @@ priv fn App.carry_out(mut a: App) -> str {
         .Event { guild, id } => {
             let from = moment_of(f.text("from"), a.now, a.zone)
             let to = moment_of(f.text("to"), a.now, a.zone)
-            if from == 0 { return "The start is written like 2026-12-24 20:00" }
-            if from < a.now && id == 0 { return "The start has passed already" }
-            if f.text("to") != "" && to <= from { return "It has to end after it starts" }
+            if from == 0 { return a.t("The start is written like 2026-12-24 20:00") }
+            if from < a.now && id == 0 { return a.t("The start has passed already") }
+            if f.text("to") != "" && to <= from { return a.t("It has to end after it starts") }
             let room = num_in(f.pick("room"))
-            if room == 0 && f.text("place") == "" { return "Say where it is" }
-            if room == 0 && to == 0 { return "Say when it ends" }
+            if room == 0 && f.text("place") == "" { return a.t("Say where it is") }
+            if room == 0 && to == 0 { return a.t("Say when it ends") }
             let kind = if a.store.channels.get_view(room) is .Some(c) { if c.kind is .Stage { 1 } else { 2 } } else { 3 }
             b.str("name", f.text("name"))
             b.str("description", f.text("about"))

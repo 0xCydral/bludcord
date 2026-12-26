@@ -51,8 +51,8 @@ pub fn draw_top(a: App, s: Skin, mut v: ui.View<Msg>) {
         if !s.office { draw_breath(a, mut v) }
         if a.signed && !s.office {
             let (back, on_) = a.steps()
-            bar_way(a, s, mut v, 0, .Left, "Back", back, here, .Back)
-            bar_way(a, s, mut v, 1, .Right, "Forward", on_, here, .Forward)
+            bar_way(a, s, mut v, 0, .Left, a.t("Back"), back, here, .Back)
+            bar_way(a, s, mut v, 1, .Right, a.tc("way", "Forward"), on_, here, .Forward)
         }
         bar_title(a, s, mut v, here)
         if a.veil(s) is .Some(c) { put(mut v, "veil", 0, 0.0, 0.0, a.w, BAR, ui.Style { bg: .Some(c), overlay: true, blocks_input: false, fade_enter: true }) { mut _ => } }
@@ -116,7 +116,7 @@ pub fn bar_knobs(a: App, s: Skin, mut v: ui.View<Msg>, high: f32) {
         let over = v.is_hovered(v.id_at("knob", i).child("in"))
         let shut = i == 2
         let red = if s.blood || s.office { hue(0xb3162f) } else { mix(s.love, hue(0x000000), 0.12) }
-        bar_button(mut v, "knob", i, x, 0.0, BAR_KNOB, high, 0.0, if shut { red } else { s.fade(s.text, 0.10) }, if shut { mix(red, hue(0x000000), 0.25) } else { s.fade(s.text, 0.16) }, BAR_NAMES[if i == 1 && a.zoomed { 3 } else { i }], .Window(does[i]))
+        bar_button(mut v, "knob", i, x, 0.0, BAR_KNOB, high, 0.0, if shut { red } else { s.fade(s.text, 0.10) }, if shut { mix(red, hue(0x000000), 0.25) } else { s.fade(s.text, 0.16) }, a.t(BAR_NAMES[if i == 1 && a.zoomed { 3 } else { i }]), .Window(does[i]))
         let ink = if shut && over { hue(0xffffff) } else if over { s.hi } else { fade(s.dim, here) }
         put(mut v, "sign", i, x + 18.0, std.f32.floor((high - 10.0) * 0.5), 10.0, 10.0, ui.Style { blocks_input: false }) { mut v =>
             if i == 0 { plate(mut v, 0.0, 5.0, 10.0, 1.0, 0.0, ink) }

@@ -27,8 +27,10 @@ pub fn App.resize(mut a: App, by: i64) {
     if by < 0 { to = SIZE_LEAST; for k in SIZES { if k < now { to = k } } }
     a.prefs.size = to
     let fits = a.size_now()
-    a.toasts.retain { t => !t.text.starts_with("Size ") }
-    a.say(if fits < to { "Size $to %, of which $fits % fit into this window" } else { "Size $to %" }, false)
+    // The one before it says another size.
+    let head = a.t("Size {n} %").split("{")[0].clone()
+    a.toasts.retain { t => !t.text.starts_with(head) }
+    a.say(if fits < to { a.tv("Size {n} %, of which {most} % fit into this window", [("n", "$to"), ("most", "$fits")]) } else { a.tv("Size {n} %", [("n", "$to")]) }, false)
     a.wish(.Save)
 }
 

@@ -532,6 +532,8 @@ pub struct Prefs {
     pub hide_names: bool = true
     pub hide_codes: bool = true
     pub hide_told: bool = true
+    /// The language: 0 as in Discord, 1 English, 2 Spanish.
+    pub lang: u8 = 0
     /// Whether GitHub is asked for a new version, when it was last, what it said, and which one was put away.
     pub newer: bool = true
     pub newer_at: i64 = 0
@@ -602,6 +604,9 @@ pub struct App {
     /// How far the local time is ahead of UTC, in seconds.
     pub zone: i64 = 0
     pub dates: Dates = Dates {}
+    /// The language everything is said in now, and the one the system is in, such as `es-MX`.
+    pub lang: Lang = .English
+    pub system_lang: str = ""
     /// They were looked up since the window was last in front.
     pub dates_seen: bool = false
     pub spell: Spell = Spell {}
@@ -977,12 +982,14 @@ pub struct App {
 pub fn App.wish(mut a: App, move w: Wish) { a.wishes.push(move w) }
 
 pub fn App.say(mut a: App, text: str, bad: bool) {
+    // Here it comes into the language, as many of these words were put down by a task that knows of none.
+    let text = a.heard(text)
     a.toasts.retain { t => t.text != text }
     if a.toasts.len() > 3 { let _ = (try a.toasts.remove(0)).ok() }
     a.toasts.push(Toast { text: text.clone(), bad, until: a.now + if bad { 7_000 } else { 3_000 } })
 }
 
-pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, dates: a.dates, scale: a.scale, cdn: a.site.cdn.clone(), reading: if a.speech.now is .Some(s) { s.id } else { 0 } } }
+pub fn App.scene(a: App) -> Scene { Scene { guild: a.place, now: a.now, zone: a.zone, dates: a.dates, lang: a.lang, scale: a.scale, cdn: a.site.cdn.clone(), reading: if a.speech.now is .Some(s) { s.id } else { 0 } } }
 
 /// The server the open channel belongs to, 0 for private ones.
 pub fn App.guild(a: App) -> u64 { if a.store.channels.get_view(a.open) is .Some(c) { c.guild } else { 0 } }

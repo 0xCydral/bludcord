@@ -81,7 +81,7 @@ pub fn draw_inbox_knob(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32) {
         icon(mut v, "i", 0, .Inbox, 7.0, 7.0, 22.0, if lit || near { if s.office { s.iris } else { s.hi } } else { s.dim })
         if a.called_out() { plate(mut v, 22.0, 4.0, 12.0, 12.0, 6.0, if s.office { hue(0xe2edf4) } else { s.ground }); plate(mut v, 24.0, 6.0, 8.0, 8.0, 4.0, s.hi) }
     }
-    if near && !lit { tip(mut v, s, "Inbox  $CTRL I", x - 18.0, y + 40.0) }
+    if near && !lit { tip(mut v, s, a.t("Inbox  $CTRL I"), x - 18.0, y + 40.0) }
 }
 
 pub fn draw_inbox(a: App, s: Skin, mut v: ui.View<Msg>) {
@@ -89,11 +89,11 @@ pub fn draw_inbox(a: App, s: Skin, mut v: ui.View<Msg>) {
     let b = a.store.inbox
     let all = a.letters()
     floating(mut v, s, "inbox", x, y, w, h, 8.0, { move ev => wheel(.Inbox, move ev) }) { mut v =>
-        say(mut v, "Inbox", 18.0, 10.0, 200.0, 36.0, Pen { size: s.title(25.0), face: ui.FACE_BOLD, color: s.text })
-        knob(mut v, s, "shut", .Cross, w - 44.0, 10.0, 34.0, false, "Close  Esc", .Close)
+        say(mut v, a.t("Inbox"), 18.0, 10.0, 200.0, 36.0, Pen { size: s.title(25.0), face: ui.FACE_BOLD, color: s.text })
+        knob(mut v, s, "shut", .Cross, w - 44.0, 10.0, 34.0, false, a.t("Close  Esc"), .Close)
         let tx: f32 = 6.0
         for i in 0u8..2 {
-            let name = if i == 0 { "Mentions" } else { "Unread" }
+            let name = if i == 0 { a.t("Mentions") } else { a.t("Unread") }
             let lit = b.tab == i
             let k = width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD) + 24.0
             tap(mut v, "tab", i.to_u64(), tx, 54.0, k, 32.0, s.tab(lit), .Inbox(if i == 0 { .Mentions } else { .Unreads })) { mut v =>
@@ -102,11 +102,11 @@ pub fn draw_inbox(a: App, s: Skin, mut v: ui.View<Msg>) {
             }
             tx += k
         }
-        if b.tab == 1 && all.len() > 0 { word_button(mut v, a, s, "all", 0, "Mark all as read", w - 152.0, 54.0, 138.0, 30.0, s.raise, s.text, .Inbox(.ReadAll)) }
+        if b.tab == 1 && all.len() > 0 { word_button(mut v, a, s, "all", 0, a.t("Mark all as read"), w - 152.0, 54.0, 138.0, 30.0, s.raise, s.text, .Inbox(.ReadAll)) }
         if s.office { plate(mut v, 1.0, INBOX_TOP - 9.0, w - 2.0, 1.0, 0.0, s.line) }
         let room = h - INBOX_TOP - 6.0
         if all.len() == 0 {
-            let (big, small) = if b.tab == 1 { ("Everything is read", "Muted channels are left out") } else { ("Nobody called you", "Mentions of the last seven days are kept here") }
+            let (big, small) = if b.tab == 1 { (a.t("Everything is read"), a.t("Muted channels are left out")) } else { (a.t("Nobody called you"), a.t("Mentions of the last seven days are kept here")) }
             icon(mut v, "none", 0, .Check, w * 0.5 - 13.0, INBOX_TOP + 14.0, 26.0, s.faint)
             say(mut v, big, 0.0, INBOX_TOP + 48.0, w, 24.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true })
             say(mut v, small, 0.0, INBOX_TOP + 71.0, w, 20.0, Pen { size: 13.0, color: s.dim, mid: true })
@@ -139,7 +139,7 @@ priv fn draw_letter(a: App, s: Skin, mut v: ui.View<Msg>, l: Letter, y: f32, w: 
             let name = cut(mut v, a.store.guild_name(id), 14.0, ui.FACE_SEMIBOLD, w - 200.0)
             tell_line(mut v, a, name, 47.0, y + 8.0, w - 190.0, 30.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.dim })
             let near = on(mut v, "home read", id)
-            tap(mut v, "home read", id, w - 122.0, y + 9.0, 106.0, 28.0, s.ghost(), .Inbox(.ReadGuild(id))) { mut v => say(mut v, "Mark as read", 0.0, 0.0, 98.0, 28.0, Pen { size: 13.0, color: if near { s.hi } else { s.dim }, end: true }) }
+            tap(mut v, "home read", id, w - 146.0, y + 9.0, 130.0, 28.0, s.ghost(), .Inbox(.ReadGuild(id))) { mut v => say(mut v, a.t("Mark as read"), 0.0, 0.0, 122.0, 28.0, Pen { size: 13.0, color: if near { s.hi } else { s.dim }, end: true }) }
         }
         .Room(id) => {
             let open = a.store.inbox.looking == id
@@ -160,7 +160,7 @@ priv fn draw_letter(a: App, s: Skin, mut v: ui.View<Msg>, l: Letter, y: f32, w: 
             tap(mut v, "look", id, 12.0, y + 5.0, 28.0, 28.0, s.ghost(), .Inbox(.Look(if open { 0 } else { id }))) { mut v => icon(mut v, "i", 0, if open { .Down } else { .Right }, 7.0, 7.0, 14.0, if over { s.hi } else { s.dim }) }
             let read = on(mut v, "read", id)
             tap(mut v, "read", id, w - 48.0, y + 4.0, 30.0, 30.0, s.ghost(), .Inbox(.ReadOne(id))) { mut v => icon(mut v, "i", 0, .Check, 6.0, 6.0, 18.0, if read { s.hi } else { s.dim }) }
-            if read { tip(mut v, s, "Mark as read", w - 76.0, y + 34.0) }
+            if read { tip(mut v, s, a.t("Mark as read"), w - 76.0, y + 34.0) }
         }
         .Said { channel, n } => {
             let ms = a.inbox_preview(channel)
@@ -174,8 +174,8 @@ priv fn draw_letter(a: App, s: Skin, mut v: ui.View<Msg>, l: Letter, y: f32, w: 
             let text = cut(mut v, letter_text(a, m, g), 13.0, 0, w - from - 24.0)
             tell_line(mut v, a, text, from, y, w - from - 18.0, 24.0, Pen { size: 13.0, color: s.dim })
         }
-        .Wait => say(mut v, "Fetching…", 0.0, y, w, 34.0, Pen { size: 13.0, color: s.dim, mid: true })
-        .More => word_button(mut v, a, s, "more", 0, "Show older", w * 0.5 - 60.0, y + 8.0, 120.0, 32.0, s.raise, s.text, .Inbox(.More))
+        .Wait => say(mut v, a.t("Fetching…"), 0.0, y, w, 34.0, Pen { size: 13.0, color: s.dim, mid: true })
+        .More => word_button(mut v, a, s, "more", 0, a.t("Show older"), w * 0.5 - 60.0, y + 8.0, 120.0, 32.0, s.raise, s.text, .Inbox(.More))
     }
 }
 
@@ -183,8 +183,8 @@ priv fn draw_letter(a: App, s: Skin, mut v: ui.View<Msg>, l: Letter, y: f32, w: 
 priv fn letter_text(a: App, m: Message, g: u64) -> str {
     let t = flat_text(a.store, g, m.text)
     if t != "" { return t }
-    if m.files.len() > 0 { return if m.files.len() == 1 { m.files[0].name.clone() } else { "${m.files.len()} files" } }
-    if m.embeds.len() > 0 { "A preview" } else { "…" }
+    if m.files.len() > 0 { return if m.files.len() == 1 { m.files[0].name.clone() } else { a.tv("{n} files", [("n", "${m.files.len()}")]) } }
+    if m.embeds.len() > 0 { a.t("A preview") } else { "…" }
 }
 
 priv fn draw_call_letter(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, n: u64, y: f32, w: f32) {
@@ -208,7 +208,7 @@ priv fn draw_call_letter(a: App, s: Skin, mut v: ui.View<Msg>, m: Message, n: u6
     }
     let near = on(mut v, "away", m.id)
     tap(mut v, "away", m.id, w - 50.0, y + 4.0, 30.0, 28.0, s.ghost(), .Inbox(.Dismiss(m.id))) { mut v => icon(mut v, "i", 0, .Check, 6.0, 5.0, 18.0, if near { s.hi } else { s.dim }) }
-    if near { tip(mut v, s, "Put away", w - 62.0, y + 34.0) }
+    if near { tip(mut v, s, a.t("Put away"), w - 62.0, y + 34.0) }
 }
 
 /// Where a script finds something: a page, `Mark all as read`, a channel by its name, `Mention 0`, `Put away 0`, `Look general`.

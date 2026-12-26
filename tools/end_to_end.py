@@ -243,7 +243,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "late": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"], "strand": ["strand"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
+        extra = {"page": ["lose-script"], "late": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"], "strand": ["strand"], "spanish": ["spanish"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -321,6 +321,9 @@ class Run:
             if name == "tts":
                 # Never a speaker here: what the voice would say goes into this file.
                 env.update(KREW_TEST_SPEECH=os.path.join(self.home, "speech.txt"), KREW_TEST_SPEECH_HOLD=str(3000 * SLOW))
+            env.pop("KREW_LANG", None)
+            if name == "spanishdoor":
+                env["KREW_LANG"] = "es-MX"
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
@@ -333,7 +336,7 @@ class Run:
                 watcher.start()
             start = time.time()
             try:
-                p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
+                p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True, encoding="utf-8")
                 if name == "late":
                     threading.Thread(target=self.hold_back, args=(p.pid,), daemon=True).start()
                 late = threading.Timer(60 * SLOW, p.kill)
@@ -418,6 +421,11 @@ class Run:
 
     def rest(self, verb, end):
         return [l for l in self.lines if l.get("rest") == verb and l["path"].endswith(end)]
+
+
+# What Discord sends when the account is put to English: field 12 of the settings, in it 1, in it the name.
+SPANISH = os.path.join(os.path.dirname(here), "apps", "krew", "words", "es.txt")
+ENGLISH = base64.b64encode(b"\x62\x09\x0a\x07\x0a\x05en-US").decode()
 
 
 def main():
@@ -1729,6 +1737,76 @@ def main():
             wait 700
         """, token="test-token", before=before)
 
+    def spanish():
+        # Discord says es-419: every page, menu, shelf and refusal is Spanish; the setting makes it English at once, and back; then Discord says English.
+        out["spanish"] = Run("spanish", """
+            wait 1500
+            click 40 105
+            wait 1200
+            shot 1.png
+            key ctrl+,
+            wait 400
+            texts
+            do page 0
+            wait 300
+            shot 2.png
+            pick Idioma
+            wait 300
+            shot 3.png
+            pick English
+            wait 300
+            texts
+            shot 4.png
+            pick Language
+            wait 300
+            pick Like Discord
+            wait 300
+            texts
+            do page 1
+            texts
+            do page 2
+            texts
+            do page 3
+            texts
+            do page 4
+            texts
+            do page 5
+            texts
+            do page 6
+            wait 200
+            texts
+            key esc
+            wait 300
+            right 700 500
+            wait 300
+            texts
+            shot 5.png
+            key esc
+            wait 200
+            right 40 105
+            wait 300
+            texts
+            key esc
+            wait 200
+            key ctrl+k
+            wait 200
+            type microfono
+            wait 200
+            found
+            shot 6.png
+            key esc
+            wait 3000
+            key ctrl+,
+            wait 300
+            texts
+        """, token="test-token", controls=[(9.6, {"event": "USER_SETTINGS_PROTO_UPDATE", "d": {"partial": True, "settings": {"type": 1, "proto": ENGLISH}}})])
+        out["spanishdoor"] = Run("spanishdoor", """
+            wait 900
+            door
+            shot 1.png
+            texts
+        """)
+
     def rail():
         # Ana writes in private and her face comes up over the servers; the first server is pulled under the second; then her face is clicked.
         out["rail"] = Run("rail", """
@@ -1814,7 +1892,7 @@ def main():
                                                       ("6020", 4, "Quiet", 1, None, [{"id": "6000", "type": 0, "allow": "0", "deny": "1024"}]), ("6021", 0, "attic", 3, "6020", []))],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift, newest)]
+    all_ = [threading.Thread(target=f) for f in (spanish, daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift, newest)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     # On Windows without a graphics card one run alone keeps every core busy with drawing, for --play draws without a pause; a browser
@@ -2294,6 +2372,31 @@ def main():
         drafts = kept.get("all", [])
         check("drafts: what was left is on disk at the end", any(str(d.get("channel")) == "2001" and d.get("text") == "left for later" for d in drafts), kept)
         check("drafts: only for the owner to read", WINDOWS or (os.stat(path).st_mode & 0o777 == 0o600), os.path.exists(path) and oct(os.stat(path).st_mode & 0o777))
+
+    if "spanish" in out:
+        c = out["spanish"]
+        words, last = {}, ""
+        if not os.path.exists(SPANISH):
+            skip("spanish: nothing on the pages of the settings and in the menus is English", "the table of words is not here")
+        else:
+            for line in open(SPANISH, encoding="utf-8").read().split("\n"):
+                if line.startswith("    "):
+                    words[last] = line[4:]
+                else:
+                    last = line.lstrip("~")
+        texts = [s for s in c.seen if "texts" in s]
+        langs = [s["lang"] for s in texts]
+        check("spanish: as the account in Discord, English at once by the setting, back, and with Discord to English", langs == ["es", "en"] + ["es"] * 9 + ["en"], langs)
+        left = sorted({t for s in texts if s["lang"] == "es" for t in s["texts"] if words.get(t, t) != t})
+        if words:
+            check("spanish: nothing on the pages of the settings and in the menus is English", len(texts) > 9 and not left, left)
+        check("spanish: in English nothing is Spanish", all("Apariencia" not in s["texts"] for s in texts if s["lang"] == "en"))
+        leads = next((s["leads"] for s in c.seen if "leads" in s), [])
+        check("spanish: the settings are found without the signs over letters", any("Micrófono" in l[0] for l in leads), leads)
+        told = [l["d"]["properties"].get("system_locale") for l in c.lines if l.get("gateway") == 2]
+        check("spanish: Discord is told of the same computer as before", told and all(t == "en-US" for t in told), told)
+        door = [s for s in out["spanishdoor"].seen if "texts" in s]
+        check("spanish: who is not signed in is spoken to as the system is", [s["lang"] for s in door] == ["es"], door)
 
     if "unkept" in out:
         check("unkept: settings, drafts and the last messages are written by themselves once the disk takes them", out["unkept"].there == [True, True, True], out["unkept"].there)

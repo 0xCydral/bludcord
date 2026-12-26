@@ -22,11 +22,10 @@ pub struct LeftOff {
 }
 
 /// "3 new messages" or "50+ new messages".
-pub fn LeftOff.title(l: LeftOff) -> str {
-    if l.channel == 0 || l.from == 0 { return "" }
-    if l.more { return "50+ new messages" }
-    let n = "${l.count}"
-    if l.count == 1 { "1 new message" } else { "$n new messages" }
+pub fn LeftOff.title(o: LeftOff, l: Lang = .English) -> str {
+    if o.channel == 0 || o.from == 0 { return "" }
+    if o.more { return l.t("50+ new messages") }
+    l.tn(o.count, "{n} new message", "{n} new messages")
 }
 
 /// The unread messages of the open channel, as they stood when it was opened. None when the
@@ -37,7 +36,7 @@ pub fn App.left_off(a: App) -> Option<LeftOff> {
 }
 
 pub fn App.left_off_title(a: App) -> str {
-    if a.left_off() is .Some(l) { return l.title() }
+    if a.left_off() is .Some(l) { return l.title(a.lang) }
     ""
 }
 
