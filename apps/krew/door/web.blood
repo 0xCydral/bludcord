@@ -235,8 +235,10 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, name: str, k
     let reloads: u64 = 0
     let guise: Option<Guise> = .None
     let notes = try { std.sys.Fs.read_text(log)? } catch { _ => "" }
-    let refused = ""
-    // Whether that was about a code of the page that the phone scanned.
+    // Refusals whose words have not arrived whole yet, and those that were asked for: two may come close together. With each,
+    // whether it was about a code of the page that the phone scanned.
+    let refused: Vec<(str, bool)> = []
+    let awaited: Vec<bool> = []
     let by_phone = false
     let codes: u64 = 0
     let captchas: u64 = 0
@@ -307,6 +309,8 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, name: str, k
                 came_at = now
                 tell(news, .Door(.Wait("")))
             }
+            // Answers come in the order of the questions, also when there is nothing to tell.
+            if jnum(doc.root(), "id") == WHAT_IT_SAID && awaited.len() > 0 { by_phone = (try awaited.remove(0)).ok() ?? false }
             // How Discord's page describes the browser, for Krew to look the same afterwards.
             if page_guise(doc.root(), site.api) is .Some(g) { guise = .Some(g) }
             match page_news(doc.root(), site.api) {
@@ -338,10 +342,11 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, name: str, k
                     notes = "$notes${(std.sys.Clock.now() - born) / 1_000_000_000} s  $path  $status\n"
                     std.sys.Fs.write_atomic(log, std.bytes.of_str(notes)) catch { _ => {} }
                     // Only a refusal is read: anything else may hold the token.
-                    if status >= 400 { refused = id.clone(); by_phone = path.contains("/remote-auth/") }
+                    if status >= 400 { refused.push((id.clone(), path.contains("/remote-auth/"))) }
                 }
-                .Whole(id) => if id == refused {
-                    refused = ""
+                .Whole(id) => if (refused.any { r => r.0 == id }) {
+                    for r in refused { if r.0 == id { awaited.push(r.1) } }
+                    refused.retain { r => r.0 != id }
                     if !order(c, "{\"id\":$WHAT_IT_SAID,\"sessionId\":${quoted(page)},\"method\":\"Network.getResponseBody\",\"params\":{\"requestId\":${quoted(id)}}}") {
                         note_down(log, "The browser did not answer when asked what Discord refused.")
                         return .Failed("The browser did not answer. Use the QR code or a token instead.")
