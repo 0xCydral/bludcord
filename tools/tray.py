@@ -494,11 +494,13 @@ def try_cards(port, log, control, runs):
     all_of_it = w["rect"][3] - w["rect"][1]
     one = part()
     check("cards: beside the card the mouse goes to what lies below", one is not None and one < all_of_it * 0.35, (one, all_of_it))
+    colours = lambda im: len(im.convert("RGB").crop((0, im.height - int(100 * scale), im.width, im.height)).getcolors(1 << 24) or [])
+    until(lambda: (lambda im: im and colours(im) > 200)(picture_of(hwnd)), 3)
     im = picture_of(hwnd)
     if im:
         im.save(os.path.join(shots, "card-window.png"))
         check("cards: around it there is nothing", im.getpixel((2, 2))[:3] == (0, 0, 0), im.getpixel((2, 2)))
-        check("cards: the card is drawn", len(im.convert("RGB").crop((0, im.height - int(100 * scale), im.width, im.height)).getcolors(1 << 24) or []) > 200)
+        check("cards: the card is drawn", colours(im) > 200, colours(im))
     before = processor_ms(r.pid)
     time.sleep(3)
     with_one = (processor_ms(r.pid) - before) / 3
@@ -507,7 +509,8 @@ def try_cards(port, log, control, runs):
     for i in range(40):
         control({"say": f"<@1000001> number {i}", "in": "2001", "with": mention})
     time.sleep(0.8)
-    two = part()
+    until(lambda: one < (part() or 0), 3)
+    two = part() or 0
     check("cards: forty messages in a moment are one card that counts, beside the other", one < two < one * 2.6 and len([c for c in windows_of(r.pid) if c["title"] == CARDS]) == 1, (one, two))
     im = picture_of(hwnd)
     if im:
@@ -610,6 +613,8 @@ def try_sight(port, runs):
         finally:
             user32.DestroyWindow(over)
     user32.DestroyWindow(wintypes.HWND(small))
+    # Another Krew beside them would take time from what is tried next, and show the same cards.
+    r.stop()
 
 
 def main():
@@ -776,9 +781,11 @@ def main():
                 check(f"quit: the menu's Quit ends the program within 5 s ({time.monotonic() - t0:.2f} s)", code == 0, (code, r.said_text()))
             except subprocess.TimeoutExpired:
                 check("quit: the menu's Quit ends the program within 5 s", False, r.said_text())
-            time.sleep(0.3)
+            # It goes when the program is gone; on a busy computer that takes a moment.
+            t0 = time.monotonic()
+            until(lambda: not children_named(r.pid, "krew-av.exe"), 5)
             left = children_named(r.pid, "krew-av.exe")
-            check("quit: no helper of its own is left behind", not left, left)
+            check(f"quit: no helper of its own is left behind ({time.monotonic() - t0:.1f} s)", not left, left)
         else:
             check("quit: the menu's Quit ends the program", False, "no tray window")
         check("quit: the icon beside the clock is gone", until(lambda: tray_window(r.pid) is None, 3) is not None or r.p.poll() is not None)
