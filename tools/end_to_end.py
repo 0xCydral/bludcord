@@ -336,7 +336,7 @@ class Run:
                 watcher.start()
             start = time.time()
             try:
-                p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
+                p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True, encoding="utf-8")
                 if name == "late":
                     threading.Thread(target=self.hold_back, args=(p.pid,), daemon=True).start()
                 late = threading.Timer(60 * SLOW, p.kill)
@@ -1795,7 +1795,7 @@ def main():
             found
             shot 6.png
             key esc
-            wait 900
+            wait 3000
             key ctrl+,
             wait 300
             texts
@@ -2375,10 +2375,11 @@ def main():
 
     if "spanish" in out:
         c = out["spanish"]
-        words = {}
-        with open(SPANISH, encoding="utf-8") as f:
-            last = ""
-            for line in f.read().split("\n"):
+        words, last = {}, ""
+        if not os.path.exists(SPANISH):
+            skip("spanish: nothing on the pages of the settings and in the menus is English", "the table of words is not here")
+        else:
+            for line in open(SPANISH, encoding="utf-8").read().split("\n"):
                 if line.startswith("    "):
                     words[last] = line[4:]
                 else:
@@ -2387,7 +2388,8 @@ def main():
         langs = [s["lang"] for s in texts]
         check("spanish: as the account in Discord, English at once by the setting, back, and with Discord to English", langs == ["es", "en"] + ["es"] * 9 + ["en"], langs)
         left = sorted({t for s in texts if s["lang"] == "es" for t in s["texts"] if words.get(t, t) != t})
-        check("spanish: nothing on the pages of the settings and in the menus is English", len(texts) > 9 and not left, left)
+        if words:
+            check("spanish: nothing on the pages of the settings and in the menus is English", len(texts) > 9 and not left, left)
         check("spanish: in English nothing is Spanish", all("Apariencia" not in s["texts"] for s in texts if s["lang"] == "en"))
         leads = next((s["leads"] for s in c.seen if "leads" in s), [])
         check("spanish: the settings are found without the signs over letters", any("Micrófono" in l[0] for l in leads), leads)

@@ -551,7 +551,7 @@ const WORDS: [(str, str); 1674] = [
     ("50 times", "50 veces"),
     ("100 times", "100 veces"),
     ("For a visit", "Solo de visita"),
-    ("Who comes with it leaves again when they go offline, unless they got a role", "Quien entra con ella sale al desconectarse, salvo que reciba un rol"),
+    ("Who comes with it leaves again when they go offline, unless they got a role", "Quien entra sale al desconectarse, si no tiene un rol"),
     ("Server settings", "Ajustes del servidor"),
     ("The server is changed", "El servidor cambió"),
     ("Description", "Descripción"),

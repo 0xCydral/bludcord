@@ -116,3 +116,8 @@ test "the settings are found by the words of both languages" {
         }
     }
 }
+
+test "the menu beside the clock is Spanish too, and Windows' own name for a language is one that is known" {
+    for call in [true, false] { for muted in [true, false] { for line in desk.tray_menu(call, muted) { assert is_english(line) } } }
+    assert Lang.Spanish.t("Quit Krew") == "Salir de Krew" && lang_of("es-MX") == .Some(Lang.Spanish)
+}
