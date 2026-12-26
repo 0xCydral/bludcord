@@ -1144,17 +1144,18 @@ static void leave_hidden_taskbar(HWND hwnd, RECT *rc) {
 }
 
 static LRESULT bar_calc_size(HWND hwnd, WPARAM wp, LPARAM lp) {
-    NCCALCSIZE_PARAMS *p = (NCCALCSIZE_PARAMS *)lp;
+    // While the window is being made it is a RECT alone that comes, and that is also what the other begins with.
+    RECT *in = (RECT *)lp;
     // Over the whole screen it has no frame, and all of it is the program's.
     if (((DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return 0;
-    const LONG    top = p->rgrc[0].top;
+    const LONG    top = in->top;
     const LRESULT r = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
     if (r != 0) return r;
-    p->rgrc[0].top = top;
+    in->top = top;
     if (IsZoomed(hwnd)) {
         // A window that has the screen hangs over it by its frame on all sides.
-        p->rgrc[0].top += frame_px(hwnd);
-        leave_hidden_taskbar(hwnd, &p->rgrc[0]);
+        in->top += frame_px(hwnd);
+        leave_hidden_taskbar(hwnd, in);
     }
     return 0;
 }
@@ -1379,7 +1380,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
 
         case WM_NCCALCSIZE:
-            if (wp && own_bar(s)) return bar_calc_size(hwnd, wp, lp);
+            if (own_bar(s)) return bar_calc_size(hwnd, wp, lp);
             return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
 
         case WM_NCACTIVATE:
@@ -1430,6 +1431,12 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         case WM_SYSCOMMAND:
             // Suppress menu-less Alt modal freeze while preserving Alt+Space (system menu) and Alt+F4.
             if ((wp & 0xFFF0u) == SC_KEYMENU && lp != (LPARAM)L' ') {
+                return 0;
+            }
+            if ((wp & 0xFFF0u) == SC_KEYMENU && own_bar(s) && !s->fullscreen) {
+                // Without a title Windows would wait for a second Esc after its menu is gone. Below the bar at the left, where it always comes.
+                POINT p = { 0, (LONG)llround((double)s->bar_pt * (double)effective_scale(s)) };
+                if (ClientToScreen(hwnd, &p)) bar_menu(hwnd, p.x, p.y);
                 return 0;
             }
             return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
@@ -1611,7 +1618,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_MOUSEMOVE: {
             // Windows says it again whenever a window anywhere came, went or changed, also where the mouse lies still.
-            const bool inside = s->mouse_tracked;
+            const bool inside = s->mouse_tracked && s->bar_hot == 0;
             s->bar_hot = 0;
             if (inside && lp == s->moved_to) return 0;
             s->moved_to = lp;
