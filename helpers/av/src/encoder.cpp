@@ -22,7 +22,7 @@ extern "C" {
 
 namespace {
 
-constexpr int kMostRate = 16000000, kMostDirect = 25000000;  // by Discord, and straight to a friend
+constexpr int kMostRate = 16000000;  // by Discord; kMostDirect is for straight to a friend
 
 int threads_for(const EncoderPlan& p)
 {

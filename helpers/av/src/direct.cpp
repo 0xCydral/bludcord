@@ -38,8 +38,9 @@ constexpr int kWellKbit = 5000;            // enough to begin with, before the l
 struct Size {
     int w, h, fps, least, most;  // least: bits a second below which the next smaller one looks better
 };
-constexpr Size kSizes[] = {{2560, 1440, 60, 8000000, 25000000}, {1920, 1080, 60, 4500000, 16000000}, {1920, 1080, 30, 0, 10000000}};
+constexpr Size kSizes[] = {{2560, 1440, 60, 8000000, kMostDirect}, {1920, 1080, 60, 4500000, 30000000}, {1920, 1080, 30, 0, 18000000}};
 constexpr int kSizeCount = int(std::size(kSizes));
+constexpr int kToldAtOnce = 490;       // arrivals that fit in one packet, were each to need the long form
 constexpr int kLeastBps = 2000000;     // below, Discord's stream is no worse
 // Through Overlan's server, which somebody pays for: for each, and together.
 constexpr int kRelayedMost = 8000000, kRelayedTogether = 20000000;
@@ -588,6 +589,8 @@ void Direct::encoded(Stage& s, const uint8_t* data, size_t size, bool key, int64
 // ones: a change is a key picture, and going up and down is seen more than a size is.
 void Direct::size_up(Stage& s, int bps, bool full)
 {
+    // The better codecs need less for the same picture.
+    if (s.asked != Codec::H264) bps = int(std::min<int64_t>(int64_t(bps) * 25 / 16, INT32_MAX));
     int w = 0, h = 0;
     view_.feed->size(w, h);
     int first = h > 0 && h <= 1080 && w <= 1920 ? 1 : 0;
@@ -917,9 +920,12 @@ int64_t Direct::watch(const std::string& user, Watching& w, const overlan::Snaps
     if (!w.in) return 20000;
     if (now_ >= w.arrivals_at && w.arrivals.any()) {
         w.arrivals_at = now_ + 50000;
-        Bytes b = w.arrivals.report(1, 2);
-        b.insert(b.begin(), kArrivals);
-        if (b.size() + kSealed <= kMtu) say_to(w, b, send);
+        // A computer that was busy for a moment has more to tell than fits in one packet, and just then it matters.
+        while (w.arrivals.any()) {
+            Bytes b = w.arrivals.report(1, 2, kToldAtOnce);
+            b.insert(b.begin(), kArrivals);
+            say_to(w, b, send);
+        }
     }
     if (now_ >= w.ask_at) {
         w.ask_at = now_ + 5000;

@@ -805,12 +805,12 @@ void Arrivals::packet(uint16_t number, int64_t now)
     if (seen_.size() < 2000) seen_.emplace(n, now);
 }
 
-Bytes Arrivals::report(uint32_t self, uint32_t media)
+Bytes Arrivals::report(uint32_t self, uint32_t media, int most)
 {
     Bytes b = rtcp_head(15, 205, self);
     add32(b, media);
     int64_t base = seen_.begin()->first;
-    int64_t count = std::min<int64_t>(seen_.rbegin()->first - base + 1, 2000);
+    int64_t count = std::min<int64_t>(seen_.rbegin()->first - base + 1, most);
     int64_t reference = seen_.begin()->second / 64000;
     add32(b, uint32_t(base & 0xFFFF) << 16 | uint32_t(count));
     add32(b, uint32_t(reference & 0xFFFFFF) << 8 | count_++);
@@ -837,7 +837,7 @@ Bytes Arrivals::report(uint32_t self, uint32_t media)
         b.push_back(uint8_t(chunk));
     }
     b.insert(b.end(), deltas.begin(), deltas.end());
-    seen_.clear();
+    seen_.erase(seen_.begin(), seen_.lower_bound(base + count));
     return sized(std::move(b));
 }
 

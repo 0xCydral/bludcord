@@ -134,12 +134,16 @@ Bytes rtcp_sender(uint32_t ssrc, uint64_t ntp, uint32_t time, uint32_t packets, 
 Bytes rtcp_nack(uint32_t self, uint32_t media, const std::vector<uint16_t>& seqs);
 Bytes rtcp_pli(uint32_t self, uint32_t media);
 
+// The most that a screen straight to a friend gets; what goes by Discord has its own, lower limits.
+constexpr int kMostDirect = 50000000;
+
 // Tells the server when each packet arrived, so it can judge our line.
 class Arrivals {
   public:
     void packet(uint16_t number, int64_t now_us);
     bool any() const { return !seen_.empty(); }
-    Bytes report(uint32_t self, uint32_t media);
+    // Of at most so many packets; those after them are for the next report.
+    Bytes report(uint32_t self, uint32_t media, int most = 2000);
 
   private:
     std::map<int64_t, int64_t> seen_;

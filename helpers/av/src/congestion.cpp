@@ -55,9 +55,8 @@ void Congestion::set_rtt(int rtt_ms)
 
 int Congestion::ceiling() const
 {
-    // Never above 8 Mbit/s unless the server itself says that more is fine. Straight to a friend nobody else has a say, and it
-    // goes to 25.
-    double most = remb_ > kDefaultCeiling ? std::min(remb_, 25000000.0) : kDefaultCeiling;
+    // Never above 8 Mbit/s unless the server itself says that more is fine. Straight to a friend nobody else has a say.
+    double most = remb_ > kDefaultCeiling ? std::min(remb_, double(kMostDirect)) : kDefaultCeiling;
     return std::max(kMinRate, int(std::min<double>(natural_, most)));
 }
 

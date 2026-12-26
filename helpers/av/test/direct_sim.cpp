@@ -166,7 +166,7 @@ Result run(const Case& c, unsigned seed)
         }
         if (t >= told && arrivals.any()) {
             told = t + 50000;
-            Bytes q = arrivals.report(1, 2);
+            Bytes q = arrivals.report(1, 2, 490);
             q.insert(q.begin(), kArrivals);
             say(b, down, q, now, dead);
         }
@@ -237,6 +237,9 @@ int table(int seconds)
     for (double mbit : {10., 20., 40.})
         for (int rtt : {40, 80, 130})
             for (double loss : {0., 0.02, 0.06}) add("", {mbit, loss, rtt}, 58, 0.55);
+    // As much as there is on a very good line.
+    for (int rtt : {20, 80})
+        for (double loss : {0., 0.02}) add("", {80, loss, rtt, 0, kMostDirect}, 58, 0.7);
     add("in bursts", {20, 0.02, 80, 0, 25000000, true}, 57, 0.5);
     add("in bursts", {20, 0.06, 130, 0, 25000000, true}, 52, 0.4);
     add("20 to 8 Mbit", {20, 0, 80, 0, 25000000, false, 0, 0, 8}, 56, 0);

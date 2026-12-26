@@ -345,8 +345,8 @@ void Share::want(int quality, double pixels)
 
 void Share::set_rate(int bps)
 {
-    // Direct sharing reaches 25 Mbit/s at 1440p60; Discord's own ceiling stays as its server sets it.
-    rate_ = std::clamp(bps, 150000, 25000000);
+    // Straight to a friend; Discord's own ceiling stays as its server sets it.
+    rate_ = std::clamp(bps, 150000, kMostDirect);
 }
 
 bool Share::open_encoder(int w, int h, int fps, int most, const AVFrame* like)

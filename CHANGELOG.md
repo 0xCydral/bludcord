@@ -6,6 +6,13 @@ What people who use Krew will notice, newest first.
 
 - **The chat of a voice channel opens without joining it.** Rest the mouse on the channel and click the bubble at its right, or right click and choose
   **Open chat**. The bubble stays there while something in it is new. A click on the channel itself joins, as before.
+- **Krew no longer stands still while you play on another screen.** An overlay that one sees through, such as those of graphics drivers and games, was
+  taken for a window that hides Krew. Then streams and the rings around who speaks stopped as soon as another window had the keyboard, until you clicked on Krew.
+- **A shared window no longer shakes.** With some shapes of a window and sizes of the frame it is shown in, the picture went back and forth between two
+  sizes for good.
+- **Twice the picture straight to friends in Overlan.** At 1440p and 60 frames up to 50 Mbit/s instead of 25, and with AV1 or H265 up to 32 instead of 16,
+  as far as your line has it. When the friend's computer is busy for a moment, the picture no longer gets worse for want of news from them.
+  With AV1 or H265 it also keeps its size and its 60 frames down to a third less.
 
 ## 0.8.1
 
