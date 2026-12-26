@@ -43,6 +43,7 @@
 #include "../ui_clips.h"
 #include "../ui_drops.h"
 #include "ui_win.h"
+#include "../ui_same.h"
 
 // -----------------------------------------------------------------------------
 // Constants & fallback SDK definitions
@@ -347,6 +348,8 @@ typedef struct WinShell {
     bool              screen_share_private;
     bool              mouse_tracked;
     LPARAM            moved_to;   // where the mouse was last, in the window's pixels
+    UiSame            same;       // the frame that is on the screen
+    bool              unseen;     // the program asked, and nobody could see the window
     bool              focused;
     bool              has_origin;
     bool              theme_light;
@@ -1156,6 +1159,7 @@ static void resize_hwnd_for_shell(WinShell *s) {
 
 // Another scale leaves the window as large as it is: more or less fits into it, as in a browser.
 static void refit_for_scale(WinShell *s, float old_es) {
+    s->same.known = false;
     float es = effective_scale(s);
     double px_w = (double)s->w_pt * (double)old_es, px_h = (double)s->h_pt * (double)old_es;
     RECT rc;
@@ -1319,6 +1323,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_DPICHANGED: {
+            s->same.known = false;
             UINT new_dpi = HIWORD(wp);
             if (new_dpi >= 48u) { s->scale = (float)new_dpi / 96.0f; apply_window_icons(s, hwnd, new_dpi); }
             AcquireSRWLockShared(&s->a11y_mu);
@@ -1358,6 +1363,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_SIZE: {
+            s->same.known = false;
             if (wp == SIZE_MINIMIZED) return 0;
             uint32_t px_w = (uint32_t)LOWORD(lp);
             uint32_t px_h = (uint32_t)HIWORD(lp);
@@ -2734,6 +2740,7 @@ uint64_t blood_ui_adopt(uint64_t host) {
 // 4. blood_ui_set_visible
 uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || s->headless || !s->hwnd) return 0uLL;
     bool want_hidden = (visible == 0uLL);
     if (s->hidden == want_hidden) {
@@ -2782,6 +2789,7 @@ uint64_t blood_ui_set_title(uint64_t host, const uint8_t *title, uint64_t title_
 // 4c. blood_ui_set_theme
 uint64_t blood_ui_set_theme(uint64_t host, uint64_t light) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || light > 1uLL) return 0uLL;
     s->theme_light = (light != 0uLL);
     if (s->headless) return 1uLL;
@@ -2879,8 +2887,7 @@ static bool win_hides(HWND over, const RECT *r) {
     return o.left <= r->left && o.top <= r->top && o.right >= r->right && o.bottom >= r->bottom;
 }
 
-uint64_t blood_ui_in_sight(uint64_t host) {
-    BORROW_SHELL(s, host);
+static uint64_t shell_in_sight(WinShell *s) {
     if (!s || s->headless || !s->hwnd) return 1uLL;
     if (s->hidden || IsIconic(s->hwnd)) return 0uLL;
     DWORD cloaked = 0;
@@ -2901,6 +2908,13 @@ uint64_t blood_ui_in_sight(uint64_t host) {
     return 1uLL;
 }
 
+uint64_t blood_ui_in_sight(uint64_t host) {
+    BORROW_SHELL(s, host);
+    const uint64_t seen = shell_in_sight(s);
+    if (s) s->unseen = seen == 0uLL;
+    return seen;
+}
+
 uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_t rects_len, uint64_t blocking_len) {
     if (blocking_len > rects_len) return 0uLL;
     if (rects_len > (uint64_t)UI_OVERLAY_HIT_CAP || (rects_len > 0uLL && !rects)) return 0uLL;
@@ -2912,6 +2926,7 @@ uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_
 uint64_t blood_ui_toggle_fullscreen(uint64_t host) {
     if (tl_win_in_live_cb) return 0uLL;
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     return s ? toggle_fullscreen_shell(s) : 0uLL;
 }
 
@@ -3599,6 +3614,30 @@ uint64_t blood_ui_present_frame(
         bool active = (flags & 1uLL) != 0uLL;
         if (active && !s->animating) s->next_tick_ns = mono_ns() + TICK_NS;
         s->animating = active;
+        if (active) s->same.known = false;
+    }
+    // Behind other windows nobody sees it; it is asked again at once, for it may have come into sight just now.
+    if (s->unseen && !offscreen_only && !s->headless) {
+        s->unseen = shell_in_sight(s) == 0uLL;
+        if (s->unseen) {
+            s->animating = false;
+            s->same.known = false;
+            return 0uLL;
+        }
+    }
+    const bool may_be_same = !offscreen_only && (flags & 1uLL) == 0uLL && s->live_frame_limit == 0;
+    if (may_be_same) {
+        uint64_t sig = ui_same_mix(0uLL, quads, quads ? quad_count * sizeof *quads : 0uLL);
+        sig = ui_same_mix(sig, tris, tris ? tri_count * sizeof *tris : 0uLL);
+        sig = ui_same_mix(sig, icons, icons ? icon_count * sizeof *icons : 0uLL);
+        sig = ui_same_mix(sig, runs, runs ? run_count * sizeof *runs : 0uLL);
+        sig = ui_same_mix(sig, text_bytes, text_bytes ? text_len : 0uLL);
+        sig = ui_same_mix(sig, strokes, strokes ? stroke_count * sizeof *strokes : 0uLL);
+        sig = ui_same_mix(sig, images, images ? image_count * sizeof *images : 0uLL);
+        sig = ui_same_mix(sig, clips, clips ? clip_count * sizeof *clips : 0uLL);
+        sig = ui_same_mix(sig, &sidebar_w_milli, sizeof sidebar_w_milli);
+        const uint64_t more[4] = { ui_gpu_swapchain_gen(s->gpu), ui_gpu_device_removed_count(s->gpu), (uint64_t)(effective_scale(s) * 65536.0f), (uint64_t)s->headless };
+        if (ui_same_frame(&s->same, ui_same_mix(sig, more, sizeof more), mono_ns())) return 0uLL;
     }
     uint32_t qn = (uint32_t)(quad_count < UINT32_MAX ? quad_count : UINT32_MAX);
     uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
@@ -3666,6 +3705,7 @@ uint64_t blood_ui_present_frame(
         flags
     );
     win_oob_filter_free(&oob_owned);
+    if (us == 0uLL) ui_same_failed(&s->same);
     if (!offscreen_only && s->uses_dcomp) {
         (void)sync_dcomp_swapchain(s);
     }
@@ -3694,6 +3734,7 @@ uint64_t blood_ui_present_frame(
 // 13. blood_ui_font
 uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || face > 255uLL) return 0uLL;
     return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 4uLL ? 4u : weight)) ? 1uLL : 0uLL;
 }
@@ -3726,6 +3767,7 @@ uint64_t blood_ui_font_metrics(uint64_t host, float size_pt, uint64_t face, floa
 // 15. blood_ui_image
 uint64_t blood_ui_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || image > UINT32_MAX || w > UINT32_MAX || h > UINT32_MAX) return 0uLL;
     return (uint64_t)ui_gpu_upload_image(s->gpu, (uint32_t)image, rgba, rgba_len, (uint32_t)w, (uint32_t)h);
 }
@@ -3733,6 +3775,7 @@ uint64_t blood_ui_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint
 // 16. blood_ui_image_release
 uint64_t blood_ui_image_release(uint64_t host, uint64_t image) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || image == 0uLL || image > UINT32_MAX) return 0uLL;
     ui_gpu_release_image(s->gpu, (uint32_t)image);
     return 1uLL;
@@ -3856,6 +3899,7 @@ uint64_t blood_ui_upload_external_pixels(
     uint64_t w, uint64_t h, uint64_t row_bytes, uint64_t order
 ) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || slot == 0uLL || slot > UI_MAX_EXTERNAL
         || w > UINT32_MAX || h > UINT32_MAX || row_bytes > UINT32_MAX || order > UINT32_MAX) {
         return 0uLL;
@@ -3869,6 +3913,7 @@ uint64_t blood_ui_upload_external_pixels(
 // 27. blood_ui_clear_external_texture
 uint64_t blood_ui_clear_external_texture(uint64_t host, uint64_t slot) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || slot == 0uLL || slot > UI_MAX_EXTERNAL) return 0uLL;
     return ui_gpu_clear_external_texture(s->gpu, (uint32_t)slot) ? 1uLL : 0uLL;
 }

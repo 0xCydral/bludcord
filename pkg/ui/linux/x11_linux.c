@@ -1544,7 +1544,10 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
         }
         free(ev);
     }
-    if (exposed) ui_linux_request_repaint(s);
+    if (exposed) {
+        s->same.known = false;
+        ui_linux_request_repaint(s);
+    }
 }
 
 UI_LINUX_INTERNAL uint64_t x11_clipboard_write(LinuxShell *s, const uint8_t *text, size_t len) {

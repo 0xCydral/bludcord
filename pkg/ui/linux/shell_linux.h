@@ -4,6 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "ui_linux.h"
+#include "../ui_same.h"
 #include "../ui_ime.h"
 #include "../ui_inbox.h"
 
@@ -109,6 +110,7 @@ typedef struct LinuxShell {
     float         min_h_pt;
     bool          fullscreen; // as last asked for; a hidden Wayland window comes back this way
     bool          animating;
+    UiSame same;  // the frame that is on the screen
     atomic_bool   dead;
     bool          focused;
     bool          is_panel;

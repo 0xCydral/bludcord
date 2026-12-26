@@ -39,6 +39,8 @@ What people who use Krew will notice, newest first.
 - Krew does far less while nobody touches it, above all in busy servers and out of sight: the window is no longer built anew for every step of the blood, for every
   picture of a stream, or for what is said where you are not looking. Out of sight it does nothing at all.
 - While a game or a film has the whole screen nothing in Krew moves by itself. A stream you watch goes on.
+- **The graphics card is left alone while nothing changes.** What is on the screen already is not drawn again, and nothing at all is drawn for a window
+  that is behind others.
 - **A stream you cannot see costs almost nothing**: behind a game, minimised or beside the clock Krew stops fetching and unpacking its pictures after
   five seconds. You still hear it, and when you come back the last picture is there until the next one comes, a moment later.
 - The blood in Krew's sign sways at most every half minute, also in servers where messages never stop.
