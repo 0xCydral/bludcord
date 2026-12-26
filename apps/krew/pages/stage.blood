@@ -218,7 +218,10 @@ pub fn App.arrange_looks(mut a: App) {
             // Until it is known how large it is sent, it is taken for a picture of 16 to 9.
             let (w, h) = if a.sent_size(film_name(t.user, screen)) is .None { (first.to_u32(), (first * 9 / 16).to_u32()) }
                 else { pixels_for(a.frame_for(t.user, screen, if wide { a.w } else { t.w }, if wide { a.h } else { t.h }), if mine { a.lens.asked } else { 0.0 }, (a.sent_size(film_name(t.user, screen)) ?? (1280.0, 720.0)).0) }
-            want.push((if screen { "s${t.user}" } else { "voice" }, t.user, w, h))
+            let id = if screen { "s${t.user}" } else { "voice" }
+            // The height follows the shape of what came, which follows what was asked for: a few pixels are no news, or it would swing for good.
+            for l in a.looks { if l.0 == id && l.1 == t.user && l.2 == w && (l.3.to_f32() - h.to_f32()).abs() <= ROUNDED { h = l.3 } }
+            want.push((id, t.user, w, h))
         }
     }
     if a.corner_film() is .Some((user, screen)) {

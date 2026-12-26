@@ -64,6 +64,9 @@ const LENS_SURE: u64 = 700_000_000
 /// The most that is asked for, each way.
 const MOST_PIXELS: f32 = 8_192.0
 
+/// So many pixels a picture made smaller may be off its shape, for its sides are even numbers.
+pub const ROUNDED: f32 = 3.0
+
 /// How near the whole picture is when it just fits.
 pub fn Frame.fit(p: Frame) -> f32 { std.num.min(p.w / p.rw, p.h / p.rh) * p.scale }
 pub fn Frame.nearness(p: Frame, near: f32) -> f32 { std.num.max(near, p.fit()) }
@@ -153,8 +156,13 @@ pub fn App.has_film(a: App, name: str) -> bool { a.film_at(name) is .Some(_) }
 pub fn App.frame_for(a: App, user: u64, screen: bool, w: f32, h: f32) -> Frame {
     let name = film_name(user, screen)
     let size = a.sent_size(name) ?? (1280.0, 720.0)
-    // What is announced is often the shape of a screen when only a window is sent; what came has the right one.
-    let shape = if a.film_at(name) is .Some(i) { a.canvases[i].h.to_f32() / a.canvases[i].w.to_f32() } else { size.1 / size.0 }
+    // What is announced is often the shape of a screen when only a window is sent; what came has the right one. But that was rounded to even
+    // pixels: where it is the announced one but for that, the announced one is exact.
+    let shape = size.1 / size.0
+    if a.film_at(name) is .Some(i) {
+        let (cw, ch) = (a.canvases[i].w.to_f32(), a.canvases[i].h.to_f32())
+        if (ch - cw * shape).abs() > ROUNDED { shape = ch / cw }
+    }
     let own = a.true_w(name)
     let rw = if own > 0 { own.to_f32() } else { size.0 }
     Frame { rw, rh: rw * shape, w: std.num.max(w, 16.0), h: std.num.max(h, 16.0), scale: std.num.max(a.scale, 0.5) }
@@ -443,6 +451,38 @@ test "a small window that is announced as a whole screen keeps its shape, and it
     assert a.frame_for(7, true, 600.0, 600.0).rw == 400.0
     a.sent_as("s7", 7, true, 1920, 1080)
     assert a.frame_for(7, true, 600.0, 600.0).rw == 1920.0
+}
+
+/// What the helper makes of a picture that is asked for in `want` (`fit` in helpers/av/src/film.cpp).
+priv fn made(sw: u32, sh: u32, want: (u32, u32)) -> (u32, u32) {
+    let k = std.num.min(std.num.min(want.0.to_f32() / sw.to_f32(), want.1.to_f32() / sh.to_f32()), 1.0)
+    ((sw.to_f32() * k + 0.5).to_u32() / 2 * 2, (sh.to_f32() * k + 0.5).to_u32() / 2 * 2)
+}
+
+test "a picture of any shape comes to rest: what is asked for does not swing with what comes" {
+    provide { Meter.Fixed } {
+        // The size sent, and the one announced: the same, or a whole screen where a window is sent.
+        for (sw, sh, tw, th) in [(1920u32, 1022u32, 1920u32, 1022u32), (2560, 1362, 2560, 1362), (1920, 1080, 1920, 1080), (1366, 768, 1366, 768), (1000, 702, 1000, 702), (1920, 1022, 1920, 1080), (1280, 852, 1920, 1080)] {
+            for step in 0u32..36 {
+                let a = App { log_w: 1244.0, w: 2600.0, h: 1500.0, scale: 1.0, open: 9, tick: 1_000_000_000, signed: true, call: Call { state: .Up, channel: 9 } }
+                a.shares.push(Share { user: 7, up: true })
+                a.sent_as("s7", 7, true, tw, th)
+                let wide = 300.0 + step.to_f32() * 61.0
+                a.tiles.push(Tile { user: 7, what: .Screen, w: wide, h: wide * 0.7 })
+                a.canvases.push(Canvas { key: film_name(7, true), slot: 1, image: ui.ImageId { raw: 1 }, w: sw, h: sh })
+                let asked: Vec<(u32, u32)> = []
+                for _ in 0u32..12 {
+                    a.arrange_looks()
+                    let want = (a.looks[0].2, a.looks[0].3)
+                    asked.push(want)
+                    let (w, h) = made(sw, sh, want)
+                    a.canvases[0].w = w
+                    a.canvases[0].h = h
+                }
+                assert asked[11] == asked[10] && asked[10] == asked[9] && asked[9] == asked[8]
+            }
+        }
+    }
 }
 
 test "a finer picture is asked for when the wheel rests, and Escape goes back a step at a time" {
