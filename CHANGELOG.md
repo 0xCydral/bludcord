@@ -2,6 +2,12 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.1
+
+- **Signing in with the phone's code goes on after a captcha.** When Discord wants one, it opens in your browser, you solve it, and you are in with the code
+  you scanned. Until now Krew dropped that code and wanted a second one scanned, which Discord then often refused.
+- Each step of it is written down in `sign-in.txt` in Krew's folder, without passwords or codes, for when it does not work.
+
 ## 0.9.0
 
 - **Krew speaks Spanish**, as it is spoken in Latin America: every page, menu, tip, notification and error, days and dates, the page for signing in and the

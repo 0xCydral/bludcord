@@ -305,6 +305,10 @@ Discord's answer was for someone else
 The phone said no
     El teléfono dijo que no
 
+Solve the captcha in the window that opens, then you are in. You need not scan again.
+    Resuelve el captcha en la ventana que se abre y listo. No hace falta escanear otra vez.
+Discord wants a captcha, and no browser could show it. Sign in with your browser instead.
+    Discord pide un captcha y ningún navegador pudo mostrarlo. Mejor inicia sesión con tu navegador.
 Discord did not let the phone's sign-in through
     Discord no dejó pasar el inicio de sesión del teléfono
 

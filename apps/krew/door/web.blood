@@ -55,6 +55,15 @@ const QUICK: u64 = 15_000
 /// A profile that forbids signing in and sync before the browser reads it for the first time.
 const PROFILE_JSON: str = "{\"signin\":{\"allowed\":false,\"allowed_on_next_startup\":false,\"allowed_on_device\":false,\"with_credential_provider\":false},\"sync\":{\"requested\":false,\"has_setup_completed\":false,\"keep_everything_synced\":false},\"account_info\":[],\"credentials_enable_service\":false,\"credentials_enable_autosignin\":false,\"autofill\":{\"enabled\":false,\"profile_enabled\":false,\"credit_card_enabled\":false},\"profile\":{\"exit_type\":\"Normal\",\"exited_cleanly\":true},\"browser\":{\"has_seen_welcome_page\":true,\"check_default_browser\":false}}\n"
 
+/// The notes of signing in: how Discord answered each step, for when it does not work.
+priv fn notes_of(home: Home) -> str { "${home.cache}/sign-in.txt" }
+fn note(home: Home, line: str) needs { std.sys.Fs } { if home.cache != "" { note_down(notes_of(home), line) } }
+fn begin_notes(home: Home, line: str) needs { std.sys.Fs } {
+    if home.cache == "" { return }
+    std.sys.Fs.make_dir_all(home.cache.clone()) catch { _ => {} }
+    std.sys.Fs.write_atomic(notes_of(home), std.bytes.of_str("$line\n")) catch { _ => {} }
+}
+
 /// Adds a line to `log`. A password or a token is never put there.
 priv fn note_down(log: str, line: str) needs { std.sys.Fs } {
     let old = try { std.sys.Fs.read_text(log)? } catch { _ => "" }
@@ -74,25 +83,45 @@ priv fn quiet_profile(dir: str) -> bool needs { std.sys.Fs } {
     } catch { _ => false }
 }
 
+const CANNOT_ASK: str = "Discord wants a captcha, and no browser could show it. Sign in with your browser instead."
+
+/// Shows on Discord's page what it wants to know for a code that was scanned, and brings back what the person solved.
+fn ask_person(site: Site, home: Home, quest: Riddle, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>, mut answer: str) -> Visit needs {
+    std.sys.Fs, std.sys.Clock, desk.Native,
+} {
+    if home.cache == "" { return .Failed(CANNOT_ASK) }
+    let end = browse(notes_of(home), site, home, .Some(quest.clone()), knocks, news, mut answer)
+    if answer == "" { note(home, "The captcha was not solved.") } else { note(home, "The captcha was solved.") }
+    put_away(home.cache, end)
+    end
+}
+
 /// Opens Discord's sign-in page and waits until someone is in, the window is closed, or the
 /// person goes back.
 fn visit_page(site: Site, home: Home, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>) -> Visit needs {
     std.sys.Fs, std.sys.Clock, desk.Native,
 } {
     let cache = home.cache.clone()
-    let log = "$cache/sign-in.txt"
+    let log = notes_of(home)
     let made = try { std.sys.Fs.make_dir_all(cache.clone())?; true } catch { _ => false }
     if !made { return .Failed("No folder could be made for the browser window. Use the QR code or paste a token instead.") }
     // The notes are about one try to sign in.
     std.sys.Fs.write_atomic(log, std.bytes.of_str("")) catch { _ => {} }
-    let end = browse(log, site, home, knocks, news)
+    let token = ""
+    let end = browse(log, site, home, .None, knocks, news, mut token)
+    if token != "" { tell(news, .Door(.Token(token))) }
+    put_away(cache, end)
+    end
+}
+
+/// Takes the browser's profile away once the browser has let go of it.
+priv fn put_away(cache: str, end: Visit) needs { std.sys.Fs, std.sys.Clock } {
     // Whoever went back and comes again at once does not wait for this: what is still held goes the next time.
     let tries: u64 = if end is .Left { 1 } else { 30 }
     for n in 0..tries {
         if clear_profiles(cache) || n + 1 == tries { break }
         std.sys.Clock.sleep(std.time.millis(100))
     }
-    end
 }
 
 /// What a person is told when there is no browser to open. The QR code and a token are the other ways in.
@@ -160,13 +189,12 @@ pub fn clear_profiles(cache: str) -> bool needs { std.sys.Fs } {
 
 /// Tries one browser after the other until one shows a page. A browser may leave at once although nothing is wrong with
 /// it: with an update waiting it changes itself for the new one and starts anew, out of reach of this program. The second
-/// time it stays.
-priv fn browse(log: str, site: Site, home: Home, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>) -> Visit needs {
+/// time it stays. `token` gets what signs in, or with a `quest` the answer to that.
+priv fn browse(log: str, site: Site, home: Home, quest: Option<Riddle>, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>, mut token: str) -> Visit needs {
     std.sys.Fs, std.sys.Clock, desk.Native,
 } {
     let missing: Vec<str> = []
     let tried: Vec<str> = []
-    let token = ""
     for browser in home.browsers {
         let name = desk.browser_title(browser)
         for turn in 0..2 {
@@ -182,12 +210,12 @@ priv fn browse(log: str, site: Site, home: Home, knocks: std.sync.Channel<Knock>
                 if note != "" { tell(news, .Door(.Said(note))) }
             }
             let seen = false
-            let end = watch_page(there, site, home, log, name, knocks, news, mut token, mut seen)
+            let end = watch_page(there, site, home, quest, log, name, knocks, news, mut token, mut seen)
             let took = (std.sys.Clock.now() - born) / 1_000_000
             // Asked to close, it leaves in order; otherwise it is made to.
             let _ = order(there, "{\"id\":1000000,\"method\":\"Browser.close\"}")
             let _ = there.end(3000)
-            if token != "" { tell(news, .Door(.Token(token))); return .Done }
+            if token != "" { return .Done }
             if seen || end is .Left { return end }
             note_down(log, "$name showed no page and was given up after $took ms.")
             if turn == 0 { tried.push(name.clone()) }
@@ -216,7 +244,7 @@ priv fn order(c: desk.Child, text: str) -> bool needs { desk.Native } { c.say(st
 
 /// Writes to `log` how Discord answered each step, never what was sent or a token: when signing in
 /// does not work, only that says why.
-priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, name: str, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>, mut token: str, mut seen: bool) -> Visit needs {
+priv fn watch_page(c: desk.Child, site: Site, home: Home, quest: Option<Riddle>, log: str, name: str, knocks: std.sync.Channel<Knock>, news: std.sync.Channel<News>, mut token: str, mut seen: bool) -> Visit needs {
     std.sys.Clock, std.sys.Fs, desk.Native,
 } {
     if !order(c, "{\"id\":1,\"method\":\"Target.setAutoAttach\",\"params\":{\"autoAttach\":true,\"waitForDebuggerOnStart\":false,\"flatten\":true}}") {
@@ -309,6 +337,24 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, name: str, k
                 came_at = now
                 tell(news, .Door(.Wait("")))
             }
+            if quest is .Some(q) && !done {
+                // Only a page that stands there can show it; one that is loaded anew is asked again.
+                if came_at != 0 && page_stands(doc.root()) {
+                    let from = if site.near { "${site.web}/hcaptcha.js" } else { "https://js.hcaptcha.com/1/api.js" }
+                    let _ = order(c, "{\"id\":$QUEST_ASKED,\"sessionId\":${quoted(page)},\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":${quoted(quest_script(q, from))},\"awaitPromise\":true,\"returnByValue\":true}}")
+                }
+                match quest_news(doc.root()) {
+                    .Some(.Ok(answer)) => {
+                        if guise is .Some(g) { save_guise(home, g) }
+                        token = answer
+                        done = true
+                        done_at = now
+                        tell(news, .Door(.Wait(SIGNED_IN)))
+                    }
+                    .Some(.Err(why)) => { note_down(log, "$why."); return .Failed(CANNOT_ASK) }
+                    .None => {}
+                }
+            }
             // Answers come in the order of the questions, also when there is nothing to tell.
             if jnum(doc.root(), "id") == WHAT_IT_SAID && awaited.len() > 0 { by_phone = (try awaited.remove(0)).ok() ?? false }
             // How Discord's page describes the browser, for Krew to look the same afterwards.
@@ -317,6 +363,7 @@ priv fn watch_page(c: desk.Child, site: Site, home: Home, log: str, name: str, k
                 .Page(session) => if !done {
                     seen = true
                     page = session.clone()
+                    if quest is .Some(_) { count += 1; let _ = order(c, "{\"id\":$count,\"sessionId\":${quoted(session)},\"method\":\"Page.enable\"}") }
                     count += 1
                     // What the page submits holds the password, so the browser is told to keep it to itself.
                     // 0 would mean no limit.

@@ -268,7 +268,7 @@ class Run:
                 drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "KREW_AV_TEST_PORTAL", "KREW_AV_TEST_SINK",
                          "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
                 # Only the page runs need a browser; the others are shown that there is none.
-                page = name in ("page", "left", "quits", "captcha", "late")
+                page = name in ("page", "left", "quits", "captcha", "late", "person")
                 if not page:
                     drop |= {"PROGRAMFILES", "PROGRAMFILES(X86)"}
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
@@ -611,6 +611,15 @@ def main():
             wait 16000
             shot 1.png
         """, controls=[(5.0, {"do": "captcha"})])
+
+    def person():
+        # Discord wants to know that a person is there, and does not take the first answer. The code is scanned once.
+        out["person"] = Run("person", """
+            wait 8200
+            shot 1.png
+            wait 18000
+            shot 2.png
+        """, controls=[(5.0, {"do": "person"})])
 
     def page():
         out["page"] = Run("page", """
@@ -1892,7 +1901,7 @@ def main():
                                                       ("6020", 4, "Quiet", 1, None, [{"id": "6000", "type": 0, "allow": "0", "deny": "1024"}]), ("6021", 0, "attic", 3, "6020", []))],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (spanish, daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift, newest)]
+    all_ = [threading.Thread(target=f) for f in (spanish, daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, person, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift, newest)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     # On Windows without a graphics card one run alone keeps every core busy with drawing, for --play draws without a pause; a browser
@@ -2193,6 +2202,15 @@ def main():
         check("captcha: a dropped code is followed by another, and that signs in", [l["d"]["token"] for l in p.lines if l.get("gateway") == 2] == ["test-token"], cnotes)
         check("captcha: writes down why, and no secret", "captcha" in cnotes and "no v\u00e1lido" in cnotes and "secret" not in cnotes and "test-token" not in cnotes, cnotes)
         check("captcha: leaves no browser and no profile behind", not browsers("captcha") and not os.path.exists(f"{p.home}/cache/krew/sign-in"), browsers("captcha"))
+
+    if "person" in out and CHROME:
+        p = out["person"]
+        pnotes = open(f"{p.home}/cache/krew/sign-in.txt", encoding="utf-8").read() if os.path.exists(f"{p.home}/cache/krew/sign-in.txt") else ""
+        asks = [l for l in p.lines if "person" in l]
+        check("person: one scan is enough, and it is asked with what was solved", len(asks) == 3 and {l["ticket"] for l in asks} == {"ticket-1"} and asks[0]["heads"]["Key"] is None and asks[1]["heads"] == {"Key": "solved-site-1-data-1", "Rqtoken": "token-1", "Session-Id": "session-1"}, asks)
+        check("person: and signs in", [l["d"]["token"] for l in p.lines if l.get("gateway") == 2] == ["test-token"], pnotes)
+        check("person: writes down each step, and no secret", all(w in pnotes for w in ("scanned the code", "said yes", "captcha-required", "invalid-response", "was solved", "let the phone's sign-in through")) and not any(w in pnotes for w in ("ticket-1", "solved-site", "test-token")), pnotes)
+        check("person: leaves no browser and no profile behind", not browsers("person") and not os.path.exists(f"{p.home}/cache/krew/sign-in"), browsers("person"))
 
     if "quits" in out and CHROME:
         p = out["quits"]

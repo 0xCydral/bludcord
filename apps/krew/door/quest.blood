@@ -1,0 +1,69 @@
+/// The check for people that Discord may want before it lets a scanned code through. It is shown on Discord's own page, in the browser
+/// window that Krew opens, by the same service as there, and a person solves it. Krew carries the answer back and nothing else.
+namespace krew
+
+/// What Discord asked, as it came with its refusal. `ties` and `session` go back with the answer.
+@derive(Eq, Show)
+pub struct Riddle { pub service: str = "", pub place: str = "", pub data: str = "", pub ties: str = "", pub session: str = "" }
+
+pub struct Solved { pub answer: str, pub quest: Riddle }
+
+pub const QUEST_WORD: str = "Solve the captcha in the window that opens, then you are in. You need not scan again."
+
+/// The number of the question whose answer is what the person solved.
+pub const QUEST_ASKED: u64 = 500_001
+
+pub fn quest_of(n: std.json.DocNode) -> Riddle {
+    Riddle { service: jstr(n, "captcha_service"), place: jstr(n, "captcha_sitekey"), data: jstr(n, "captcha_rqdata"), ties: jstr(n, "captcha_rqtoken"), session: jstr(n, "captcha_session_id") }
+}
+
+/// Whether it is one that can be shown for a request of Krew's.
+pub fn Riddle.shown_here(q: Riddle) -> bool { q.service == "hcaptcha" && q.place != "" }
+
+/// What the page is asked to do: lay the check over itself and answer with what the person solved. One that runs out is shown anew.
+pub fn quest_script(q: Riddle, from: str) -> str {
+    std.text.join([
+        "new Promise((ok, no) => {",
+        "const cover = document.createElement('div'), slot = document.createElement('div');",
+        "cover.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#0c090a;display:flex;align-items:center;justify-content:center';",
+        "cover.append(slot); document.body.append(cover);",
+        "const show = () => { try { let id; const data = ${quoted(q.data)};",
+        "const give = () => { if (data) hcaptcha.setData(id, {rqdata: data}) }, again = () => { hcaptcha.reset(id); give() };",
+        "id = hcaptcha.render(slot, {sitekey: ${quoted(q.place)}, theme: 'dark', callback: ok, 'expired-callback': again, 'chalexpired-callback': again});",
+        "give() } catch (e) { no(e) } };",
+        "window.krewShows = show; const s = document.createElement('script'); s.src = ${quoted("$from?render=explicit&onload=krewShows")};",
+        "s.onerror = () => no(new Error('the captcha did not load')); document.head.append(s) })",
+    ], "\n")
+}
+
+/// Whether the page has been read whole, so that something can be laid over it.
+pub fn page_stands(n: std.json.DocNode) -> bool { jstr(n, "method") == "Page.domContentEventFired" }
+
+/// What the browser says about it: the answer, or that there will be none. Nothing while the page is loaded anew, for then it is asked again.
+pub fn quest_news(n: std.json.DocNode) -> Option<Result<str, str>> {
+    if jnum(n, "id") != QUEST_ASKED { return .None }
+    let .Some(r) = jget(n, "result") else { return .None }
+    if jget(r, "exceptionDetails") is .Some(_) { return .Some(.Err("The captcha could not be shown")) }
+    let .Some(v) = jget(r, "result") else { return .None }
+    let answer = jstr(v, "value")
+    if answer == "" { .None } else { .Some(.Ok(answer)) }
+}
+
+/// What the browser's words mean, for the test.
+priv fn quest_said(text: str) -> str {
+    let doc = std.json.Doc.parse(text) catch { _ => return "?" }
+    match quest_news(doc.root()) { .Some(.Ok(t)) => "solved $t", .Some(.Err(t)) => "failed", .None => "nothing" }
+}
+
+test "what Discord wants to know goes to the page and its answer comes back" {
+    let doc = std.json.Doc.parse("{\"captcha_key\":[\"captcha-required\"],\"captcha_service\":\"hcaptcha\",\"captcha_sitekey\":\"a-site\",\"captcha_rqdata\":\"some\\\"data\",\"captcha_rqtoken\":\"t\",\"captcha_session_id\":\"s\"}")?
+    let q = quest_of(doc.root())
+    assert q == Riddle { service: "hcaptcha", place: "a-site", data: "some\"data", ties: "t", session: "s" } && q.shown_here()
+    assert !(Riddle { service: "recaptcha", place: "a-site" }).shown_here() && !(Riddle { service: "hcaptcha" }).shown_here()
+    let script = quest_script(q, "https://js.hcaptcha.com/1/api.js")
+    assert script.contains("sitekey: \"a-site\"") && script.contains("data = \"some\\\"data\"")
+    assert quest_said("{\"id\":500001,\"result\":{\"result\":{\"type\":\"string\",\"value\":\"P1_abc\"}}}") == "solved P1_abc"
+    assert quest_said("{\"id\":500001,\"result\":{\"result\":{},\"exceptionDetails\":{\"text\":\"Uncaught\"}}}") == "failed"
+    // The page was loaded anew under it.
+    assert quest_said("{\"id\":500001,\"error\":{\"message\":\"Execution context was destroyed.\"}}") == "nothing" && quest_said("{\"id\":3,\"result\":{}}") == "nothing"
+}

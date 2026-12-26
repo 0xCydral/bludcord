@@ -452,8 +452,10 @@ pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
             let top: f32 = if !s.office { 0.0 } else if p.tight { 10.0 } else { 26.0 }
             say(mut v, a.t("With your browser"), in_by, top, wide, 26.0, Pen { size: s.title(20.0), face: ui.FACE_BOLD, color: s.text })
             let on_page = a.door is .Page(_)
-            let said = if a.door is .Page(t) { a.heard(t) } else { "" }
-            let text = if on_page && a.door_word != "" { a.heard(a.door_word) } else if on_page { a.t("Scan the code in that window or use e-mail and password there. It closes by itself.") } else if p.tight { warn.clone() } else { a.t("Opens Discord's own page in a window of its own. If Discord asks for a captcha, this is the way.") }
+            // A check that belongs to a code that was scanned is all there is to do in that window.
+            let quest = if a.door is .Page(t) { t == QUEST_WORD } else { false }
+            let said = if quest { "" } else if a.door is .Page(t) { a.heard(t) } else { "" }
+            let text = if on_page && a.door_word != "" { a.heard(a.door_word) } else if quest { a.heard(QUEST_WORD) } else if on_page { a.t("Scan the code in that window or use e-mail and password there. It closes by itself.") } else if p.tight { warn.clone() } else { a.t("Opens Discord's own page in a window of its own. If Discord asks for a captcha, this is the way.") }
             let lines = wrap_plain(mut v, text, 14.0, wide, 4)
             for i in 0..lines.len() { say(mut v, lines[i], in_by, top + 34.0 + i.to_f32() * 21.0, wide + 6.0, 21.0, Pen { size: 14.0, color: s.dim }) }
             // What one wants to know before typing a password anywhere.

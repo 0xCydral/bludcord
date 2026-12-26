@@ -306,6 +306,9 @@ phone_key = [b""]
 scanned = threading.Event()
 lose_script = threading.Event()
 phone_captcha = threading.Event()
+# Discord wants to know that a person is there before it lets a scanned code through.
+person_check = threading.Event()
+person_asked = []
 phone_asked = []
 page_shown = threading.Event()
 # Tokens taken; one Discord gave in place of another; whether the account's sign-in was ended.
@@ -539,8 +542,17 @@ class Handler(BaseHTTPRequestHandler):
                 lose_script.clear()
             page_shown.set()
             return self.answer(200, b'<title>Sign in</title><script src="/page.js"></script>', "text/html")
+        if path == "/hcaptcha.js":
+            # The service that shows the check, as far as it matters: somebody solves it after a moment.
+            log(quest=query)
+            return self.answer(200, b"""window.hcaptcha = {
+                render(slot, o) { slot.textContent = "I am a person"; slot.style.color = "#fff"; setTimeout(() => o.callback("solved-" + o.sitekey + "-" + this.data), 900); return 7 },
+                setData(id, o) { this.data = o.rqdata }, reset() {} };
+                window[new URLSearchParams(document.currentScript.src.split("?")[1]).get("onload")]()""", "text/javascript")
         if path == "/page.js":
             log(script=True)
+            if person_check.is_set():
+                return self.answer(200, b"", "text/javascript")
             if phone_captcha.is_set():
                 # Somebody scans the page's own code. First Discord wants a captcha and then no longer takes the ticket; the
                 # code of the page that is loaded after that is taken.
@@ -602,6 +614,10 @@ class Handler(BaseHTTPRequestHandler):
                 phone_captcha.set()
                 lose_script.clear()
                 scanned.set()
+            if o.get("do") == "person":
+                person_check.set()
+                lose_script.clear()
+                scanned.set()
             if o.get("do") == "scan":
                 scanned.set()
             if o.get("do") == "typing":
@@ -636,6 +652,15 @@ class Handler(BaseHTTPRequestHandler):
             if len(phone_asked) < 3:
                 return self.answer(400, {"captcha_key": ["captcha-required"], "captcha_service": "hcaptcha"})
             return self.answer(400, {"message": "Ticket de autenticaci\u00f3n remoto no v\u00e1lido", "code": 50035})
+        if p == ["users", "@me", "remote-auth", "login"] and person_check.is_set():
+            # The answer to the second check is taken, with all that belongs to it and for the code that was scanned.
+            person_asked.append(1)
+            n = len(person_asked)
+            h = {k: self.headers.get("X-Captcha-" + k) for k in ("Key", "Rqtoken", "Session-Id")}
+            log(person=n, heads=h, ticket=(o or {}).get("ticket"))
+            if n < 3 or h != {"Key": "solved-site-2-data-2", "Rqtoken": "token-2", "Session-Id": "session-2"}:
+                return self.answer(400, {"captcha_key": ["captcha-required" if n == 1 else "invalid-response"], "captcha_service": "hcaptcha", "captcha_sitekey": f"site-{n}",
+                                         "captcha_rqdata": f"data-{n}", "captcha_rqtoken": f"token-{n}", "captcha_session_id": f"session-{n}"})
         if p == ["users", "@me", "remote-auth", "login"]:
             return self.answer(200, {"encrypted_token": seal(phone_key[0], TOKEN.encode())})
         if revoked.is_set() or self.headers.get("Authorization") not in ({"Bot " + TOKEN} if BOT else taken):
