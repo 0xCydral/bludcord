@@ -649,14 +649,14 @@ def main():
         out["left"] = Run("left", """
             wait 800
             click 850 510
-            wait 3500
+            wait 2500
             click 850 510
             wait 2500
             shot 1.png
             click 850 510
-            wait 6000
+            wait 4600
             shot 2.png
-        """, controls=[(10.8, shut)])
+        """, controls=[(8.5, shut)])
 
     def bot():
         # Comes in with a bot's token typed at the door, and is first refused what its owner has not allowed.
