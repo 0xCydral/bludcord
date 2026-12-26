@@ -1142,6 +1142,7 @@ priv fn Play.next(mut p: Play, a: App, now: Work) -> Move {
         "rest" => { p.until = a.tick + (std.num.parse_u64(w[1]) ?? 0) * 1_000_000; p.rests = true; p.was = now; .None }
         "say" => { p.until = a.tick; .Say(part(line, 4, line.len())) }
         "seen" => { p.until = a.tick; .Say("seen ${a.forum_seen()}") }
+        "door" => { p.until = a.tick; .Say("seen ${a.door_seen()}") }
         "found" => { p.until = a.tick; .Say("seen ${a.find_seen()}") }
         "do" => .Do(line.clone())
         "shot" => .Shot(w[1].clone())

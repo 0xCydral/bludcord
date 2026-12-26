@@ -445,7 +445,7 @@ pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
             say(mut v, "With your browser", in_by, top, wide, 26.0, Pen { size: s.title(20.0), face: ui.FACE_BOLD, color: s.text })
             let on_page = a.door is .Page(_)
             let said = if a.door is .Page(t) { t.clone() } else { "" }
-            let text = if on_page { "Scan the code in that window or use e-mail and password there. It closes by itself." } else if p.tight { warn } else { "Opens Discord's own page in a window of its own. If Discord asks for a captcha, this is the way." }
+            let text = if on_page && a.door_word != "" { a.door_word.clone() } else if on_page { "Scan the code in that window or use e-mail and password there. It closes by itself." } else if p.tight { warn.clone() } else { "Opens Discord's own page in a window of its own. If Discord asks for a captcha, this is the way." }
             let lines = wrap_plain(mut v, text, 14.0, wide, 4)
             for i in 0..lines.len() { say(mut v, lines[i], in_by, top + 34.0 + i.to_f32() * 21.0, wide + 6.0, 21.0, Pen { size: 14.0, color: s.dim }) }
             // What one wants to know before typing a password anywhere.
@@ -488,7 +488,7 @@ priv fn door_code(a: App, s: Skin, mut v: ui.View<Msg>, p: DoorPlan) {
                 icon(mut v, "i", 0, .Phone, p.code * 0.5 - 20.0, p.code * 0.5 - 58.0, 40.0, s.foam)
                 let t = cut(mut v, "Hello, $name", 17.0, ui.FACE_BOLD, p.code - 20.0)
                 tell_line(mut v, a, t, 0.0, p.code * 0.5 - 6.0, p.code, 28.0, Pen { size: 17.0, face: ui.FACE_BOLD, color: s.text, mid: true })
-                say(mut v, "Say yes on the phone", 0.0, p.code * 0.5 + 22.0, p.code, 22.0, Pen { size: 14.0, color: s.dim, mid: true })
+                say(mut v, if a.door_word != "" { a.door_word.clone() } else { "Say yes on the phone" }, 0.0, p.code * 0.5 + 22.0, p.code, 22.0, Pen { size: 14.0, color: s.dim, mid: true })
             }
             .Failed(why) => {
                 let lines = wrap_plain(mut v, why, 14.0, p.code - 28.0, 5)
@@ -497,7 +497,11 @@ priv fn door_code(a: App, s: Skin, mut v: ui.View<Msg>, p: DoorPlan) {
                 word_button(mut v, a, s, "again", 0, "New code", (p.code - 120.0) * 0.5, y + lines.len().to_f32() * 20.0 + 16.0, 120.0, 36.0, s.raise, s.text, .Knock(.Phone))
             }
             .Page(_) => say(mut v, "Waits for the browser", 0.0, 0.0, p.code, p.code, Pen { size: 14.0, color: s.faint, mid: true })
-            _ => say(mut v, "Asking for a code…", 0.0, 0.0, p.code, p.code, Pen { size: 14.0, color: s.dim, mid: true })
+            _ => {
+                let lines = wrap_plain(mut v, if a.door_word != "" { a.door_word.clone() } else { "Asking for a code…" }, 14.0, p.code - 28.0, 5)
+                let y = (p.code - lines.len().to_f32() * 20.0) * 0.5
+                for i in 0..lines.len() { say(mut v, lines[i], 0.0, y + i.to_f32() * 20.0, p.code, 20.0, Pen { size: 14.0, color: s.dim, mid: true }) }
+            }
         }
     }
     let y = at

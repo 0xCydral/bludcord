@@ -897,6 +897,8 @@ pub struct App {
     pub door: DoorState = .Closed
     /// Why the last try to come in went wrong, other than by the code.
     pub door_why: str = ""
+    /// What is under way at the door and takes its time; "" when it is the person's turn.
+    pub door_word: str = ""
     /// Where the open channel stood when it was opened with unread messages, and whether the
     /// list is still above them.
     pub left: LeftOff = LeftOff {}

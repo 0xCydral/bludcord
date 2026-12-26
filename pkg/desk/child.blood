@@ -82,6 +82,10 @@ pub fn browser_title(path: str) -> str {
     if low.ends_with("opera.exe") { return "Opera" }
     if low.ends_with("firefox.exe") { return "Firefox" }
     if low.ends_with("iexplore.exe") { return "Internet Explorer" }
+    // On Linux a browser goes by the name of its command.
+    for (command, title) in [("google-chrome", "Google Chrome"), ("chromium", "Chromium"), ("brave", "Brave"), ("vivaldi", "Vivaldi"), ("microsoft-edge", "Microsoft Edge"), ("helium", "Helium")] {
+        if low.starts_with(command) && !low.contains(".") { return title }
+    }
     path.clone()
 }
 

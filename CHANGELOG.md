@@ -2,6 +2,12 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.8.1
+
+- **Signing in with your browser works on slow computers too.** Krew waits a minute for the browser instead of 20 seconds, loads Discord's page again
+  when a part of it was lost, however long the browser took to start, and no longer stumbles over a browser window that has not quite closed yet.
+- While the browser opens, the page for signing in says so, says what takes long and what else you can do, and tells you to use the window only once it is there.
+
 ## 0.8.0
 
 - **A friend's screen straight from them.** When you watch someone who has Krew and is in the same Overlan network, their screen comes

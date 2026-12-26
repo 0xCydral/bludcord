@@ -11,3 +11,32 @@ test "the words for no browser name the other ways in" {
 test "the words for browsers that left name them" {
     assert no_page_message(["Opera", "Microsoft Edge"]) == "Discord's page could not be shown. Tried: Opera, Microsoft Edge. Use the QR code or a token instead."
 }
+
+test "a script that was lost counts from when the page came, not from when the browser was started" {
+    let second: u64 = 1_000_000_000
+    assert early(0, 90 * second)
+    assert early(90 * second, 109 * second) && !early(90 * second, 110 * second)
+}
+
+priv fn came(url: str, kind: str) -> bool {
+    let doc = std.json.Doc.parse("{\"method\":\"Network.responseReceived\",\"params\":{\"type\":\"$kind\",\"response\":{\"url\":\"$url\"}}}") catch { _ => return false }
+    page_came(doc.root(), "https://discord.com")
+}
+
+test "the page has come when Discord's own has, not one within it" {
+    assert came("https://discord.com/login", "Document") && came("https://discord.com/login?x=1", "Document")
+    assert !came("https://newassets.hcaptcha.com/captcha", "Document") && !came("https://discord.com/login", "Script") && !came("about:blank", "Document")
+}
+
+test "a browser gets a folder of its own while the last one still holds its folder" {
+    provide { std.sys.Fs = std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/cache/krew") catch { _ => {} }
+        assert fresh_profile("/cache/krew") == .Some("/cache/krew/sign-in")
+        // What nobody holds is used again, empty.
+        std.sys.Fs.write_atomic("/cache/krew/sign-in/old", std.bytes.of_str("x")) catch { _ => {} }
+        assert fresh_profile("/cache/krew") == .Some("/cache/krew/sign-in") && !(std.sys.Fs.exists("/cache/krew/sign-in/old") catch { _ => true })
+        std.sys.Fs.make_dir_all("/cache/krew/sign-in-3") catch { _ => {} }
+        std.sys.Fs.write_atomic("/cache/krew/sign-in.txt", std.bytes.of_str("notes")) catch { _ => {} }
+        assert clear_profiles("/cache/krew") && !(std.sys.Fs.exists("/cache/krew/sign-in-3") catch { _ => true }) && (std.sys.Fs.exists("/cache/krew/sign-in.txt") catch { _ => false })
+    }
+}

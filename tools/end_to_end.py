@@ -123,6 +123,48 @@ def dark_share(path):
     return float(out or 1)
 
 
+HELD_BACK = 24    # seconds; Krew once gave a browser 20
+
+
+def child_of(parent, name):
+    """The number of a program that `parent` has started, on Windows; 0 while there is none."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("base", wintypes.LONG), ("flags", wintypes.DWORD), ("name", wintypes.WCHAR * 260)]
+    k = ctypes.WinDLL("kernel32")
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    all_, e, found = k.CreateToolhelp32Snapshot(2, 0), Entry(), 0
+    e.size = ctypes.sizeof(Entry)
+    more = k.Process32FirstW(all_, ctypes.byref(e))
+    while more and not found:
+        if e.parent == parent and e.name.lower() == name.lower():
+            found = e.pid
+        more = k.Process32NextW(all_, ctypes.byref(e))
+    k.CloseHandle(all_)
+    return found
+
+
+def freeze(pid, seconds):
+    """Stops a program on Windows for a while, as a computer does that has no time for it."""
+    import ctypes
+    from ctypes import wintypes
+    k, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+    k.OpenProcess.restype = wintypes.HANDLE
+    nt.NtSuspendProcess.argtypes = nt.NtResumeProcess.argtypes = k.CloseHandle.argtypes = [wintypes.HANDLE]
+    h = k.OpenProcess(0x0800, False, pid)
+    if not h or nt.NtSuspendProcess(h) < 0:
+        return False
+    time.sleep(seconds)
+    nt.NtResumeProcess(h)
+    k.CloseHandle(h)
+    return True
+
+
 def browsers(name):
     """The processes of the browser that a run opened."""
     found = []
@@ -182,7 +224,7 @@ class Run:
                 else:
                     f.truncate(size)
             picked.append(path)
-        extra = {"page": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"], "strand": ["strand"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
+        extra = {"page": ["lose-script"], "late": ["lose-script"], "bot": ["bot"], "keeper": ["keeper"], "voice": ["voice-messages"], "calls": ["calls"], "peeps": ["calls"], "unread": ["old-read"], "favs": ["favstale"], "tts": ["tts"], "strand": ["strand"]}.get(name, []) + (["follows"] if name in ("forum", "found", "beside") else [])
         server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log] + extra)
         try:
             for _ in range(100):
@@ -205,7 +247,7 @@ class Run:
                 drop |= {"DISPLAY", "WAYLAND_DISPLAY", "PULSE_SERVER", "PIPEWIRE_REMOTE", "KREW_AV_TEST_PORTAL", "KREW_AV_TEST_SINK",
                          "APPDATA", "LOCALAPPDATA", "USERPROFILE", "HOME", "TEMP", "TMP", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"}
                 # Only the page runs need a browser; the others are shown that there is none.
-                page = name in ("page", "left", "quits", "captcha")
+                page = name in ("page", "left", "quits", "captcha", "late")
                 if not page:
                     drop |= {"PROGRAMFILES", "PROGRAMFILES(X86)"}
                 env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
@@ -236,6 +278,11 @@ class Run:
                     quoted = " ".join("'" + p.replace("'", "'\\''") + "'" for p in picked)
                     open(f"{tools}/zenity", "w").write(f"#!/bin/sh\nprintf '%s\\n' {quoted}\n")
                     os.chmod(f"{tools}/zenity", 0o755)
+                if name == "late" and CHROME:
+                    # A browser on a slow computer: it takes longer to answer than Krew once waited for.
+                    at = f"{tools}/google-chrome-stable"
+                    slow_one = open(at).read().replace("#!/bin/sh\n", f"#!/bin/sh\nsleep {HELD_BACK}\n", 1)
+                    open(at, "w").write(slow_one)
                 if name == "quits" and CHROME:
                     # The first time it leaves at once, as a browser does that has an update waiting.
                     at = f"{tools}/google-chrome-stable"
@@ -256,6 +303,7 @@ class Run:
             env.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TEST_PROGRAMS=os.path.join(self.home, "programs"), TZ="Asia/Kolkata")
             if token:
                 env["KREW_TOKEN"] = token
+            self.second_folder = False
             self.profile = {"saw": False, "account": False, "sizes": {"Login Data": -1, "Bookmarks": -1, "History": -1}}
             watch_stop = threading.Event()
             watcher = None
@@ -265,6 +313,8 @@ class Run:
             start = time.time()
             try:
                 p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=subprocess.PIPE, stderr=open(os.path.join(self.home, "said"), "wb"), text=True)
+                if name == "late":
+                    threading.Thread(target=self.hold_back, args=(p.pid,), daemon=True).start()
                 late = threading.Timer(60 * SLOW, p.kill)
                 late.start()
                 self.seen = []
@@ -308,6 +358,16 @@ class Run:
         self.lines = [json.loads(l) for l in open(self.log)]
         self.called = open(f"{self.home}/called").read().split("\n")[:-1] if os.path.exists(f"{self.home}/called") else []
 
+    def hold_back(self, krew):
+        """Sees which folder the browser gets, and on Windows stops the browser as soon as it is there, for HELD_BACK seconds."""
+        second = os.path.join(self.home, "cache", "krew", "sign-in-2")
+        end, held = time.monotonic() + 60 * SLOW, not WINDOWS
+        while time.monotonic() < end and not (self.second_folder and held):
+            self.second_folder = self.second_folder or os.path.exists(second)
+            if not held and (pid := child_of(krew, os.path.basename(CHROME or ""))):
+                held = freeze(pid, HELD_BACK)
+            time.sleep(0.02)
+
     def watch_profile(self, stop):
         """Looks only at whether the browser's temporary profile has an account, and at sizes of its files."""
         base = os.path.join(self.home, "cache", "krew", "sign-in")
@@ -340,7 +400,7 @@ class Run:
 
 
 def main():
-    out = {}
+    out, holding = {}, []
 
     def day():
         # Comes in at the bottom, writes, is told to wait, edits, reacts, scrolls up, loses the line.
@@ -537,6 +597,19 @@ def main():
             wait 1300
             shot 4.png
         """)
+
+    def late():
+        # The browser is held back for longer than Krew once waited, the first script of the page is lost, and the folder of an earlier
+        # browser cannot be taken away. All the while the page at the door says what is happening.
+        def held(home):
+            folder = os.path.join(home, "cache", "krew", "sign-in", "held")
+            os.makedirs(folder)
+            file = open(os.path.join(folder, "open"), "w")
+            if WINDOWS: holding.append(file)            # nobody may take away what is open
+            else: file.close(); os.chmod(folder, 0o500)
+        out["late"] = Run("late", "\nwait 800\nclick 850 510\n" + "wait 200\ndoor\n" * 20 + "shot 1.png\n" + "wait 200\ndoor\n" * int(180 / SLOW) + "shot 2.png\n", before=held)
+        for file in holding: file.close()
+        if not WINDOWS: os.chmod(os.path.join(out["late"].home, "cache", "krew", "sign-in", "held"), 0o700)
 
     def quits():
         out["quits"] = Run("quits", """
@@ -1707,7 +1780,7 @@ def main():
                                                       ("6020", 4, "Quiet", 1, None, [{"id": "6000", "type": 0, "allow": "0", "deny": "1024"}]), ("6021", 0, "attic", 3, "6020", []))],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift)]
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     few = len(all_) if SLOW == 1 else 2
@@ -1985,6 +2058,19 @@ def main():
         qnotes = open(f"{q.home}/cache/krew/sign-in.txt").read() if os.path.exists(f"{q.home}/cache/krew/sign-in.txt") else ""
         check("left: says the browser window was closed", "browser window was closed before anyone signed in" in qnotes.lower(), qnotes)
         check("left: leaves no browser and no profile behind", not browsers("left") and not os.path.exists(f"{q.home}/cache/krew/sign-in"), browsers("left"))
+
+    if "late" in out and CHROME:
+        p = out["late"]
+        doors, words = [d for d in p.seen if "door" in d], []
+        for d in doors:
+            if d["door"] == "page" and d["wait"] not in words: words.append(d["wait"])
+        lnotes = open(f"{p.home}/cache/krew/sign-in.txt").read()
+        check("late: says at once that it opens the browser", bool(words) and words[0].startswith("Opening"), words)
+        check("late: says that the browser is slow, with a way out", any("slow to open" in w and "phone" in w for w in words), words)
+        check("late: waits for a browser that is slow to answer, and signs in", [l["d"]["token"] for l in p.lines if l.get("gateway") == 2] == ["test-token"], (words, lnotes, doors[-1:]))
+        check("late: loads the page again although the browser took long to start", len([l for l in p.lines if "page" in l]) == 2, [l for l in p.lines if "page" in l or "script" in l])
+        check("late: takes another folder while the first is held", p.second_folder and "could not be prepared" not in lnotes, lnotes)
+        check("late: leaves no browser, and of the folders only the one that is held", not browsers("late") and not os.path.exists(f"{p.home}/cache/krew/sign-in-2"), browsers("late"))
 
     if "captcha" in out and CHROME:
         p = out["captcha"]

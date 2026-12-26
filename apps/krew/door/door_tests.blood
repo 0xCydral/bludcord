@@ -49,6 +49,30 @@ test "a captcha after the phone leads on to Discord's page" {
     }
 }
 
+test "the page at the door says what takes long, until it is the person's turn" {
+    provide { Meter.Fixed } {
+        let a = App {}
+        let _ = a.update(.Knock(.Page))
+        assert a.door_word == "Opening your browser…"
+        a.hear(.Door(.Wait(opens_slowly("Microsoft Edge"))))
+        assert a.door is .Page("") && a.door_word.contains("Microsoft Edge is slow to open") && a.door_word.contains("phone")
+        a.hear(.Door(.Wait("")))
+        a.hear(.Door(.Said("Discord wants a captcha")))
+        assert a.door is .Page("Discord wants a captcha") && a.door_word == ""
+        a.hear(.Door(.Wait("late")))
+        let _ = a.update(.Knock(.Leave))
+        assert a.door_word == ""
+        // Nobody waits any more: the word of a window that is closing changes nothing.
+        a.hear(.Door(.Wait("late")))
+        assert a.door_word == ""
+        let _ = a.door_turn()
+        a.hear(.Door(.Wait("slow")))
+        assert a.door is .Opening && a.door_word == "slow"
+        a.hear(.Door(.Code("one")))
+        assert a.door_word == ""
+    }
+}
+
 test "the browser and a token put the code away first" {
     provide { Meter.Fixed } {
         let a = App {}

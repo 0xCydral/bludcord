@@ -66,12 +66,13 @@ pub fn App.hear(mut a: App, move n: News) {
         .Image { key, film } => { let _ = key; let _ = film }
         .Door(d) => match d {
             // What comes for a code nobody waits for any more is dropped.
-            .Code(c) => if a.door is .Opening { a.door = .Code(c.clone()) }
+            .Code(c) => if a.door is .Opening { a.door = .Code(c.clone()); a.door_word = "" }
             .Seen(name) => if a.door is .Code(_) { a.door = .Seen(name.clone()) }
             .Late => if a.coded() { a.door = .Closed }
             .Token(t) => if !a.signed { a.door = .Closed; a.sign_in(t, true) }
             .Said(what) => if a.door is .Page(_) { a.door = .Page(what.clone()) }
-            .Page(why) => if a.coded() { a.door = .Page(why.clone()) }
+            .Wait(what) => if a.door is .Page(_) | .Opening | .Seen(_) { a.door_word = what.clone() }
+            .Page(why) => if a.coded() { a.door = .Page(why.clone()); a.door_word = OPENS }
             .Ended(why) => if a.door is .Page(_) { a.door = .Closed; a.door_why = why.clone() } else if a.coded() { a.door = .Failed(why.clone()) }
         }
         .Renewed { old, new } => if a.signed && a.token == old { a.token = new.clone(); a.wish(.Renew(new)) }
@@ -114,6 +115,15 @@ pub fn App.hear(mut a: App, move n: News) {
     }
 }
 
+/// Said from the click on, before it is known which browser it will be.
+const OPENS: str = "Opening your browser…"
+
+/// What the page at the door shows, for the tests.
+pub fn App.door_seen(a: App) -> str {
+    let (state, text) = match a.door { .Closed => ("closed", ""), .Opening => ("opening", ""), .Page(t) => ("page", t.clone()), .Code(_) => ("code", ""), .Seen(t) => ("seen", t.clone()), .Failed(t) => ("failed", t.clone()) }
+    "{\"door\":${quoted(state)},\"text\":${quoted(text)},\"wait\":${quoted(a.door_word)},\"why\":${quoted(a.door_why)}}"
+}
+
 /// Whether a code for the phone is shown or on its way.
 pub fn App.coded(a: App) -> bool { a.door is .Opening | .Code(_) | .Seen(_) }
 
@@ -121,6 +131,7 @@ pub fn App.coded(a: App) -> bool { a.door is .Opening | .Code(_) | .Seen(_) }
 pub fn App.door_turn(mut a: App) -> bool {
     if a.signed || !a.focused || !(a.door is .Closed) { return false }
     a.door = .Opening
+    a.door_word = ""
     a.wish(.Knock(.Phone))
     true
 }
@@ -128,6 +139,7 @@ pub fn App.door_turn(mut a: App) -> bool {
 /// What someone at the door wants. Only one way in is open at a time.
 priv fn App.knock(mut a: App, on: Knock) {
     a.door_why = ""
+    a.door_word = if on is .Page { OPENS } else { "" }
     if on is .Page && a.coded() { a.wish(.Knock(.Leave)) }
     a.door = match on { .Phone => DoorState.Opening, .Page => DoorState.Page(""), .Leave => DoorState.Closed }
     a.wish(.Knock(on))
