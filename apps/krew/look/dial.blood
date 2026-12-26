@@ -46,7 +46,7 @@ priv fn track_reply(d: Dial, g: Sweep, held: bool, move ev: ui.InputEvent) -> ui
         .Move => if held { .Send(.Dial { what: d, to: g.at(part), held: true }) } else { .Pass }
         .Up { .. } | .Cancel => .Send(.DialUp)
         // In a list that scrolls the wheel belongs to the list.
-        .Wheel { dy, .. } => if d is .Entry(_) { .Pass } else { .Send(.Dial { what: d, to: g.moved(if dy > 0.0 { -1 } else { 1 }), held: false }) }
+        .Wheel { dy, .. } => if d is .Entry(_) { .Send(.Slide { pane: .Form, by: dy }) } else { .Send(.Dial { what: d, to: g.moved(if dy > 0.0 { -1 } else { 1 }), held: false }) }
         .Key { key, .. } => match key {
             .Left | .Down => .Send(.Dial { what: d, to: g.moved(-1), held: false })
             .Right | .Up => .Send(.Dial { what: d, to: g.moved(1), held: false })

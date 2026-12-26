@@ -167,7 +167,10 @@ left off, uploads and favourites.
 
 - Settings: `Over.Settings` shows `a.page: Leaf` (`over/pages.blood`). A page is a `Form` with the duty `.Set(page)`; what is
   changed holds at once through `App.settle(n)`, by the entry's `key`. A new setting is one entry in `App.page_form` and one
-  line in `settle`. `App.forming()` is true for forms and settings alike.
+  line in `settle`. `App.forming()` is true for forms and settings alike. From `BROAD` on the entries from `form.halve` on stand
+  in a second column (`entry_x`); it begins at the heading that makes both about as tall, or between two entries where there is no
+  heading. `field_w()` is the width of a column, `span_w()` that of both.
+- Letters: 12, 13, 14, 15 and 17 points and the titles. No halves.
 - Tracks: `Dial` says what is pulled, `App.gauge(d)` where it stands, `Msg.Dial { what, to, held }` and `Msg.DialUp` move it
   (`look/dial.blood`). While `held` nothing is written; the last value is kept when the mouse lets go.
 - `Ears.hushed`: whose voice is silent here. `App.hush_voice(user, on)` tells the helper 0 and keeps the loudness beside it.

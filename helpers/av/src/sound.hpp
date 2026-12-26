@@ -31,11 +31,15 @@ class Talker {
 
 namespace sound {
 
+enum class Noise { Off, Gentle, Strong };
+
 struct Input {
     std::string device;
     double gain = 100;
     double gate = 0;
-    bool clean = true, echo = true, hold = false;
+    Noise noise = Noise::Strong;
+    // open: all of it is sent, whether anyone speaks or not.
+    bool echo = true, hold = false, open = false;
 };
 
 void add(std::shared_ptr<Source> source);
@@ -56,6 +60,16 @@ void set_talk(bool on);
 void set_volume(const std::string& user, bool stream, double percent);
 float volume(const std::string& user, bool stream);
 void set_loss(int percent);  // how much of what we send gets lost, for Opus's own repair
+void set_rate(int bps);      // of our voice: what the channel allows
+// Whether everybody's voice is brought to about the same loudness, before the person's own dial for them.
+void set_even(bool on);
+bool evens();
+
+// The user hears what others would hear of them: "hear" takes in what is said, and no call gets it
+// meanwhile; "play" plays it back, which also happens by itself after a while; "stop" ends it.
+void try_mic(const std::string& what);
+// Goes on with that when it is time. Called by the main thread alone, as try_mic() is.
+void tend_try();
 
 void record(const std::string& path);
 void recorded(bool keep);
@@ -116,6 +130,8 @@ struct DesktopWish {
 // what is missing is silence.
 bool open_desktop(const DesktopWish& wish);
 void read_desktop(float* stereo, int frames);
+// How long what read_desktop() gave last had waited.
+int64_t desktop_waits_us();
 void close_desktop();
 // Only in a test run: checks the choosing of what a screen share takes; true when all is well.
 bool choose_test(std::string& why);

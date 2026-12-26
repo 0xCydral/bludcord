@@ -1,0 +1,188 @@
+/// A friend's screen that comes straight from their Krew, over the Overlan network both are in, and not
+/// by way of Discord. The helper finds the way and falls back by itself (`helpers/av/DIRECT.md`); here
+/// is who is who, and what is said about it.
+namespace krew
+
+/// What the user said once: whether that member of Overlan is that person in Discord.
+@derive(Copy, Eq, Show)
+pub struct Friend { pub member: u64 = 0, pub user: u64 = 0, pub ok: bool = false }
+
+/// A question that waits: `name` in Overlan says to be `user`.
+@derive(Eq, Show)
+pub struct Claim { pub id: str = "", pub member: u64 = 0, pub name: str = "", pub user: u64 = 0 }
+
+/// A screen that comes straight, as the helper last told it.
+@derive(Copy, Eq, Show)
+pub struct Straight { pub user: u64 = 0, pub lines: u64 = 0, pub smooth: u64 = 0, pub ms: u64 = 0, pub relayed: bool = false }
+
+/// Someone in the call whose Krew is heard over Overlan, and how the line to them is. Below 0: not known.
+@derive(Eq, Show)
+pub struct Near { pub member: u64 = 0, pub name: str = "", pub user: u64 = 0, pub relayed: bool = false, pub ms: i64 = -1, pub loss: i64 = -1 }
+
+/// So many answers are kept, the newest.
+const MOST_FRIENDS: u64 = 200
+
+/// Which of the watched screens come straight, from the helper's `direct`.
+pub fn straight_of(n: std.json.DocNode) -> Vec<Straight> {
+    let relayed: Vec<u64> = []
+    jeach(n, "peers") { p => if jstr(p, "path") == "relay" { relayed.push(jid(p, "user")) } }
+    let out: Vec<Straight> = []
+    jeach(n, "watches") { w =>
+        let user = jid(w, "user")
+        if user != 0 && jstr(w, "way") == "direct" { out.push(Straight { user, lines: jnum(w, "h"), smooth: jnum(w, "fps"), ms: jnum(w, "rtt"), relayed: relayed.contains(user) }) }
+    }
+    out
+}
+
+priv fn whole_of(n: std.json.DocNode, key: str) -> i64 { if jget(n, key) is .Some(x) { x.as_i64() ?? -1 } else { -1 } }
+
+/// Who of the call is heard over Overlan, from the helper's `direct`.
+pub fn nears_of(n: std.json.DocNode) -> Vec<Near> {
+    let out: Vec<Near> = []
+    jeach(n, "peers") { p =>
+        out.push(Near { member: jnum(p, "member"), name: jstr(p, "name"), user: jid(p, "user"), relayed: jstr(p, "path") == "relay", ms: whole_of(p, "rtt"), loss: whole_of(p, "loss") })
+    }
+    out
+}
+
+/// The helper told who can be reached over Overlan, and whether that is there at all. Only the call itself says it for all.
+pub fn App.nears_told(mut a: App, id: str, overlan: bool, all: Vec<Near>) -> bool {
+    if id != "voice" || a.overlan == .Some(overlan) && a.nears == all { return false }
+    // The milliseconds move all the time and stand in a menu alone, which asks when it opens: they build no window.
+    let news = a.overlan != .Some(overlan) || a.nears.len() != all.len()
+    for i in 0..std.num.min(all.len(), a.nears.len()) { if (Near { ms: a.nears[i].ms, loss: a.nears[i].loss, ..all[i].clone() }) != a.nears[i] { news = true } }
+    a.overlan = .Some(overlan)
+    a.nears = [n.clone() for n in all]
+    news
+}
+
+pub fn App.friend_near(a: App, user: u64) -> Option<Near> { for n in a.nears { if n.user == user { return .Some(n.clone()) } }; .None }
+
+/// What was said about them, if it was asked.
+pub fn App.friend_ok(a: App, member: u64, user: u64) -> Option<bool> { for f in a.prefs.ears.friends { if f.member == member && f.user == user { return .Some(f.ok) } }; .None }
+
+/// Those in the call who can watch straight from here.
+pub fn App.straight_to(a: App) -> Vec<u64> { [n.user for n in a.nears if a.friend_ok(n.member, n.user) != .Some(false)] }
+
+/// How the line to them is, for their menu.
+pub fn Near.line(n: Near) -> str {
+    let ms = if n.ms < 0 { "reached" } else { "${n.ms} ms" }
+    "Direct: $ms${if n.loss < 0 { "" } else if n.loss == 0 { ", no loss" } else { ", ${n.loss} % lost" }}"
+}
+
+/// One line for the panel where one's screen is shared: who gets it straight, or what Overlan would give. Empty when there is nothing to say.
+pub fn App.straight_word(a: App) -> str {
+    let all = a.straight_to()
+    if all.len() > 0 {
+        let names = [a.store.name_in(a.guild(), u) for u in all]
+        let who = if names.len() == 1 { names[0].clone() } else if names.len() == 2 { "${names[0]} and ${names[1]}" } else { "${names[0]}, ${names[1]} and ${names.len() - 2} more" }
+        return "Straight to $who: up to 1440p and 60 a second, whatever you choose here."
+    }
+    let company = a.callers(a.call.channel).len() > 1
+    if a.overlan == .Some(false) && company && !a.prefs.ears.straight_put { return "Friends who have Krew and are in Overlan with you get it finer, straight from this computer." }
+    ""
+}
+
+pub fn App.straight_from(a: App, user: u64) -> Option<Straight> {
+    // The size is that of the pictures that come: one that gives way to the line is smaller than was meant.
+    for (_, s) in a.straights { if s.user == user { return .Some(Straight { lines: if a.sent_size(film_name(user, true)) is .Some((_, h)) { h.to_u64() } else { s.lines }, ..s }) } }
+    .None
+}
+
+/// The helper told how the screens of the stream `id` come.
+pub fn App.straight_told(mut a: App, id: str, all: Vec<Straight>) -> bool {
+    let had = a.straights.len()
+    let was: Vec<Straight> = []
+    for (k, s) in a.straights { if k == id { was.push(s) } }
+    if was == all { return false }
+    // Told once a second, and the milliseconds are other each time; only what stands on the picture is news.
+    let news = was.len() != all.len()
+    for i in 0..std.num.min(all.len(), was.len()) { if (Straight { ms: was[i].ms, ..all[i] }) != was[i] { news = true } }
+    a.straights.retain { x => x.0 != id }
+    for s in all { a.straights.push((id.clone(), s)) }
+    news && (had > 0 || all.len() > 0)
+}
+
+/// Someone in Overlan says to be someone in the call. It is asked where their screen is watched.
+pub fn App.claimed(mut a: App, claim: Claim) {
+    if claim.member == 0 || claim.user == 0 { return }
+    a.claims.retain { c => c.member != claim.member || c.user != claim.user }
+    a.claims.push(Claim { id: claim.id.clone(), name: claim.name.clone(), ..claim })
+}
+
+/// What is to be asked about this person, whose screen is watched.
+pub fn App.claim_of(a: App, user: u64) -> Option<Claim> {
+    if user == a.store.me.id { return .None }
+    for c in a.claims { if c.user == user { return .Some(c.clone()) } }
+    .None
+}
+
+/// The user's answer, for good. Whoever else says to be them is asked about on its own.
+pub fn App.answer_claim(mut a: App, user: u64, ok: bool) {
+    let c = if a.claim_of(user) is .Some(c) { c } else if a.friend_near(user) is .Some(n) { Claim { id: "voice", member: n.member, name: n.name.clone(), user } } else { return }
+    a.claims.retain { x => x.member != c.member || x.user != c.user }
+    a.prefs.ears.friends.retain { f => f.member != c.member || f.user != c.user }
+    a.prefs.ears.friends.push(Friend { member: c.member, user: c.user, ok })
+    if a.prefs.ears.friends.len() > MOST_FRIENDS { let oldest = a.prefs.ears.friends[0]; a.prefs.ears.friends.retain { f => f != oldest } }
+    a.wish(.Save)
+    a.av("direct_who", "\"id\":${quoted(c.id)},\"member\":${c.member},\"user\":\"${c.user}\",\"ok\":$ok")
+}
+
+pub fn friends_json(all: Vec<Friend>) -> str { "[${std.text.join(["{\"member\":${f.member},\"user\":\"${f.user}\",\"ok\":${f.ok}}" for f in all], ",")}]" }
+
+pub fn friends_of(n: std.json.DocNode) -> Vec<Friend> {
+    let out: Vec<Friend> = []
+    jeach(n, "friends") { f =>
+        let one = Friend { member: jnum(f, "member"), user: jid(f, "user"), ok: jbool(f, "ok") }
+        if one.member != 0 && one.user != 0 && out.len() < MOST_FRIENDS { out.push(one) }
+    }
+    out
+}
+
+/// How a screen that comes straight is called beside "Live".
+pub fn Straight.label(s: Straight) -> str { "${s.lines}p ${s.smooth} · direct" }
+
+/// The way it takes, for who rests the mouse on it.
+pub fn Straight.way(s: Straight) -> str { "Straight from them, over Overlan${if s.relayed { "'s server" } else { "" }}, ${s.ms} ms" }
+
+/// The same as a mark of its own, for the looks that have no "Live" on the picture: the mouse on it tells the way.
+pub fn straight_mark(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, w: f32, h: f32) {
+    if w < 300.0 || h < 150.0 { return }
+    let .Some(d) = a.straight_from(user) else { return }
+    let text = d.label()
+    let pw = width_of(mut v, text, 13.0, ui.FACE_MEDIUM) + 20.0
+    put(mut v, "way", 0, 10.0, 10.0, pw, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), 0.92)) }) { mut v => say(mut v, text, 0.0, 0.0, pw, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: hue(BONE), mid: true }) }
+    if on(mut v, "way", 0) { let way = d.way(); tip(mut v, s, way, 10.0 + width_of(mut v, way, 13.0, ui.FACE_MEDIUM) * 0.5 + 10.0, 42.0) }
+}
+
+/// Over a watched screen: the question who that is, or for who rests the mouse on it how it comes.
+pub fn draw_straight(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, w: f32, h: f32, near: bool) {
+    let ink = hue(BONE)
+    if a.claim_of(user) is .Some(c) {
+        if w < 260.0 || h < 130.0 { return }
+        // A small picture has room for the question alone, over the name, which it says as well.
+        let tight = h < 240.0
+        let pw = std.num.min(w - if tight { 16.0 } else { 24.0 }, 420.0)
+        let ph: f32 = if tight { 76.0 } else { 98.0 }
+        let size: f32 = if tight { 13.0 } else { 14.0 }
+        put(mut v, "claim", 0, std.f32.floor((w - pw) * 0.5), std.f32.floor(h - ph - if tight { 8.0 } else { 48.0 }), pw, ph, ui.Style { radius: if s.office { 6.0 } else { 12.0 }, bg: .Some(fade(hue(0x0c090a), if tight { 1.0 } else { 0.95 })), border_w: 1.0, border: .Some(fade(ink, 0.18)) }) { mut v =>
+            let room = pw - 32.0
+            let name = cut(mut v, c.name, size, ui.FACE_SEMIBOLD, room * 0.36)
+            let who = cut(mut v, a.store.name_in(a.guild(), user), size, ui.FACE_SEMIBOLD, room * 0.32)
+            tell_line(mut v, a, if tight { "$name in Overlan: is that $who?" } else { "Is $name in Overlan the same as $who?" }, 16.0, if tight { 8.0 } else { 10.0 }, room, 22.0, Pen { size, face: ui.FACE_SEMIBOLD, color: ink })
+            if !tight { say(mut v, cut(mut v, "Then their screen comes straight from them, and finer.", 13.0, 0, room), 16.0, 32.0, room, 20.0, Pen { size: 13.0, color: fade(ink, 0.75) }) }
+            word_button(mut v, a, s, "claim_yes", 0, "Yes", 16.0, ph - 40.0, 84.0, 30.0, s.iris, s.back, .InCall(.Same { user, ok: true }))
+            word_button(mut v, a, s, "claim_no", 0, "No", 108.0, ph - 40.0, 84.0, 30.0, s.raise, s.text, .InCall(.Same { user, ok: false }))
+        }
+        return
+    }
+    if !near || h < 150.0 { return }
+    if a.straight_from(user) is .Some(d) {
+        let text = d.way()
+        let pw = width_of(mut v, text, 13.0, ui.FACE_MEDIUM) + 20.0
+        if pw + 20.0 > w { return }
+        // The buttons of the picture stand at its other end; in a narrow one it goes below them.
+        let top: f32 = if pw + 150.0 > w { 46.0 } else { 10.0 }
+        put(mut v, "way", 0, 10.0, top, pw, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), 0.92)), blocks_input: false }) { mut v => say(mut v, text, 10.0, 0.0, pw, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: ink }) }
+    }
+}

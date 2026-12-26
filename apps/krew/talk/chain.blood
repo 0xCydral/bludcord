@@ -564,13 +564,13 @@ priv fn draw_side_field(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, y: f32) {
         let own = m.author.id == a.store.me.id
         icon(mut v, "to", 0, .Reply, 12.0, 8.0, 14.0, s.iris)
         let known = a.store.name_in(a.guild(), m.author.id)
-        let name = cut(mut v, if own { "yourself" } else if known == "unknown" { m.author.shown() } else { known }, 13.5, ui.FACE_SEMIBOLD, 130.0)
-        tell_line(mut v, a, name, 32.0, 0.0, 150.0, ANSWER_H, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: s.text })
-        let x = 40.0 + width_of(mut v, name, 13.5, ui.FACE_SEMIBOLD)
+        let name = cut(mut v, if own { "yourself" } else if known == "unknown" { m.author.shown() } else { known }, 13.0, ui.FACE_SEMIBOLD, 130.0)
+        tell_line(mut v, a, name, 32.0, 0.0, 150.0, ANSWER_H, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text })
+        let x = 40.0 + width_of(mut v, name, 13.0, ui.FACE_SEMIBOLD)
         let said = flat_text(a.store, a.guild(), m.text)
         let picked = a.chain.answer != 0 && !a.chain.kept
-        let short = cut(mut v, said, 13.5, 0, fw - x - if picked { 72.0 } else { 42.0 })
-        tell_line(mut v, a, short, x, 0.0, fw - x, ANSWER_H, Pen { size: 13.5, color: s.faint })
+        let short = cut(mut v, said, 13.0, 0, fw - x - if picked { 72.0 } else { 42.0 })
+        tell_line(mut v, a, short, x, 0.0, fw - x, ANSWER_H, Pen { size: 13.0, color: s.faint })
         if picked { knob(mut v, s, "unpick", .Cross, fw - 62.0, 2.0, 26.0, false, "Answer the last again", .Side(.Unpick)) }
         if !own { knob(mut v, s, "ring", if a.chain.ping { .Bell } else { .BellOff }, fw - 33.0, 2.0, 26.0, a.chain.ping, if a.chain.ping { "Pings" } else { "No ping" }, .Side(.Ping)) }
         plate(mut v, 0.0, ANSWER_H - 1.0, fw, 1.0, 0.0, s.line)

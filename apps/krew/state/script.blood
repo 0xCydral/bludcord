@@ -52,6 +52,9 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
         "around" => { a.screen_is(if w.len() > 1 { .Covered } else { .Free }); true }
         "stars" => { a.show_stars(w.len() > 1 && w[1] == "on"); true }
         "try" => if a.demo && w.len() > 1 { a.try_out(w[1]); true } else { false }
+        // In the made-up account: everybody in the call is reached over Overlan, or nobody has it.
+        "near" => { if !a.demo { return false }; let all = [Near { member: 7, name: "over there", user: u, ms: 24, loss: 0 } for u in a.callers(a.call.channel) if u != a.store.me.id]; a.nears_told("voice", true, all) }
+        "apart" => a.demo && a.nears_told("voice", false, [])
         "sounds" => { a.open_shelf(.Sounds { channel: a.open }); true }
         // In the made-up account, somebody in the call plays a sound of the soundboard.
         "played" => {

@@ -175,6 +175,60 @@ void Watcher::run()
     close_codec(dec);
 }
 
+// ---- one source for several
+
+Feed::Feed() : last_(av_frame_alloc()) {}
+
+Feed::~Feed() { av_frame_free(&last_); }
+
+void Feed::offer(AVFrame* f)
+{
+    std::lock_guard lock(m_);
+    av_frame_unref(last_);
+    av_frame_ref(last_, f);
+    for (auto& [number, got] : got_) got(f);
+}
+
+int Feed::join(Camera::Got got)
+{
+    std::lock_guard lock(m_);
+    if (last_->width > 0) got(last_);
+    got_[next_] = std::move(got);
+    return next_++;
+}
+
+void Feed::leave(int number)
+{
+    std::lock_guard lock(m_);
+    got_.erase(number);
+}
+
+void Feed::size(int& w, int& h) const
+{
+    std::lock_guard lock(m_);
+    w = last_->width;
+    h = last_->height;
+}
+
+namespace {
+
+class Fed : public Camera {
+  public:
+    Fed(std::shared_ptr<Feed> feed, Got got) : feed_(std::move(feed)), number_(feed_->join(std::move(got))) {}
+    ~Fed() override { feed_->leave(number_); }
+
+  private:
+    std::shared_ptr<Feed> feed_;
+    int number_;
+};
+
+} // namespace
+
+std::unique_ptr<Camera> open_feed(std::shared_ptr<Feed> feed, Camera::Got got)
+{
+    return std::make_unique<Fed>(std::move(feed), std::move(got));
+}
+
 // ---- our own
 
 bool Yield::add(int coarse, int64_t at, int fps)
@@ -215,6 +269,8 @@ Share::Share(Plan plan, Send send, std::function<void()> began, std::function<vo
 {
     normalize(plan_);
     next_plan_ = plan_;
+    to_ = std::move(plan_.to);
+    source_fps_ = plan_.source_fps;
     thread_ = std::thread([this] { run(); });
 }
 
@@ -289,7 +345,8 @@ void Share::want(int quality, double pixels)
 
 void Share::set_rate(int bps)
 {
-    rate_ = std::clamp(bps, 150000, 16000000);
+    // Direct sharing reaches 25 Mbit/s at 1440p60; Discord's own ceiling stays as its server sets it.
+    rate_ = std::clamp(bps, 150000, 25000000);
 }
 
 bool Share::open_encoder(int w, int h, int fps, int most, const AVFrame* like)
@@ -370,6 +427,7 @@ void Share::run()
                 std::lock_guard lock(mirror_m_);
                 if (mirror_) show_self(f);
             }
+            if (to_) to_->offer(f);
             std::lock_guard lock(m_);
             if (gen.load() != my) return;
             av_frame_unref(newest_);
@@ -391,9 +449,10 @@ void Share::run()
             over_why = std::move(reason);
             wake_.notify_all();
         };
+        if (cfg.from) return open_feed(cfg.from, std::move(got));
         // Opening a portal may wait for the person to choose a window; the destructor waits with us then.
         if (cfg.what == "camera") return open_camera(cfg.device, cfg.w, cfg.h, cfg.fps, std::move(got), std::move(gone), why);
-        return open_screen(cfg.source, cfg.fps, std::move(got), std::move(gone), why, [this] {
+        return open_screen(cfg.source, std::max(cfg.fps, source_fps_), std::move(got), std::move(gone), why, [this] {
             std::lock_guard lock(m_);
             return stop_;
         });
@@ -481,6 +540,7 @@ void Share::run()
             }
             if (seen) {
                 if (first.exchange(false)) began_();
+                if (to_) to_->offer(seen);
                 std::lock_guard mirror_lock(mirror_m_);
                 if (mirror_) show_self(seen);
             }
@@ -541,7 +601,7 @@ void Share::run()
         // A picture that gives way in size keeps the bits of the one it stands for: that is what makes it finer.
         int nw, nh;
         fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
-        int most = share_natural_rate(nw, nh, plan.fps);
+        int most = plan.most ? plan.most : share_natural_rate(nw, nh, plan.fps);
         if (!plan.clear && yield_.level() && box_h * shrink > 400) shrink *= yield_.level() == 1 ? 0.75 : 0.5;
         fit(src->width, src->height, int(box_w * shrink), int(box_h * shrink), nw, nh);
         // Scaled where it lies; what the card cannot do is fetched and done here.

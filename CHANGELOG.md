@@ -2,6 +2,53 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.8.1
+
+- **A Krew that stands still costs nothing.** What is on the screen already is not drawn again: with the same picture in it the window took 6 % of a
+  processor core on a computer without a graphics card, and now takes nothing that can be measured. The graphics card is left alone too, also in busy servers.
+- Behind other windows nothing is drawn at all.
+- **A stream you cannot see costs almost nothing**: behind a game, minimised or beside the clock Krew stops fetching and unpacking its pictures after
+  five seconds. You still hear it, and when you come back the last picture is there until the next one comes, a moment later. A screen that comes
+  straight from a friend goes on as before.
+
+## 0.8.0
+
+- **A friend's screen straight from them.** When you watch someone who has Krew and is in the same Overlan network, their screen comes
+  straight from their PC: up to 1440p with 60 pictures a second, whatever Discord allows the account. It stays whole on a line that loses
+  packets. "1440p 60 · direct" stands beside "Live", and the mouse on the picture tells the way. Krew asks once, on the picture, whether
+  that member of Overlan is your friend, and remembers it. Nothing else has to be set: without Overlan, or when the line gets
+  worse, the picture goes on by Discord, and comes straight again once the line has been good for a while. Its sound comes with it, in a quality of 320 kbit/s.
+- The panel **Share your screen** says who gets it straight. The menu of a friend in the call has "Direct: 81 ms, no loss" with a tick: take
+  it away and theirs comes by Discord. Under Voice and video stand how much of the line such a screen may take at most, how good its
+  sound is, and whether Overlan's server may carry all of it; as it comes, that server is spared.
+- The panel **Share your screen** is calm: its choices lie in quiet rows, what is not allowed has a lock, and only **Go live** is bright. Who gets
+  your screen straight stands under the choices it does not depend on. What you have chosen has a red edge.
+- **Settings**: what belongs together lies on one card, and in a large window the cards stand in two columns, so that nearly every page is seen
+  whole. The corner for the cards that tell of messages is chosen on a small picture of the desktop.
+- **One hand**: a thread or post beside its channel begins with one quiet line at the top of its place. "New" is the same red sign in a forum as
+  everywhere. What is pinned has a heading. The words that narrow a search look like something to click, and so do empty tick boxes. The menus say
+  "Notifications", "Copy link" and "Leave the server", and small letters have fewer sizes.
+- The page for signing in numbers the steps with the phone and says what happens to your password.
+- The wheel scrolls the settings over a track too.
+- In a narrow window the panel for sharing a screen keeps the locks on what is not allowed.
+- The arrow **Back to everyone** is seen on light pictures too.
+- **You choose how your voice is treated**, under Voice and video or in the menu beside the microphone: "Voice isolation" sends only your voice and is what
+  you have unless you say otherwise, "Studio" sends all as the microphone hears it, and with "Custom" you set the noise, the echo and from how loud on you are heard.
+- **Hear yourself as others do**: "Try it" listens, "Hear it" plays back what they would have heard. In a call too, which hears nothing of it.
+- **A stream or a camera takes the whole screen**: F while it has the window, or the new button at its foot, and Escape gives the window back. The buttons
+  go away while the mouse rests. Faces in the corner tell who is speaking, S hides them, and the arrow keys go to the next picture of the call.
+- **A quiet microphone is heard.** Without a fixed level Krew listens for speech, however quiet; one that is turned far down no longer loses words.
+- Taking the noise out is a little gentler on your voice in a quiet room.
+- **Your voice sounds as good as the channel allows.** It is sent at the bitrate the channel is set to, up to 384 kbit/s, instead of always 64.
+- **Voices break up less on an uneven or lossy line.** How long a voice waits before it is played now follows the line, by stretching it a little where
+  nobody hears it, and there is always enough of it to bring a lost piece back. Before, pieces were dropped or made up.
+- The sound of a shared screen comes sooner and fits its picture better, and starts anew more quickly after a loss.
+- On Windows the devices "As the system has it" are now those Windows keeps for calls, and a headset that was unplugged is used again at once when it is back.
+- **Even out how loud people are**, a switch in Voice and video: who speaks softly is turned up and who shouts is turned down, before
+  your own dial for them. It is off until you turn it on.
+- An open list of choices scrolls like every other list, its bar can be pulled, and it opens where the chosen one is.
+- On Windows `KREW_AV_LOG=1` now says why a call or a shared screen does not come about, when Krew is started with a file for its errors.
+
 ## 0.7.0
 
 - **Sharing the screen leaves your ping alone, and keeps its sharpness while a game takes the whole computer.** A share follows how long
@@ -39,10 +86,6 @@ What people who use Krew will notice, newest first.
 - Krew does far less while nobody touches it, above all in busy servers and out of sight: the window is no longer built anew for every step of the blood, for every
   picture of a stream, or for what is said where you are not looking. Out of sight it does nothing at all.
 - While a game or a film has the whole screen nothing in Krew moves by itself. A stream you watch goes on.
-- **The graphics card is left alone while nothing changes.** What is on the screen already is not drawn again, and nothing at all is drawn for a window
-  that is behind others.
-- **A stream you cannot see costs almost nothing**: behind a game, minimised or beside the clock Krew stops fetching and unpacking its pictures after
-  five seconds. You still hear it, and when you come back the last picture is there until the next one comes, a moment later.
 - The blood in Krew's sign sways at most every half minute, also in servers where messages never stop.
 - In a call where nobody speaks Krew sleeps: it no longer hears ten times a second how loud your room is, unless you look at the level.
 - Quitting never takes long any more: once everything is saved, Krew is gone within a third of a second, whatever hangs. Only a short message on its

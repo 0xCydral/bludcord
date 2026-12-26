@@ -14,6 +14,8 @@ sys.path.insert(0, os.path.join(here, "..", "helpers", "av", "test"))
 import check as av
 from files import Web, make
 from helper import Helper, tone
+from overlan import OverlanFake, make_state
+from overline import Net
 from server import Server
 
 WINDOWS = os.name == "nt"
@@ -87,11 +89,13 @@ class Run:
     """One run of the program with servers of its own. `told` answers what it says to the gateway."""
 
     def __init__(self, name, play, told=None, media=None, ears=None, dave=1, extra_env=None):
-        self.name, self.checks = name, []
+        self.name, self.checks, self.play = name, [], play
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole") else None
+        # As wide as the picture of Linux' made-up screen, so that all stands in the same place, and always moving.
+        if WINDOWS and name.startswith("straight"): self.window = TestWindow(width=640, height=360, busy=True)
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -100,6 +104,8 @@ class Run:
         prefs = {"ears": {"input": "tone:440", "output": "raw:" + self.heard, "gate": 1, "clean": False, "echo": False, **(ears or {})}}
         if WINDOWS and name != "beside":
             prefs["notify"] = False
+        if name == "whole":
+            prefs["keep"] = False
         json.dump(prefs, open(os.path.join(self.home, "config", "krew", "prefs.json"), "w"))
         open(os.path.join(self.home, "play"), "w").write("\n".join(l.strip().replace("shot ", f"shot {os.path.join(shots, name)}-") for l in play.strip().split("\n")))
         self.told, self.over, self.others = told, threading.Event(), []
@@ -219,7 +225,8 @@ class Run:
         if self.window:
             env["KREW_AV_TEST_WINDOW"] = ",".join(str(w.hwnd) for w in (self.window, self.other) if w)
         out = open(os.path.join(shots, self.name + ".txt"), "w")
-        p = subprocess.Popen([app, "--play", os.path.join(self.home, "play")], env=env, stdout=out, stderr=out)
+        # Without a script it has a window, on a desktop the run made for it.
+        p = subprocess.Popen([app] + (["--play", os.path.join(self.home, "play")] if self.play else []), env=env, stdout=out, stderr=out)
         self.p = p
         try:
             if during:
@@ -453,6 +460,97 @@ def screens():
         wait 2500
         shot 4.png
     """.replace("STOP", STOP).replace("UNWATCH", UNWATCH), told).go(during)
+
+
+MORE = 'right 160 221\n        wait 400\n        shot 6.png\n        key esc\n        wait 200\n        click 212 704\n        wait 900\n        shot 7.png\n        key esc\n        wait 300'
+
+
+def straight(look=0):
+    """Someone's screen comes straight from them over a made-up Overlan: who they are is asked once, and when the way is cut it goes on by Discord."""
+    name = "straight" if not look else f"straight-{look}"
+    mine, hers = "127.%d.%d.1" % (20 + os.getpid() % 200, 40 + look), "127.%d.%d.2" % (20 + os.getpid() % 200, 40 + look)
+    net = Net([hers, mine], mine.rsplit(".", 1)[0] + ".")
+    net.rate[0], net.rtt = 20e6, 0.08
+    member = lambda n, called, at: [{"id": n, "name": called, "address": at, "online": True, "path": "direct", "rtt": 81, "loss": 0}]
+    here = OverlanFake(state=make_state((1, "Me", mine), member(2, "AkiraRub", net.address(1, 0))))
+    there = OverlanFake(state=make_state((2, "AkiraRub", hers), member(1, "Me", net.address(0, 1))))
+    env = lambda fake: {"KREW_AV_TEST_OVERLAN": fake.path, "KREW_AV_TEST_OVERLAN_EVERY_MS": "100"}
+
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA, self_stream=True)
+        folder = os.path.join(r.home, "ana")
+        os.makedirs(folder)
+        a = Helper(helper, folder, name="ana", mic="quiet:", env={**env(there), **({"KREW_AV_TEST_WINDOW": str(r.window.hwnd)} if r.window else {})})
+        r.others.append(a)
+        r.ana(who=a)
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=640, h=360, fps=30, sound=False)
+        by_discord = lambda: r.voice.conn("900", ANA).stats.get(r.voice.conn("900", ANA).ssrc + 1, {"got": 0})["got"]
+        served = lambda: any(v["on"] for e in a.all(since=0, on="direct")[-1:] for v in e["viewers"])
+        r.check("goes to the stream", until(lambda: ME in r.voice.rooms["900"].conns, 15))
+        r.check("shows Discord's while the question stands", until(lambda: by_discord() > 20, 8) and not served(), by_discord())
+        r.check("comes straight after the answer", until(served, 15))
+        def rests():
+            n = by_discord()
+            time.sleep(1)
+            return by_discord() - n <= 2
+        r.check("and no longer by Discord", until(rests, 12))
+        shot = lambda n: os.path.exists(os.path.join(shots, f"{name}-{n}.png"))
+        until(lambda: shot(4), 15)
+        n = by_discord()
+        net.cut(True)
+        r.check("goes on by Discord when the way is cut", until(lambda: by_discord() > n + 20, 5), by_discord() - n)
+        until(lambda: r.p.poll() is not None, 30)
+        kept = json.load(open(os.path.join(r.home, "config", "krew", "prefs.json")))["ears"].get("friends")
+        r.check("and remembers who it is", kept == [{"member": 2, "user": ANA, "ok": True}], kept)
+        # What one sends when it does not work: it has to be there, and to have nobody's name or address in it.
+        log = open(os.path.join(shots, f"{name}.txt"), encoding="utf-8", errors="replace").read()
+        r.check("the log says when it came directly, and no name and no address", "the pictures come directly now" in log and not any(x in log for x in ("AkiraRub", "127.", "tok-")), log[-600:])
+
+    for n in range(1, 6):
+        if os.path.exists(os.path.join(shots, f"{name}-{n}.png")):
+            os.remove(os.path.join(shots, f"{name}-{n}.png"))
+    r = Run(name, """
+        wait 1200
+        click GUILD
+        wait 1200
+        right CALL
+        wait 200
+        pick Join the call
+        wait 2500
+        pick Watch
+        wait 3500
+        shot 1.png
+        click YES
+        wait 7000
+        shot 2.png
+        MORE
+        move OVER
+        wait 300
+        shot 3.png
+        move 330 90
+        wait 400
+        shot 4.png
+        wait 3500
+        shot 5.png
+    """.replace("MORE", "key esc" if look else MORE).replace("GUILD", "36 140" if look else "40 105").replace("CALL", "160 228" if look else "160 190").replace("YES", "610 266" if look else "542 250").replace("OVER", "620 150" if look else "650 150"), told, extra_env=env(here))
+    if look:
+        path = os.path.join(r.home, "config", "krew", "prefs.json")
+        prefs = json.load(open(path))
+        json.dump({**prefs, "look": look}, open(path, "w"))
+    try: return r.go(during)
+    finally:
+        net.close(); here.close(); there.close()
 
 
 def share_screen():
@@ -1199,7 +1297,226 @@ def push():
     return r.go(during)
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "parts": parts}
+def trial():
+    """The microphone is tried in the middle of a call, the voice is treated another way, and another microphone is taken."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    def good(what):
+        try:
+            what()
+            return True
+        except Exception as e:
+            return e
+
+    def during(r):
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        r.place(ANA)
+        a = r.ana()
+        g = good(lambda: av.hears(a, 440))
+        r.check("is heard", g is True, g)
+        a.mark()
+        r.check("the call does not hear the try", until(lambda: a.all(on="talk", user=ME, **{"is": False}), 12))
+        g = good(lambda: av.hears(a, seconds=0.5))
+        r.check("nothing of it", g is True, g)
+        back = lambda: tone(r.own_sound(24000), 440)[0]
+        r.check("it is played back", until(lambda: back() > 0.3, 10), back())
+        r.check("not to the call", not a.all(on="talk", user=ME, **{"is": True}), a.all(on="talk"))
+        r.check("the call hears one again afterwards", until(lambda: a.all(on="talk", user=ME, **{"is": True}), 10))
+        g = good(lambda: av.hears(a, 440, seconds=0.5))
+        r.check("as before", g is True, g)
+        ears = lambda: json.load(open(f"{r.home}/config/krew/prefs.json"))["ears"]
+        r.check("another way to treat the voice is kept", until(lambda: ears().get("treated") == "bare", 8), ears())
+        a.mark()
+        r.check("another microphone is taken at once", until(lambda: a.all(on="talk", user=ME, **{"is": False}), 12))
+        r.check("and kept", until(lambda: ears()["input"] == "", 3), ears())
+
+    return Run("trial", """
+        wait 1200
+        click 40 105
+        wait 1200
+        right 160 190
+        wait 200
+        pick Join the call
+        wait 4500
+        key ctrl+,
+        wait 300
+        pick Voice and video
+        wait 500
+        shot 1.png
+        pick Try it
+        wait 2500
+        shot 2.png
+        pick Try it
+        wait 1200
+        shot 3.png
+        wait 5000
+        shot 4.png
+        pick Studio
+        wait 400
+        shot 5.png
+        key esc
+        wait 500
+        click 254 763
+        wait 400
+        shot 6.png
+        pick As the system
+        wait 2500
+    """, told).go(during)
+
+
+def whole():
+    """A shared screen over the window takes the whole screen of a made-up desktop, tells who speaks, and gives it back."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+        if op == 20:
+            r.event("STREAM_CREATE", stream_key=d["stream_key"], rtc_server_id="900", rtc_channel_id=ROOM, region="here", viewer_ids=[ME], paused=False)
+            r.event("STREAM_SERVER_UPDATE", stream_key=d["stream_key"], guild_id=None, token="tok-" + ME, endpoint=r.voice.endpoint)
+
+    def during(r, begin):
+        r.voice.groups.update({"900": 899})
+        until(lambda: r.said(2))
+        time.sleep(0.7)
+        begin()
+        r.place(ANA, self_stream=True)
+        a = r.ana()
+        r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
+        a.do("screen", id="mine", on=True, source=r.shown(), w=1280, h=720, fps=30, sound=False)
+        time.sleep(1.5)
+        click(862, 118)
+        until(lambda: ME in r.voice.rooms["900"].conns)
+        time.sleep(3)
+        # A click gives it the stage, two the window; then the mouse rests.
+        move(660, 170)
+        click(660, 170)
+        time.sleep(0.9)
+        click(660, 300, times=2)
+        time.sleep(0.9)
+        move(620, 300)
+        look("window")
+        time.sleep(3)
+        look("rests")
+        key("f")
+        move(620, 320)
+        look("screen")
+        key("s")
+        look("nobody")
+        key("Escape")
+        look("back")
+        key("f")
+        look("again")
+        r.place(ANA)
+        r.event("STREAM_DELETE", stream_key=f"guild:{HALL}:{ROOM}:{ANA}", reason="stream_ended", unavailable=False)
+        # A picture without a graphics card may be a while on its way.
+        since = time.monotonic()
+        until(lambda: look("ended") or size["ended"] == size["window"], 12)
+        time.sleep(0.5)
+        look("ended")
+        r.checks.append(f"      whole: the window was back after {time.monotonic() - since - 0.5:.1f} s")
+        end()
+        w, h = size["window"]
+        foot = (w // 2 - 120, h - 70, w // 2 + 120, h - 22)
+        if WINDOWS:
+            r.check("F takes the whole screen", size["screen"] == size["all"] != size["window"], size)
+            r.check("Escape gives the window back", size["back"] == size["window"], size)
+            r.check("a screen that ends gives it back as well", size["again"] == size["all"] and size["ended"] == size["window"], size)
+            return
+        r.check("the buttons are there, and gone when the mouse rests", changed(shot("window"), shot("rests"), foot) > 0.3, changed(shot("window"), shot("rests"), foot))
+        r.check("F takes the whole screen", size["screen"] == size["all"] != size["window"], size)
+        r.check("who speaks is told, and not after S", changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)) > 0.3, changed(shot("screen"), shot("nobody"), (24, 966, 60, 1002)))
+        r.check("Escape gives the window back first, and the picture stays", size["back"] == size["window"] and share(shot("back"), RED, (120, 200, 500, 600)) > 0.8, size)
+        r.check("a screen that ends gives it back as well", size["again"] == size["all"] and size["ended"] == size["window"] and share(shot("ended"), RED, (120, 200, 500, 600)) < 0.05, size)
+
+    # The desktop of xvfb-run or of a Windows made for tests, never the one of whoever tests.
+    env = {"KREW_TEST_RUN": f"krew-whole-{os.getpid()}"} if WINDOWS else {k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")}
+    if not os.environ.get("KREW_TEST_SCREEN") if WINDOWS else "xvfb" not in os.environ.get("XAUTHORITY", ""):
+        r = Run.__new__(Run)
+        r.checks = [f"skip  whole: needs {'a screen that may be taken, KREW_TEST_SCREEN=1' if WINDOWS else 'xvfb-run'} (not measured)"]
+        return r
+    r = Run("whole", "", told, extra_env=env)
+    size, shot = {}, lambda n: os.path.join(shots, f"whole-{n}.png")
+    if WINDOWS:
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32")
+        u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        size["all"] = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+
+        def find():
+            """The program's own window."""
+            r.id = 0
+
+            def one(h, _):
+                pid, kind = wintypes.DWORD(), ctypes.create_unicode_buffer(99)
+                u.GetWindowThreadProcessId(wintypes.HWND(h), ctypes.byref(pid))
+                u.GetClassNameW(wintypes.HWND(h), kind, 99)
+                if pid.value == r.p.pid and kind.value == "BloodUiWindowClass" and u.IsWindowVisible(wintypes.HWND(h)): r.id = h
+                return True
+            u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(one), 0)
+            return r.id
+
+        def look(n):
+            c = wintypes.RECT()
+            u.GetClientRect(wintypes.HWND(r.id), ctypes.byref(c))
+            size[n] = c.right, c.bottom
+
+        def key(k, wait=0.9):
+            code = {"Escape": 0x1B}.get(k) or ord(k.upper())
+            u.PostMessageW(r.id, 0x100, code, 1)
+            u.PostMessageW(r.id, 0x101, code, 0xC0000001)
+            time.sleep(wait)
+
+        def move(x, y):
+            u.PostMessageW(r.id, 0x200, 0, y << 16 | x)
+            time.sleep(0.4)
+
+        def click(x, y, button=1, times=1):
+            move(x, y)
+            down, held = (0x201, 1) if button == 1 else (0x204, 2)
+            for _ in range(times):
+                u.PostMessageW(r.id, down, held, y << 16 | x)
+                u.PostMessageW(r.id, down + 1, 0, y << 16 | x)
+                time.sleep(0.06)
+
+        def end(): u.PostMessageW(r.id, 0x10, 0, 0)
+    else:
+        size["all"] = 1280, 1024
+        hand = lambda *words: subprocess.run(["xdotool", *map(str, words)], capture_output=True, text=True).stdout.strip()
+
+        def find():
+            r.id = hand("search", "--onlyvisible", "--name", "Krew").split("\n")[0]
+            return r.id
+
+        def look(n):
+            """How large the window is, and what it shows."""
+            g = dict(l.split("=") for l in hand("getwindowgeometry", "--shell", r.id).split("\n") if "=" in l)
+            size[n] = int(g["WIDTH"]), int(g["HEIGHT"])
+            subprocess.run(["import", "-window", r.id, "-depth", "8", "-define", "png:color-type=2", shot(n)], check=True)
+
+        def key(k, wait=0.9): hand("key", "--window", r.id, k); time.sleep(wait)
+        def move(x, y): hand("mousemove", "--window", r.id, x, y); time.sleep(0.4)
+        def click(x, y, button=1, times=1): hand("mousemove", "--window", r.id, x, y, "click", "--repeat", times, "--delay", 60, button)
+        def end(): key("ctrl+q")
+
+    def drive(r):
+        until(find, 15)
+        time.sleep(0.5)
+        during(r, lambda: (click(40, 105), time.sleep(1.2), click(160, 190, 3), time.sleep(0.4), click(240, 213), time.sleep(1.5)))
+
+    keeper = None if WINDOWS else subprocess.Popen(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        r.go(drive)
+    finally:
+        if keeper:
+            keeper.terminate()
+            keeper.wait()
+    return r
+
+
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole, "parts": parts,
+        "straight": straight, "straight-1": lambda: straight(1)}
 if not WINDOWS:
     runs["falls"] = falls
 if WINDOWS:

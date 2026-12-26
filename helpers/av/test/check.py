@@ -248,6 +248,34 @@ def recording():
         for x in (path, second):
             if os.path.exists(x): os.remove(x)
 
+@test
+def try_mic():
+    """What is said comes back once, and then the microphone is let go of."""
+    h = Helper(BINARY, FOLDER, mic="tone:440")
+    h.do("mute", on=True); h.do("deaf", on=True)
+    h.do("try", what="hear"); h.wait(on="level", to=lambda v: v > 40)
+    time.sleep(1.5); ok(tone(h.heard(0), 1)[1] < 1e-4, "heard while speaking")
+    s = h.heard_from(); h.do("try", what="play")
+    near(h.wait(on="try", what="plays")["secs"], 2.1, 0.5)
+    ok(h.wait(on="try", what="over")["heard"])
+    got = h.heard(s); loud = [i for i in range(0, len(got) - 480, 480) if max(map(abs, got[i:i + 480])) > 0.05]
+    near(len(loud) / 100, 1.6, 0.5, "how long it is"); ok(tone(got[loud[5]:loud[-5]], 440)[0] > 0.95, "it is something else")
+    n = len(h.events); time.sleep(0.5); ok(not h.all(since=n, on="level"), "level afterwards")
+    # Nothing gets through a gate that stays shut; and one may think better of it.
+    h.do("input", device="tone:440", gain=100, gate=99, noise="off", echo=False, hold=False)
+    h.mark(); h.do("try", what="hear"); time.sleep(0.5); h.do("try", what="play"); ok(not h.wait(on="try")["heard"])
+    h.mark(); h.do("try", what="hear"); time.sleep(0.2); h.do("try", what="stop"); h.wait(on="try", what="over")
+    h.do("try", what="stop"); h.do("try", what="play"); h.none(0.3, on="try")
+    # A microphone that is not there ends it at once
+    h.do("input", device="gone", gain=100, gate=1, noise="off", echo=False, hold=False)
+    h.mark(); h.do("try", what="hear"); h.wait(on="trouble"); ok(not h.wait(on="try", what="over", timeout=2)["heard"])
+    # By itself after a while; another microphone meanwhile does no harm
+    h.do("input", device="beep:440", gain=100, gate=1, noise="off", echo=False, hold=False)
+    h.mark(); h.do("try", what="hear"); time.sleep(3)
+    h.do("input", device="tone:440", gain=100, gate=1, noise="off", echo=False, hold=False)
+    ok(8 < h.wait(on="try", what="plays", timeout=13)["secs"] <= 10); h.do("try", what="stop"); ok(h.wait(on="try", what="over")["heard"])
+    h.close()
+
 # ---- calls
 
 def server(**f):
@@ -312,8 +340,8 @@ def voices():
     [join(x, s) for x in (a, b, c, d)]
     a.mark(); time.sleep(0.5)
     ok(not a.all(on="voices"), "voices while quiet", a.all(on="voices")[:2])
-    b.do("input", device="wave:" + weak, gain=100, gate=1, clean=False, echo=False, hold=False)
-    c.do("input", device="wave:" + strong, gain=100, gate=1, clean=False, echo=False, hold=False)
+    b.do("input", device="wave:" + weak, gain=100, gate=1, noise="off", echo=False, hold=False)
+    c.do("input", device="wave:" + strong, gain=100, gate=1, noise="off", echo=False, hold=False)
     time.sleep(1.0); a.mark(); time.sleep(1.5)
     evs = a.all(on="voices")
     ok(12 <= len(evs) <= 18, "voices a second", len(evs))
@@ -357,7 +385,7 @@ def call_plain():
     a.do("mute", on=False); hears(b, 440)
     a.do("deaf", on=True); time.sleep(0.4); hears(a); hears(b)
     a.do("deaf", on=False); hears(a, 1000)
-    b.do("input", device="tone:1000", gain=100, gate=1, clean=False, echo=False, hold=True); time.sleep(0.5); hears(a)
+    b.do("input", device="tone:1000", gain=100, gate=1, noise="off", echo=False, hold=True); time.sleep(0.5); hears(a)
     b.do("talk", on=True); hears(a, 1000)
     b.do("talk", on=False); time.sleep(0.4); hears(a)
     a.mark(); b.do("hang", id="c")
@@ -493,7 +521,7 @@ def call_nobody_there():
     ok(a.cpu() < 1 * SLOW)
     a.close(); b.close()
 
-def speech():
+def speech(noise=0.002):
     """Somebody who says a few words between pauses, in a room with a little noise; and the noise alone."""
     import glob, random
     paths = [FOLDER + "/speech.f32", FOLDER + "/noise.f32"]
@@ -512,17 +540,73 @@ def speech():
             if said_pcm.returncode != 0 or not said_pcm.stdout: return None
             a = array.array("f"); a.frombytes(said_pcm.stdout)
             said.extend(a); said.extend([0.0] * 48000)
-    hiss = array.array("f", [r.gauss(0, 0.002) for _ in range(len(said))])
+    hiss = array.array("f", [r.gauss(0, noise) for _ in range(len(said))])
     array.array("f", [x + y for x, y in zip(said, hiss)]).tofile(open(paths[0], "wb"))
     array.array("f", [4 * x for x in hiss]).tofile(open(paths[1], "wb"))
     return ["wave:" + p for p in paths]
+
+@test
+def try_quiet_mic():
+    """A microphone that is turned far down still lets the words through, and not the room."""
+    mics = speech()
+    if not mics: return print("no speech on this computer to try with")
+    said, got = array.array("f"), {}
+    said.frombytes(open(mics[0][5:], "rb").read())
+    said = said[:48000 * 5]
+    def go(name, by, **how):
+        path = f"{FOLDER}/{name}.in"; array.array("f", [x * by for x in said]).tofile(open(path, "wb"))
+        h = Helper(BINARY, FOLDER, name=name); h.do("input", device="wave:" + path, gain=100, gate=0, echo=True, hold=False, **how)
+        h.do("try", what="hear"); time.sleep(5); s = h.heard_from(); h.do("try", what="play")
+        h.wait(on="try", what="plays"); h.wait(on="try", what="over", timeout=12); x = h.heard(s); h.close()
+        got[name] = sum(any(x[i:i + 960:7]) for i in range(0, len(x), 960)) / 50
+    ts = [threading.Thread(target=go, args=x, kwargs=dict(noise=n)) for *x, n in (("loud", 0.5, "gentle"), ("quiet", 0.007, "gentle"), ("strong", 0.5, "strong"), ("strong_quiet", 0.007, "strong"), ("off", 0.5, "off"), ("off_quiet", 0.007, "off"))]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    if len(got) < 6: raise Fail("one of them ended early", got)
+    for a, b in (("loud", "quiet"), ("strong", "strong_quiet"), ("off", "off_quiet")): ok(got[a] > 1.5 and got[b] > 0.7 * got[a], "words are lost", got)
+
+@test
+def try_mic_desk():
+    """With a real sound server both devices are open from beginning to end, and all of it is played."""
+    from desk import Desk
+    d = Desk(sinks=("speakers", "mic"))
+    try:
+        h = Helper(BINARY, FOLDER, desk=d); tones = []
+        h.do("input", device="mic.monitor", gain=100, gate=1, noise="off", echo=False, hold=False); h.do("output", device="speakers", gain=100)
+        array.array("f", [0.3 * math.sin(i * 440 * 2 * math.pi / 48000) for i in range(48000 * 8)]).tofile(open(FOLDER + "/tone.f32", "wb"))
+        pcm = ["--format=float32le", "--rate=48000", "--channels=1", "--raw", "--latency-msec=20"]
+        tones.append(subprocess.Popen(["pacat", "-d", "mic", *pcm, FOLDER + "/tone.f32"], env=d.env))
+        tones.append(subprocess.Popen(["parec", "-d", "speakers.monitor", *pcm, FOLDER + "/out.f32"], env=d.env)); time.sleep(0.5)
+        def both(when):
+            ok(all('krew' in d.ctl("list", x) for x in ("sink-inputs", "source-outputs")), "a device is closed", when)
+        h.do("try", what="hear"); h.wait(on="level", to=lambda v: v > 40); time.sleep(1); both("while speaking"); time.sleep(1)
+        h.do("try", what="play"); secs = h.wait(on="try", what="plays")["secs"]; time.sleep(1); both("while hearing")
+        h.wait(on="try", what="over"); time.sleep(0.5)
+        [t.terminate() for t in tones]; [t.wait() for t in tones]; h.close()
+        x = array.array("f"); x.frombytes(open(FOLDER + "/out.f32", "rb").read())
+        loud = [i for i in range(0, len(x) - 960, 960) if max(x[i:i + 960]) > 0.05]
+        near(len(loud) / 50, secs - 0.5, 0.2, "how much is played")
+    finally: d.close()
+
+@test
+def try_mic_in_call():
+    s = server(dave=0); a, b = person("1", "tone:440"), person("2", "tone:700")
+    join(a, s); join(b, s); hears(b, 440); hears(a, 700)
+    b.mark(); a.do("try", what="hear"); ok(not b.wait(on="talk", user="1", **{"is": False})["is"])
+    time.sleep(0.3); hears(b); hears(a, 700)
+    b.mark(); a.do("try", what="play"); a.wait(on="try", what="plays"); hears(a, 440, 700, seconds=0.5)
+    ok(not b.all(on="talk", user="1", **{"is": True}), "the call hears it too")
+    a.wait(on="try", what="over"); b.wait(on="talk", user="1", **{"is": True}); hears(b, 440); hears(a, 700)
+    # Muted stays muted afterwards
+    a.do("mute", on=True); a.mark(); a.do("try", what="hear"); time.sleep(0.6); a.do("try", what="play")
+    ok(a.wait(on="try", what="over")["heard"]); b.mark(); b.none(0.6, on="talk", user="1", **{"is": True})
+    a.close(); b.close()
 
 @test
 def voice_gate():
     mics = speech()
     if not mics: return print("no speech on this computer to try with")
     s = server(dave=0); a, b, c = person("1", mics[0]), person("2"), person("3", mics[1])
-    for x in (a, c): x.do("input", device=mics[x is c], gain=100, gate=0, clean=True, echo=False, hold=False)
+    for x in (a, c): x.do("input", device=mics[x is c], gain=100, gate=0, noise="strong", echo=False, hold=False)
     [join(x, s) for x in (a, b, c)]
     time.sleep(8)
     turns = [e["is"] for e in b.all(on="talk", user="1")]
@@ -531,9 +615,41 @@ def voice_gate():
     got = b.heard(b.heard_from() - 48000 * 8 * 6)
     loud = [max(map(abs, got[i:i + 480])) for i in range(0, len(got) - 480, 480)]
     ok(max(loud) > 0.1 and sum(v < 1e-4 for v in loud) > len(loud) // 8, "no words or no pauses", max(loud))
-    c.do("input", device=mics[1], gain=100, gate=0, clean=False, echo=False, hold=False)      # the plain gate gets used to a noise
+    c.do("input", device=mics[1], gain=100, gate=0, noise="off", echo=False, hold=False)      # the plain gate gets used to a noise
     time.sleep(1); b.mark(); b.none(1, on="talk", user="3", **{"is": True})
     [x.close() for x in (a, b, c)]
+
+@test
+def voice_treated():
+    """A voice in a loud hiss, and in a quiet room: how much of its own high tones is left, and how much hiss between the words."""
+    mics = {}
+    for room, noise in (("alone", 0), ("quiet", 0.002), ("hiss", 0.012)):
+        made = speech(noise)
+        if not made: return print("no speech on this computer to try with")
+        mics[room] = made[0] + "." + room; os.replace(made[0][5:], mics[room][5:])
+    def high(x):      # what is above about 4 kHz: each sample less the mean of its neighbours
+        return math.sqrt(sum((x[i] - (x[i - 2] + x[i - 1] + x[i + 1] + x[i + 2]) / 4) ** 2 for i in range(2, len(x) - 2, 3)) / max(1, len(x) // 3))
+    def level(x): return math.sqrt(sum(v * v for v in x) / len(x)) if len(x) else 0
+    got = {}
+    def way(name, n, room, **how):
+        s = server(dave=0); a, b = person(str(n), mics[room]), person(str(n + 1), "quiet:")
+        a.do("input", device=mics[room], gain=100, gate=0, echo=False, hold=False, **how)
+        join(a, s, room="7%d" % n); join(b, s, room="7%d" % n); time.sleep(9)
+        x = b.heard(b.heard_from() - 48000 * 8 * 7); a.close(); b.close()
+        parts = [x[i:i + 4800] for i in range(0, len(x) - 4800, 4800)]
+        loud = sorted(parts, key=level)
+        got[name] = (level(loud[-5]), sum(high(p) for p in loud[-10:]) / 10, level(loud[len(loud) // 10]), len([p for p in parts if level(p) < 1e-4]) / len(parts))
+    ts = [threading.Thread(target=way, args=x, kwargs=k) for *x, k in (
+        ("alone", 1, "alone", dict(noise="off")), ("strong", 3, "hiss", dict(noise="strong")), ("strong_quiet", 5, "quiet", dict(noise="strong")),
+        ("gentle", 7, "hiss", dict(noise="gentle")), ("open", 9, "hiss", dict(noise="off", open=True)))]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    if len(got) < 5: raise Fail("one of them ended early")
+    ok(all(g[0] > 0.02 for g in got.values()), "no voice", got)
+    ok(got["strong"][3] > 0.1 and got["strong_quiet"][3] > 0.1, "hiss between the words", got)
+    ok(got["open"][3] == 0 and got["open"][2] > 0.005, "an open microphone fell silent", got)
+    # Against the voice with no noise at all, for the hiss itself is full of high tones.
+    for name, least in (("strong", 0.35), ("strong_quiet", 0.7), ("gentle", 0.5)):
+        ok(got[name][1] > least * got["alone"][1], name, "the voice is dull", got)
 
 @test
 def echo_removal():
@@ -541,7 +657,7 @@ def echo_removal():
     if not mics: return print("no speech on this computer to try with")
     def back(echo):
         s = server(dave=0); a, b = person("1" if echo else "3", mics[0]), person("2" if echo else "4", "loop:")
-        b.do("input", device="loop:", gain=100, gate=1, clean=False, echo=echo, hold=False)
+        b.do("input", device="loop:", gain=100, gate=1, noise="off", echo=echo, hold=False)
         join(a, s); join(b, s); time.sleep(8)
         got = a.heard(a.heard_from() - 48000 * 8 * 5); a.close(); b.close()
         return tone(got, 1)[1]
@@ -566,7 +682,7 @@ def doubled_voices():
         join(a, s, room="501", id="v"); join(c, s, room="501"); join(b, s); join(a, s, kind="stream", id="s2")
         time.sleep(1.2)                   # the microphones are open now, so what they hear changes at once
         for who, wave in ((a if own else c, mics[0]), (b, "wave:" + FOLDER + stream)):
-            who.do("input", device=wave, gain=100, gate=1, clean=False, echo=False, hold=False)
+            who.do("input", device=wave, gain=100, gate=1, noise="off", echo=False, hold=False)
             time.sleep(0.4)
         return a, b, c
     # The helpers are named after the people, so one after the other.
@@ -578,6 +694,57 @@ def doubled_voices():
     who = watch(False, "/game.f32")
     who[0].none(10, on="echo")
     [x.close() for x in who]
+
+@test
+def voice_bitrate():
+    """A voice is sent at what the channel allows, and at 64 kbit/s when nobody says."""
+    mics = speech()
+    if not mics: return print("no speech on this computer to try with")
+    s = server(dave=0)
+    got = {}
+    for rate in (None, 32000, 256000):
+        a = person("1", mics[0])
+        a.do("call", id="c", kind="voice", endpoint=s.endpoint, server="500", channel="77", user="1", session="s1", token="tok-1", group="77",
+             own=False, **({"rate": rate} if rate else {}))
+        a.wait(on="call", id="c", state="up")
+        time.sleep(5)
+        sizes = [len(p[4]) for p in s.conn("500", "1").audio if len(p[4]) > 20]
+        ok(len(sizes) > 40, "little was said", len(sizes))
+        got[rate] = sum(sizes) / len(sizes) * 8 * 50 / 1000
+        a.close()
+    ok(20 < got[32000] < 40 and 48 < got[None] < 80 and 180 < got[256000] < 290, "bitrates", got)
+
+@test
+def evened_voices():
+    """With the switch on, a soft voice and a loud one are heard about as loud; without it as they are."""
+    files = {}
+    for name, amp in (("soft", 0.02), ("loud", 0.5)):
+        files[name] = FOLDER + f"/{name}.f32"
+        array.array("f", [amp * math.sin(2 * math.pi * 500 * i / 48000) for i in range(48000)]).tofile(open(files[name], "wb"))
+    s = server(dave=0)
+    heard = {}
+    for name in files:
+        a, b = person("1"), person("2", "wave:" + files[name])
+        join(a, s); join(b, s)
+        plain = hears(a, 500)
+        a.do("even", on=True); time.sleep(4)
+        heard[name] = plain, hears(a, 500, pure=0.85)
+        a.do("even", on=False); time.sleep(2)
+        near(hears(a, 500) / plain, 1, 0.05, "off is not as before")
+        a.close(); b.close()
+    before, after = heard["loud"][0] / heard["soft"][0], heard["loud"][1] / heard["soft"][1]
+    ok(before > 15 and after < 3.5, "loud against soft", before, after, heard)
+
+@test
+def voice_buffer():
+    """Clocks that differ, late and lost packets, in made-up time (voice_sim.cpp)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = os.path.join(FOLDER, "voice_sim")
+    flags = subprocess.run(["pkg-config", "--cflags", "--libs", "opus", "libsodium", "libcrypto"], capture_output=True, text=True, check=True).stdout.split()
+    subprocess.run(["c++", "-std=c++20", "-O2", "-I", os.path.join(here, "../src"), *(os.path.join(here, f) for f in ("voice_sim.cpp", "../src/voice.cpp", "../src/rtp.cpp")),
+                    *flags, "-o", out], check=True)
+    r = subprocess.run([out], capture_output=True, text=True)
+    ok(r.returncode == 0, r.stdout)
 
 # ---- pictures in calls
 
@@ -809,7 +976,7 @@ def sound_server():
         tone_file = FOLDER + "/say.f32"
         array.array("f", [0.3 * math.sin(2 * math.pi * 600 * i / 48000) for i in range(48000 * 6)]).tofile(open(tone_file, "wb"))
         d.run("pacat", "-d", "mic", "--format=float32le", "--channels=1", "--rate=48000", tone_file); time.sleep(0.5)
-        h.do("input", device="mic.monitor", gain=100, gate=1, clean=False, echo=False, hold=False)
+        h.do("input", device="mic.monitor", gain=100, gate=1, noise="off", echo=False, hold=False)
         h.do("record", path=d.dir + "/say.ogg"); time.sleep(2); h.do("recorded", keep=True); h.wait(on="recorded")
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", d.dir + "/say.ogg", "-f", "f32le", "-ac", "1", "-ar", "48000", "-"], capture_output=True, check=True)
         a = array.array("f"); a.frombytes(raw.stdout); ok(len(a) > 60000 and tone(a[24000:-4800], 600)[0] > 0.97, "microphone", len(a), tone(a[24000:-4800], 600))
@@ -1660,6 +1827,480 @@ def ends_with_its_parent():
     os.kill(pid, 9)
     raise Fail("still there")
 
+@test
+def overlan_pipe():
+    """The snapshot from a made-up Overlan service: absent, wrong version, garbage, then right."""
+    from overlan import OverlanFake, make_state
+    folder = os.path.join(FOLDER, "ovl")
+    os.makedirs(folder, exist_ok=True)
+    me = (1, "Me", "127.0.0.2")
+    members = [{"id": 2, "name": "AkiraRub", "address": "127.0.0.3", "online": True, "path": "direct", "rtt": 81, "loss": 0, "jitter": 2},
+               {"id": 3, "name": "Bao", "address": "127.0.0.4", "online": False, "path": "relay", "rtt": None, "loss": 5, "jitter": 3}]
+    fake = OverlanFake(folder)
+    path = fake.path
+    fake.close()
+    h = None
+    try:
+        # Without a made-up one named, a test finds none, also where a real one is installed.
+        h = Helper(BINARY, folder, name="none")
+        h.do("overlan", now=True)
+        ok(h.wait(on="overlan_probe", timeout=5)["why"] == "none in this test", "a test reached for the real service")
+        h.close()
+        h = Helper(BINARY, folder, name="ovl", env={"KREW_AV_TEST_OVERLAN": path, "KREW_AV_TEST_OVERLAN_EVERY_MS": "100"})
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "found a service that is not there", e)
+        # Watching: still nothing, then a wrong version, then garbage, then the right one.
+        h.mark()
+        h.do("overlan")
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], e)
+        fake = OverlanFake(folder, state=make_state(me, members), path=path)
+        fake.hello_version = 2
+        time.sleep(0.5)
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "took another version", e)
+        fake.hello_version = 1
+        fake.garbage = True
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "took garbage", e)
+        fake.garbage = False
+        # The watch looks again by itself within its retry time.
+        end = time.monotonic() + 3
+        good = None
+        while time.monotonic() < end and good is None:
+            h.mark()
+            h.do("overlan")
+            try:
+                e = h.wait(on="overlan_probe", timeout=1)
+                if e["ok"]: good = e
+            except Fail:
+                pass
+            time.sleep(0.05)
+        ok(good is not None, "the watch never found the service")
+        ok(good["self"] == "127.0.0.2" and good["self_id"] == 1, good)
+        ok(len(good["members"]) == 2, good)
+        a, b = good["members"]
+        ok((a["id"], a["name"], a["address"], a["online"], a["path"], a["rtt"], a["loss"], a["jitter"]) == (2, "AkiraRub", "127.0.0.3", True, "direct", 81, 0, 2), a)
+        ok((b["id"], b["online"], b["path"], b["rtt"], b["loss"]) == (3, False, "relay", -1, 5), b)
+        ok(good["generation"] >= 1, good)
+        # Only the snapshot request was ever sent.
+        ok(fake.requests, "no request reached the service")
+        for r in fake.requests:
+            ok(json.loads(r) == {"id": 1, "command": {"type": "get_state"}}, r)
+        # An answer that is not the state is not taken.
+        fake.state = {"hello": "world"}
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], "took a state that was none", e)
+        # What it says must not lead outside: no address of the internet and no "any" is believed.
+        for mine, other in (("0.0.0.0", "127.0.0.3"), ("8.8.8.8", "127.0.0.3"), ("127.0.0.2", "8.8.8.8"), ("127.0.0.2", "224.0.0.1")):
+            fake.set_state(make_state((1, "Me", mine), [dict(members[0], address=other)]))
+            h.mark()
+            h.do("overlan", now=True)
+            e = h.wait(on="overlan_probe", timeout=5)
+            ok(not e["ok"] and not e["members"], "believed an address outside", mine, other, e)
+        # The service goes away: absent again, at once and in the watch.
+        fake.close()
+        h.mark()
+        h.do("overlan", now=True)
+        e = h.wait(on="overlan_probe", timeout=5)
+        ok(not e["ok"], e)
+        end = time.monotonic() + 3
+        gone = False
+        while time.monotonic() < end and not gone:
+            h.mark()
+            h.do("overlan")
+            e = h.wait(on="overlan_probe", timeout=1)
+            gone = not e["ok"]
+            time.sleep(0.05)
+        ok(gone, "the watch still had the service after it closed")
+        # Nothing of the chat or of the outside address is written down.
+        h.close()
+        log = open(h.log.name, "rb").read()
+        ok(b"SECRET-CHAT-SENTINEL" not in log and b"203.0.113" not in log, "chat or outside address in the log")
+        h = None
+    finally:
+        if h is not None:
+            try: h.close()
+            except Exception: pass
+        try: fake.close()
+        except Exception: pass
+
+
+@test
+def direct_hello():
+    """Two helpers in one stream call find each other over Overlan; who is who is asked once."""
+    import socket
+    from directkit import StreamRoom, loopback
+    from overline import PORTS
+    folder = os.path.join(FOLDER, "dhello")
+    os.makedirs(folder, exist_ok=True)
+    r = StreamRoom(BINARY, folder, count=2, group=1)
+    spy = None
+    try:
+        a, b = r.parties
+        ask_a = a.h.wait(on="direct_ask", id="mine", timeout=8)
+        ask_b = b.h.wait(on="direct_ask", id="theirs", timeout=8)
+        ok((ask_a["member"], ask_a["overlan"], ask_a["user"]) == (2, "Friend2", "2"), ask_a)
+        ok((ask_b["member"], ask_b["overlan"], ask_b["user"]) == (1, "Friend1", "1"), ask_b)
+        r.wait_peer(a, "2", ok=False)
+        r.answer(a, 2, "2", True)
+        r.answer(b, 1, "1", True)
+        e = r.wait_peer(a, "2", ok=True)
+        p = [x for x in e["peers"] if x["user"] == "2"][0]
+        ok((p["member"], p["name"], p["path"], p["rtt"], p["loss"]) == (2, "Friend2", "direct", 40, 0), p)
+        r.wait_peer(b, "1", ok=True)
+        ok(len(a.h.all(on="direct_ask")) == 1 and len(b.h.all(on="direct_ask")) == 1, "asked more than once")
+
+        # A member of the network who is not in the call hears only that this PC runs Krew.
+        spy_addr = loopback(9, group=1)[-1]
+        spy = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        spy.bind((spy_addr, PORTS[3]))
+        spy.settimeout(0.3)
+        a.set_members(a.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
+        def heard(party):
+            end = time.monotonic() + 2.6
+            while time.monotonic() < end:
+                try: p, who = spy.recvfrom(4096)
+                except socket.timeout: continue
+                if who[0] == party.address: return p, who
+            raise Fail("the member not in the call got no hello")
+        hello, port_a = heard(a)
+        ok(hello[:4] == b"KD\x01\x01" and len(hello) == 75, hello[:8], len(hello))
+        ok(b"Friend1" not in hello[4:] and b"900" not in hello[4:], "readable hello")
+
+        # Nor can that member send it on as their own: to neither of the two is "Spy" ever anybody.
+        b.set_members(b.members + [{"id": 9, "name": "Spy", "address": spy_addr, "online": True, "path": "direct", "rtt": 10, "loss": 0}])
+        port_b = heard(b)[1]
+        for _ in range(3):
+            for who in (port_a, port_b): spy.sendto(hello, who)
+            time.sleep(0.1)
+        time.sleep(0.4)
+        for who in (a, b):
+            ok(not any(p["member"] == 9 for e in who.h.all(on="direct") for p in e["peers"]), "a hello sent on by another was believed")
+            ok(not who.h.all(on="direct_ask", member=9), "asked about a hello sent on by another")
+
+        # Another call on the same network has another key: neither reads the other's hello.
+        folder2 = os.path.join(folder, "other")
+        os.makedirs(folder2, exist_ok=True)
+        r2 = StreamRoom(BINARY, folder2, count=1, group=2, server_id="901", channel="88", names=["c"], overlan_names=["Other"],
+                        users=["3"], env=None)
+        try:
+            c = r2.parties[0]
+            c.set_members([{"id": 1, "name": "Friend1", "address": a.address, "online": True, "path": "direct", "rtt": 40, "loss": 0},
+                           {"id": 2, "name": "Friend2", "address": b.address, "online": True, "path": "direct", "rtt": 40, "loss": 0}])
+            a.set_members(a.members + [{"id": 3, "name": "Other", "address": c.address, "online": True, "path": "direct", "rtt": 40, "loss": 0}])
+            time.sleep(1.6)
+            e = r.wait_direct(a, timeout=1)
+            ok(not any(p["member"] == 3 for p in e["peers"]), "read a hello from another call", e)
+            ce = r2.wait_direct(c, timeout=1)
+            ok(not ce["peers"], "another call read our hello", ce)
+            ok(not c.h.all(on="direct_ask"), "asked about another call")
+            # Out of the call, nothing more is said to the network, and Overlan is not asked either.
+            a.h.do("hang", id="mine")
+            a.h.wait(on="call", id="mine", state="ended", timeout=5)
+            time.sleep(0.5)
+            spy.settimeout(0)
+            try:
+                while True: spy.recvfrom(4096)
+            except OSError: pass
+            spy.settimeout(0.3)
+            asked = len(a.fake.requests)
+            end = time.monotonic() + 4.5             # the other one goes on greeting, every two seconds
+            while time.monotonic() < end:
+                try: _, who = spy.recvfrom(4096)
+                except socket.timeout: continue
+                ok(who[0] != a.address, "a hello after the call")
+            ok(len(a.fake.requests) == asked, "asked Overlan after the call")
+        finally:
+            r2.close()
+    finally:
+        if spy is not None: spy.close()
+        r.close()
+
+
+QEMU = "10.0.2.15"                             # what it gives its guest; the host is 10.0.2.2
+
+def direct_unasked():
+    """Windows' firewall asks nothing about the socket on a real address."""
+    import directkit, winreg
+    from overline import PORTS
+    me, friend = QEMU, "10.0.2.2"
+    def rules():
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules") as k:
+            every = [winreg.EnumValue(k, i)[1] for i in range(winreg.QueryInfoKey(k)[1])]
+        return [r for r in every if os.path.basename(BINARY).lower() in r.lower()]
+    before, was = rules(), directkit.loopback
+    directkit.loopback = lambda n, group=1: [me, friend][:n]
+    folder = os.path.join(FOLDER, "dunasked")
+    os.makedirs(folder, exist_ok=True)
+    r = None
+    try:
+        r = directkit.StreamRoom(BINARY, folder, count=2, group=1)
+        time.sleep(3)
+        bound = subprocess.run(["netstat", "-an", "-p", "udp"], capture_output=True, text=True).stdout
+        ok(rules() == before, "the firewall asked, and blocks until it is answered", rules())
+        ok(any(f"{me}:{p} " in bound for p in PORTS), "not bound to one of the ports", bound)
+    finally:
+        directkit.loopback = was
+        if r: r.close()
+
+
+@test
+def direct_known():
+    """What the program remembered is used without asking again."""
+    from directkit import StreamRoom
+    folder = os.path.join(FOLDER, "dknown")
+    os.makedirs(folder, exist_ok=True)
+    known = {0: [{"member": 2, "user": "2", "ok": True}], 1: [{"member": 1, "user": "1", "ok": True}]}
+    r = StreamRoom(BINARY, folder, count=2, group=3, direct_known=known)
+    try:
+        a, b = r.parties
+        r.wait_peer(a, "2", ok=True)
+        r.wait_peer(b, "1", ok=True)
+        time.sleep(0.3)
+        ok(not a.h.all(on="direct_ask") and not b.h.all(on="direct_ask"), "asked although it was known")
+    finally:
+        r.close()
+
+def gaps(h, key, since):
+    """When pictures were shown since then, and the longest time between two."""
+    at = [e["_t"] for e in h.all(since=since, on="frame", key=key)]
+    return len(at), max((b - a for a, b in zip(at, at[1:])), default=99)
+
+def looks_right(h, key):
+    """The made-up screen of Linux has a red and a blue half; the window that stands for it on Windows moves in many colours."""
+    if not WINDOWS: return sees(h, key)
+    w, hh, px = h.picture(key)
+    ok(len(set(px[k] for k in range(0, len(px), 997))) > 8, "an empty picture")
+
+@test
+def direct_watch():
+    """A shared screen comes straight from Krew to Krew, whole on a bad line, and Discord carries nothing twice."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, group=4, line=True)
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.08
+        r.share()
+        b.h.wait(on="frame", key="call:theirs:1", timeout=6)
+        w = r.wait_way(b, "direct")
+        time.sleep(1)                             # what was under way, and Discord's word to the encoder
+        looks_right(b.h, "call:theirs:1")
+        n, i, t = r.by_discord(), len(b.h.events), time.monotonic()
+        time.sleep(4)
+        shown, gap = gaps(b.h, "call:theirs:1", i)
+        rate = shown / (time.monotonic() - t)
+        ok(rate >= 52 / SLOW, "pictures a second", rate)      # Discord's share has 30
+        ok(gap < 0.15 * SLOW, "stood still for", gap)
+        ok(r.by_discord() - n <= 2, "sent by Discord as well", r.by_discord() - n)
+        w = r.watch(b)
+        ok(w["fps"] == 60 and (WINDOWS or (w["w"], w["h"]) == (1280, 720)), w)
+        near(w["rtt"], 82, 25, "round trip")
+        # Six packets of a hundred get lost: what is seen stays whole.
+        r.net.loss = 0.06
+        time.sleep(1.5)
+        i, t, before = len(b.h.events), time.monotonic(), r.watch(b)
+        time.sleep(4)
+        shown, gap = gaps(b.h, "call:theirs:1", i)
+        rate = shown / (time.monotonic() - t)
+        ok(rate >= 50 / SLOW, "pictures a second with loss", rate)
+        ok(gap < 0.4 * SLOW, "stood still with loss for", gap)
+        w = r.watch(b)
+        ok(w["way"] == "direct" and w["asked"] + w["repaired"] > before["asked"] + before["repaired"], w)
+        looks_right(b.h, "call:theirs:1")
+        ok(r.net.biggest <= 1228, "a packet Overlan may have to split", r.net.biggest)
+        ok(not [e for e in b.h.all(since=0, on="dark")], "went dark")
+        print("note: with loss %.0f pictures a second, longest gap %.0f ms, held %d ms" % (rate, gap * 1000, w["held"]))
+        # Looked away: nothing is sent any more, and its encoder goes.
+        b.h.do("look", id="theirs", user="1", on=False)
+        time.sleep(1)
+        n = r.net.sent[0]
+        time.sleep(1)
+        ok(r.net.sent[0] - n < 2000, "sent to nobody", r.net.sent[0] - n)
+    finally:
+        r.close()
+
+@test
+def direct_falls():
+    """The direct way dies: Discord's pictures are there within two seconds and nothing goes dark; it comes back when it is good."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, group=5, line=True)
+    film = "call:theirs:1"
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.08
+        r.share()
+        r.wait_way(b, "direct")
+        time.sleep(1.5)
+        i, n = len(b.h.events), r.by_discord()
+        r.net.cut(True)
+        time.sleep(4)
+        shown, gap = gaps(b.h, film, i)
+        ok(gap < 2.0 * SLOW, "stood still for", gap)
+        ok(shown > 30 / SLOW and r.by_discord() > n + 20, "nothing from Discord", shown, r.by_discord() - n)
+        w = r.watch(b)
+        ok(w["way"] in ("discord", "trying"), w)
+        looks_right(b.h, film)
+        # The way is good again: ten seconds later the pictures come directly, and nobody sees it happen.
+        i, t = len(b.h.events), time.monotonic()
+        r.net.cut(False)
+        r.wait_way(b, "direct", timeout=30, since=i)
+        ok(time.monotonic() - t > 9, "back at once", time.monotonic() - t)
+        back = time.monotonic() - t
+        time.sleep(1.5)
+        shown, over = gaps(b.h, film, i)
+        ok(over < 0.6 * SLOW, "stood still on the way back for", over)
+        # Overlan itself goes: that is the third change, so it stays with Discord.
+        i = len(b.h.events)
+        b.fake.set_status("offline")
+        time.sleep(3)
+        shown, last = gaps(b.h, film, i)
+        ok(last < 1.5 * SLOW, "stood still without Overlan for", last)
+        ok(shown > 40 / SLOW, "pictures without Overlan", shown)
+        i = len(b.h.events)
+        b.fake.set_status("connected")
+        time.sleep(14)
+        ok(not any(w["way"] == "direct" for e in b.h.all(since=i, on="direct") for w in e["watches"]), "direct again after three changes")
+        ok(not b.h.all(since=0, on="dark") and not b.h.all(since=0, on="video", **{"is": False}), "it looked like an end")
+        looks_right(b.h, film)
+        print("note: cut: longest gap %.1f s; back after %.1f s with a gap of %.2f s; Overlan gone: %.1f s" % (gap, back, over, last))
+    finally:
+        r.close()
+
+@test
+def direct_ends():
+    """Who shares stops, or their helper is gone: it ends as it does at Discord, and without Overlan all is as it was."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, group=6, line=True)
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.05
+        r.share()
+        r.wait_way(b, "direct")
+        time.sleep(1)
+        a.h.do("screen", id="mine", on=False)
+        a.h.wait(on="sharing", id="mine", **{"is": False})
+        b.h.wait(on="video", user="1", timeout=3, **{"is": False})
+        b.h.wait(on="dark", key="call:theirs:1", timeout=3)
+        # Sharing again: the way there is found again without a question.
+        a.h.mark(); b.h.mark()
+        r.share()
+        r.wait_way(b, "direct")
+        a.h.do("hang", id="mine")
+        b.h.wait(on="dark", key="call:theirs:1", timeout=4)
+        a.h.wait(on="call", id="mine", state="ended", timeout=5)
+    finally:
+        r.close()
+
+@test
+def direct_many():
+    """Three watch over one line of 20 Mbit/s; then the way to one of them gets thin, which costs the others nothing."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, count=4, group=7, line=True, env={"KREW_AV_TEST_DIRECT_FILL": "1"})
+    try:
+        a, *watching = r.parties
+        r.net.rate[0], r.net.rtt = 20e6, 0.06
+        r.share()
+        for b in watching: r.wait_way(b, "direct", timeout=25)
+        def measure(seconds):
+            marks, went, t = [len(b.h.events) for b in watching], dict(r.net.went), time.monotonic()
+            time.sleep(seconds)
+            span = time.monotonic() - t
+            return ([len(b.h.all(since=i, on="frame")) / span for b, i in zip(watching, marks)],
+                    [(r.net.went.get((0, j), 0) - went.get((0, j), 0)) * 8e-6 / span for j in (1, 2, 3)])
+        time.sleep(5)
+        shown, rate = measure(5)
+        ok(min(shown) >= 50 / SLOW, "pictures a second", shown, rate)
+        ok(9 < sum(rate) < 20.5, "of 20 Mbit/s", rate)
+        one = "alike %s a second, %s Mbit/s" % ([round(x) for x in shown], [round(x, 1) for x in rate])
+        r.net.rate[0] = 45e6                      # room for all, but not to the last one
+        r.net.thin[0, 3] = 4e6
+        time.sleep(18)
+        shown, rate = measure(5)
+        ok(min(rate[:2]) > 1.6 * rate[2] and rate[2] < 4.1, "the thin one holds the others down", rate)
+        ok(min(shown[:2]) >= 50 / SLOW and shown[2] >= 24 / SLOW, "pictures a second", shown)
+        ok(all(r.watch(b)["way"] == "direct" for b in watching), [r.watch(b) for b in watching])
+        print("note: %s; one thin: %s a second, %s Mbit/s" % (one, [round(x) for x in shown], [round(x, 1) for x in rate]))
+        # A limit of the user's own holds for all together.
+        a.h.do("direct_limits", most=12, relay=False)
+        time.sleep(3)
+        shown, rate = measure(4)
+        ok(sum(rate) < 12.5, "more than the user's limit", rate)
+    finally:
+        r.close()
+
+@test
+def direct_sound():
+    """The sound of the screen comes along, whole on a bad line; when the way is cut it goes on by Discord."""
+    from desk import Desk
+    from directkit import StreamRoom
+    d = Desk(portal=[tool("portal"), "yes"], sinks=("speakers",))
+    r = None
+    try:
+        d.env.update(KREW_AV_TEST_PORTAL="1", KREW_AV_TEST_SINK=d.sink("speakers"))
+        r = StreamRoom(BINARY, FOLDER, group=9, line=True, desk=d)
+        a, b = r.parties
+        a.h.do("output", device="speakers", gain=100)
+        r.net.rate[0], r.net.rtt = 20e6, 0.08
+        music = FOLDER + "/music.f32"
+        array.array("f", [0.2 * math.sin(2 * math.pi * 700 * i / 48000) for i in range(48000 * 60)]).tofile(open(music, "wb"))
+        d.run("pacat", "-d", "speakers", "--format=float32le", "--channels=1", "--rate=48000", music)
+        r.share(sound=True)
+        hears(b.h, 700, pure=0.9)
+        r.wait_way(b, "direct")
+        end = time.monotonic() + 5
+        while not (r.watch(b) or {}).get("sound") and time.monotonic() < end: time.sleep(0.1)
+        ok(r.watch(b)["sound"], "no sound directly", r.watch(b))
+        time.sleep(1)
+        loud = str(r.s.conn("900", "1").ssrc)
+        ok(r.s.conn("900", "2").wants.get(loud) == 0, "Discord's sound is still asked for", r.s.conn("900", "2").wants)
+        hears(b.h, 700, pure=0.97)
+        r.net.loss = 0.06
+        time.sleep(2)
+        at = b.h.heard_from()
+        time.sleep(4)
+        pcm = b.h.heard(at)
+        pure = tone(pcm, 700)[0]
+        ok(pure > 0.97, "with loss it is only so pure:", pure)
+        step = 480
+        level = [max(abs(v) for v in pcm[k:k + step]) for k in range(0, len(pcm) - step, step)]
+        holes = sum(v < 0.1 for v in level)
+        ok(holes <= 1, "holes in the sound", holes)
+        r.net.loss = 0
+        r.net.cut(True)
+        time.sleep(3)
+        hears(b.h, 700, pure=0.9)
+        ok(not r.watch(b)["sound"], r.watch(b))
+        print("note: with loss %.3f of the sound is the tone, %d holes in 4 s" % (pure, holes))
+    finally:
+        if r: r.close()
+        d.close()
+
+@test
+def direct_thin():
+    """A line too thin for anything good: Discord's stream, and no going to and fro."""
+    from directkit import StreamRoom
+    r = StreamRoom(BINARY, FOLDER, count=2, group=8, line=True, env={"KREW_AV_TEST_DIRECT_FILL": "1"})
+    try:
+        a, b = r.parties
+        r.net.rate[0], r.net.rtt = 1.5e6, 0.06
+        r.share()
+        time.sleep(26)
+        ways = [w["way"] for e in b.h.all(since=0, on="direct") for w in e["watches"]]
+        ok(ways and ways[-1] == "discord" and sum(x != y for x, y in zip(ways, ways[1:])) <= 5, ways)
+        i = len(b.h.events)
+        time.sleep(2)
+        ok(len(b.h.all(since=i, on="frame")) >= 40 / SLOW, "pictures by Discord")
+    finally:
+        r.close()
+
 # ---- running them
 
 def run_one(name):
@@ -1682,8 +2323,10 @@ def main():
                      "screen_and_its_sound": "needs Linux's desktop (portal, PipeWire and PipeWire-Pulse)",
                      "sound_choices": "needs Linux's desktop (PulseAudio and PipeWire)",
                      "real_cameras": "needs Linux's desktop (V4L2 cameras and LD_PRELOAD)",
+                     "direct_sound": "needs Linux's desktop (PipeWire and its portal)",
                      "asks": "needs Linux's desktop (the portal asks)",
-                     "screen_not_chosen": "needs Linux's desktop (the portal asks)"})
+                     "screen_not_chosen": "needs Linux's desktop (the portal asks)",
+                     "try_mic_desk": "needs Linux's desktop (PulseAudio)"})
         tests["screen_refused"] = screen_refused_windows
         tests["window_silent"] = window_silent
         tests["window_share"] = window_share
@@ -1696,8 +2339,11 @@ def main():
         tests["window_auto"] = window_auto
         tests["sound_choosing"] = sound_choosing
         tests["stream_sound"] = stream_sound
+        import socket
+        tests["direct_unasked"] = direct_unasked
+        if QEMU not in socket.gethostbyname_ex(socket.gethostname())[2]: skip["direct_unasked"] = "only in the Windows made for tests: elsewhere it would send into a real network"
         if not all(OUTPUTS): skip["stream_sound"] = "plays on two real outputs: name them in KREW_AV_TEST_OUTPUT and KREW_AV_TEST_OTHER_OUTPUT"
-    if not shutil.which("c++"): skip["line_control"] = "no c++ here; it says the same on every computer"
+    if not shutil.which("c++"): skip["line_control"] = skip["voice_buffer"] = "no c++ here; it says the same on every computer"
     if sys.argv[3:4] == ["--one"]:
         FOLDER = os.path.join(top, sys.argv[4])
         os.makedirs(FOLDER, exist_ok=True)
@@ -1769,6 +2415,11 @@ def main():
         timing = [n for n in ("film_plays", "pause_seek_loop_volume", "sounds", "echo_removal", "voice_gate") if n in names]
         run(timing)
         run([n for n in names if n not in timing])
+    elif not explicit:
+        # Streams at full rate would starve the checks of sound, and each other: they come last, a few at a time.
+        late = [["direct_many", "direct_thin"], ["direct_falls", "direct_watch", "direct_ends"], ["direct_sound"]]
+        run([n for n in names if not any(n in group for group in late)])
+        for group in late: run(group)
     else:
         run(names)
     ran = [n for n in names if n not in skip]

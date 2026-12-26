@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -175,6 +176,7 @@ std::map<std::string, uint32_t> sink_names;    // sink name to index, from the l
 std::string default_sink;                      // the server's default sink name
 std::string chosen_output;                     // sound::output_device() as last seen
 bool tapping = false, refreshing = false, refresh_again = false;
+std::atomic<int64_t> desktop_waited{0};
 int64_t refreshed_at = 0;                      // when the last look at sinks and inputs began
 
 void on_tap(pa_stream* s, size_t, void* d)
@@ -453,13 +455,18 @@ void read_desktop(float* pcm, int frames)
         }
         else if (now_ms() - refreshed_at >= 500) refresh_sinks(context);
     }
+    size_t waited = 0;
     for (auto& [index, tap] : taps) {
+        waited = std::max(waited, tap.pcm.size() / 2);
         size_t n = std::min(tap.pcm.size(), size_t(frames) * 2);
         for (size_t i = 0; i < n; ++i) pcm[i] += tap.pcm[i];
         tap.pcm.erase(tap.pcm.begin(), tap.pcm.begin() + long(n));
     }
     for (int i = 0; i < 2 * frames; ++i) pcm[i] = std::clamp(pcm[i], -1.0f, 1.0f);
+    desktop_waited = int64_t(waited) * 1000000 / kRate;
 }
+
+int64_t desktop_waits_us() { return desktop_waited; }
 
 void close_desktop()
 {

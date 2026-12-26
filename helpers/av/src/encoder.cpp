@@ -22,7 +22,7 @@ extern "C" {
 
 namespace {
 
-constexpr int kMostRate = 16000000;
+constexpr int kMostRate = 16000000, kMostDirect = 25000000;  // by Discord, and straight to a friend
 
 int threads_for(const EncoderPlan& p)
 {
@@ -355,7 +355,7 @@ class Wels final : public Encoder {
     }
 
   private:
-    static int most(int bps) { return int(std::min<int64_t>(int64_t(bps) * 115 / 100, kMostRate)); }
+    static int most(int bps) { return int(std::min<int64_t>(int64_t(bps) * 115 / 100, kMostDirect)); }
     ISVCEncoder* svc_ = nullptr;
     Bytes bytes_;
 };

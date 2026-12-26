@@ -339,6 +339,20 @@ priv fn App.everyone_at(a: App) -> (f32, f32) {
     (20.0, 18.0)
 }
 
+/// How much of its dark ground is there. As an arrow the picture shines through it, but never so much that the arrow cannot be seen: it is
+/// itself whole on every picture.
+fn arrow_ground(part: f32) -> f32 { shade(0.56) + (0.93 - shade(0.56)) * part }
+
+test "the arrow is seen on a white picture and on a black one" {
+    // Light is added up by the graphics card, so white shines through as light and not as a colour.
+    let bone = 0.86f32
+    for white in [0.0f32, 0.2, 0.5, 1.0] {
+        let under = white * (1.0 - arrow_ground(0.0)) + 0.002 * arrow_ground(0.0)
+        assert (bone + 0.05) / (under + 0.05) >= 3.0
+    }
+    assert arrow_ground(0.0) < 0.86 && arrow_ground(1.0) == 0.93
+}
+
 /// Back from the one stream that has the stage to everybody, at the upper left of it. Its words go when the mouse rests, and what is left
 /// is an arrow that hides little of the picture.
 pub fn draw_everyone(a: App, s: Skin, mut v: ui.View<Msg>) {
@@ -348,7 +362,7 @@ pub fn draw_everyone(a: App, s: Skin, mut v: ui.View<Msg>) {
     let part = a.words_part()
     let whole = std.f32.ceil(width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD)) + 48.0
     let w = ARROW + (whole - ARROW) * part
-    tap(mut v, "everyone", 0, x, y, w, ARROW, ui.Style { overlay: true, clip_children: true, opacity: 0.5 + 0.5 * part, shadow_blur: 10.0, shadow_dy: 5.0, shadow_alpha: 0.6, ..film_button() }, .Chat(.Everyone)) { mut v =>
+    tap(mut v, "everyone", 0, x, y, w, ARROW, ui.Style { overlay: true, clip_children: true, shadow_blur: 8.0, shadow_dy: 3.0, shadow_alpha: 0.35 + 0.25 * part, bg: .Some(fade(hue(0x080606), arrow_ground(part))), border: .Some(fade(hue(BONE), 0.34)), ..film_button() }, .Chat(.Everyone)) { mut v =>
         icon(mut v, "i", 0, .Left, 8.0, 8.0, 18.0, hue(BONE))
         if part > 0.0 { say(mut v, word, ARROW, 0.0, whole - 36.0, ARROW, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: fade(hue(BONE), part) }) }
     }

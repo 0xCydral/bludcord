@@ -55,8 +55,9 @@ void Congestion::set_rtt(int rtt_ms)
 
 int Congestion::ceiling() const
 {
-    // Never above 8 Mbit/s unless the server itself says that more is fine.
-    double most = remb_ > kDefaultCeiling ? std::min(remb_, 16000000.0) : kDefaultCeiling;
+    // Never above 8 Mbit/s unless the server itself says that more is fine. Straight to a friend nobody else has a say, and it
+    // goes to 25.
+    double most = remb_ > kDefaultCeiling ? std::min(remb_, 25000000.0) : kDefaultCeiling;
     return std::max(kMinRate, int(std::min<double>(natural_, most)));
 }
 
@@ -156,7 +157,7 @@ void Congestion::on_twcc(const std::vector<Feedback::Arrival>& arrivals, int64_t
     while (quickest_.size() > 1 && end - quickest_.front().first > kHalfMinute) quickest_.pop_front();
 
     if (!counted_since_) counted_since_ = now;
-    if (seen_ >= 40 && now - counted_since_ >= kSecond / 2) {
+    if (loss_from_arrivals_ && seen_ >= 40 && now - counted_since_ >= kSecond / 2) {
         double fraction = double(missing_) / seen_;
         seen_ = missing_ = 0;
         counted_since_ = now;
@@ -251,8 +252,9 @@ void Congestion::lost(double fraction, int64_t now)
 void Congestion::on_loss(double fraction, int64_t now)
 {
     std::lock_guard lock(m_);
-    if (feedback_at_ && now - feedback_at_ < 3 * kSecond) return;
+    if (loss_from_arrivals_ && feedback_at_ && now - feedback_at_ < 3 * kSecond) return;
     lost(fraction, now);
+    if (!loss_from_arrivals_) return;
     if (fraction > 0.02 || now < hold_until_) return;
     // Without arrival times there is only the loss and the voice call to go by, so more carefully.
     if (!sending_less(now)) set(target_ * (line_ && target_ > line_ * 0.85 ? 1.01 : 1.08));

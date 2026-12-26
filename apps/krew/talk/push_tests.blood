@@ -135,8 +135,8 @@ test "the settings have the keys only on Windows, and what is chosen holds at on
     // What belongs to Windows does not appear elsewhere.
     assert a.over is .Settings && a.form.has("speak") == windows && a.form.has("push_tail") == windows && a.form.has("push_key") == windows
     if windows { assert a.form.pick("speak") == "push" }
-    for i in 0..a.form.entries.len() { if a.form.entries[i].key == "clean" { a.form.entries[i].on = false; a.settle(i) } }
-    assert !a.prefs.ears.clean && a.prefs.ears.push && a.prefs.ears.push_tail == 300 && a.prefs.ears.mute_key == 77
+    for i in 0..a.form.entries.len() { if a.form.entries[i].key == "treated" { a.choose(i, "bare") } }
+    assert a.prefs.ears.treated is .Bare && a.prefs.ears.push && a.prefs.ears.push_tail == 300 && a.prefs.ears.mute_key == 77
     a.open_page(.Keys)
     assert a.form.has("mute_key") == windows
     if windows { assert a.form.text("mute_key") == "77" && a.form.text("deaf_key") == "78" }
@@ -152,4 +152,26 @@ test "the microphone closes in time also while the window is beside the clock" {
     // Held down there is no end to wait for.
     a.talk_until = 0
     assert a.beat() == 10_000_000_000
+}
+
+test "a voice gets the bitrate of its channel, and a private call the usual one" {
+    for (channel, rate) in [(950u64, 256_000u64), (300, 64_000)] {
+        let a = push_app()
+        a.store.channels.insert(950, Channel { id: 950, guild: 101, kind: .Voice, name: "loud", rate: 256_000 })
+        a.call = Call { state: .Asking, channel, session: "s" }
+        a.call_news(.CallAt { guild: 0, channel, endpoint: "here", token: "t" })
+        let lines = push_lines(a, "call")
+        assert lines.len() == 1 && lines[0].contains("\"rate\":$rate}")
+    }
+}
+
+test "evening out how loud people are is off until it is switched on, and the helper hears of it at once" {
+    let a = push_app()
+    a.open_page(.Voice)
+    assert !a.prefs.ears.even && a.form.has("even")
+    a.wishes.clear()
+    for i in 0..a.form.entries.len() { if a.form.entries[i].key == "even" { a.form.entries[i].on = true; a.settle(i) } }
+    let lines = push_lines(a, "even")
+    assert a.prefs.ears.even && lines.len() == 1 && lines[0].contains("\"on\":true")
+    assert prefs_of(prefs_json(a.prefs)).ears.even && !prefs_of("{\"ears\":{\"input\":\"x\"}}").ears.even
 }

@@ -603,8 +603,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
         .Unfold { n } => { a.form.waiting = .None; a.unfold(n); if a.form.open is .Some(_) { a.wish(.FocusField) } }
         .KeyWait { n } => { a.form.waiting = .Some(n); a.form.open = .None; a.form.query = ""; a.form.wrong = "" }
         .Pick { n, value } => { a.form.waiting = .None; a.choose(n, value) }
-        .PickQuery(t) => { a.form.query = t.clone(); a.form.from = 0 }
-        .PickFrom(n) => a.form.from = n
+        .PickQuery(t) => { a.form.query = t.clone(); a.slides[Pane.Picks.ix()] = 0.0 }
         .Offer { n, k } => a.take_offer(n, k)
         .PickFile { n } => { a.form.waiting = .None; a.form.picking = n; a.wish(.PickFiles) }
         .Tall { n, ev } => a.tall_input(n, ev)
@@ -739,6 +738,7 @@ pub fn App.close_top(mut a: App) {
     if a.under && a.over is .Menu { .. } | .Ask { .. } | .Form { a.over = .Shelf; a.wish(.FocusField); return }
     if a.over is .Menu { .. } && a.behind is .Some(p) { a.over = .View { shots: p.0.clone(), at: p.1 }; a.behind = .None; return }
     if a.lens.wide && !(a.over is .Wide) { a.over = .Wide; return }
+    if a.whole_back() { return }
     a.lens.wide = false
     a.store.inbox.on = false
     if !(a.over is .None) { a.over = .None; a.under = false; a.wish(.FocusBox); return }
@@ -1583,7 +1583,7 @@ priv fn App.quiet_items(a: App, g: u64, channel: u64) -> Vec<Item> {
             more.push(Item { label: "@everyone does not mean me", icon: if q.no_everyone { .Check } else { .People }, deed: .Deafen { guild: g, roles: false, on: !q.no_everyone } })
             more.push(Item { label: "Roles do not mean me", icon: if q.no_roles { .Check } else { .Shield }, deed: .Deafen { guild: g, roles: true, on: !q.no_roles } })
         }
-        out.push(Item { label: "Notices", icon: .Bell, deed: .More(more) })
+        out.push(Item { label: "Notifications", icon: .Bell, deed: .More(more) })
     }
     out
 }
@@ -1702,7 +1702,7 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
             if !a.store.bot { all.push(Item { label: "Folder", icon: .Folder, deed: .More(a.folder_items(id)) }) }
             all.push(Item { label: "Copy id", icon: .Copy, deed: .CopyId { id } })
             let own = if a.store.guilds.get_view(id) is .Some(g) { g.owner == a.store.me.id } else { false }
-            if !own { all.push(Item { label: "Leave server", icon: .Leave, deed: .LeaveGuild { guild: id }, hot: true }) }
+            if !own { all.push(Item { label: "Leave the server", icon: .Leave, deed: .LeaveGuild { guild: id }, hot: true }) }
         }
         .User(id) => {
             let g = a.guild()
@@ -1712,6 +1712,7 @@ priv fn App.menu_for(mut a: App, what: Target, x: f32, y: f32) {
                 all.push(Item { label: "Message", icon: .Chat, deed: .Talk { user: id } })
                 if a.open != 0 { all.push(Item { label: "Mention", icon: .People, deed: .Mention { user: id } }) }
                 for i in a.own_ear_items(id) { all.push(i.clone()) }
+                if a.friend_near(id) is .Some(n) { all.push(Item { label: n.line(), icon: .Screen, deed: .Known { user: id }, tick: .Some(a.friend_ok(n.member, id) ?? false) }) }
                 for i in bonds { if !i.hot { all.push(i.clone()) } }
                 if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Group && c.owner == a.store.me.id && c.people.contains(id) { all.push(Item { label: "Take out of the group", icon: .Leave, hot: true, deed: .Call(Errand { verb: .Delete, path: "/channels/${a.open}/recipients/$id", what: "They could not be removed" }) }) } }
                 let apps: Vec<Item> = [Item { label: c.name(), icon: .Bot, deed: .Bid { id: c.id, target: id } } for c in a.commands_on(2)]
@@ -1855,6 +1856,8 @@ pub fn App.deed(mut a: App, d: Deed) {
         .More(items) => {
             let (x, y) = if was is .Menu { x, y, .. } { (x, y) } else { (a.w * 0.5, a.h * 0.3) }
             let under = a.under
+            // One that stands on the foot of the list goes on standing there.
+            let y = if a.gear is .Some(_) { a.h - ME_H - menu_h(items) - 8.0 } else { y }
             a.menu(x, y, [i.clone() for i in items])
             a.under = under
         }
@@ -1918,6 +1921,11 @@ pub fn App.deed(mut a: App, d: Deed) {
             a.hush_voice(user, !a.prefs.ears.hushed.contains(user))
             if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.hushed.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
         }
+        .Known { user } => {
+            let now = if a.friend_near(user) is .Some(n) { a.friend_ok(n.member, user) ?? false } else { false }
+            a.answer_claim(user, !now)
+            if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(!now) } else { i.tick }, ..i.clone() } for i in items] } }
+        }
         .Boardless { user } => {
             a.hush_board(user, !a.prefs.ears.boardless.contains(user))
             if was is .Menu { x, y, items } { a.over = .Menu { x, y, items: [Item { tick: if i.deed == d { .Some(a.prefs.ears.boardless.contains(user)) } else { i.tick }, ..i.clone() } for i in items] } }
@@ -1928,6 +1936,7 @@ pub fn App.deed(mut a: App, d: Deed) {
             a.wish(.Save)
             a.gear_changed()
         }
+        .Treat(t) => { a.prefs.ears.treated = t; a.wish(.Save); a.gear_changed() }
         .MicTest => {
             a.try_mic()
             if was is .Menu { x, .. } { a.open_gear(.Mic, x) } else { a.over = std.mem.replace(mut was, .None) }

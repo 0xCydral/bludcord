@@ -45,7 +45,7 @@ pub enum Duty {
 }
 
 @derive(Copy, Eq, Show)
-pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Looks, Do, Caps, Sign }
+pub enum Field { Line, Tall, Pick, Flag, Tri, File, Swatch, Note, Head, Key, Slide, Meter, Row, Looks, Do, Caps, Sign, Corner }
 
 /// Where the choices of an entry come from.
 @derive(Copy, Eq, Show)
@@ -103,8 +103,12 @@ pub struct Form {
     /// Where the entries stand: which, how high up, how tall; and how tall they are together.
     pub view: Vec<(u64, f32, f32)> = []
     pub tall: f32 = 0.0
-    /// The first open choice in sight.
-    pub from: u64 = 0
+    /// The cards they lie on, on the pages of the settings: how high up, how tall, and whether in the right column.
+    pub cards: Vec<(f32, f32, bool)> = []
+    /// Where a line parts what is on one of them, besides those every switch has, and whether in the right column.
+    pub rules: Vec<(f32, bool)> = []
+    /// In a large window the entries from this one on stand in a second column.
+    pub halve: Option<u64> = .None
     /// The field of several lines the keyboard is in, and whether the mouse marks in it.
     pub hold: Option<u64> = .None
     pub drag: bool = false
@@ -221,6 +225,8 @@ priv fn line(key: str, label: str, text: str, hint: str, needed: bool, long: u64
 priv fn tall(key: str, label: str, text: str, long: u64) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Tall, edit: Edit.of(text), long } }
 pub fn flag(key: str, label: str, hint: str, on: bool) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Flag, hint: hint.clone(), on } }
 pub fn pick(key: str, label: str, picks: Vec<(str, str)>, now: str) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Pick, picks: [Choice { label: p.0.clone(), value: p.1.clone() } for p in picks], chosen: [now.clone()] } }
+/// Few choices beside each other, each with its name, its value and a word about it.
+pub fn few(key: str, label: str, picks: Vec<(str, str, str)>, now: str) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Row, picks: [Choice { label: p.0.clone(), value: p.1.clone(), note: p.2.clone() } for p in picks], chosen: [now.clone()] } }
 priv fn art(key: str, label: str, hint: str, needed: bool) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .File, hint: hint.clone(), needed } }
 pub fn bound(key: str, label: str, hint: str, id: u64) -> Entry { Entry { key: key.clone(), label: label.clone(), kind: .Key, hint: hint.clone(), text: if id == 0 { "" } else { "$id" } } }
 pub fn heading(label: str) -> Entry { Entry { label: label.clone(), kind: .Head } }
@@ -329,7 +335,7 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
                 art("icon", "Picture", "Keep the one there is", false)
                 pick("system", "Greetings and notices go to", a.rooms(guild, [.Text, .News], "Nowhere"), "${g.system}")
                 pick("afk", "Channel for people who are away", a.rooms(guild, [.Voice], "None"), "${g.afk}")
-                pick("level", "Notices, unless people choose otherwise", [("For every message", "0"), ("Only for mentions", "1")], "${g.level}")
+                pick("level", "Notifications, unless people choose otherwise", [("For every message", "0"), ("Only for mentions", "1")], "${g.level}")
                 pick("verify", "Who may write", [("Anyone", "0"), ("With a confirmed email", "1"), ("…and on Discord for 5 minutes", "2"), ("…and here for 10 minutes", "3"), ("With a confirmed phone", "4")], "${g.verify}")
                 pick("filter", "Check pictures for adult content", [("Never", "0"), ("From people without a role", "1"), ("From everyone", "2")], "${g.filter}")
             ] }

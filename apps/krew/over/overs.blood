@@ -87,7 +87,7 @@ priv fn draw_quick(a: App, s: Skin, mut v: ui.View<Msg>) {
             kx += 27.0 + width_of(mut v, what, 13.0, 0) + 18.0
         }
         say(mut v, "Enter goes there", w - 160.0, h - QUICK_FOOT, 144.0, QUICK_FOOT, Pen { size: 13.0, color: s.dim, end: true })
-        if a.leads.len() == 0 { say(mut v, "Nothing by that name", 0.0, 64.0, w, 44.0, Pen { size: 14.5, color: s.dim, mid: true }) }
+        if a.leads.len() == 0 { say(mut v, "Nothing by that name", 0.0, 64.0, w, 44.0, Pen { size: 14.0, color: s.dim, mid: true }) }
         let hold = v.open_stack_at("leads", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top: 64.0 } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: rows }, style: clip }) { mut v => roll(a, mut v, .Quick, w, rows) { mut v =>
@@ -111,10 +111,10 @@ priv fn draw_quick(a: App, s: Skin, mut v: ui.View<Msg>) {
                         .User(id) => face(mut v, a, s, "f", 0, a.store.user(id), 10.0, 7.0, 28.0, AVATAR)
                         .Page { .. } => icon(mut v, "f", 0, .Gear, 14.0, 11.0, 20.0, if here { s.hi } else { s.dim })
                     }
-                    let label = cut(mut v, k.label, 15.5, if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, w * 0.58)
-                    tell_line(mut v, a, label, 50.0, 0.0, w * 0.6, 42.0, Pen { size: 15.5, face: if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, color: if here { s.hi } else { s.text } })
-                    let note = cut(mut v, k.note, 13.5, 0, w * 0.28)
-                    tell_line(mut v, a, note, w * 0.66, 0.0, w * 0.34 - 32.0, 42.0, Pen { size: 13.5, color: if here { s.dim } else { s.faint }, end: true })
+                    let label = cut(mut v, k.label, 15.0, if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, w * 0.58)
+                    tell_line(mut v, a, label, 50.0, 0.0, w * 0.6, 42.0, Pen { size: 15.0, face: if k.news { ui.FACE_BOLD } else { ui.FACE_MEDIUM }, color: if here { s.hi } else { s.text } })
+                    let note = cut(mut v, k.note, 13.0, 0, w * 0.28)
+                    tell_line(mut v, a, note, w * 0.66, 0.0, w * 0.34 - 32.0, 42.0, Pen { size: 13.0, color: if here { s.dim } else { s.faint }, end: true })
                 }
             }
         } }
@@ -154,8 +154,8 @@ priv fn draw_menu(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, items: V
             let c = if full { s.on_wet } else if k.hot { if s.blood { s.rose } else { s.love } } else { s.text }
             tap(mut v, "item", i, 6.0, top, w - 12.0, 34.0, ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if k.hot && s.blood { s.love } else { s.fade(if k.hot { s.love } else { s.iris }, if k.hot { 0.3 } else { 0.13 }) }) }, .Do(k.deed.clone())) { mut v =>
                 icon(mut v, "i", 0, k.icon, 9.0, 8.5, 17.0, if k.hot { c } else { s.dim })
-                let label = cut(mut v, k.label, 14.5, ui.FACE_MEDIUM, w - if k.tick is .Some(_) || k.deed is .More(_) { 78.0 } else { 54.0 })
-                tell_line(mut v, a, label, 38.0, 0.0, w - 55.0, 34.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: c })
+                let label = cut(mut v, k.label, 14.0, ui.FACE_MEDIUM, w - if k.tick is .Some(_) || k.deed is .More(_) { 78.0 } else { 54.0 })
+                tell_line(mut v, a, label, 38.0, 0.0, w - 55.0, 34.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: c })
                 if k.deed is .More(_) { icon(mut v, "more", 0, .Right, w - 34.0, 10.0, 14.0, s.faint) }
                 if k.tick is .Some(yes) {
                     tick_box(mut v, s, yes, w - 38.0, 8.0)
@@ -171,17 +171,17 @@ priv fn tick_box(mut v: ui.View<Msg>, s: Skin, yes: bool, x: f32, y: f32) {
     if s.office { if yes { plate(mut v, x, y, 18.0, 18.0, 3.0, s.iris) } else { outline_round(mut v, x, y, 18.0, 18.0, 3.0, 1.0, s.faint) } }
     else {
         let m: Make = if yes { .Lead } else { .Well }
-        put(mut v, "box", 0, x, y, 18.0, 18.0, ui.Style { radius: 6.0, border_w: if yes { 0.0 } else { s.hair }, border: .Some(s.fade(s.text, 0.34)), blocks_input: false, ..s.make(m) }) { mut v => coat_as(mut v, s, m, 18.0, 18.0, 6.0) }
+        put(mut v, "box", 0, x, y, 18.0, 18.0, ui.Style { radius: 6.0, border_w: if yes { 0.0 } else { 1.0 }, border: .Some(s.fade(s.text, 0.5)), blocks_input: false, ..s.make(m) }) { mut v => coat_as(mut v, s, m, 18.0, 18.0, 6.0) }
     }
     if yes { icon(mut v, "tick", 0, .Check, x + 2.0, y + 2.0, 14.0, s.on_fill()) }
 }
 
 priv fn draw_dial(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, k: Item, d: Dial, y: f32, w: f32) {
     icon(mut v, "dialicon", i, k.icon, 15.0, y + 8.5, 17.0, s.dim)
-    say(mut v, k.label, 44.0, y + 6.0, w - 130.0, 22.0, Pen { size: 14.5, face: ui.FACE_MEDIUM, color: s.text })
+    say(mut v, k.label, 44.0, y + 6.0, w - 130.0, 22.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.text })
     track_number(a, s, mut v, "back", i, d, "${a.gauge(d).now} %", w - 14.0, y + 6.0)
     track(a, s, mut v, "track", i, d, 38.0, y + 28.0, w - 46.0)
-    if d is .Mic { level_row(mut v, s, a.mic_loud, a.prefs.ears.gate, a.mic_heard(), 44.0, y + 55.0, w - 55.0, 8.0) }
+    if d is .Mic { level_row(mut v, s, a.mic_loud, a.prefs.ears.now().2, a.mic_heard(), 44.0, y + 55.0, w - 55.0, 8.0) }
 }
 
 pub const CARD_W: f32 = 332.0
@@ -196,7 +196,7 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
     let roles: Vec<Role> = []
     if a.store.member(g, user) is .Some(m) { if a.store.guilds.get_view(g) is .Some(gd) { for r in m.roles { if gd.role(r) is .Some(k) { roles.push(k) } } } }
     let tint = if info.accent != 0 { hue(info.accent) } else { s.person(user) }
-    let bio: Vec<str> = wrap_plain(mut v, flat_text(a.store, g, info.bio), 14.5, 296.0, 5)
+    let bio: Vec<str> = wrap_plain(mut v, flat_text(a.store, g, info.bio), 14.0, 296.0, 5)
     let shown_roles = std.num.min(roles.len(), 8)
     let role_rows = place_roles(mut v, a, s, roles, shown_roles, -1.0)
     let common = info.guilds.len() + info.friends.len()
@@ -215,29 +215,29 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
         plate(mut v, 14.0, 32.0, 104.0, 104.0, 52.0, s.card)
         large_face(mut v, a, s, u, 18.0, 36.0, 96.0, 96.0)
         if !(st is .Offline | .Hidden) || mine { status_dot(mut v, s, "dot", 0, st, 126.0, 106.0, 18.0, s.card) }
-        say(mut v, st.label(), if st is .Offline | .Hidden && !mine { 128.0 } else { 150.0 }, 104.0, 150.0, 22.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: s.dim })
+        say(mut v, st.label(), if st is .Offline | .Hidden && !mine { 128.0 } else { 150.0 }, 104.0, 150.0, 22.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.dim })
         let cy: f32 = 144.0
         let name = cut(mut v, a.store.name_in(g, user), 19.0, ui.FACE_BOLD, 296.0 - tag_room(mut v, u.tag))
         let after = 18.0 + width_of(mut v, name, 19.0, ui.FACE_BOLD)
         draw_tag(a, s, mut v, u.tag, after, cy, 27.0)
         let c = a.store.color_in(g, user)
         tell_line(mut v, a, name, 18.0, cy, 296.0, 27.0, Pen { size: 19.0, face: ui.FACE_BOLD, color: if c != 0 { s.named(c) } else { s.text } })
-        let called = cut(mut v, "${if a.account(u.name) == "" { "account hidden" } else { u.name }}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 13.5, 0, 296.0)
+        let called = cut(mut v, "${if a.account(u.name) == "" { "account hidden" } else { u.name }}${if u.bot { " · bot" } else if info.pronouns != "" { " · ${info.pronouns}" } else { "" }}", 13.0, 0, 296.0)
         // A click takes the name of the account along, as it is what others need to add them.
         let account = a.account(u.name)
         let near = account != "" && on(mut v, "called", 0)
-        if account == "" { tell_line(mut v, a, called, 18.0, cy + 26.0, 296.0, 18.0, Pen { size: 13.5, color: s.dim }) }
+        if account == "" { tell_line(mut v, a, called, 18.0, cy + 26.0, 296.0, 18.0, Pen { size: 13.0, color: s.dim }) }
         else {
-            let cw = width_of(mut v, called, 13.5, 0)
+            let cw = width_of(mut v, called, 13.0, 0)
             tap(mut v, "called", 0, 18.0, cy + 25.0, cw + 22.0, 20.0, ui.Style {}, .Do(.Copy(account))) { mut v =>
-                tell_line(mut v, a, called, 0.0, 1.0, cw + 4.0, 18.0, Pen { size: 13.5, color: if near { s.text } else { s.dim } })
+                tell_line(mut v, a, called, 0.0, 1.0, cw + 4.0, 18.0, Pen { size: 13.0, color: if near { s.text } else { s.dim } })
                 if near { icon(mut v, "i", 0, .Copy, cw + 7.0, 3.5, 13.0, s.dim) }
             }
         }
         let here = if a.store.member(g, user) is .Some(m) { m.joined } else { 0 }
         let since = "On Discord since ${date_of(made_at(user), a.local())}"
-        say(mut v, since, 18.0, cy + 45.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint })
-        if here != 0 { say(mut v, "In this server since ${date_of(here, a.local())}", 18.0, cy + 62.0, 296.0, 17.0, Pen { size: 12.5, color: s.faint }); cy += 17.0 }
+        say(mut v, since, 18.0, cy + 45.0, 296.0, 17.0, Pen { size: 12.0, color: s.faint })
+        if here != 0 { say(mut v, "In this server since ${date_of(here, a.local())}", 18.0, cy + 62.0, 296.0, 17.0, Pen { size: 12.0, color: s.faint }); cy += 17.0 }
         cy += 72.0
         if live {
             let at = a.store.voices.get_cloned(user) ?? Voice { user }
@@ -249,15 +249,15 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
                 let _ = sign_word(mut v, "Live", 288.0, 18.0, s.love, s.on_wet)
                 if near {
                     let word = if here { "Watch" } else { "To the call" }
-                    let ww = width_of(mut v, word, 13.5, ui.FACE_SEMIBOLD) + 24.0
+                    let ww = width_of(mut v, word, 13.0, ui.FACE_SEMIBOLD) + 24.0
                     plate(mut v, 148.0 - ww * 0.5, 126.0, ww, 30.0, 9.0, fade(hue(0x0c090a), 0.94))
-                    say(mut v, word, 148.0 - ww * 0.5, 126.0, ww, 30.0, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: hue(0xf7f4ee), mid: true })
+                    say(mut v, word, 148.0 - ww * 0.5, 126.0, ww, 30.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: hue(0xf7f4ee), mid: true })
                 }
             }
             cy += 178.0
         }
         if p.doing != "" { let t = cut(mut v, p.doing, 14.0, ui.FACE_MEDIUM, 296.0); tell_line(mut v, a, t, 18.0, cy, 296.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.foam }); cy += 24.0 }
-        if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 300.0, 21.0, Pen { size: 14.5, color: s.text }); cy += 21.0 }; cy += 12.0 }
+        if bio.len() > 0 { for line in bio { tell_line(mut v, a, line, 18.0, cy, 300.0, 21.0, Pen { size: 14.0, color: s.text }); cy += 21.0 }; cy += 12.0 }
         if role_rows > 0.0 { let _ = place_roles(mut v, a, s, roles, shown_roles, cy); cy += role_rows + 12.0 }
         if common > 0 && !mine {
             let gs = info.guilds.len()
@@ -265,15 +265,15 @@ priv fn draw_card(a: App, s: Skin, mut v: ui.View<Msg>, user: u64, x: f32, y: f3
             let text = "${if gs > 0 { "$gs server${if gs == 1 { "" } else { "s" }}" } else { "" }}${if gs > 0 && fs > 0 { " and " } else { "" }}${if fs > 0 { "$fs friend${if fs == 1 { "" } else { "s" }}" } else { "" }} in common"
             tap(mut v, "common", 0, 10.0, cy - 4.0, CARD_W - 20.0, 26.0, soft(s, 8.0), .Do(.List(.Shared { user }))) { mut v =>
                 icon(mut v, "i", 0, .Friends, 8.0, 5.0, 16.0, s.dim)
-                say(mut v, text, 31.0, 0.0, 250.0, 26.0, Pen { size: 13.5, color: s.dim })
+                say(mut v, text, 31.0, 0.0, 250.0, 26.0, Pen { size: 13.0, color: s.dim })
             }
             cy += 26.0
         }
         if note != "" {
             tap(mut v, "note", 0, 10.0, cy - 4.0, CARD_W - 20.0, 26.0, soft(s, 8.0), .Do(.Fill(if mine { .Status } else { .Note { user } }))) { mut v =>
                 icon(mut v, "i", 0, if mine { .Chat } else { .Edit }, 8.0, 5.0, 16.0, s.gold)
-                let t = cut(mut v, note, 13.5, 0, 270.0)
-                tell_line(mut v, a, t, 31.0, 0.0, 280.0, 26.0, Pen { size: 13.5, color: s.dim })
+                let t = cut(mut v, note, 13.0, 0, 270.0)
+                tell_line(mut v, a, t, 31.0, 0.0, 280.0, 26.0, Pen { size: 13.0, color: s.dim })
             }
             cy += 26.0
         }
@@ -338,7 +338,7 @@ priv fn draw_view(a: App, s: Skin, mut v: ui.View<Msg>, shots: Vec<Still>, at: u
     tap(mut v, "shot", 0, x, y, w, h, ui.Style { radius: 12.0, bg: .Some(s.ground), clip_children: true }, .Browse(k.web.clone())) { mut v =>
         if !picture(mut v, a, "large", 0, view_pic(a, k), 0.0, 0.0, w, h, 12.0) {
             // The small one stands in until the large one is here.
-            say(mut v, "Fetching…", 0.0, 0.0, w, h, Pen { size: 14.5, color: s.dim, mid: true })
+            say(mut v, "Fetching…", 0.0, 0.0, w, h, Pen { size: 14.0, color: s.dim, mid: true })
         }
         let film = a.film_in_view(k)
         if film != "" { draw_clip(a, mut v, 1, film, true, k.film != "", 0.0, 0.0, w, h, 12.0) }
@@ -446,8 +446,18 @@ pub fn draw_door(a: App, s: Skin, mut v: ui.View<Msg>) {
             let on_page = a.door is .Page(_)
             let said = if a.door is .Page(t) { t.clone() } else { "" }
             let text = if on_page { "Scan the code in that window or use e-mail and password there. It closes by itself." } else if p.tight { warn } else { "Opens Discord's own page in a window of its own. If Discord asks for a captcha, this is the way." }
-            let lines = wrap_plain(mut v, text, 14.5, wide, 4)
-            for i in 0..lines.len() { say(mut v, lines[i], in_by, top + 34.0 + i.to_f32() * 21.0, wide + 6.0, 21.0, Pen { size: 14.5, color: s.dim }) }
+            let lines = wrap_plain(mut v, text, 14.0, wide, 4)
+            for i in 0..lines.len() { say(mut v, lines[i], in_by, top + 34.0 + i.to_f32() * 21.0, wide + 6.0, 21.0, Pen { size: 14.0, color: s.dim }) }
+            // What one wants to know before typing a password anywhere.
+            if !on_page && !p.tight {
+                let all: [(Icon, str); 3] = [(.Shield, "Your password is typed into Discord's own page"), (.Eye, "Krew never looks at it, nor at your codes"), (.Lock, if std.os.target() is .Windows { "What keeps you signed in lies in Windows' own safe" } else { "What keeps you signed in lies in the system's own safe" })]
+                let ly = top + 43.0 + lines.len().to_f32() * 21.0
+                for i in 0u64..3 {
+                    icon(mut v, "sure", i, all[i].0, in_by, ly + i.to_f32() * 25.0 + 1.0, 17.0, s.dim)
+                    let t = cut(mut v, all[i].1, 13.0, 0, wide - 28.0)
+                    say(mut v, t, in_by + 27.0, ly + i.to_f32() * 25.0, wide - 24.0, 20.0, Pen { size: 13.0, color: s.dim })
+                }
+            }
             let more = if said != "" { wrap_plain(mut v, said, 14.0, wide, 2) } else { [] }
             for i in 0..more.len() { say(mut v, more[i], in_by, top + 42.0 + (lines.len() + i).to_f32() * 20.0, wide + 6.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: s.gold }) }
             let by = p.h - if !s.office { 50.0 } else if p.tight { 58.0 } else { 74.0 }
@@ -493,11 +503,13 @@ priv fn door_code(a: App, s: Skin, mut v: ui.View<Msg>, p: DoorPlan) {
     let y = at
     let head = wrap_plain(mut v, "With your phone", s.title(20.0), wide, 3)
     for line in head { say(mut v, line, left, y + if s.office { 10.0 } else { 0.0 }, wide + 10.0, 26.0, Pen { size: s.title(20.0), face: ui.FACE_BOLD, color: s.text }); y += 25.0 }
-    y += if s.office { 20.0 } else { 9.0 }
-    for i in 0..3 {
-        let step: [str; 3] = ["Open Discord", "You, then Settings", "Scan QR code"]
-        for line in wrap_plain(mut v, step[i], 14.5, wide, 2) { say(mut v, line, left, y, wide + 6.0, 20.0, Pen { size: 14.5, color: s.dim }); y += 20.0 }
-        y += 6.0
+    y += if s.office { 20.0 } else { 13.0 }
+    for i in 0u64..3 {
+        let step: [str; 3] = ["Open Discord", "You › Settings", "Scan QR code"]
+        // Each step has its number, as they are done one after the other.
+        slab(mut v, "step", i, left, y - 1.0, 22.0, 22.0, s, .Chip) { mut v => say(mut v, "${i + 1}", 0.0, 0.0, 22.0, 22.0, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
+        for line in wrap_plain(mut v, step[i], 14.0, wide - 31.0, 2) { say(mut v, line, left + 31.0, y, wide - 25.0, 20.0, Pen { size: 14.0, color: s.dim }); y += 20.0 }
+        y += if p.tight { 6.0 } else { 14.0 }
     }
 }
 

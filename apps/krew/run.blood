@@ -124,8 +124,8 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         while !(done.try_recv() is .Ok(_)) && std.sys.Clock.now() < by { std.sys.Clock.sleep(std.time.millis(5)) }
         // And out of a call so is the good-bye to Discord, for a second: without it the others go on seeing the user there for a while.
         if leaves.try_recv() is .Ok(_) {
-            let soon = std.sys.Clock.now() + BYE_WAITS * 1_000_000
-            while !(parted.try_recv() is .Ok(_)) && std.sys.Clock.now() < soon { std.sys.Clock.sleep(std.time.millis(10)) }
+            let soon = std.sys.Clock.now() + PART_WAITS * 1_000_000
+            while !(parted.try_recv() is .Ok(_)) && std.sys.Clock.now() < soon { std.sys.Clock.sleep(std.time.millis(5)) }
             desk.stamp("Discord knows")
         }
         desk.stamp("the end")
@@ -182,10 +182,10 @@ priv fn slant(mut r: ui.app.Runner<Where, Msg>, own: bool) needs { ui.WindowHost
 /// When all is kept nothing holds the program up for longer than this, in milliseconds; what has been promised about the sign-in may take longer.
 const END_WAITS: u64 = 300
 const OWED_WAITS: u64 = 5_000
+/// So much longer out of a call, until Discord knows; the window is gone by then.
+const PART_WAITS: u64 = 1_000
 /// How long a short text on its way may take to arrive.
 const TEXT_WAITS: u64 = 2_000
-/// And the good-bye to Discord out of a call.
-const BYE_WAITS: u64 = 1_000
 
 /// Settings, drafts and the last messages, as they are at the end.
 priv fn keep_all(home: Home, a: App) needs { std.sys.Fs } {
@@ -212,7 +212,7 @@ priv fn App.beat_seen(a: App) -> i64 {
     // The helper is tried again then, also beside the clock.
     if a.av_again != 0 { next = std.num.min(next, std.num.max(a.av_again - a.now, 0) * 1_000_000 + 1_000_000) }
     if a.hidden || !a.seen { return next }
-    std.num.min(next, std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000))
+    std.num.min(next, std.num.min(a.wide_beat() ?? 10_000_000_000, std.num.min(a.chat_beat() ?? 10_000_000_000, a.words_beat() ?? 10_000_000_000)))
 }
 
 /// How long one step of the blood in the window lasts, while any moves. It goes on without a word to anybody: only its pictures are
@@ -513,8 +513,11 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
             } else if a.log_left() { fresh = true }
             a.turn_to(was)
         }
+        let whole = known != 0 && ui.WindowHost.is_fullscreen(known) != 0
+        if whole != a.whole { a.whole = whole; fresh = true }
         if known != 0 && !a.hidden {
             let (px, py) = { let at = r.pointer_at(FAR); (at.0, at.1 - a.barred) }
+            if a.wide_turn(px, py) { fresh = true }
             if a.words_turn(px, py, r.hovers_within(FAR, everyone_id()), r.keyed(FAR) == everyone_id()) { fresh = true }
         }
         if known != 0 && !a.hidden {
@@ -819,6 +822,13 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .CheckFiles => a.check_draft_files()
                 .CancelUpload(id) => { let _ = k.key.with_mutex { mut p => p.cancelled.insert(id) } }
                 .Quit => r.request_quit()
+                .WholeScreen => if known != 0 {
+                    let _ = ui.WindowHost.toggle_fullscreen(known)
+                    // Known at once where it is done at once, so that a picture that ends right after still gives it back.
+                    a.whole = ui.WindowHost.is_fullscreen(known) != 0
+                    fresh = true
+                    let _ = desk.Native.wake()
+                }
             }
         }
         // The badge on the taskbar button, its flashing, and what the taskbar's own setting is now.
@@ -978,7 +988,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let code: u8 = if amiss { 3 } else { 0 }
     let texts = !demo && a.waiting_text()
     let calls = !demo && !(a.call.state is .Off)
-    let _ = desk.Native.leave_within(END_WAITS + if texts { TEXT_WAITS } else { 0 } + if calls { BYE_WAITS } else { 0 }, OWED_WAITS, code.to_u64(), std.bytes.of_str(if demo { "" } else { "${home.cache}/quit.log" }))
+    let _ = desk.Native.leave_within(END_WAITS + if texts { TEXT_WAITS } else { 0 } + if calls { PART_WAITS } else { 0 }, OWED_WAITS, code.to_u64(), std.bytes.of_str(if demo { "" } else { "${home.cache}/quit.log" }))
     desk.stamp("all is kept")
     // Out of a call it goes by the door.
     if calls {
@@ -1212,15 +1222,17 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
             for i in 0..f.also.len() { if f.also[i].label == name { return .Some((left + 72.0 + i.to_f32() * 104.0, foot)) } }
             for (i, y, _) in f.view {
                 let e = f.entries[i]
+                let left = left + a.entry_x(i)
                 let at = a.form_top() + y - a.slides[Pane.Form.ix()]
                 if e.label.starts_with(name) && e.kind is .Slide { return .Some((left + FORM_PAD + a.field_w() * 0.5, at + 36.0)) }
                 if e.label.starts_with(name) && e.kind is .Do { return .Some((left + FORM_PAD + a.field_w() - 56.0, at + 28.0)) }
+                if e.kind is .Row { for k in 0..e.picks.len() { if e.picks[k].label == name { return .Some((left + FORM_PAD + (k.to_f32() + 0.5) * (a.row_w(e) + 6.0), at + 38.0)) } } }
                 if e.kind is .Meter && name == "Try it" { return .Some((left + 60.0, at + 18.0)) }
                 if e.label != "" && e.label.starts_with(name) { return .Some((if e.kind is .Tri { left + 410.0 } else { left + 60.0 }, at + if e.kind is .Tri | .Flag { 18.0 } else { 42.0 })) }
                 if f.open == .Some(i) || a.offers_shown(i) {
                     let all = a.picks(e, f.query)
                     let more: f32 = if a.picks(e, "").len() > MANY { 44.0 } else { 0.0 }
-                    for k in 0..all.len() { if all[k].label.starts_with(name) { return .Some((left + 80.0, at + 67.0 + more + k.to_f32() * PICK + 15.0)) } }
+                    for k in 0..all.len() { if all[k].label.starts_with(name) { return .Some((left + 80.0, at + 67.0 + more + k.to_f32() * PICK + 15.0 - if f.open == .Some(i) { a.slides[Pane.Picks.ix()] } else { 0.0 })) } }
                 }
             }
         }
@@ -1235,6 +1247,7 @@ priv fn App.spot_of(a: App, name: str) -> Option<(f32, f32)> {
         }
         .Emoji { .. } => return a.emoji_spot(name)
         .Inbox => return a.inbox_spot(name)
+        .Wide => return a.wide_spot(name)
         .None => { if a.chat_spot(name) is .Some(at) { return .Some(at) }; if a.find_spot(name) is .Some(at) { return .Some(at) }; if a.forum_spot(name) is .Some(at) { return .Some(at) }; if a.bar_spot(name) is .Some(at) { return .Some(at) }; for r in a.rows {
             let .Some(m) = a.row_message(r) else { continue }
             let .Some(k) = a.laid.get_view(m.id) else { continue }

@@ -23,6 +23,8 @@ class Congestion {
     void restart();  // the same share on another server
     void set_ceiling(int natural_ceiling);
     void set_rtt(int rtt_ms);
+    // False: what the arrivals show as lost is left alone; on_loss() tells of loss instead.
+    void loss_from_arrivals(bool on) { loss_from_arrivals_ = on; }
 
     // `sent_us` is taken just before the socket is called. Late stamps would make packets look
     // quicker than the line is, and that error would stay; early ones only look like a late packet.
@@ -65,6 +67,7 @@ class Congestion {
     double least(int64_t now_us) const;
 
     mutable std::mutex m_;
+    bool loss_from_arrivals_ = true;
     std::array<Sent, 4096> history_{};
     int natural_ = kDefaultCeiling;
     double remb_ = 0, target_ = kStartRate;

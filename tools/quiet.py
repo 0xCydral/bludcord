@@ -18,9 +18,9 @@ HZ = os.sysconf("SC_CLK_TCK")
 REST = 10
 # How often the window may be built in ten seconds, and its thread wake. Every ten seconds it looks after itself, also out of sight.
 LIMITS = {"still": (2, 8), "writing": (2, 8), "blur": (2, 8), "cover": (1, 30), "tray": (1, 8), "call": (3, 12), "callcover": (1, 32), "busy": (90, 320), "busyblur": (60, 250),
-          "busycover": (1, 230), "talk": (4, 480), "talkgame": (4, 150), "talkcover": (1, 140), "watch": (4, 600), "large": (4, 600), "watchcover": (1, 60)}
+          "busycover": (1, 230), "talk": (4, 480), "talkgame": (4, 150), "talkcover": (1, 140), "watch": (4, 600), "direct": (4, 900), "large": (4, 600), "watchcover": (1, 60)}
 ELSEWHERE = "2002"
-SMOOTH = {"talk": 280, "watch": 280}
+SMOOTH = {"talk": 280, "watch": 280, "direct": 280}
 IN = """
     wait 1200
     click 40 105
@@ -54,6 +54,7 @@ PLAYS = {
     "talkgame": IN + JOIN + "blur\ndo game",
     "talkcover": IN + JOIN + "blur\ndo cover",
     "watch": IN + JOIN + "pick Watch\nwait 2500\nmove 700 620",
+    "direct": IN + JOIN + "pick Watch\nwait 9000\nmove 700 620",
     "large": IN + JOIN + "pick Watch\nwait 2500\nclick 660 170\nwait 900\nclick 660 300\nclick 660 300\nwait 1500\nmove 660 420\nblur",
     "watchcover": IN + JOIN + "pick Watch\nwait 2500\nblur\ndo cover",
 }
@@ -99,8 +100,17 @@ def chatter(r):
 
 def run(case):
     from server import Server  # noqa: F401  (calls has set the path)
-    talk, watch = case.startswith("talk"), case.startswith("watch") or case == "large"
-    got = {}
+    talk, watch = case.startswith("talk"), case.startswith("watch") or case in ("large", "direct")
+    got, net, fakes, mine = {}, None, [], {"input": "quiet:"}
+    env = lambda i: {"KREW_AV_TEST_OVERLAN": fakes[i].path, "KREW_AV_TEST_OVERLAN_EVERY_MS": "100"} if fakes else {}
+    if case == "direct":
+        # As in calls.py: their screen comes over a made-up Overlan, and who they are has been said before.
+        top = f"127.{20 + os.getpid() % 200}.60."
+        net = calls.Net([top + "2", top + "1"], top)
+        net.rate[0], net.rtt = 20e6, 0.08
+        for n, who, i, j in ((1, "Me", 1, 0), (2, "AkiraRub", 0, 1)):
+            fakes.append(calls.OverlanFake(state=calls.make_state((n, who, f"{top}{n}"), [{"id": 3 - n, "name": "Friend", "address": net.address(i, j), "online": True, "path": "direct", "rtt": 81, "loss": 0}])))
+        mine["friends"] = [{"member": 2, "user": calls.ANA, "ok": True}]
 
     def told(r, op, d):
         if op == 4:
@@ -115,7 +125,14 @@ def run(case):
             calls.until(lambda: r.said(2))
             time.sleep(0.7)
             r.place(calls.ANA, self_stream=watch)
-            a = r.ana()
+            if case == "direct":
+                folder = os.path.join(r.home, "ana")
+                os.makedirs(folder)
+                ana = calls.Helper(calls.helper, folder, name="ana", mic="quiet:", env=env(1))
+                r.others.append(ana)
+                a = r.ana(who=ana)
+            else:
+                a = r.ana()
             a.do("input", device="tone:1000" if talk else "quiet:", gain=100, gate=1, clean=False, echo=False, hold=False)
             if watch:
                 r.ana("900", group="899", kind="stream", id="mine", own=True, who=a)
@@ -131,8 +148,13 @@ def run(case):
         seconds = time.monotonic() - t0
         got.update({p: between(before[p], used(p), seconds) for p in before})
         got["krew"] = r.p.pid
+        if case == "direct": got["way"] = [v["on"] for e in a.all(since=0, on="direct")[-1:] for v in e["viewers"]]
 
-    calls.Run(case, PLAYS[case] + END, told, ears={"input": "quiet:"}).go(during)
+    calls.Run(case, PLAYS[case] + END, told, ears=mine, extra_env=env(0)).go(during)
+    for x in (net, *fakes):
+        if x: x.close()
+    if case == "direct" and got.pop("way", []) != [True]:
+        return f"{case:10} WRONG: it did not come straight", True
     text = open(os.path.join(calls.shots, case + ".txt")).read()
     m = re.search(r"rest: drawn (\d+) times, woke (\d+), laid out (\d+)(?:, shown again (\d+))?", text)
     if not m or "krew" not in got or "not done" in text or "not there" in text:

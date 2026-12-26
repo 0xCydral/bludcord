@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -62,6 +63,27 @@ struct CameraName {
 };
 std::vector<CameraName> cameras();
 
+// The pictures of one source for whoever else wants them, so that a screen is captured once however
+// many encoders look at it.
+class Feed {
+  public:
+    Feed();
+    ~Feed();
+    Feed(const Feed&) = delete;
+    void offer(AVFrame* f);
+    // From now on until leave(), beginning with the last picture there was.
+    int join(Camera::Got got);
+    void leave(int number);
+    void size(int& w, int& h) const;
+
+  private:
+    mutable std::mutex m_;
+    std::map<int, Camera::Got> got_;
+    int next_ = 1;
+    AVFrame* last_;
+};
+std::unique_ptr<Camera> open_feed(std::shared_ptr<Feed> feed, Camera::Got got);
+
 // One thing that can be shared, as the panel lists it.
 struct ScreenItem {
     std::string id, kind, name, app;  // id "m:<number>" or "w:<number>"; kind "screen" or "window"
@@ -106,6 +128,10 @@ class Share {
         int w = 1280, h = 720, fps = 30;   // w 0: as large as the source, at most 3840x2160, even
         bool sound = false;
         bool clear = false;                // when bits are short pictures are left out; otherwise they get smaller
+        // For a second encoder of the same screen: `from` instead of a source, with a rate of its own.
+        // The first gives its pictures `to` that feed, taken at least `source_fps` times a second.
+        std::shared_ptr<Feed> from, to;
+        int most = 0, source_fps = 0;
     };
     using Send = std::function<void(const uint8_t* data, size_t size, bool key, int64_t at_us)>;
     using Coded = std::function<void(Codec)>;
@@ -167,6 +193,8 @@ class Share {
     std::atomic<int> quality_{100};
     std::atomic<double> pixels_{0};
     std::atomic<int> rate_{0};
+    std::shared_ptr<Feed> to_;
+    int source_fps_ = 0;
     std::unique_ptr<Encoder> enc_;
     std::string told_encoder_;
     int enc_rate_ = 0;

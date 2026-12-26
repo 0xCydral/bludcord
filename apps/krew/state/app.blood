@@ -4,6 +4,8 @@ namespace krew
 /// What the window asks of the world. Collected during an update and carried out after it, so an
 /// update can be tested by looking at what it asked for.
 pub enum Wish {
+    /// The window fills the screen, or no longer.
+    WholeScreen
     /// What was kept of the last page is to go.
     NoPast
     Say(str)
@@ -69,11 +71,11 @@ pub enum Rung { Guild { id: u64, inside: bool }, Folder { id: u64, open: bool } 
 
 /// The lists that scroll by themselves, each with its place.
 @derive(Copy, Eq, Show)
-pub enum Pane { Rail, Side, Side2, Forum, Emoji, Friends, Quick, Settings, Form, Shelf, Log, Inbox }
+pub enum Pane { Rail, Side, Side2, Forum, Emoji, Friends, Quick, Settings, Form, Shelf, Log, Inbox, Picks }
 
-pub const PANES: u64 = 12
-priv const ALL_PANES: [Pane; 12] = [.Rail, .Side, .Side2, .Forum, .Emoji, .Friends, .Quick, .Settings, .Form, .Shelf, .Log, .Inbox]
-pub fn Pane.ix(p: Pane) -> u64 { match p { .Rail => 0, .Side => 1, .Side2 => 2, .Forum => 3, .Emoji => 4, .Friends => 5, .Quick => 6, .Settings => 7, .Form => 8, .Shelf => 9, .Log => 10, .Inbox => 11 } }
+pub const PANES: u64 = 13
+priv const ALL_PANES: [Pane; 13] = [.Rail, .Side, .Side2, .Forum, .Emoji, .Friends, .Quick, .Settings, .Form, .Shelf, .Log, .Inbox, .Picks]
+pub fn Pane.ix(p: Pane) -> u64 { match p { .Rail => 0, .Side => 1, .Side2 => 2, .Forum => 3, .Emoji => 4, .Friends => 5, .Quick => 6, .Settings => 7, .Form => 8, .Shelf => 9, .Log => 10, .Inbox => 11, .Picks => 12 } }
 
 @derive(Copy, Eq, Show)
 pub enum Aim { Compose, React { channel: u64, message: u64 } }
@@ -84,6 +86,8 @@ pub enum Tab { Online, All, Waiting, Blocked }
 /// Things a menu can do.
 @derive(Eq, Show)
 pub enum Deed {
+    /// Whether who says so in Overlan is this person: turns the answer round.
+    Known { user: u64 }
     /// Shows a card, to see how they look.
     TryCard
     Reply { id: u64 }
@@ -174,8 +178,10 @@ pub enum Deed {
     SoundFav { id: u64 }
     /// The microphone, the speakers or the camera to use, by its name; empty for the system's.
     Device { key: str, id: str }
-    /// Starts or ends listening to the microphone, to see whether it hears.
+    /// Begins to try the microphone, plays back what was said, or ends that.
     MicTest
+    /// What is done to one's voice.
+    Treat(Treated)
     Page(Leaf)
     /// Starts a voice message.
     Record { channel: u64 }
@@ -321,7 +327,6 @@ pub enum Msg {
     Unfold { n: u64 }
     Pick { n: u64, value: str }
     PickQuery(str)
-    PickFrom(u64)
     Offer { n: u64, k: u64 }
     PickFile { n: u64 }
     Tall { n: u64, ev: ui.InputEvent }
@@ -471,6 +476,8 @@ pub struct Prefs {
     /// How wide a post is beside its forum, 0 for as the window allows.
     pub post_w: u64 = 0
     pub told_wide: bool = false
+    /// Over a picture that has the whole window: who is speaking.
+    pub speakers: bool = true
     pub calm: bool = false
     /// Words that are spelled wrong get a line.
     pub spell: bool = true
@@ -592,6 +599,10 @@ pub struct App {
     /// Without what a look puts over all of it, which is `barred` high.
     pub h: f32 = 760.0
     pub barred: f32 = 0.0
+    /// Whether the window fills the screen, and whether it does so for the picture under the lens and goes back with it.
+    pub whole: bool = false
+    pub took: bool = false
+    pub wide: WideRest = WideRest {}
     pub scale: f32 = 1.0
     pub focused: bool = true
 
@@ -608,7 +619,7 @@ pub struct App {
     /// How far the list still has to glide.
     pub glide: f32 = 0.0
     /// The same for the other lists, down is positive; the share of all that this turn takes, and when the last one was.
-    pub eases: [f32; 12] = [0.0; 12]
+    pub eases: [f32; 13] = [0.0; 13]
     pub ease: f32 = 0.0
     pub eased_at: u64 = 0
     pub flash: u64 = 0
@@ -696,7 +707,7 @@ pub struct App {
     /// The open menu is that of the microphone or the speakers.
     pub gear: Option<Gear> = .None
     /// The file the helper writes while the microphone is tried, empty when it is not; and how loud it is.
-    pub mic_test: str = ""
+    pub tries: Tries = Tries {}
     pub mic_loud: f32 = 0.0
     /// The helper tells all the time how loud it is.
     pub metered: bool = false
@@ -781,6 +792,12 @@ pub struct App {
     pub cards_at: u64 = 0
     pub only_stars: bool = false
     pub sent: Vec<(str, u32, u32)> = []
+    /// Screens that come straight from who shows them, by the stream's name, and who waits to be known.
+    pub straights: Vec<(str, Straight)> = []
+    pub claims: Vec<Claim> = []
+    /// Who in the call is heard over Overlan, and whether that is there, once the helper said so.
+    pub nears: Vec<Near> = []
+    pub overlan: Option<bool> = .None
     /// How wide those are that turned out smaller, and when the helper was last asked for other sizes.
     pub trues: Vec<(str, u32)> = []
     pub looked: u64 = 0
@@ -861,8 +878,8 @@ pub struct App {
     pub emoji_locks: Vec<Lock> = []
     /// Where each group starts, its name, and whether it is locked.
     pub emoji_heads: Vec<(u64, str, bool)> = []
-    pub slides: [f32; 12] = [0.0; 12]
-    pub slide_most: [f32; 12] = [0.0; 12]
+    pub slides: [f32; 13] = [0.0; 13]
+    pub slide_most: [f32; 13] = [0.0; 13]
     pub list: Vec<Line> = []
     pub tab: Tab = .Online
     pub friend_name: str = ""
@@ -1043,7 +1060,7 @@ pub fn App.side_room(a: App) -> f32 { a.side_h() }
 /// How far down in the rail the first face is, and the first server.
 pub fn App.face_first(a: App) -> f32 { if a.office() { 66.0 } else { 68.0 } }
 pub fn App.rail_first(a: App) -> f32 { (if a.office() { 66.0 } else { 76.0 }) + a.faces.len().to_f32() * a.rung() }
-pub fn App.bar(a: App) -> f32 { if a.office() && a.signed { OFFICE_BAR } else { 0.0 } }
+pub fn App.bar(a: App) -> f32 { if a.office() && a.signed && !(a.lens.wide && a.whole) { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = BODY
 /// What the box for writing is higher than its lines.
@@ -1092,6 +1109,7 @@ pub fn App.arrange(mut a: App) needs { Meter } {
     a.arrange_slides()
     a.arrange_about()
     a.arrange_corner()
+    a.mind_whole()
     a.arrange_peeps()
     a.arrange_spell()
     if a.two() { a.turn(); a.want_around(); a.turn() }
@@ -1137,11 +1155,11 @@ struct Strip { newest: u64 = 0, ids: Vec<u64> = [], hs: Vec<f32> = [], over: Vec
 
 /// Lays out the messages that changed, and tells how tall each is. Row 0 is the channel's
 /// beginning, or the wait for what comes before.
-priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel: u64, g: Scene, wide: f32, mark: u64) -> Strip needs { Meter } {
+priv fn strip_of(s: Store, mut laid: Map<u64, Laid>, mut widths: Widths, channel: u64, g: Scene, wide: f32, mark: u64, high: f32) -> Strip needs { Meter } {
     let .Some(l) = s.logs.get_view(channel) else { return Strip {} }
     let n = l.msgs.len()
     if n == 0 { return Strip {} }
-    let out = Strip { newest: l.newest(), hs: [if l.top { 150.0 } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
+    let out = Strip { newest: l.newest(), hs: [if l.top { high } else { 60.0 }], top: l.top, tail: l.tail, still: !l.busy && l.trouble == "" }
     let tops = tops_of(l, mark, g.now, g.local())
     // Close together each says who speaks.
     if g.tight { for i in 0..n { if l.msgs[i].is_talk() { tops[i].first = true; tops[i].later = false } } }
@@ -1200,7 +1218,8 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
     a.moving = false
     if a.store.relabel() { a.hit_sheets.clear() }
     let g = Scene { guild: a.guild(), cast: a.cast(), tight: a.tight(), ..a.scene() }
-    let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark)
+    let aside = a.aside_list()
+    let l = strip_of(a.store, mut a.laid, mut a.widths, a.open, g, a.log_w, a.mark, if aside { 44.0 } else { 150.0 })
     let n = l.ids.len()
     a.slide_most[Pane.Log.ix()] = 0.0
     if n == 0 { return }
@@ -1235,7 +1254,8 @@ priv fn App.arrange_log(mut a: App) needs { Meter } {
     let stick = false
     if start <= floor + 0.5 { start = floor; stick = l.tail || a.cold; a.glide = std.num.max(a.glide, 0.0) }
     if all > a.log_h && start > 0.0 { start = 0.0; a.glide = std.num.min(a.glide, 0.0) }
-    if all <= a.log_h { start = floor; stick = l.tail || a.cold; a.glide = 0.0 }
+    // Beside its channel a short thread begins right under its head, as a chain does.
+    if all <= a.log_h { start = if aside { 0.0 } else { floor }; stick = l.tail || a.cold; a.glide = 0.0 }
     a.slide_most[Pane.Log.ix()] = std.num.max(all - a.log_h, 0.0)
     a.slides[Pane.Log.ix()] = 0.0 - std.num.min(start, 0.0)
     let y = start
@@ -1429,7 +1449,7 @@ priv fn App.arrange_slides(mut a: App) needs { Meter } {
     let right: f32 = 24.0
     match a.panel_now() {
         .People => { for s in a.store.roll.seats { right += a.seat_h(s) }; if a.place == 0 { right = 600.0 } }
-        .Pins | .Find => { for s in a.hit_sheets { right += s.h + HIT_FOOT + 12.0 }; if a.panel is .Find && a.hits_all > 0 { right += FOUND_H } }
+        .Pins | .Find => { for s in a.hit_sheets { right += s.h + HIT_FOOT + 12.0 }; if a.panel is .Pins { right += PINNED_H } else if a.hits_all > 0 { right += FOUND_H } }
         .Chain => { right = 8.0 + a.chain_more(); for s in a.hit_sheets { right += s.h } }
         .None => {}
     }
@@ -1504,6 +1524,8 @@ pub fn App.talk_h(a: App) -> f32 { if a.office() { 32.0 } else { TALK_H } }
 pub fn App.talks_from(a: App) -> f32 { 88.0 }
 /// The line that says how many were found.
 pub const FOUND_H: f32 = 22.0
+/// How tall the heading over what is pinned is.
+pub const PINNED_H: f32 = 28.0
 /// The line under each of them, with where it was said and the way there.
 pub const HIT_FOOT: f32 = 30.0
 pub fn App.line_h(a: App, l: Line) -> f32 {

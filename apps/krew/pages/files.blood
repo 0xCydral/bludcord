@@ -88,8 +88,8 @@ pub fn draw_cards(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
             if near { tip(mut v, s, name, SLAB * 0.5, 34.0) }
         }
         let meta = a.file_meta.get_cloned(path) ?? FileMeta {}
-        let name = cut(mut v, if meta.name != "" { meta.name } else { file_name(path) }, 13.5, ui.FACE_MEDIUM, SLAB - 18.0)
-        tell_line(mut v, a, name, 9.0, 77.0, SLAB - 12.0, 20.0, Pen { size: 13.5, face: ui.FACE_MEDIUM, color: s.text })
+        let name = cut(mut v, if meta.name != "" { meta.name } else { file_name(path) }, 13.0, ui.FACE_MEDIUM, SLAB - 18.0)
+        tell_line(mut v, a, name, 9.0, 77.0, SLAB - 12.0, 20.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text })
         let size = if a.file_size(path) > 0 { size_of(a.file_size(path)) } else { "" }
         let under = if much { "$size, over ${limit / UPLOAD_MB} MB" } else if meta.about != "" { "$size · described" } else { size }
         say(mut v, under, 9.0, 95.0, SLAB - 12.0, 17.0, Pen { size: 12.0, face: FACE_NOTE, color: if much { s.gold } else { s.dim } })
@@ -160,7 +160,7 @@ pub fn draw_drag(a: App, s: Skin, mut v: ui.View<Msg>) {
             let t = cut(mut v, title.clone(), s.title(25.0), ui.FACE_BOLD, k - 30.0)
             tell_line(mut v, a, t, 0.0, 62.0, k, 32.0, Pen { size: s.title(25.0), face: ui.FACE_BOLD, color: s.text, mid: true })
             let lines = wrap_plain(mut v, note, 13.5, k - 40.0, 2)
-            for i in 0..lines.len() { say(mut v, lines[i], 0.0, 98.0 + i.to_f32() * 19.0, k, 19.0, Pen { size: 13.5, color: s.dim, mid: true }) }
+            for i in 0..lines.len() { say(mut v, lines[i], 0.0, 98.0 + i.to_f32() * 19.0, k, 19.0, Pen { size: 13.0, color: s.dim, mid: true }) }
         }
         if yes && !form && !side && !a.is_forum() { let by = a.lip() + a.log_top() + a.log_h; let bw = a.log_w - a.box_x() * 2.0; let bh = a.box_h + a.compose_more(); put(mut v, "box", 0, a.log_x() + a.box_x(), by, bw, bh, ui.Style {}) { mut v => outline_round(mut v, 0.0, 0.0, bw, bh, if s.office { 4.0 } else { 14.0 }, 2.0, s.hi) } }
     }

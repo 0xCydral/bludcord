@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -10,8 +11,10 @@ extern "C" {
 
 #include "call.hpp"
 #include "dave.hpp"
+#include "direct.hpp"
 #include "film.hpp"
 #include "json.hpp"
+#include "overlan.hpp"
 #include "play.hpp"
 #include "sandbox.hpp"
 #include "sound.hpp"
@@ -48,13 +51,19 @@ static void command(const Json& c)
         i.device = c.str("device");
         i.gain = std::clamp(c.num("gain", 100), 0.0, 100.0);
         i.gate = std::clamp(c.num("gate", 0), 0.0, 100.0);
-        i.clean = c.flag("clean", true);
+        auto noise = c.str("noise", c.flag("clean", true) ? "strong" : "off");
+        i.noise = noise == "off" ? sound::Noise::Off : noise == "gentle" ? sound::Noise::Gentle : sound::Noise::Strong;
+        i.open = c.flag("open");
         i.echo = c.flag("echo", true);
         i.hold = c.flag("hold");
         sound::set_input(i);
     }
     else if (what == "output") sound::set_output(c.str("device"), std::clamp(c.num("gain", 100), 0.0, 100.0));
     else if (what == "talk") sound::set_talk(on);
+    else if (what == "direct_who") {
+        direct::confirm(uint32_t(std::clamp<double>(c.num("member", 0), 0, 4294967295.0)), c.str("user"), c.flag("ok"));
+    }
+    else if (what == "direct_limits") direct::limits(int(std::clamp(c.num("most", 0), 0.0, 1000.0) * 1e6), c.flag("relay"), c.integer("sound", 320, 64, 448) * 1000);
     else if (what == "devices") devices();
     else if (what == "camera") calls::share(c, false);
     else if (what == "screen") calls::share(c, true);
@@ -65,14 +74,41 @@ static void command(const Json& c)
     else if (what == "seek") players::seek(id, c.num("to"));
     else if (what == "loud") players::loud(id, c.num("to", 100));
     else if (what == "stop") players::stop(id);
+    else if (what == "try") sound::try_mic(c.str("what"));
     else if (what == "record") sound::record(c.str("path"));
     else if (what == "recorded") sound::recorded(c.flag("keep"));
     else if (what == "sound") players::sound(c.str("url"), c.num("gain", 100));
+    else if (what == "even") sound::set_even(on);
     else if (what == "chime") sound::chime(c.str("what"));
     else if (what == "sound_choose" && testing()) {
         std::string why;
         bool good = pulse::choose_test(why);
         emit(Obj().s("on", "sound_choose").b("ok", good).s("why", why).done());
+    }
+    else if (what == "overlan" && testing()) {
+        overlan::Snapshot s;
+        std::string why;
+        bool ok = false;
+        uint64_t generation = 0;
+        if (c.flag("now")) {
+            ok = overlan::read(s, &why);
+        }
+        else {
+            overlan::watch().start();
+            overlan::watch().latest(s, generation);
+            ok = s.usable();
+            if (!ok) why = "not there";
+        }
+        std::string members = "[";
+        for (size_t i = 0; i < s.members.size(); ++i) {
+            auto& m = s.members[i];
+            members += (i ? "," : "") + Obj().i("id", m.node_id).s("name", m.name).s("address", m.address).b("online", m.online)
+                           .s("path", m.path).i("rtt", m.has_rtt ? m.rtt_ms : -1).i("loss", m.has_loss ? m.loss_pct : -1)
+                           .i("jitter", m.has_jitter ? m.jitter_ms : -1).done();
+        }
+        members += "]";
+        emit(Obj().s("on", "overlan_probe").b("ok", ok).s("why", why).s("status", s.status).s("self", s.self_address)
+                 .i("self_id", s.self_id).i("generation", int64_t(generation)).raw("members", members).done());
     }
 }
 
@@ -119,6 +155,7 @@ int main()
         }
         if (fed) busy = true;
         if (input_ended()) break;
+        sound::tend_try();
         if (busy && !sound::tick()) {
             busy = false;
             return_memory();
@@ -128,6 +165,8 @@ int main()
     screens_stop();
     players::stop_all();
     calls::leave_all();
+    direct::shutdown();
+    overlan::watch().stop();
     sound::stop();
     Film::sweep();
     emit_finish();

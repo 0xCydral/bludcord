@@ -229,7 +229,7 @@ uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
     ReleaseSRWLockExclusive(&kids_mu);
 
     SECURITY_ATTRIBUTES pass = { sizeof pass, NULL, TRUE };
-    HANDLE              in[2] = {0}, out[2] = {0}, none = NULL;
+    HANDLE              in[2] = {0}, out[2] = {0}, none = NULL, told = NULL;
     PROCESS_INFORMATION got = {0};
     bool                good = slot < DESK_CHILDREN && CreatePipe(&in[1], &in[0], &pass, 1 << 16) && CreatePipe(&out[0], &out[1], &pass, 1 << 16);
     if (good) {
@@ -247,8 +247,14 @@ uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
                 n += (size_t)added;
             }
         }
+        // With KREW_AV_LOG the helper says what it does where this program was started to say it: into a file, or to another program.
+        HANDLE own = GetStdHandle(STD_ERROR_HANDLE);
+        if (at != DESK_AT_PIPES && at != DESK_ALONE && GetEnvironmentVariableW(L"KREW_AV_LOG", NULL, 0) && own && own != INVALID_HANDLE_VALUE &&
+            (GetFileType(own) == FILE_TYPE_DISK || GetFileType(own) == FILE_TYPE_PIPE) &&
+            !DuplicateHandle(GetCurrentProcess(), own, GetCurrentProcess(), &told, 0, TRUE, DUPLICATE_SAME_ACCESS)) told = NULL;
         // Only these are handed on, whatever else the program has open.
-        HANDLE         mine[3] = { in[1], out[1], none };
+        HANDLE         mine[4] = { in[1], out[1], none, told };
+        const SIZE_T   many = told ? sizeof mine : sizeof mine - sizeof mine[0];
         STARTUPINFOEXW how = {0};
         SIZE_T         need = 0;
         InitializeProcThreadAttributeList(NULL, 1, 0, &need);
@@ -257,14 +263,14 @@ uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
         how.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         how.StartupInfo.hStdInput = at == DESK_AT_PIPES ? none : in[1];
         how.StartupInfo.hStdOutput = at == DESK_AT_PIPES ? none : out[1];
-        how.StartupInfo.hStdError = none;
+        how.StartupInfo.hStdError = told ? told : none;
         good = how.lpAttributeList && InitializeProcThreadAttributeList(how.lpAttributeList, 1, 0, &need);
         // Without the system's own folder not even its libraries are found.
         wchar_t   around[300] = L"SystemRoot=";
         const int root = (int)wcslen(around);
         GetEnvironmentVariableW(L"SystemRoot", around + root, 300 - root - 2);
         if (good) {
-            good = UpdateProcThreadAttribute(how.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, mine, sizeof mine, NULL, NULL) &&
+            good = UpdateProcThreadAttribute(how.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, mine, many, NULL, NULL) &&
                    CreateProcessW(NULL, line, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, at == DESK_ALONE ? around : NULL, NULL, &how.StartupInfo, &got);
             DeleteProcThreadAttributeList(how.lpAttributeList);
         }
@@ -273,6 +279,7 @@ uint64_t desk_child_start(const uint8_t *words, uint64_t len, uint64_t at) {
     shut(&in[1]);
     shut(&out[1]);
     if (none && none != INVALID_HANDLE_VALUE) CloseHandle(none);
+    if (told) CloseHandle(told);
     free(line);
     free(all);
     if (!good) {
