@@ -2130,6 +2130,8 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
 }
 
 // Neither X11 with a compositor nor Wayland tells whether a window is behind another.
+uint64_t blood_ui_set_bar(uint64_t host, float height_pt, const ClipRect *rects, uint64_t rects_len) { (void)host; (void)height_pt; (void)rects; (void)rects_len; return 0uLL; }
+uint64_t blood_ui_window_do(uint64_t host, uint64_t what) { (void)host; (void)what; return 0uLL; }
 uint64_t blood_ui_in_sight(uint64_t host) { (void)host; return 1u; }
 
 uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_t rects_len, uint64_t blocking_len) {
@@ -2614,6 +2616,8 @@ uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
 uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
     (void)host; (void)kind; errno = ENOSYS; return 0u;
 }
+uint64_t blood_ui_set_bar(uint64_t host, float height_pt, const ClipRect *rects, uint64_t rects_len) { (void)host; (void)height_pt; (void)rects; (void)rects_len; return 0uLL; }
+uint64_t blood_ui_window_do(uint64_t host, uint64_t what) { (void)host; (void)what; return 0uLL; }
 uint64_t blood_ui_in_sight(uint64_t host) { (void)host; return 1u; }
 uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_t rects_len, uint64_t blocking_len) {
     (void)host; (void)rects; (void)rects_len; (void)blocking_len; errno = ENOSYS; return 0uLL;

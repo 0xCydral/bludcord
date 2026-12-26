@@ -46,6 +46,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             if p.skin != OFFICE { f.entries.push(flag("tight", "Messages close together", "Each on a line with its name, without pictures of people", p.tight)) }
             f.entries.push(flag("letters", "Its own letters", "Otherwise the system's", p.letters))
             f.entries.push(flag("calm", "Calm", "No moving pictures, no gliding", p.calm))
+            if windows { f.entries.push(flag("native_bar", "Windows' own title bar", "Instead of the one of Krew, if that gives you trouble", p.native_bar)) }
         }
         .Habits => {
             f.entries.push(flag("people", "List of people", "Beside a server's messages", p.people))
@@ -202,6 +203,7 @@ pub fn App.settle(mut a: App, n: u64) {
     match e.key {
         "letters" => { a.prefs.letters = e.on; a.measure_anew() }
         "calm" => a.prefs.calm = e.on
+        "native_bar" => { a.prefs.native_bar = e.on; a.own_bar = !e.on }
         "size" => a.prefs.size = e.num
         "tight" => { a.prefs.tight = e.on; a.laid.clear(); a.rest.laid.clear() }
         "stream" => a.stream_set(e.on)

@@ -4188,6 +4188,8 @@ static void apply_cursor_invalidation(uint64_t host) {
     if (wake) post_wakeup_event();
 }
 
+uint64_t blood_ui_set_bar(uint64_t host, float height_pt, const ClipRect *rects, uint64_t rects_len) { (void)host; (void)height_pt; (void)rects; (void)rects_len; return 0uLL; }
+uint64_t blood_ui_window_do(uint64_t host, uint64_t what) { (void)host; (void)what; return 0uLL; }
 uint64_t blood_ui_in_sight(uint64_t host) {
     BORROW_SHELL(s, host);
     if (!s || s->window == nil || ![NSThread isMainThread]) return 1u;

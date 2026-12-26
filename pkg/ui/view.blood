@@ -61,6 +61,8 @@ pub struct View<Msg> {
     now_ns: u64
     /// Control `Id` hovered when this `View` began drawing (`ui.Id.none()` when none).
     priv hovered: ui.Id = ui.Id.none()
+    /// How high the window's own title is; see [[View.title]].
+    title_h: f32 = 0.0
     /// Set when `draw` read the viewport, so a resize rebuilds instead of relaying out.
     reads_viewport: bool
     /// Set when `draw` queried hover state, so hover changes rebuild instead of painting in place.
@@ -190,6 +192,7 @@ pub fn View.begin<Msg>(mut v: ui.View<Msg>) {
     v.scopes.clear()
     v.hover_trail.clear()
     v.hovered = ui.Id.none()
+    v.title_h = 0.0
     v.reads_viewport = false
     v.reads_hover = false
     v.reads_measure = false
@@ -240,6 +243,11 @@ pub fn View.hovered<Msg>(mut v: ui.View<Msg>) -> ui.Id {
     v.reads_hover = true
     v.hovered
 }
+
+/// Says that the uppermost `h` points are the title of the window, drawn by the program itself: as with every title, pressing
+/// something there does not take the keyboard from where it is.
+@budget(max_heap_allocs: 0)
+pub fn View.title<Msg>(mut v: ui.View<Msg>, h: f32) { v.title_h = h }
 
 /// Whether `id` is the exact control currently under the pointer (`false` for `ui.Id.none()`);
 /// marks the frame hover-dependent so hover changes rebuild `draw`.

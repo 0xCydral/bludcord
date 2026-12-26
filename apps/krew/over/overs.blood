@@ -2,13 +2,20 @@
 /// questions. And the door, before anyone is signed in.
 namespace krew
 
-pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
-    if a.over is .None { return }
-    // Everything behind goes darker for what wants all attention, and a click beside it closes it.
+/// Everything behind goes darker for what wants all attention, and a click beside it closes it. The bar at the top goes with it.
+pub fn App.veil(a: App, s: Skin) -> Option<ui.Color> {
+    if a.over is .None { return .None }
     let seen = a.looking()
     let heavy = a.under || seen is .Some(_) || a.over is .Quick | .Film | .View { .. } | .Settings | .Screens | .Ask { .. } | .About { .. } | .Form || (a.over is .Shelf && a.tray_now() is .None)
     let deep: f32 = if seen is .Some(_) || a.over is .Film { 0.88 } else { 0.55 }
-    let veil = v.style(ui.Style { overlay: true, bg: .Some(if heavy { if s.office && deep < 0.8 { fade(hue(0x000000), if a.over is .Quick { 0.0 } else { 0.4 }) } else { s.fade(hue(if s.blood { 0x050303 } else { 0x08070d }), if s.blood { std.num.max(deep, 0.66) } else { deep }) } } else { ui.Color.clear() }), fade_enter: heavy })
+    if heavy { .Some(if s.office && deep < 0.8 { fade(hue(0x000000), if a.over is .Quick { 0.0 } else { 0.4 }) } else { s.fade(hue(if s.blood { 0x050303 } else { 0x08070d }), if s.blood { std.num.max(deep, 0.66) } else { deep }) }) } else { .None }
+}
+
+pub fn draw_over(a: App, s: Skin, mut v: ui.View<Msg>) {
+    if a.over is .None { return }
+    let seen = a.looking()
+    let dark = a.veil(s)
+    let veil = v.style(ui.Style { overlay: true, bg: .Some(dark ?? ui.Color.clear()), fade_enter: dark is .Some(_) })
     v.stack("over", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h }, style: veil }) { mut v =>
         tap(mut v, "beside", 0, 0.0, 0.0, a.w, a.h, ui.Style { cursor: .Some(.Default) }, .Close) { mut _ => }
         if a.lens.wide && !(a.over is .Wide) { draw_wide(a, s, mut v) }

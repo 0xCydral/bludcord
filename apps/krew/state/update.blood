@@ -555,6 +555,7 @@ pub fn App.update(mut a: App, move m: Msg) -> bool needs { Meter } {
             a.toasts.retain { t => t.until > now }; a.shed(); a.store.tidy(a.open, a.rest.open)
         }
         .Home => a.go(0)
+        .Window(what) => a.wish(.Window(what))
         .Guild { id } => a.go(id)
         .Open { id } => a.click_channel(id)
         .Inbox(what) => a.inbox_do(what)

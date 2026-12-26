@@ -1483,7 +1483,7 @@ def whole(name="whole"):
         r.check("a screen that ends gives it back as well", size["again"] == size["all"] and size["ended"] == size["window"] and share(shot("ended"), RED, (120, 200, 500, 600)) < 0.05, size)
 
     # The desktop of xvfb-run or of a Windows made for tests, never the one of whoever tests.
-    env = {"KREW_TEST_RUN": f"krew-whole-{os.getpid()}"} if WINDOWS else {k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")}
+    env = {"KREW_TEST_RUN": f"krew-whole-{os.getpid()}", "KREW_TEST_BAR": "0"} if WINDOWS else {k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")}
     if not os.environ.get("KREW_TEST_SCREEN") if WINDOWS else "xvfb" not in os.environ.get("XAUTHORITY", ""):
         r = Run.__new__(Run)
         r.checks = [f"skip  {name}: needs {'a screen that may be taken, KREW_TEST_SCREEN=1' if WINDOWS else 'xvfb-run'} (not measured)"]
