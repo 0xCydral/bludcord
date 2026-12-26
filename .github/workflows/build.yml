@@ -76,6 +76,7 @@ jobs:
       - uses: ./.github/actions/blood
       - run: sudo tools/release/linux-packages.sh
       - run: ./build.sh --fetch
+      - run: python3 tools/words.py
       - run: blood test .
 
   # What will be downloaded, on a machine that has nothing else of ours, in parts that run side by side.

@@ -379,7 +379,7 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
             let f = Form { title: a.who_named(channel, who, member), note: a.tv("In #{channel}. The middle leaves it to the server's roles.", [("channel", a.store.title(channel))]), said: a.t("Changed"), entries: [] }
             for (bit, name, _, _) in RIGHTS {
                 if !right_in(bit, kind) { continue }
-                f.entries.push(Entry { key: "$bit", label: name.clone(), kind: .Tri, text: if (o.allow & bit) != 0 { "yes" } else if (o.deny & bit) != 0 { "no" } else { "" } })
+                f.entries.push(Entry { key: "$bit", label: a.t(name), kind: .Tri, text: if (o.allow & bit) != 0 { "yes" } else if (o.deny & bit) != 0 { "no" } else { "" } })
             }
             if who != 0 { f.also = [Item { label: a.t("Take away"), icon: .Trash, deed: .Call(Errand { verb: .Delete, path: "/channels/$channel/permissions/$who", what: a.t("That could not be taken away") }), hot: true }] }
             f
@@ -458,8 +458,8 @@ priv fn App.role_form(a: App, guild: u64, id: u64) -> Form {
     for (bit, name, note, group) in RIGHTS {
         // Nobody can hand out what they do not have.
         if (mine & bit) == 0 { continue }
-        if group != last { f.entries.push(heading(group)); last = group.clone() }
-        f.entries.push(flag("$bit", name, note, (r.perms & bit) != 0))
+        if group != last { f.entries.push(heading(a.t(group))); last = group.clone() }
+        f.entries.push(flag("$bit", a.t(name), a.t(note), (r.perms & bit) != 0))
     }
     f
 }

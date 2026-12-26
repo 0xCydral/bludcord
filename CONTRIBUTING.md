@@ -16,6 +16,7 @@ The [README](README.md#building) says what it takes to build. Then:
 
     ./build.sh
     blood test .                              # a minute
+    python3 tools/words.py                    # every text has its Spanish; --write after a change in apps/krew/words/es.txt
     tools/end_to_end.py build/krew        # needs ffmpeg, ImageMagick, openssl and Chrome or Chromium
     tools/calls.py build/krew /tmp/shots  # when you touched calls, Linux only
     helpers/av/test/run.sh                    # when you touched helpers/av

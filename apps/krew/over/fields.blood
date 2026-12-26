@@ -491,7 +491,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
             track_number(a, s, mut v, "back", 0, Dial.Board, worth(a.lang, "%", a.gauge(.Board).now), SHELF_W - 22.0, 49.0)
         }
         knob(mut v, s, "shut", .Cross, SHELF_W - 46.0, 12.0, 34.0, false, a.t("Close  Esc"), .Close)
-        line_field(mut v, s, "query", .Search, k.hint, k.query, 16.0, top - 50.0, SHELF_W - 32.0, 40.0, { move t => Msg.Shelf(move t) })
+        line_field(mut v, s, "query", .Search, a.t(k.hint), k.query, 16.0, top - 50.0, SHELF_W - 32.0, 40.0, { move t => Msg.Shelf(move t) })
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
         let clip = v.style(ui.Style { clip_children: true })
         v.stack("in", ui.Box { w: .Fixed { pt: SHELF_W }, h: .Fixed { pt: room }, style: clip }) { mut v =>
@@ -521,7 +521,7 @@ pub fn draw_shelf(a: App, s: Skin, mut v: ui.View<Msg>) {
             if k.most > 0 {
                 let ready = k.picked.len() >= k.least
                 say(mut v, if k.wrong != "" { a.heard(k.wrong) } else if k.picked.len() > 0 { a.tv("{n} chosen", [("n", "${k.picked.len()}")]) } else { "" }, 22.0, by, 260.0, 36.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: if k.wrong != "" { if s.blood { s.rose } else { s.love } } else { s.dim } })
-                word_button(mut v, a, s, "yes", 0, k.yes, SHELF_W - 16.0 - 112.0, by, 112.0, 36.0, if ready { s.iris } else { s.raise }, if ready { s.back } else { s.faint }, .TakeShelf)
+                word_button(mut v, a, s, "yes", 0, a.t(k.yes), SHELF_W - 16.0 - 112.0, by, 112.0, 36.0, if ready { s.iris } else { s.raise }, if ready { s.back } else { s.faint }, .TakeShelf)
             }
         }
     }

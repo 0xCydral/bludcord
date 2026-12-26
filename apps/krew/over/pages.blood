@@ -113,7 +113,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
                 f.entries.push(bound("deaf_key", a.t("Hear nothing"), a.t("None. Press a key or mouse button"), e.deaf_key))
             }
             for (group, label, keys) in KEYS {
-                if label == "" { f.entries.push(heading(group)) } else { f.entries.push(Entry { label: label.clone(), kind: .Caps, text: keys.replace("Ctrl", CTRL) }) }
+                if label == "" { f.entries.push(heading(a.t(group))) } else { f.entries.push(Entry { label: a.t(label), kind: .Caps, text: a.t(keys).replace("Ctrl", CTRL) }) }
             }
         }
         .Stream => {

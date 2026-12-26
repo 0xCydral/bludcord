@@ -271,7 +271,7 @@ pub fn draw_tray_shelf(a: App, s: Skin, mut v: ui.View<Msg>, now: Tray) {
     sheet(mut v, s, a, "shelf", { move ev => wheel(.Shelf, move ev) }) { mut v =>
         draw_tabs(a, s, mut v, now)
         let gifs = now is .Gifs
-        line_field(mut v, s, "query", .Search, if gifs && a.only_stars { a.t("Find among your favourites") } else { k.hint }, k.query, 12.0, 51.0, SHELF_W - 24.0 - if gifs { 46.0 } else { 0.0 }, 38.0, { move t => Msg.Shelf(move t) })
+        line_field(mut v, s, "query", .Search, if gifs && a.only_stars { a.t("Find among your favourites") } else { a.t(k.hint) }, k.query, 12.0, 51.0, SHELF_W - 24.0 - if gifs { 46.0 } else { 0.0 }, 38.0, { move t => Msg.Shelf(move t) })
         if gifs {
             let near = on(mut v, "stars", 0)
             tap(mut v, "stars", 0, SHELF_W - 50.0, 51.0, 38.0, 38.0, if a.only_stars { s.row(true) } else { s.ghost() }, .Stars(!a.only_stars)) { mut v => star(mut v, s, a.only_stars, 9.0, 9.0, 20.0, if a.only_stars { s.gold } else if near { s.hi } else { s.dim }) }

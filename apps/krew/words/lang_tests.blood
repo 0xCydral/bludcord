@@ -82,10 +82,12 @@ test "an open page of the settings changes at once, and what Discord is told doe
     for (page, _, name) in PAGES {
         assert is_english(name)
         a.open_page(page)
+        let left: Vec<str> = []
         for e in a.form.entries {
-            assert !is_english(e.label) && !is_english(e.hint)
-            for p in e.picks { assert !is_english(p.label) && !is_english(p.note) }
+            for t in [e.label.clone(), e.hint.clone()] { if is_english(t) { left.push(t.clone()) } }
+            for p in e.picks { for t in [p.label.clone(), p.note.clone()] { if is_english(t) { left.push(t.clone()) } } }
         }
+        assert std.text.join(left, "|") == ""
     }
 }
 
@@ -107,7 +109,7 @@ test "a search written in Spanish asks what the English one asks" {
 test "the settings are found by the words of both languages" {
     for l in [Lang.English, Lang.Spanish] {
         for (query, page) in [("microphone", Leaf.Voice), ("microfono", Leaf.Voice), ("notificaciones", Leaf.Told), ("notifications", Leaf.Told)] {
-            let a = App { signed: true, lang: l, query }
+            let a = App { signed: true, lang: l, query: query.clone() }
             a.store.lang = l
             a.gather_leads()
             assert a.leads.any { x => if x.what is .Page { leaf, .. } { leaf == page } else { false } }
