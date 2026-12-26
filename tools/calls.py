@@ -513,6 +513,9 @@ def straight(look=0):
         until(lambda: r.p.poll() is not None, 30)
         kept = json.load(open(os.path.join(r.home, "config", "krew", "prefs.json")))["ears"].get("friends")
         r.check("and remembers who it is", kept == [{"member": 2, "user": ANA, "ok": True}], kept)
+        # What one sends when it does not work: it has to be there, and to have nobody's name or address in it.
+        log = open(os.path.join(shots, f"{name}.txt"), encoding="utf-8", errors="replace").read()
+        r.check("the log says when it came directly, and no name and no address", "the pictures come directly now" in log and not any(x in log for x in ("AkiraRub", "127.", "tok-")), log[-600:])
 
     for n in range(1, 6):
         if os.path.exists(os.path.join(shots, f"{name}-{n}.png")):

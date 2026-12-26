@@ -38,6 +38,7 @@ What people who use Krew will notice, newest first.
 - **Even out how loud people are**, a switch in Voice and video: who speaks softly is turned up and who shouts is turned down, before
   your own dial for them. It is off until you turn it on.
 - An open list of choices scrolls like every other list, its bar can be pulled, and it opens where the chosen one is.
+- On Windows `KREW_AV_LOG=1` now says why a call or a shared screen does not come about, when Krew is started with a file for its errors.
 
 ## 0.7.0
 
