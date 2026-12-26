@@ -1,0 +1,154 @@
+/// In which language Krew speaks. The English text is the key; its Spanish stands in `words/es.txt`, of which `tools/words.py --write` makes
+/// `table.blood`. Texts are made where an `App`, a `Skin`, a `Store`, a `Scene` or a `Local` is at hand, and each knows the language:
+///
+/// - `a.t("Mute")` is a text as it is, `a.tc("sound", "Clear")` one whose English word means two things.
+/// - `a.tv("In {server}", [("server", name)])` has values in it, named so that their order may change.
+/// - `a.tn(n, "1 post", "{n} posts")` counts.
+/// - `a.heard(why)` is for what a task or the helper wrote down in English. What nobody knows, such as Discord's own words, stays as it is.
+namespace krew
+
+@derive(Copy, Eq, Show)
+pub enum Lang { English, Spanish }
+
+/// What stands in the settings: 0 as in Discord, 1 English, 2 Spanish.
+pub const LANGUAGES: [(str, str); 3] = [("Like Discord", "0"), ("English", "1"), ("Español (Latinoamérica)", "2")]
+
+/// The language for one of Discord's or the system's names, such as `es-419`; none when that says nothing.
+pub fn lang_of(locale: str) -> Option<Lang> {
+    let l = std.text.ascii_lower_str(locale)
+    if l == "" || l == "c" || l.starts_with("c.") || l == "posix" { return .None }
+    .Some(if l == "es" || l.starts_with("es-") || l.starts_with("es_") { .Spanish } else { .English })
+}
+
+/// A key's number. It only has to be quick and to fall on many places.
+fn word_mark(key: str) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for b in std.bytes.of_str(key) { h = (h ^ b.to_u64()).wrapping_mul(0x100000001b3) }
+    h ^ h >> 29
+}
+
+/// Where a key stands in the table.
+fn word_at(key: str) -> Option<u64> {
+    let i = word_mark(key) % WORD_SLOTS
+    loop {
+        let n = WORD_INDEX[i].to_u64()
+        if n == 0 { return .None }
+        if WORDS[n - 1].0 == key { return .Some(n - 1) }
+        i = (i + 1) % WORD_SLOTS
+    }
+}
+
+pub fn Lang.t(l: Lang, key: str) -> str {
+    if l is .English { return key.clone() }
+    if word_at(key) is .Some(n) { WORDS[n].1.clone() } else { key.clone() }
+}
+
+/// For a word that is one in English and two in Spanish; `about` is only for the table.
+pub fn Lang.tc(l: Lang, about: str, key: str) -> str {
+    if l is .English { return key.clone() }
+    if word_at("$about|$key") is .Some(n) { WORDS[n].1.clone() } else { l.t(key) }
+}
+
+pub fn Lang.tv(l: Lang, key: str, with: [(str, str)]) -> str { filled_in(l.t(key), with) }
+
+pub fn Lang.tn(l: Lang, n: u64, one: str, many: str) -> str { filled_in(l.t(if n == 1 { one } else { many }), [("n", "$n")]) }
+
+/// Puts the values in their places, all in one go: what is in a value stays as it is.
+fn filled_in(text: str, with: [(str, str)]) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let open = text.find_from("{", at) catch { _ => text.len() }
+        out.push(text[at..open])
+        if open == text.len() { return out }
+        let shut = text.find_from("}", open) catch { _ => return out }
+        for (name, value) in with { if text[open + 1..shut] == name { out.push(value); break } }
+        at = shut + 1
+    }
+    out
+}
+
+/// A sentence that was put down in English elsewhere, with its values in it. What it is about ("Calls need …") is one of Krew's words too.
+pub fn Lang.heard(l: Lang, text: str) -> str {
+    if l is .English || text == "" { return text.clone() }
+    if word_at(text) is .Some(n) { return WORDS[n].1.clone() }
+    for key in HEARD {
+        if fits_key(key, text) is .Some(with) { return filled_in(l.t(key), [(p.0.clone(), if p.0 == "what" { l.t(p.1) } else { p.1.clone() }) for p in with]) }
+    }
+    text.clone()
+}
+
+/// The values with which a key becomes that text.
+fn fits_key(key: str, text: str) -> Option<Vec<(str, str)>> {
+    let out: Vec<(str, str)> = []
+    let at: u64 = 0
+    let from: u64 = 0
+    loop {
+        let open = key.find_from("{", from) catch { _ => key.len() }
+        let fixed = key[from..open]
+        if at + fixed.len() > text.len() || !text.is_char_boundary(at + fixed.len()) || text[at..at + fixed.len()] != fixed { return .None }
+        at += fixed.len()
+        if open == key.len() { return if at == text.len() { .Some(out) } else { .None } }
+        let shut = key.find_from("}", open) catch { _ => return .None }
+        let next = key.find_from("{", shut) catch { _ => key.len() }
+        let after = key[shut + 1..next]
+        // The last value goes up to where the end of the key begins.
+        let end = if after == "" { text.len() } else if next == key.len() { if text.ends_with(after) && text.len() - after.len() >= at { text.len() - after.len() } else { return .None } } else { text.find_from(after, at) catch { _ => return .None } }
+        if end == at { return .None }
+        out.push(("${key[open + 1..shut]}", "${text[at..end]}"))
+        at = end
+        from = shut + 1
+    }
+}
+
+// The language where texts are made.
+pub fn App.t(a: App, key: str) -> str { a.lang.t(key) }
+pub fn App.tc(a: App, about: str, key: str) -> str { a.lang.tc(about, key) }
+pub fn App.tv(a: App, key: str, with: [(str, str)]) -> str { a.lang.tv(key, with) }
+pub fn App.tn(a: App, n: u64, one: str, many: str) -> str { a.lang.tn(n, one, many) }
+pub fn App.heard(a: App, text: str) -> str { a.lang.heard(text) }
+pub fn Skin.t(s: Skin, key: str) -> str { s.lang.t(key) }
+pub fn Store.t(s: Store, key: str) -> str { s.lang.t(key) }
+pub fn Store.tv(s: Store, key: str, with: [(str, str)]) -> str { s.lang.tv(key, with) }
+pub fn Scene.t(g: Scene, key: str) -> str { g.lang.t(key) }
+pub fn Scene.tv(g: Scene, key: str, with: [(str, str)]) -> str { g.lang.tv(key, with) }
+pub fn Local.t(l: Local, key: str) -> str { l.lang.t(key) }
+pub fn Local.tv(l: Local, key: str, with: [(str, str)]) -> str { l.lang.tv(key, with) }
+
+/// The language that holds now: what the settings say, else Discord's for this account, else the system's.
+pub fn App.lang_now(a: App) -> Lang {
+    match a.prefs.lang { 1 => .English, 2 => .Spanish, _ => lang_of(if a.signed { a.store.locale } else { "" }) ?? lang_of(a.system_lang) ?? .English }
+}
+
+/// Takes over another language at once, wherever texts are kept.
+pub fn App.speak(mut a: App) {
+    let l = a.lang_now()
+    if a.lang == l && a.store.lang == l { return }
+    a.lang = l
+    a.store.lang = l
+    a.laid.clear()
+    a.rest.laid.clear()
+    a.hit_sheets.clear()
+    a.forum.lay = ForumLay {}
+    a.widths = Widths {}
+    if a.over is .Settings { let at = a.slides[Pane.Form.ix()]; let page = a.page; a.open_page(page); a.slides[Pane.Form.ix()] = at }
+    if a.over is .Shelf { let s = a.shelf.stock.clone(); a.open_shelf(s) }
+    if a.over is .Menu { .. } { a.over = .None }
+    a.ring_cards()
+}
+
+/// Without the signs over its letters, and small, so that `configuracion` finds `Configuración`.
+pub fn bare(text: str) -> str {
+    let out = std.text.lower(text)
+    for (sign, plain) in [("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u"), ("ü", "u"), ("ñ", "n")] { if out.contains(sign) { out = out.replace(sign, plain) } }
+    out
+}
+
+/// How well a text of the program fits what is looked for when one thinks of it in the other language, or leaves out the signs over letters.
+pub fn Lang.other(l: Lang, said: str, want: str) -> u64 {
+    let best = near(bare(said), bare(want))
+    match l {
+        .English => std.num.max(best, near(bare(Lang.Spanish.t(said)), bare(want)))
+        .Spanish => { for (key, word) in WORDS { if word == said { best = std.num.max(best, near(key, want)) } }; best }
+    }
+}

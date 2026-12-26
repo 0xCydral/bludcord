@@ -313,6 +313,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let a = App { site: site.clone(), demo, prefs: if demo { Prefs {} } else { load_prefs(home) }, tray: tray_on, hidden: hidden && tray_on }
     a.voice = !demo && desk.speech_ready()
     a.starts = desk.start_with_windows()
+    a.system_lang = std.sys.Env.var_non_empty("KREW_LANG") ?? home.tongue
+    a.speak()
     let hid = script != ""
     let tested = std.sys.Env.var_non_empty("KREW_TEST_SERVER") is .Some(_) && std.sys.Env.var_non_empty("KREW_TEST_CARDS") is .None
     desk.stamp("starting")
@@ -423,6 +425,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         { id, mut a, mut v => if id == NEAR { carded += 1; draw_notices(a, mut v) } else if !a.hidden { drawn += 1; shape_then = a.blood_shape(); draw(mut a, mut v) } },
         { mut a, move m, mut cmds =>
             a.tell_time()
+            a.speak()
             let handle = known
             a.cards.alone = if m is .Told(what) { what is .Beat } else { false }
             if a.cards.alone {
@@ -850,7 +853,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         if (a.own_letters && a.prefs.letters) != lettered { lettered = !lettered; slant(mut r, lettered); fresh = true }
         if a.tray && known != 0 {
             let tip = desk.tray_tip(a.store.all_pings())
-            let menu = desk.tray_menu_text(!(a.call.state is .Off), a.prefs.ears.muted || a.prefs.ears.deaf)
+            let menu = std.text.join([a.t(line) for line in desk.tray_menu(!(a.call.state is .Off), a.prefs.ears.muted || a.prefs.ears.deaf)], "\n")
             if !tray_started {
                 tray_started = desk.tray_start(tip, menu)
                 if tray_started { last_tip = tip.clone(); last_menu = menu.clone() } else { a.tray = false }

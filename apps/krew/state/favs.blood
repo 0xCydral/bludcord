@@ -190,13 +190,13 @@ pub fn App.proto_refused(mut a: App, which: u8, why: str) {
         a.fav_emo_sent = false
         a.fav_gif_sent = false
         if a.store.proto2 != "" { a.store.favorites = read_favorites_text(a.store.proto2) }
-        a.fail("The favourites could not be changed: $why")
+        a.fail("${a.t("The favourites could not be changed")}: ${a.heard(why)}")
         return
     }
     if a.folders_want is .None { a.fail(why); return }
     a.folders_want = .None
     a.store.sort_rail(a.folders_was.clone())
-    a.fail("The servers could not be put there: $why")
+    a.fail("${a.t("The servers could not be put there")}: ${a.heard(why)}")
 }
 
 // ---- the order of servers and folders ----

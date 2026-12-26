@@ -1,0 +1,5 @@
+namespace krew
+const WORD_SLOTS: u64 = 4
+const WORD_INDEX: [u16; 4] = [0, 0, 0, 0]
+const WORDS: [(str, str); 1] = [("New", "Nuevo")]
+const HEARD: [str; 1] = ["Playing {name}"]

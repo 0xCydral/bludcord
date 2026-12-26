@@ -28,7 +28,7 @@ pub fn App.resize(mut a: App, by: i64) {
     a.prefs.size = to
     let fits = a.size_now()
     a.toasts.retain { t => !t.text.starts_with("Size ") }
-    a.say(if fits < to { "Size $to %, of which $fits % fit into this window" } else { "Size $to %" }, false)
+    a.say(if fits < to { a.tv("Size {n} %, of which {most} % fit into this window", [("n", "$to"), ("most", "$fits")]) } else { a.tv("Size {n} %", [("n", "$to")]) }, false)
     a.wish(.Save)
 }
 

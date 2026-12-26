@@ -138,7 +138,7 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
     if a.prefs.calm { there = if a.wide.awake || !(a.over is .Wide) { 1.0 } else { 0.0 } }
     let (bx, by, bw) = a.wide_bar()
     lens_box(mut v, a, "wide", 0, user, screen, 0.0, 0.0, a.w, a.h, hue(0x050404)) { mut v =>
-        if !lens_film(mut v, a, user, screen, a.w, a.h) { say(mut v, "One moment", 0.0, 0.0, a.w, a.h, Pen { size: 14.0, color: hue(BONE), mid: true }) }
+        if !lens_film(mut v, a, user, screen, a.w, a.h) { say(mut v, a.t("One moment"), 0.0, 0.0, a.w, a.h, Pen { size: 14.0, color: hue(BONE), mid: true }) }
         lens_note(mut v, a, user, screen, a.w, by)
         if screen { draw_straight(mut v, a, s, user, a.w, by + 36.0, false) }  // the question whether that is your friend, above the buttons
         // In a narrow window the buttons reach to where the faces are.
@@ -149,8 +149,8 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
         tap(mut v, "back", 0, a.w - 54.0, 14.0, 40.0, 40.0, plain, .Lens(.Wide { user, screen })) { mut v => icon(mut v, "i", 0, .Cross, 10.0, 10.0, 20.0, hue(BONE)) }
         if screen && user != a.store.me.id {
             loud_button(mut v, a, s, user, a.w - 100.0, 14.0, 40.0, there)
-            let w = std.f32.ceil(width_of(mut v, "Stop watching", 14.0, ui.FACE_SEMIBOLD)) + 28.0
-            tap(mut v, "unwatch", 0, a.w - 106.0 - w, 14.0, w, 40.0, plain, .InCall(.Unwatch(user))) { mut v => say(mut v, "Stop watching", 0.0, 0.0, w, 40.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(BONE), mid: true }) }
+            let w = std.f32.ceil(width_of(mut v, a.t("Stop watching"), 14.0, ui.FACE_SEMIBOLD)) + 28.0
+            tap(mut v, "unwatch", 0, a.w - 106.0 - w, 14.0, w, 40.0, plain, .InCall(.Unwatch(user))) { mut v => say(mut v, a.t("Stop watching"), 0.0, 0.0, w, 40.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: hue(BONE), mid: true }) }
         }
         if a.wide_all().len() > 1 {
             for i in 0u64..2 {
@@ -161,7 +161,7 @@ pub fn draw_wide(a: App, s: Skin, mut v: ui.View<Msg>) {
         let named = draw_wide_bar(a, s, mut v, bx, by, bw, there)
         // Above the bar and not in it, whose buttons would cover it.
         if named.0 != "" { tip(mut v, s, named.0, named.1, by - 35.0) }
-        if on(mut v, "back", 0) { tip(mut v, s, if a.took && a.whole { "Back to the call" } else { "Back to the call  Esc" }, a.w - 90.0, 62.0) }
+        if on(mut v, "back", 0) { tip(mut v, s, if a.took && a.whole { a.t("Back to the call") } else { a.t("Back to the call  Esc") }, a.w - 90.0, 62.0) }
     }
 }
 
@@ -170,11 +170,11 @@ priv fn draw_wide_bar(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, w: f
     let e = a.prefs.ears
     let told = a.prefs.speakers
     let all: [(Icon, bool, bool, str, Msg); 5] = [
-        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, false, if e.muted { "Speak  $CTRL Shift M" } else { "Mute  $CTRL Shift M" }, .InCall(.Mic))
-        (if e.deaf { .DeafOff } else { .Ear }, e.deaf, false, if e.deaf { "Hear  $CTRL Shift D" } else { "Hear nothing  $CTRL Shift D" }, .InCall(.Ears))
-        (.People, false, told, if told { "Hide who is speaking  S" } else { "Show who is speaking  S" }, .Lens(.Speakers))
-        (.Expand, false, a.whole, if a.whole { "Back to the window  F" } else { "The whole screen  F" }, .Lens(.Whole))
-        (.HangUp, true, false, "Leave", .InCall(.Hang))
+        (if e.muted || e.deaf { .MicOff } else { .Mic }, e.muted || e.deaf, false, if e.muted { a.t("Speak  $CTRL Shift M") } else { a.t("Mute  $CTRL Shift M") }, .InCall(.Mic))
+        (if e.deaf { .DeafOff } else { .Ear }, e.deaf, false, if e.deaf { a.t("Hear  $CTRL Shift D") } else { a.t("Hear nothing  $CTRL Shift D") }, .InCall(.Ears))
+        (.People, false, told, if told { a.t("Hide who is speaking  S") } else { a.t("Show who is speaking  S") }, .Lens(.Speakers))
+        (.Expand, false, a.whole, if a.whole { a.t("Back to the window  F") } else { a.t("The whole screen  F") }, .Lens(.Whole))
+        (.HangUp, true, false, a.t("Leave"), .InCall(.Hang))
     ]
     let named: (str, f32) = ("", 0.0)
     let bone = hue(BONE)
@@ -197,7 +197,7 @@ priv fn draw_heard(a: App, s: Skin, mut v: ui.View<Msg>, foot: f32) {
     let bone = hue(BONE)
     for i in 0..std.num.min(a.wide.heard.len(), WIDE_FACES) {
         let id = a.wide.heard[i].0
-        let name = cut(mut v, if id == a.store.me.id { "You" } else { a.store.name_in(a.call.guild, id) }, 14.0, ui.FACE_SEMIBOLD, 180.0)
+        let name = cut(mut v, if id == a.store.me.id { a.t("You") } else { a.store.name_in(a.call.guild, id) }, 14.0, ui.FACE_SEMIBOLD, 180.0)
         let nw = width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD)
         put(mut v, "heard", id, 18.0, foot - 40.0 - i.to_f32() * 46.0, nw + 58.0, 40.0, ui.Style { radius: 20.0, bg: .Some(fade(hue(0x080606), 0.88)), border_w: 1.5, border: .Some(s.foam), blocks_input: false }) { mut v =>
             face(mut v, a, s, "f", 0, a.store.user(id), 6.0, 6.0, 28.0, AVATAR)

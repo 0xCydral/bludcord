@@ -1,11 +1,11 @@
 /// The user's settings as Discord's own apps keep them: a protobuf in base64. Only the order of the
-/// servers and the status are read.
+/// servers, the status and the language are read.
 namespace krew
 
 @derive(Copy)
 struct ProtoField { field: u64, wire: u64, value: u64, from: u64, to: u64 }
 
-pub struct Taste { pub folders: Vec<Folder> = [], pub status: str = "", pub text: str = "" }
+pub struct Taste { pub folders: Vec<Folder> = [], pub status: str = "", pub text: str = "", pub locale: str = "" }
 
 /// Reads the field at `at`, moving `at` behind it; none at the end or where the bytes make no sense.
 priv fn next_slot(b: [u8], mut at: u64) -> Option<ProtoField> {
@@ -60,7 +60,7 @@ pub fn taste_of(text: str) -> Taste {
     while next_slot(b, mut at) is .Some(s) {
         if s.wire != 2 { continue }
         let part = b[s.from..s.to]
-        // 11 is the status, 14 the server folders: a server outside any folder is a folder of one.
+        // 11 is the status, 12 the language, 14 the server folders: a server outside any folder is a folder of one.
         if s.field == 11 {
             let i: u64 = 0
             while next_slot(part, mut i) is .Some(f) { if f.field == 1 && f.wire == 2 { out.status = wrapped_text(part[f.from..f.to]) } else if f.field == 2 && f.wire == 2 {
@@ -72,6 +72,10 @@ pub fn taste_of(text: str) -> Taste {
                 while next_slot(own, mut k) is .Some(x) { if x.wire == 2 && x.field == 1 { text = std.text.from_utf8_lossy(own[x.from..x.to]) } else if x.wire == 2 && x.field == 3 { face = std.text.from_utf8_lossy(own[x.from..x.to]) } }
                 out.text = std.text.trim("$face $text")
             } }
+        } else if s.field == 12 {
+            // How it is to speak: 1 is the language, 2 the distance of the clock.
+            let i: u64 = 0
+            while next_slot(part, mut i) is .Some(f) { if f.field == 1 && f.wire == 2 { out.locale = wrapped_text(part[f.from..f.to]) } }
         } else if s.field == 14 {
             let i: u64 = 0
             while next_slot(part, mut i) is .Some(f) { if f.field == 1 && f.wire == 2 { out.folders.push(folder_of(part[f.from..f.to])) } }

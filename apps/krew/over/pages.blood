@@ -41,95 +41,96 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
     let f = Form {}
     match page {
         .Look => {
+            f.entries.push(pick("lang", a.t("Language / Idioma"), [(a.t(p.0), p.1.clone()) for p in LANGUAGES], "${p.lang}"))
             f.entries.push(Entry { kind: .Looks })
-            f.entries.push(slide("size", "Size of everything", "$CTRL and plus or minus; $CTRL 0 puts it back. Up to what fits", p.size, Sweep { least: SIZE_LEAST, most: SIZE_MOST, step: 10, fine: 5 }, "%"))
-            if p.skin != OFFICE { f.entries.push(flag("tight", "Messages close together", "Each on a line with its name, without pictures of people", p.tight)) }
-            f.entries.push(flag("letters", "Its own letters", "Otherwise the system's", p.letters))
-            f.entries.push(flag("calm", "Calm", "No moving pictures, no gliding", p.calm))
+            f.entries.push(slide("size", a.t("Size of everything"), a.t("$CTRL and plus or minus; $CTRL 0 puts it back. Up to what fits"), p.size, Sweep { least: SIZE_LEAST, most: SIZE_MOST, step: 10, fine: 5 }, "%"))
+            if p.skin != OFFICE { f.entries.push(flag("tight", a.t("Messages close together"), a.t("Each on a line with its name, without pictures of people"), p.tight)) }
+            f.entries.push(flag("letters", a.t("Its own letters"), a.t("Otherwise the system's"), p.letters))
+            f.entries.push(flag("calm", a.t("Calm"), a.t("No moving pictures, no gliding"), p.calm))
         }
         .Habits => {
-            f.entries.push(flag("people", "List of people", "Beside a server's messages", p.people))
-            if a.spell.there { f.entries.push(flag("spell", "Check spelling", "In the languages of Windows, Spanish and English at once", p.spell)) }
-            f.entries.push(flag("past", "Start where you left", "Keeps the last page on this disk", p.past))
+            f.entries.push(flag("people", a.t("List of people"), a.t("Beside a server's messages"), p.people))
+            if a.spell.there { f.entries.push(flag("spell", a.t("Check spelling"), a.t("In the languages of Windows, Spanish and English at once"), p.spell)) }
+            f.entries.push(flag("past", a.t("Start where you left"), a.t("Keeps the last page on this disk"), p.past))
             if windows {
-                f.entries.push(flag("keep", "Keep running when closed", "Quit it from the icon beside the clock", p.keep))
-                f.entries.push(flag("starts", "Start with Windows", "Beside the clock, without a window", a.starts))
+                f.entries.push(flag("keep", a.t("Keep running when closed"), a.t("Quit it from the icon beside the clock"), p.keep))
+                f.entries.push(flag("starts", a.t("Start with Windows"), a.t("Beside the clock, without a window"), a.starts))
             }
         }
         .Told => {
-            f.entries.push(heading("Messages"))
+            f.entries.push(heading(a.t("Messages")))
             // Elsewhere there are only the system's own.
-            if a.cards.here { f.entries.push(pick("telling", "How you are told", [("By Krew's own cards", "0"), ("By ${if windows { "Windows" } else { "the system" }}", "1"), ("Not at all", "2")], "${p.telling.code()}")) }
-            else { f.entries.push(flag("notify", "Notifications", "For messages meant for you", !(p.telling is .Nothing))) }
+            if a.cards.here { f.entries.push(pick("telling", a.t("How you are told"), [(a.t("By Krew's own cards"), "0"), (a.t(if windows { "By Windows" } else { "By the system" }), "1"), (a.t("Not at all"), "2")], "${p.telling.code()}")) }
+            else { f.entries.push(flag("notify", a.t("Notifications"), a.t("For messages meant for you"), !(p.telling is .Nothing))) }
             if !(p.telling is .Nothing) {
-                f.entries.push(flag("told_words", "Show what was written", "Otherwise only who wrote, and where", p.told_words))
-                if a.telling() is .Cards { f.entries.push(Entry { kind: .Corner, ..pick("nook", "Where they stand", [("At the bottom right", "0"), ("At the top right", "1"), ("At the bottom left", "2"), ("At the top left", "3")], "${p.nook.code()}") }) }
-                f.entries.push(flag("told_wide", "Over a stream in the whole window", "What is written in the call's channel passes there too", p.told_wide))
-                f.entries.push(way("See how it looks", "Nobody else gets it", "Show one", .TryCard))
+                f.entries.push(flag("told_words", a.t("Show what was written"), a.t("Otherwise only who wrote, and where"), p.told_words))
+                if a.telling() is .Cards { f.entries.push(Entry { kind: .Corner, ..pick("nook", a.t("Where they stand"), [(a.t("At the bottom right"), "0"), (a.t("At the top right"), "1"), (a.t("At the bottom left"), "2"), (a.t("At the top left"), "3")], "${p.nook.code()}") }) }
+                f.entries.push(flag("told_wide", a.t("Over a stream in the whole window"), a.t("What is written in the call's channel passes there too"), p.told_wide))
+                f.entries.push(way(a.t("See how it looks"), a.t("Nobody else gets it"), a.t("Show one"), .TryCard))
             }
-            f.entries.push(heading("Besides"))
+            f.entries.push(heading(a.t("Besides")))
             if windows {
-                f.entries.push(flag("chime", "Message sounds", "A soft sound when a message is meant for you", p.chime))
-                f.entries.push(flag("badge", "Badge for what is unread", "On the taskbar button and beside the clock", p.badge))
-                f.entries.push(flag("flash", "Flashing taskbar button", "Until you look", p.flash))
+                f.entries.push(flag("chime", a.t("Message sounds"), a.t("A soft sound when a message is meant for you"), p.chime))
+                f.entries.push(flag("badge", a.t("Badge for what is unread"), a.t("On the taskbar button and beside the clock"), p.badge))
+                f.entries.push(flag("flash", a.t("Flashing taskbar button"), a.t("Until you look"), p.flash))
             }
-            let tts = pick("tts", "Read /tts messages aloud", [("In the channel I look at", "here"), ("In every channel", "all"), ("Never", "none")], match p.tts { 0 => "here", 1 => "all", _ => "none" })
-            if !a.voice { tts.hint = "No voice reads aloud on this computer" }
+            let tts = pick("tts", a.t("Read /tts messages aloud"), [(a.t("In the channel I look at"), "here"), (a.t("In every channel"), "all"), (a.t("Never"), "none")], match p.tts { 0 => "here", 1 => "all", _ => "none" })
+            if !a.voice { tts.hint = a.t("No voice reads aloud on this computer") }
             f.entries.push(tts)
         }
         .Voice => {
-            f.entries.push(heading("What others hear"))
-            f.entries.push(pick("input", "Microphone", device_picks(a.devices.inputs, e.input), e.input))
+            f.entries.push(heading(a.t("What others hear")))
+            f.entries.push(pick("input", a.t("Microphone"), device_picks(a.lang, a.devices.inputs, e.input), e.input))
             f.entries.push(Entry { key: "test", kind: .Meter })
-            f.entries.push(slide("in_gain", "How loud others hear you", "", e.in_gain, Sweep {}, "%"))
-            f.entries.push(few("treated", "Your voice", [(name.clone(), word.clone(), note.clone()) for (_, word, name, note) in TREATED], e.treated.word()))
-            f.entries.push(Entry { after: "treated=own", ..few("noise", "Take the noise out", [(name.clone(), word.clone(), "") for (word, name) in NOISES], e.noise) })
-            f.entries.push(Entry { after: "treated=own", ..slide("gate", "Heard from", "Quieter than this does not go out", e.gate, Sweep { rest: 0 }, "gate") })
-            f.entries.push(Entry { after: "treated=own", ..flag("echo", "Take the echo out", "What your speakers play is kept from going back", e.echo) })
+            f.entries.push(slide("in_gain", a.t("How loud others hear you"), "", e.in_gain, Sweep {}, "%"))
+            f.entries.push(few("treated", a.t("Your voice"), [(a.t(name), word.clone(), a.t(note)) for (_, word, name, note) in TREATED], e.treated.word()))
+            f.entries.push(Entry { after: "treated=own", ..few("noise", a.t("Take the noise out"), [(a.t(name), word.clone(), "") for (word, name) in NOISES], e.noise) })
+            f.entries.push(Entry { after: "treated=own", ..slide("gate", a.t("Heard from"), a.t("Quieter than this does not go out"), e.gate, Sweep { rest: 0 }, "gate") })
+            f.entries.push(Entry { after: "treated=own", ..flag("echo", a.t("Take the echo out"), a.t("What your speakers play is kept from going back"), e.echo) })
             // Keys that work while a game has the focus are there on Windows alone.
             if windows {
-                f.entries.push(pick("speak", "How the microphone opens", [("By voice", "voice"), ("Push to talk", "push")], if e.push { "push" } else { "voice" }))
-                f.entries.push(Entry { after: "speak=push", ..bound("push_key", "Key to talk", "Press a key or mouse button", e.push_key) })
-                f.entries.push(Entry { after: "speak=push", ..slide("push_tail", "Stay open after you let go", "", tail_of(e.push_tail), Sweep { most: 1000, step: 50, fine: 50, rest: 200 }, "ms") })
+                f.entries.push(pick("speak", a.t("How the microphone opens"), [(a.t("By voice"), "voice"), (a.t("Push to talk"), "push")], if e.push { "push" } else { "voice" }))
+                f.entries.push(Entry { after: "speak=push", ..bound("push_key", a.t("Key to talk"), a.t("Press a key or mouse button"), e.push_key) })
+                f.entries.push(Entry { after: "speak=push", ..slide("push_tail", a.t("Stay open after you let go"), "", tail_of(e.push_tail), Sweep { most: 1000, step: 50, fine: 50, rest: 200 }, "ms") })
             }
-            f.entries.push(heading("What you hear"))
-            f.entries.push(pick("output", "Speakers", device_picks(a.devices.outputs, e.output), e.output))
-            f.entries.push(slide("out_gain", "How loud you hear others", "", e.out_gain, Sweep {}, "%"))
-            f.entries.push(flag("even", "Even out how loud people are", "Who speaks softly is turned up, who shouts is turned down", e.even))
-            f.entries.push(slide("board", "How loud the soundboard is", "Sounds people play in calls", e.board, Sweep {}, "%"))
-            f.entries.push(heading("What others see"))
-            f.entries.push(pick("camera", "Camera", device_picks(a.devices.cameras, e.camera), e.camera))
-            f.entries.push(heading("Your screen, straight to friends in Overlan"))
-            f.entries.push(pick("straight_most", "At most for all who watch", [("What the line has", "0"), ("50 Mbit/s", "50"), ("25 Mbit/s", "25"), ("10 Mbit/s", "10")], "${e.straight_most}"))
-            f.entries.push(pick("straight_sound", "Its sound", [("Very good", "320"), ("As good as it gets", "448"), ("Small", "128")], "${e.straight_sound}"))
-            f.entries.push(flag("straight_relay", "All of it by Overlan's server too", "Somebody pays for that server, so it gets 8 Mbit/s for each otherwise", e.straight_relay))
+            f.entries.push(heading(a.t("What you hear")))
+            f.entries.push(pick("output", a.t("Speakers"), device_picks(a.lang, a.devices.outputs, e.output), e.output))
+            f.entries.push(slide("out_gain", a.t("How loud you hear others"), "", e.out_gain, Sweep {}, "%"))
+            f.entries.push(flag("even", a.t("Even out how loud people are"), a.t("Who speaks softly is turned up, who shouts is turned down"), e.even))
+            f.entries.push(slide("board", a.t("How loud the soundboard is"), a.t("Sounds people play in calls"), e.board, Sweep {}, "%"))
+            f.entries.push(heading(a.t("What others see")))
+            f.entries.push(pick("camera", a.t("Camera"), device_picks(a.lang, a.devices.cameras, e.camera), e.camera))
+            f.entries.push(heading(a.t("Your screen, straight to friends in Overlan")))
+            f.entries.push(pick("straight_most", a.t("At most for all who watch"), [(a.t("What the line has"), "0"), (a.t("50 Mbit/s"), "50"), (a.t("25 Mbit/s"), "25"), (a.t("10 Mbit/s"), "10")], "${e.straight_most}"))
+            f.entries.push(pick("straight_sound", a.t("Its sound"), [(a.t("Very good"), "320"), (a.t("As good as it gets"), "448"), (a.t("Small"), "128")], "${e.straight_sound}"))
+            f.entries.push(flag("straight_relay", a.t("All of it by Overlan's server too"), a.t("Somebody pays for that server, so it gets 8 Mbit/s for each otherwise"), e.straight_relay))
         }
         .Keys => {
             if windows && !a.store.bot {
-                f.entries.push(heading("While another program has the keyboard"))
-                f.entries.push(bound("mute_key", "Mute", "None. Press a key or mouse button", e.mute_key))
-                f.entries.push(bound("deaf_key", "Hear nothing", "None. Press a key or mouse button", e.deaf_key))
+                f.entries.push(heading(a.t("While another program has the keyboard")))
+                f.entries.push(bound("mute_key", a.t("Mute"), a.t("None. Press a key or mouse button"), e.mute_key))
+                f.entries.push(bound("deaf_key", a.t("Hear nothing"), a.t("None. Press a key or mouse button"), e.deaf_key))
             }
             for (group, label, keys) in KEYS {
                 if label == "" { f.entries.push(heading(group)) } else { f.entries.push(Entry { label: label.clone(), kind: .Caps, text: keys.replace("Ctrl", CTRL) }) }
             }
         }
         .Stream => {
-            f.entries.push(heading("When it is on"))
-            f.entries.push(flag("stream", "Streamer mode", "Keeps off the screen what a stream should not show", p.stream))
-            f.entries.push(flag("stream_auto", "By itself, with OBS or Streamlabs", "Looks now and then whether one of them runs, by name alone", p.stream_auto))
-            f.entries.push(heading("What it hides"))
-            f.entries.push(flag("hide_names", "Names of accounts", "Yours and others'; the names people show stay", p.hide_names))
-            f.entries.push(flag("hide_codes", "Invitations", "The codes in a server's list, and those you make", p.hide_codes))
-            f.entries.push(flag("hide_told", "What notifications say", "They only tell that there is a new message", p.hide_told))
+            f.entries.push(heading(a.t("When it is on")))
+            f.entries.push(flag("stream", a.t("Streamer mode"), a.t("Keeps off the screen what a stream should not show"), p.stream))
+            f.entries.push(flag("stream_auto", a.t("By itself, with OBS or Streamlabs"), a.t("Looks now and then whether one of them runs, by name alone"), p.stream_auto))
+            f.entries.push(heading(a.t("What it hides")))
+            f.entries.push(flag("hide_names", a.t("Names of accounts"), a.t("Yours and others'; the names people show stay"), p.hide_names))
+            f.entries.push(flag("hide_codes", a.t("Invitations"), a.t("The codes in a server's list, and those you make"), p.hide_codes))
+            f.entries.push(flag("hide_told", a.t("What notifications say"), a.t("They only tell that there is a new message"), p.hide_told))
         }
         .About => {
-            if (p.newer || a.newer_asked is .Newer) && newer_than(p.newer_is, VERSION) { f.entries.push(way("Version ${p.newer_is.replace("v", "")} is out", "What is new in it, and how to get it", "Get it", .Web(RELEASES))) }
+            if (p.newer || a.newer_asked is .Newer) && newer_than(p.newer_is, VERSION) { f.entries.push(way(a.tv("Version {version} is out", [("version", "${p.newer_is.replace("v", "")}")]), a.t("What is new in it, and how to get it"), a.t("Get it"), .Web(RELEASES))) }
             f.entries.push(Entry { kind: .Sign })
-            f.entries.push(Entry { label: "A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
-            f.entries.push(way("Its source and what is new", "Opens in your browser", "Open", .Web(HOME_PAGE)))
-            f.entries.push(way("Check for updates", a.newer_hint(), "Check now", .AskNewer))
-            f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub at the start and once an hour, and says nothing of you", p.newer))
+            f.entries.push(Entry { label: a.t("A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w."), kind: .Note })
+            f.entries.push(way(a.t("Its source and what is new"), a.t("Opens in your browser"), a.t("Open"), .Web(HOME_PAGE)))
+            f.entries.push(way(a.t("Check for updates"), a.newer_hint(), a.t("Check now"), .AskNewer))
+            f.entries.push(flag("newer", a.t("Tell of a new version"), a.t("Asks GitHub at the start and once an hour, and says nothing of you"), p.newer))
         }
     }
     f
@@ -200,6 +201,7 @@ pub fn App.settle(mut a: App, n: u64) {
     let first = if e.chosen.len() > 0 { e.chosen[0].clone() } else { "" }
     let gear = false
     match e.key {
+        "lang" => { a.prefs.lang = std.num.min(num_in(first), 2).to_u8(); a.speak() }
         "letters" => { a.prefs.letters = e.on; a.measure_anew() }
         "calm" => a.prefs.calm = e.on
         "size" => a.prefs.size = e.num
@@ -254,7 +256,7 @@ pub fn App.settle(mut a: App, n: u64) {
         }
         _ => {}
     }
-    a.form.wrong = if a.form.pick("speak") == "push" && !a.prefs.ears.push && a.form.waiting is .None { "Choose a key: until then the microphone opens by voice" } else { "" }
+    a.form.wrong = if a.form.pick("speak") == "push" && !a.prefs.ears.push && a.form.waiting is .None { a.t("Choose a key: until then the microphone opens by voice") } else { "" }
     a.wish(.Save)
     if gear { a.gear_changed() }
 }
@@ -270,7 +272,7 @@ pub fn App.mic_heard(a: App) -> bool { a.tries.at is .Speaks || a.rec.on || a.ca
 pub fn App.try_mic(mut a: App) {
     match a.tries.at {
         .None => {
-            if a.helper is .Missing { a.fail(no_av(std.os.target(), "Trying the microphone")); return }
+            if a.helper is .Missing { a.fail(no_av(std.os.target(), a.t("Trying the microphone"))); return }
             if a.rec.on { a.fail("A voice message is being spoken"); return }
             a.hush_tune()
             a.mic_loud = 0.0
@@ -333,12 +335,12 @@ pub fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
     floating(mut v, s, "settings", px, py, w, h, 0.0, { move ev => wheel(.Form, move ev) }) { mut v =>
         // The list of pages lies deeper than the page itself.
         if s.office { plate(mut v, 0.0, 0.0, lw, h, 0.0, s.ground) } else { put(mut v, "side", 0, 1.0, 1.0, lw, h - 2.0, ui.Style { radii: .Some(ui.CornerRadii.new(13.0, 0.0, 0.0, 13.0)), bg: .Some(s.fade(hue(0x000000), if s.dark { 0.5 } else { 0.03 })), blocks_input: false }) { mut _ => } }
-        say(mut v, "Settings", 24.0, 18.0, lw - 30.0, 36.0, Pen { size: s.title(28.0), face: ui.FACE_BOLD, color: s.text })
+        say(mut v, a.t("Settings"), 24.0, 18.0, lw - 30.0, 36.0, Pen { size: s.title(28.0), face: ui.FACE_BOLD, color: s.text })
         let leaf = a.leaf_h()
         let n: u64 = 0
         let title = ""
         for i in 0..PAGES.len() {
-            let (page, sign, name) = PAGES[i]
+            let (page, sign, name) = (PAGES[i].0, PAGES[i].1, a.t(PAGES[i].2))
             if !page.fits(a.store.bot) { continue }
             let here = page == a.page
             if here { title = name.clone() }
@@ -360,13 +362,13 @@ pub fn draw_settings(a: App, s: Skin, mut v: ui.View<Msg>) {
             face(mut v, a, s, "f", 0, me, 20.0, foot, 32.0, AVATAR)
             let name = cut(mut v, me.shown(), 15.0, ui.FACE_SEMIBOLD, lw - 82.0)
             tell_line(mut v, a, name, 62.0, foot - 2.0, lw - 76.0, 20.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
-            let called = cut(mut v, if a.demo { "made-up account" } else if a.account(me.name) == "" { "account hidden" } else if a.store.bot { "${me.name} · bot" } else { me.name }, 13.0, 0, lw - 82.0)
+            let called = cut(mut v, if a.demo { a.t("made-up account") } else if a.account(me.name) == "" { a.t("account hidden") } else if a.store.bot { a.tv("{name} · bot", [("name", "${me.name}")]) } else { me.name }, 13.0, 0, lw - 82.0)
             say(mut v, called, 62.0, foot + 17.0, lw - 76.0, 18.0, Pen { size: 13.0, color: s.dim })
         }
-        word_button(mut v, a, s, "out", 0, "Sign out", 20.0, foot + 48.0, lw - 40.0, 36.0, if s.blood { s.raise } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(sure("Sign out?", "To come back you need your phone, or your password.", "Sign out", .SignOut)))
+        word_button(mut v, a, s, "out", 0, a.t("Sign out"), 20.0, foot + 48.0, lw - 40.0, 36.0, if s.blood { s.raise } else { s.fade(s.love, 0.18) }, if s.blood { s.rose } else { s.love }, .Do(sure(a.t("Sign out?"), a.t("To come back you need your phone, or your password."), a.t("Sign out"), .SignOut)))
         say(mut v, title.clone(), lw + 28.0, 18.0, 300.0, 36.0, Pen { size: s.title(28.0), face: ui.FACE_BOLD, color: s.text })
-        if a.form.wrong != "" { say(mut v, a.form.wrong, lw + 200.0, 18.0, w - lw - 262.0, 36.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.gold, end: true }) }
-        knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, "Close  Esc", .Close)
+        if a.form.wrong != "" { say(mut v, a.heard(a.form.wrong), lw + 200.0, 18.0, w - lw - 262.0, 36.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.gold, end: true }) }
+        knob(mut v, s, "shut", .Cross, w - 48.0, 14.0, 34.0, false, a.t("Close  Esc"), .Close)
         let hold = v.open_stack_at("rows", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: lw + 4.0, top: SET_TOP } })
         draw_entries(a, s, mut v, w - lw - 4.0, a.form_room())
         v.end(move hold)
@@ -438,7 +440,7 @@ priv fn draw_nook(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x: f32
     let name = ""
     for c in e.picks { if c.value == now { name = c.label.clone() } }
     say(mut v, name, x + sw + 18.0, y + 54.0, w - sw - 18.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
-    say(mut v, "Click another corner to move them", x + sw + 18.0, y + 75.0, w - sw - 18.0, 20.0, Pen { size: 13.0, color: s.dim })
+    say(mut v, a.t("Click another corner to move them"), x + sw + 18.0, y + 75.0, w - sw - 18.0, 20.0, Pen { size: 13.0, color: s.dim })
 }
 
 /// The looks, each as a small picture of itself.
@@ -462,16 +464,16 @@ pub fn draw_looks(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, w: f32) 
                 plate(mut v, 40.0, ly + 6.0, (k - 48.0) * (0.55 + 0.15 * j.to_f32()), 3.0, 0.0, t.faint)
             }
             // A narrow one has its name across the whole foot, as beside its rail there is no room.
-            if k < 76.0 { plate(mut v, 0.0, pic - 27.0, k, 27.0, 0.0, if t.office { t.ground } else { mix(t.ground, t.card, 0.4) }); say(mut v, SKINS[i], 0.0, pic - 26.0, k, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text, mid: true }) }
-            else { say(mut v, SKINS[i], 30.0, pic - 26.0, k - 32.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text }) }
+            if k < 76.0 { plate(mut v, 0.0, pic - 27.0, k, 27.0, 0.0, if t.office { t.ground } else { mix(t.ground, t.card, 0.4) }); say(mut v, a.t(SKINS[i]), 0.0, pic - 26.0, k, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text, mid: true }) }
+            else { say(mut v, a.t(SKINS[i]), 30.0, pic - 26.0, k - 32.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: t.text }) }
         }
     }
 }
 
 /// How a track's value is said.
-pub fn worth(unit: str, n: u64) -> str {
+pub fn worth(l: Lang, unit: str, n: u64) -> str {
     match unit {
-        "gate" => if n == 0 { "by itself" } else { "$n %" }
+        "gate" => if n == 0 { l.t("by itself") } else { "$n %" }
         "ms" => "$n ms"
         _ => "$n %"
     }
@@ -496,7 +498,7 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
         .Slide => {
             let d = Dial.Entry(i)
             say(mut v, e.label, x, y - 1.0, w - 130.0, 22.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.dim })
-            track_number(a, s, mut v, "back", i, d, worth(e.text, e.num), x + w, y - 1.0)
+            track_number(a, s, mut v, "back", i, d, worth(a.lang, e.text, e.num), x + w, y - 1.0)
             track(a, s, mut v, "track", i, d, x - GRIP, y + 24.0, w + GRIP * 2.0)
             if e.hint != "" { say(mut v, e.hint, x, y + 48.0, w, 18.0, Pen { size: 13.0, color: s.faint }) }
         }
@@ -504,12 +506,12 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
             let live = a.mic_heard()
             let t = a.tries
             let go = t.at is .Speaks
-            word_button(mut v, a, s, "test", i, match t.at { .None => "Try it", .Speaks => "Hear it", .Hears => "Stop" }, x, y, 88.0, 36.0, if go { s.iris } else { s.raise }, if go { s.back } else { s.text }, .Do(.MicTest))
+            word_button(mut v, a, s, "test", i, match t.at { .None => a.t("Try it"), .Speaks => a.t("Hear it"), .Hears => a.t("Stop") }, x, y, 88.0, 36.0, if go { s.iris } else { s.raise }, if go { s.back } else { s.text }, .Do(.MicTest))
             level_row(mut v, s, a.mic_loud, a.prefs.ears.now().2, live, x + 104.0, y + 4.0, w - 104.0, 12.0)
             let line = match t.at {
-                .Speaks => if a.call.state is .Off { "Say something, then hear yourself. Nothing of it is kept" } else { "Say something, then hear yourself. The call does not hear it" }
-                .Hears => "This is how others hear you"
-                .None => if t.mute { "Nothing came through" } else if live { "What it hears now" } else { "Speak, and hear yourself as others do" }
+                .Speaks => if a.call.state is .Off { a.t("Say something, then hear yourself. Nothing of it is kept") } else { a.t("Say something, then hear yourself. The call does not hear it") }
+                .Hears => a.t("This is how others hear you")
+                .None => if t.mute { a.t("Nothing came through") } else if live { a.t("What it hears now") } else { a.t("Speak, and hear yourself as others do") }
             }
             let shown = cut(mut v, line, 13.0, 0, w - 108.0)
             say(mut v, shown, x + 104.0, y + 19.0, w - 104.0, 18.0, Pen { size: 13.0, color: if t.mute { s.gold } else if t.at is .None { s.faint } else { s.dim } })
@@ -524,7 +526,7 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
         .Sign => {
             draw_sign_large(a, mut v, a.sign.x - x - 44.0, a.sign.y - y - 58.0)
             say(mut v, "KREW", x + 112.0, y + 26.0, w - 120.0, 44.0, Pen { size: 38.0, face: FACE_TALL, color: s.hi })
-            say(mut v, "Version $VERSION", x + 113.0, y + 69.0, w - 120.0, 20.0, Pen { size: 14.0, color: s.dim })
+            say(mut v, a.t("Version $VERSION"), x + 113.0, y + 69.0, w - 120.0, 20.0, Pen { size: 14.0, color: s.dim })
         }
         .Caps => {
             let from = caps(mut v, s, e.text, x + w, y + 4.0)

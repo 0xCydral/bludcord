@@ -22,7 +22,7 @@ const WEEK: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", 
 
 priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
-/// How dates and hours are written: as Windows is set, elsewhere as `24.12.2026 19:55`. The words stay English.
+/// How dates and hours are written: as Windows is set, elsewhere as `24.12.2026 19:55`. The words are in the language of the program.
 @derive(Copy, Eq, Show)
 pub struct Dates {
     /// What comes first: 0 the day, 1 the month, 2 the year.
@@ -38,11 +38,11 @@ pub struct Dates {
 
 /// Where one is and how it is written there.
 @derive(Copy, Eq, Show)
-pub struct Local { pub zone: i64 = 0, pub dates: Dates = Dates {} }
-pub fn App.local(a: App) -> Local { Local { zone: a.zone, dates: a.dates } }
+pub struct Local { pub zone: i64 = 0, pub dates: Dates = Dates {}, pub lang: Lang = .English }
+pub fn App.local(a: App) -> Local { Local { zone: a.zone, dates: a.dates, lang: a.lang } }
 /// Takes over how dates are written. What is laid out already says it the old way.
 pub fn App.write_dates(mut a: App, w: Dates) { if a.dates != w { a.dates = w; a.laid.clear(); a.rest.laid.clear(); a.hit_sheets.clear() } }
-pub fn Scene.local(g: Scene) -> Local { Local { zone: g.zone, dates: g.dates } }
+pub fn Scene.local(g: Scene) -> Local { Local { zone: g.zone, dates: g.dates, lang: g.lang } }
 
 /// Reads the two patterns Windows has, such as `dd/MM/yyyy` and `h:mm tt`. What makes no sense leaves it as it is.
 pub fn dates_of(day: str, hour: str) -> Dates {
@@ -79,46 +79,46 @@ pub fn clock_of(ms: i64, l: Local) -> str {
 pub fn date_of(ms: i64, l: Local) -> str {
     let d = day_of(ms, l.zone)
     let month = MONTHS[(d.month - 1).to_u64()]
-    if l.dates.order == 1 { "$month ${d.day}, ${d.year}" } else { "${d.day} $month ${d.year}" }
+    if l.lang is .Spanish { "${d.day} de ${l.t(month)} de ${d.year}" } else if l.dates.order == 1 { "$month ${d.day}, ${d.year}" } else { "${d.day} $month ${d.year}" }
 }
 
 /// For the line between two days of a conversation.
 pub fn day_name(ms: i64, now: i64, l: Local) -> str {
     let d = day_of(ms, l.zone)
     let ago = day_of(now, l.zone).number - d.number
-    if ago == 0 { "Today" } else if ago == 1 { "Yesterday" } else if ago > 0 && ago < 7 { WEEK[d.week.to_u64()].clone() } else { date_of(ms, l) }
+    if ago == 0 { l.t("Today") } else if ago == 1 { l.t("Yesterday") } else if ago > 0 && ago < 7 { l.t(WEEK[d.week.to_u64()]) } else { date_of(ms, l) }
 }
 
 /// For the top of a message: the hour, with the day when it is not today.
 pub fn stamp_of(ms: i64, now: i64, l: Local) -> str {
     let d = day_of(ms, l.zone)
     let ago = day_of(now, l.zone).number - d.number
-    if ago == 0 { clock_of(ms, l) } else if ago == 1 { "Yesterday ${clock_of(ms, l)}" } else { "${short_date(d, l.dates)} ${clock_of(ms, l)}" }
+    if ago == 0 { clock_of(ms, l) } else if ago == 1 { l.tv("Yesterday {time}", [("time", clock_of(ms, l))]) } else { "${short_date(d, l.dates)} ${clock_of(ms, l)}" }
 }
 
 /// When something ends: the hour, and the day if it is another.
 pub fn until_of(ms: i64, now: i64, l: Local) -> str {
     let d = day_of(ms, l.zone)
     let on = d.number - day_of(now, l.zone).number
-    if on <= 0 { clock_of(ms, l) } else if on == 1 { "tomorrow ${clock_of(ms, l)}" } else if on < 7 { "${WEEK[d.week.to_u64()]} ${clock_of(ms, l)}" } else { date_of(ms, l) }
+    if on <= 0 { clock_of(ms, l) } else if on == 1 { l.tv("tomorrow {time}", [("time", clock_of(ms, l))]) } else if on < 7 { "${l.t(WEEK[d.week.to_u64()])} ${clock_of(ms, l)}" } else { date_of(ms, l) }
 }
 
 /// The same as Discord says it on a page.
 pub fn said_at(ms: i64, now: i64, l: Local) -> str {
     let ago = day_of(now, l.zone).number - day_of(ms, l.zone).number
-    if ago == 0 { "Today at ${clock_of(ms, l)}" } else if ago == 1 { "Yesterday at ${clock_of(ms, l)}" } else { stamp_of(ms, now, l) }
+    if ago == 0 { l.tv("Today at {time}", [("time", clock_of(ms, l))]) } else if ago == 1 { l.tv("Yesterday at {time}", [("time", clock_of(ms, l))]) } else { stamp_of(ms, now, l) }
 }
 
 /// All of it, for whoever rests the mouse on a time: `Wednesday, 24 December 2026 at 19:55`.
-pub fn whole_time(ms: i64, l: Local) -> str { "${WEEK[day_of(ms, l.zone).week.to_u64()]}, ${date_of(ms, l)} at ${clock_of(ms, l)}" }
+pub fn whole_time(ms: i64, l: Local) -> str { l.tv("{day}, {date} at {time}", [("day", l.t(WEEK[day_of(ms, l.zone).week.to_u64()])), ("date", date_of(ms, l)), ("time", clock_of(ms, l))]) }
 
 /// `5 minutes ago`, `in 2 days`.
-pub fn relative(ms: i64, now: i64) -> str {
+pub fn relative(ms: i64, now: i64, l: Lang = .English) -> str {
     let gap = (now - ms) / 1000
     let s = if gap < 0 { -gap } else { gap }
-    let (n, unit) = if s < 60 { (s, "second") } else if s < 3600 { (s / 60, "minute") } else if s < 86_400 { (s / 3600, "hour") } else if s < 2_592_000 { (s / 86_400, "day") } else if s < 31_536_000 { (s / 2_592_000, "month") } else { (s / 31_536_000, "year") }
-    let words = "$n $unit${if n == 1 { "" } else { "s" }}"
-    if gap < 0 { "in $words" } else { "$words ago" }
+    let (n, one, many) = if s < 60 { (s, l.t("{n} second"), l.t("{n} seconds")) } else if s < 3600 { (s / 60, l.t("{n} minute"), l.t("{n} minutes")) } else if s < 86_400 { (s / 3600, l.t("{n} hour"), l.t("{n} hours")) } else if s < 2_592_000 { (s / 86_400, l.t("{n} day"), l.t("{n} days")) } else if s < 31_536_000 { (s / 2_592_000, l.t("{n} month"), l.t("{n} months")) } else { (s / 31_536_000, l.t("{n} year"), l.t("{n} years")) }
+    let words = l.tn(n.to_u64(), one, many)
+    if gap < 0 { l.tv("in {time}", [("time", words)]) } else { l.tv("{time} ago", [("time", words)]) }
 }
 
 /// How a `<t:…>` in a message is written; the letter is Discord's.
@@ -128,8 +128,8 @@ pub fn told(ms: i64, style: str, now: i64, l: Local) -> str {
         "t" | "T" => clock_of(ms, l)
         "d" => short_date(d, l.dates)
         "D" => date_of(ms, l)
-        "F" => "${WEEK[d.week.to_u64()]}, ${date_of(ms, l)} ${clock_of(ms, l)}"
-        "R" => relative(ms, now)
+        "F" => "${l.t(WEEK[d.week.to_u64()])}, ${date_of(ms, l)} ${clock_of(ms, l)}"
+        "R" => relative(ms, now, l.lang)
         _ => "${date_of(ms, l)} ${clock_of(ms, l)}"
     }
 }

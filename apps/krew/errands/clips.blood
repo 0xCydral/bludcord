@@ -189,12 +189,12 @@ pub fn links_of(m: Message) -> Vec<str> {
 }
 
 /// What a message's menu offers for its links: the one under the mouse, or the only one; else it asks which.
-pub fn link_items(m: Message, on: str) -> Vec<Item> {
+pub fn link_items(l: Lang, m: Message, on: str) -> Vec<Item> {
     let all = links_of(m)
     let one = if on != "" { on.clone() } else if all.len() == 1 { all[0].clone() } else { "" }
-    if one != "" { return [Item { label: "Copy link", icon: .Link, deed: .Copy(one) }] }
+    if one != "" { return [Item { label: l.t("Copy link"), icon: .Link, deed: .Copy(one) }] }
     if all.len() == 0 { return [] }
-    [Item { label: "Copy link", icon: .Link, deed: .More([Item { label: short_link(all[i]), icon: .Link, deed: .Copy(all[i].clone()) } for i in 0..std.num.min(all.len(), 12)]) }]
+    [Item { label: l.t("Copy link"), icon: .Link, deed: .More([Item { label: short_link(all[i]), icon: .Link, deed: .Copy(all[i].clone()) } for i in 0..std.num.min(all.len(), 12)]) }]
 }
 
 /// A link without what every one begins with, short enough for a menu.
@@ -227,16 +227,16 @@ pub fn saved_name(k: Still) -> str {
 }
 
 /// The menu of a picture; `more` is what a message's menu keeps behind its last line.
-pub fn still_items(k: Still) -> (Vec<Item>, Vec<Item>) {
-    let first: Vec<Item> = [Item { label: "Copy image", icon: .Copy, deed: .CopyPicture(k.clone()) }, Item { label: if k.film != "" { "Save GIF" } else { "Save image" }, icon: .Download, deed: .SavePicture(k.clone()) }]
+pub fn still_items(l: Lang, k: Still) -> (Vec<Item>, Vec<Item>) {
+    let first: Vec<Item> = [Item { label: l.t("Copy image"), icon: .Copy, deed: .CopyPicture(k.clone()) }, Item { label: if k.film != "" { l.t("Save GIF") } else { l.t("Save image") }, icon: .Download, deed: .SavePicture(k.clone()) }]
     let web = if k.web != "" { k.web.clone() } else { k.url.clone() }
-    let more: Vec<Item> = [Item { label: "Open in the browser", icon: .Expand, deed: .Web(web.clone()) }, Item { label: "Copy image address", icon: .Link, deed: .Copy(web) }]
+    let more: Vec<Item> = [Item { label: l.t("Open in the browser"), icon: .Expand, deed: .Web(web.clone()) }, Item { label: l.t("Copy image address"), icon: .Link, deed: .Copy(web) }]
     (first, more)
 }
 
 pub fn App.menu_view(mut a: App, x: f32, y: f32) {
     let .Some(look) = a.looking() else { return }
-    let (all, more) = still_items(look.0[look.1])
+    let (all, more) = still_items(a.lang, look.0[look.1])
     for i in more { all.push(i.clone()) }
     a.menu(x, y, all)
     a.behind = .Some(look)
@@ -253,7 +253,7 @@ pub fn App.save_picture(mut a: App, k: Still) {
     if k.film != "" && trusted(a.site, k.film) { from = [k.film.clone()] }
     if from.len() == 0 { a.fail("This picture cannot be saved"); return }
     let name = saved_name(k)
-    a.say("Saving $name", false)
+    a.say(a.tv("Saving {name}", [("name", "$name")]), false)
     a.wish(.Fetch { url: from[0].clone(), name })
 }
 

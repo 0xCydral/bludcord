@@ -11,7 +11,7 @@ pub fn App.starred(a: App, e: Emoji) -> bool { a.store.favorites.emojis.len() > 
 
 /// Whether a cell of the tray is marked with a star: not in the group of the favourites itself.
 pub fn App.star_shows(a: App, n: u64) -> bool {
-    let own = if a.emoji_heads.len() > 1 && a.emoji_heads[0].1 == STARRED { a.emoji_heads[1].0 } else { 0 }
+    let own = if a.emoji_heads.len() > 1 && a.emoji_heads[0].1 == a.t(STARRED) { a.emoji_heads[1].0 } else { 0 }
     n >= own && a.starred(a.emoji_hits[n])
 }
 
@@ -19,9 +19,9 @@ pub fn App.star_shows(a: App, n: u64) -> bool {
 pub fn App.cell_said(a: App, n: u64) -> str {
     let e = a.emoji_hits[n].clone()
     let name = named_emoji_of(e)
-    if a.emoji_locks[n] != .None { return "$name · ${a.emoji_locks[n].why()}" }
+    if a.emoji_locks[n] != .None { return "$name · ${a.emoji_locks[n].why(a.lang)}" }
     if a.store.bot { return name }
-    if a.starred(e) { "$name   right click: no favourite" } else { "$name   right click: favourite" }
+    if a.starred(e) { a.tv("{name}   right click: no favourite", [("name", "$name")]) } else { a.tv("{name}   right click: favourite", [("name", "$name")]) }
 }
 
 /// The number in a favourite's name, 0 for a common emoji.
@@ -58,7 +58,7 @@ pub fn App.star_cell(mut a: App, n: u64) {
     a.gather_emoji()
     // What came in above moves what is looked at by as much.
     a.slides[Pane.Emoji.ix()] = std.num.max(up + emoji_height(a) - rows, 0.0)
-    a.say(if was { "No favourite any more" } else { "Among your favourites" }, false)
+    a.say(if was { a.t("No favourite any more") } else { a.t("Among your favourites") }, false)
 }
 
 // ---- GIFs ----
@@ -118,7 +118,7 @@ pub fn App.star_gif(mut a: App, g: FavGif) {
     let was = a.gif_starred(g.url)
     a.fav_do(.ToggleGif(g.clone()))
     if a.over is .Shelf && a.only_stars { a.fill_stars() }
-    a.say(if was { "No favourite any more" } else { "Among your favourites" }, false)
+    a.say(if was { a.t("No favourite any more") } else { a.t("Among your favourites") }, false)
 }
 
 /// The star at the corner of a GIF. It is there while the mouse is, and stays where it is one.

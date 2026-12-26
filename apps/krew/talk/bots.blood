@@ -143,11 +143,11 @@ pub fn App.start_command(mut a: App, id: u64, path: str) {
     a.hints.clear()
     let _ = a.drafts.remove(a.open)
     if c.options.len() == 0 { a.run_command(c, "", []); a.say("/${c.name()} sent to ${c.app_name}", false); return }
-    let f = Form { title: "/${c.name()}", note: if c.about != "" { "${c.about} · ${c.app_name}" } else { c.app_name.clone() }, yes: "Run", said: "/${c.name()} sent to ${c.app_name}", duty: .Run { id, path: path.clone() }, entries: [] }
+    let f = Form { title: "/${c.name()}", note: if c.about != "" { "${c.about} · ${c.app_name}" } else { c.app_name.clone() }, yes: a.t("Run"), said: "/${c.name()} sent to ${c.app_name}", duty: .Run { id, path: path.clone() }, entries: [] }
     for o in c.options {
         let e = Entry { key: o.name.clone(), label: o.name.clone(), hint: o.about.clone(), needed: o.needed, tag: o.kind, offers: o.offers, kinds: o.kinds.clone(), picks: [x.clone() for x in o.choices] }
         match o.kind {
-            5 => { e.kind = .Pick; e.picks = [Choice { label: "Yes", value: "true" }, Choice { label: "No", value: "false" }] }
+            5 => { e.kind = .Pick; e.picks = [Choice { label: a.t("Yes"), value: "true" }, Choice { label: a.t("No"), value: "false" }] }
             6 => { e.kind = .Pick; e.from = .People }
             7 => { e.kind = .Pick; e.from = .Rooms }
             8 => { e.kind = .Pick; e.from = .Roles }
@@ -178,7 +178,7 @@ priv fn App.told_options(a: App, focus: str) -> (Vec<str>, Vec<str>, str) {
         let v = if e.chosen.len() > 0 { e.chosen[0].clone() } else { std.text.trim(e.text) }
         if v == "" && e.key != focus { continue }
         let val = match e.tag {
-            4 | 10 => if is_number(v, e.tag == 4) { v.clone() } else if e.key == focus { quoted(v) } else { return ([], [], "“${e.label}” has to be a ${if e.tag == 4 { "whole number" } else { "number" }}") }
+            4 | 10 => if is_number(v, e.tag == 4) { v.clone() } else if e.key == focus { quoted(v) } else { return ([], [], a.tv(if e.tag == 4 { "“{name}” has to be a whole number" } else { "“{name}” has to be a number" }, [("name", e.label.clone())])) }
             5 => v.clone()
             11 => { files.push(v.clone()); "\"${files.len() - 1}\"" }
             _ => quoted(v)
@@ -190,7 +190,7 @@ priv fn App.told_options(a: App, focus: str) -> (Vec<str>, Vec<str>, str) {
 
 /// Sends the command whose form has been filled in.
 pub fn App.run_filled(mut a: App, id: u64, path: str) -> str {
-    let .Some(c) = a.find_command(id, path) else { return "That command is gone" }
+    let .Some(c) = a.find_command(id, path) else { return a.t("That command is gone") }
     let (options, files, wrong) = a.told_options("")
     if wrong != "" { return wrong }
     a.run_command(c, std.text.join(options, ","), files)
@@ -238,7 +238,7 @@ pub fn App.send_command(mut a: App, c: Command, options: str, files: Vec<str>, t
     let b = a.interaction(2, c.app, a.open)
     b.raw("data", command_data(c, options, files, target))
     b.str("analytics_location", if c.kind == 1 { "slash_ui" } else { "context_menu" })
-    a.wish(.Mail(Job { tag: .Do("The command could not be sent"), verb: .Post, path: "/interactions", body: b.done(), files: files.clone() }))
+    a.wish(.Mail(Job { tag: .Do(a.t("The command could not be sent")), verb: .Post, path: "/interactions", body: b.done(), files: files.clone() }))
 }
 
 /// Asks the bot what fits what is being written in one option.
@@ -302,7 +302,7 @@ priv fn App.send_press(mut a: App, message: u64, k: Knob, values: Vec<str>) {
     b.num("message_flags", m.flags)
     let more = if k.kind == 2 { "" } else { ",\"type\":${k.kind},\"values\":[${std.text.join([quoted(v) for v in values], ",")}]" }
     b.raw("data", "{\"component_type\":${k.kind},\"custom_id\":${quoted(k.id)}$more}")
-    a.wish(.Mail(Job { tag: .Do("The bot could not be reached"), verb: .Post, path: "/interactions", body: b.done() }))
+    a.wish(.Mail(Job { tag: .Do(a.t("The bot could not be reached")), verb: .Post, path: "/interactions", body: b.done() }))
 }
 
 pub fn App.send_choice(mut a: App, channel: u64, message: u64, n: u64, values: Vec<str>) {
@@ -313,7 +313,7 @@ pub fn App.send_choice(mut a: App, channel: u64, message: u64, n: u64, values: V
 pub fn App.select_shelf(a: App, channel: u64, message: u64, n: u64) -> Shelf {
     let _ = channel
     let k = a.knob_at(message, n) ?? Knob {}
-    Shelf { title: if k.label != "" { k.label.clone() } else { "Choose" }, note: if k.most > 1 { "Up to ${k.most}" } else { "" }, most: std.num.max(k.most, 1), least: k.least, yes: "Choose", picked: [c.value.clone() for c in k.choices if c.on] }
+    Shelf { title: if k.label != "" { k.label.clone() } else { a.t("Choose") }, note: if k.most > 1 { a.tv("Up to {most}", [("most", "${k.most}")]) } else { "" }, most: std.num.max(k.most, 1), least: k.least, yes: a.t("Choose"), picked: [c.value.clone() for c in k.choices if c.on] }
 }
 
 pub fn App.select_slips(a: App, channel: u64, message: u64, n: u64) -> Vec<Slip> {
@@ -377,7 +377,7 @@ pub fn App.open_modal(mut a: App, m: Modal) {
     a.form_turn += 1
     let who = ""
     if a.commands.get_view(a.command_home()) is .Some(all) { for i in 0..all.len() { if all[i].app == m.app { who = all[i].app_name.clone() } } }
-    a.form = Form { title: m.title.clone(), note: if who != "" { "Goes to $who. Tell it no passwords." } else { "Goes to a bot. Tell it no passwords." }, yes: "Send", said: "Sent", turn: a.form_turn, duty: .Modal { app: m.app, id: m.id, channel: if m.channel != 0 { m.channel } else { a.open }, custom: m.custom.clone() }, entries: [e.clone() for e in m.fields] }
+    a.form = Form { title: m.title.clone(), note: if who != "" { a.tv("Goes to {name}. Tell it no passwords.", [("name", "$who")]) } else { a.t("Goes to a bot. Tell it no passwords.") }, yes: a.t("Send"), said: a.t("Sent"), turn: a.form_turn, duty: .Modal { app: m.app, id: m.id, channel: if m.channel != 0 { m.channel } else { a.open }, custom: m.custom.clone() }, entries: [e.clone() for e in m.fields] }
     a.over = .Form
     a.slides[Pane.Form.ix()] = 0.0
     a.wish(.FocusField)

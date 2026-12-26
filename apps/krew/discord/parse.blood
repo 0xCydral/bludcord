@@ -142,6 +142,7 @@ pub fn presence_of(n: std.json.DocNode) -> Presence {
             }
         }
     }
+    p.plays = p.doing != "" && own == ""
     if own != "" { p.doing = own }
     p
 }

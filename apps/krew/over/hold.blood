@@ -167,17 +167,33 @@ pub fn day_word(ms: i64, zone: i64) -> str {
     "${d.year}-${if d.month < 10 { "0" } else { "" }}${d.month}-${if d.day < 10 { "0" } else { "" }}${d.day}"
 }
 
+/// A filter written in Spanish, such as `de:ana` or `tiene:enlace`, as the English one it stands for. Both hold in either language.
+pub fn plain_filter(w: str) -> str {
+    let at = w.find(":") ?? { return w.clone() }
+    let key = bare(part(w, 0, at + 1))
+    let value = part(w, at + 1, w.len())
+    for (word, _) in FILTERS {
+        if key != word && key != bare(Lang.Spanish.t(word)) { continue }
+        let short = bare(value)
+        if word == "has:" { for (kind, _, _) in KINDS { if short == bare(Lang.Spanish.t(kind)) { value = kind.clone() } } }
+        if word == "pinned:" && short == "si" { value = "yes" }
+        if (word == "from:" || word == "mentions:") && short == "yo" { value = "me" }
+        return "$word$value"
+    }
+    w.clone()
+}
+
 /// What the word being written in the search could become.
 pub fn App.suggest_find(mut a: App) {
     a.find_hints.clear()
     a.find_at = .None
     if !(a.panel is .Find) { return }
-    let last = find_word(a.find)
+    let last = plain_filter(find_word(a.find))
     if last == "" { return }
     let cut_at = last.find(":") ?? last.len()
     let key = std.text.lower(part(last, 0, cut_at))
     if cut_at == last.len() {
-        for (word, takes) in FILTERS { if word.starts_with(key) { a.find_hints.push(Hint { label: word.clone(), note: takes.clone(), put: word.clone(), wire: "" }) } }
+        for (word, takes) in FILTERS { if word.starts_with(key) || bare(a.t(word)).starts_with(bare(key)) { a.find_hints.push(Hint { label: a.t(word), note: a.t(takes), put: a.t(word), wire: "" }) } }
         return
     }
     let value = std.text.lower(part(last, cut_at + 1, last.len()))
@@ -190,7 +206,7 @@ pub fn App.suggest_find(mut a: App) {
             if guild == 0 { if a.store.channels.get_view(a.open) is .Some(c) { ids = c.people.clone() } }
             else if a.store.members.get_view(guild) is .Some(all) { ids = all.keys() }
             let me = a.store.me.id
-            if want == "" || "me".starts_with(want) { found.push((0, "", Hint { label: "me", note: a.account(a.store.me.name), put: "$key:me", wire: "", user: me })) }
+            if want == "" || "me".starts_with(want) { found.push((0, "", Hint { label: a.t("me"), note: a.account(a.store.me.name), put: "$key:me", wire: "", user: me })) }
             for id in ids {
                 let shown = a.store.name_in(guild, id)
                 let name = a.store.user(id).name.clone()
@@ -211,13 +227,13 @@ pub fn App.suggest_find(mut a: App) {
                 if want == "" || fit > 1 { found.push((if id == a.open && want == "" { 0 } else { 9 - fit }, c.name.clone(), Hint { label: c.name.clone(), note: "", put: "in:$word", wire: "", run: id })) }
             }
         }
-        "has" => for i in 0..KINDS.len() { let (kind, more, _) = KINDS[i]; if kind.starts_with(value) { found.push((i, "", Hint { label: kind.clone(), note: more.clone(), put: "has:$kind", wire: "" })) } }
+        "has" => for i in 0..KINDS.len() { let (kind, more, _) = KINDS[i]; if kind.starts_with(value) || bare(a.t(kind)).starts_with(bare(value)) { found.push((i, "", Hint { label: a.t(kind), note: a.t(more), put: "has:$kind", wire: "" })) } }
         "before" | "after" | "during" => for i in 0..DAYS.len() {
-            let (label, back) = DAYS[i]
+            let (label, back) = (a.t(DAYS[i].0), DAYS[i].1)
             let day = day_word(a.now - back * DAY, a.zone)
             if label.contains(value) || day.starts_with(value) { found.push((i, "", Hint { label: label.clone(), note: day.clone(), put: "$key:$day", wire: "" })) }
         }
-        "pinned" => for w in ["yes", "no"] { if w.starts_with(value) { found.push((if w == "yes" { 0 } else { 1 }, "", Hint { label: w.clone(), note: "", put: "pinned:$w", wire: "" })) } }
+        "pinned" => for w in ["yes", "no"] { if w.starts_with(value) || bare(a.t(w)).starts_with(bare(value)) { found.push((if w == "yes" { 0 } else { 1 }, "", Hint { label: a.t(w), note: "", put: "pinned:$w", wire: "" })) } }
         _ => return
     }
     found.sort_by_key { p => (p.0, p.1.clone()) }
@@ -269,7 +285,7 @@ pub fn draw_find_hints(a: App, s: Skin, mut v: ui.View<Msg>, y: f32, w: f32) {
 }
 
 priv fn find_icon(key: str, label: str) -> Icon {
-    if key.starts_with("has:") { for (kind, _, i) in KINDS { if kind == label { return i } } }
-    let word = if key.contains(":") { key } else { label.clone() }
+    if key.starts_with("has:") { for (kind, _, i) in KINDS { if kind == label || Lang.Spanish.t(kind) == label { return i } } }
+    let word = plain_filter(if key.contains(":") { key } else { label })
     if word.starts_with("from") || word.starts_with("mentions") { .People } else if word.starts_with("in") { .Hash } else if word.starts_with("has") { .File } else if word.starts_with("pinned") { .Pin } else { .Clock }
 }

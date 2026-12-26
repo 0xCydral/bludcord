@@ -174,7 +174,7 @@ pub fn App.forum_tall(a: App) -> f32 {
 }
 
 /// What stands under the last post: that more come, or why they do not.
-pub fn App.forum_last_word(a: App) -> str { if a.forum.why != "" { a.forum.why.clone() } else if a.forum.more && a.forum.loaded { "Looking for more…" } else { "" } }
+pub fn App.forum_last_word(a: App) -> str { if a.forum.why != "" { a.heard(a.forum.why) } else if a.forum.more && a.forum.loaded { a.t("Looking for more…") } else { "" } }
 
 /// What a button takes with the space after it.
 priv fn apart(w: f32) -> f32 { if w > 0.0 { w + 8.0 } else { 0.0 } }
@@ -187,11 +187,11 @@ pub fn App.arrange_forum(mut a: App) needs { Meter } {
     let (cols, list) = (a.forum.lay.cols, a.forum.list.clone())
     let l = ForumLay {}
     let right = w - FORUM_EDGE
-    let (w1, w2) = (a.widths.of("Last active", 13.0, ui.FACE_SEMIBOLD) + 24.0, a.widths.of("Newest", 13.0, ui.FACE_SEMIBOLD) + 24.0)
+    let (w1, w2) = (a.widths.of(a.t("Last active"), 13.0, ui.FACE_SEMIBOLD) + 24.0, a.widths.of(a.t("Newest"), 13.0, ui.FACE_SEMIBOLD) + 24.0)
     l.orders = [w1, w2]
     let order = w1 + w2 + 8.0
     let may = a.store.can_send(home)
-    if may { l.new_w = std.f32.ceil(a.widths.of("New post", 14.0, ui.FACE_SEMIBOLD)) + 49.0 }
+    if may { l.new_w = std.f32.ceil(a.widths.of(a.t("New post"), 14.0, ui.FACE_SEMIBOLD)) + 49.0 }
     // Where it gets narrow the button is a sign alone, and then the order stands with the marks.
     if may && right - FORUM_EDGE - apart(l.new_w) - order - 8.0 < 200.0 { l.new_w = BAR_ROW }
     let below = right - FORUM_EDGE - apart(l.new_w) - order - 8.0 < 180.0
@@ -223,7 +223,7 @@ pub fn App.arrange_forum(mut a: App) needs { Meter } {
     let first = second + if below { 5.0 } else { 0.0 }
     let foot = if ends.len() > 0 { y + CHIP_H } else if below { second + BAR_ROW } else { 8.0 + BAR_ROW }
     if y > first {
-        let word = a.widths.of(if a.forum.wide { "Fewer" } else { "${tags.len()} more" }, 13.0, ui.FACE_MEDIUM) + 38.0
+        let word = a.widths.of(if a.forum.wide { a.t("Fewer") } else { a.tv("{n} more", [("n", "${tags.len()}")]) }, 13.0, ui.FACE_MEDIUM) + 38.0
         if a.forum.wide {
             if x + word > right { x = FORUM_EDGE; y += CHIP_H + 6.0 }
             l.more = .Some((x, y, word))
@@ -499,9 +499,9 @@ pub fn App.forum_back(mut a: App) -> bool {
 pub fn App.forum_word(a: App) -> str {
     let n = a.forum.list.len()
     if !a.forum_narrow() || a.forum.why != "" && n == 0 { return "" }
-    if a.forum.busy { return "Looking…" }
+    if a.forum.busy { return a.t("Looking…") }
     let all = if a.forum.more { std.num.max(a.forum.total, n) } else { n }
-    if all == 1 { "1 post" } else { "$all posts" }
+    a.tn(all, "{n} post", "{n} posts")
 }
 
 /// What the forum and the list of channels show of it, for tests.

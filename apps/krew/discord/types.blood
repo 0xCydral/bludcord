@@ -202,6 +202,8 @@ pub struct Presence {
     pub status: Status = .Offline
     /// What they are doing, in words: a game, a song, or their own text.
     pub doing: str = ""
+    /// A game or a song, in the program's words around its name; else it is their own text.
+    pub plays: bool = false
 }
 
 @derive(Eq, Show, std.Json)

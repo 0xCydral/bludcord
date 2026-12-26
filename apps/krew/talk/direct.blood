@@ -65,9 +65,9 @@ pub fn App.friend_ok(a: App, member: u64, user: u64) -> Option<bool> { for f in 
 pub fn App.straight_to(a: App) -> Vec<u64> { [n.user for n in a.nears if a.friend_ok(n.member, n.user) != .Some(false)] }
 
 /// How the line to them is, for their menu.
-pub fn Near.line(n: Near) -> str {
-    let ms = if n.ms < 0 { "reached" } else { "${n.ms} ms" }
-    "Direct: $ms${if n.loss < 0 { "" } else if n.loss == 0 { ", no loss" } else { ", ${n.loss} % lost" }}"
+pub fn Near.line(n: Near, l: Lang = .English) -> str {
+    let ms = if n.ms < 0 { l.t("reached") } else { "${n.ms} ms" }
+    "${l.t("Direct")}: $ms${if n.loss < 0 { "" } else if n.loss == 0 { ", ${l.t("no loss")}" } else { ", ${l.tv("{n} % lost", [("n", "${n.loss}")])}" }}"
 }
 
 /// One line for the panel where one's screen is shared: who gets it straight, or what Overlan would give. Empty when there is nothing to say.
@@ -75,11 +75,11 @@ pub fn App.straight_word(a: App) -> str {
     let all = a.straight_to()
     if all.len() > 0 {
         let names = [a.store.name_in(a.guild(), u) for u in all]
-        let who = if names.len() == 1 { names[0].clone() } else if names.len() == 2 { "${names[0]} and ${names[1]}" } else { "${names[0]}, ${names[1]} and ${names.len() - 2} more" }
-        return "Straight to $who: up to 1440p and 60 a second, whatever you choose here."
+        let who = if names.len() == 1 { names[0].clone() } else if names.len() == 2 { a.tv("{names} and {names2}", [("names", "${names[0]}"), ("names2", "${names[1]}")]) } else { a.tv("{names}, {names2} and {n} more", [("names", "${names[0]}"), ("names2", "${names[1]}"), ("n", "${names.len() - 2}")]) }
+        return a.tv("Straight to {name}: up to 1440p and 60 a second, whatever you choose here.", [("name", "$who")])
     }
     let company = a.callers(a.call.channel).len() > 1
-    if a.overlan == .Some(false) && company && !a.prefs.ears.straight_put { return "Friends who have Krew and are in Overlan with you get it finer, straight from this computer." }
+    if a.overlan == .Some(false) && company && !a.prefs.ears.straight_put { return a.t("Friends who have Krew and are in Overlan with you get it finer, straight from this computer.") }
     ""
 }
 
@@ -140,19 +140,19 @@ pub fn friends_of(n: std.json.DocNode) -> Vec<Friend> {
 }
 
 /// How a screen that comes straight is called beside "Live".
-pub fn Straight.label(s: Straight) -> str { "${s.lines}p ${s.smooth} · direct" }
+pub fn Straight.label(s: Straight, l: Lang = .English) -> str { "${s.lines}p ${s.smooth} · ${l.t("direct")}" }
 
 /// The way it takes, for who rests the mouse on it.
-pub fn Straight.way(s: Straight) -> str { "Straight from them, over Overlan${if s.relayed { "'s server" } else { "" }}, ${s.ms} ms" }
+pub fn Straight.way(s: Straight, l: Lang = .English) -> str { l.tv(if s.relayed { "Straight from them, over Overlan's server, {n} ms" } else { "Straight from them, over Overlan, {n} ms" }, [("n", "${s.ms}")]) }
 
 /// The same as a mark of its own, for the looks that have no "Live" on the picture: the mouse on it tells the way.
 pub fn straight_mark(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, w: f32, h: f32) {
     if w < 300.0 || h < 150.0 { return }
     let .Some(d) = a.straight_from(user) else { return }
-    let text = d.label()
+    let text = d.label(a.lang)
     let pw = width_of(mut v, text, 13.0, ui.FACE_MEDIUM) + 20.0
     put(mut v, "way", 0, 10.0, 10.0, pw, 26.0, ui.Style { radius: 8.0, bg: .Some(fade(hue(0x0c090a), 0.92)) }) { mut v => say(mut v, text, 0.0, 0.0, pw, 26.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: hue(BONE), mid: true }) }
-    if on(mut v, "way", 0) { let way = d.way(); tip(mut v, s, way, 10.0 + width_of(mut v, way, 13.0, ui.FACE_MEDIUM) * 0.5 + 10.0, 42.0) }
+    if on(mut v, "way", 0) { let way = d.way(a.lang); tip(mut v, s, way, 10.0 + width_of(mut v, way, 13.0, ui.FACE_MEDIUM) * 0.5 + 10.0, 42.0) }
 }
 
 /// Over a watched screen: the question who that is, or for who rests the mouse on it how it comes.
@@ -169,16 +169,16 @@ pub fn draw_straight(mut v: ui.View<Msg>, a: App, s: Skin, user: u64, w: f32, h:
             let room = pw - 32.0
             let name = cut(mut v, c.name, size, ui.FACE_SEMIBOLD, room * 0.36)
             let who = cut(mut v, a.store.name_in(a.guild(), user), size, ui.FACE_SEMIBOLD, room * 0.32)
-            tell_line(mut v, a, if tight { "$name in Overlan: is that $who?" } else { "Is $name in Overlan the same as $who?" }, 16.0, if tight { 8.0 } else { 10.0 }, room, 22.0, Pen { size, face: ui.FACE_SEMIBOLD, color: ink })
-            if !tight { say(mut v, cut(mut v, "Then their screen comes straight from them, and finer.", 13.0, 0, room), 16.0, 32.0, room, 20.0, Pen { size: 13.0, color: fade(ink, 0.75) }) }
-            word_button(mut v, a, s, "claim_yes", 0, "Yes", 16.0, ph - 40.0, 84.0, 30.0, s.iris, s.back, .InCall(.Same { user, ok: true }))
-            word_button(mut v, a, s, "claim_no", 0, "No", 108.0, ph - 40.0, 84.0, 30.0, s.raise, s.text, .InCall(.Same { user, ok: false }))
+            tell_line(mut v, a, if tight { a.tv("{name} in Overlan: is that {name2}?", [("name", "$name"), ("name2", "$who")]) } else { a.tv("Is {name} in Overlan the same as {name2}?", [("name", "$name"), ("name2", "$who")]) }, 16.0, if tight { 8.0 } else { 10.0 }, room, 22.0, Pen { size, face: ui.FACE_SEMIBOLD, color: ink })
+            if !tight { say(mut v, cut(mut v, a.t("Then their screen comes straight from them, and finer."), 13.0, 0, room), 16.0, 32.0, room, 20.0, Pen { size: 13.0, color: fade(ink, 0.75) }) }
+            word_button(mut v, a, s, "claim_yes", 0, a.t("Yes"), 16.0, ph - 40.0, 84.0, 30.0, s.iris, s.back, .InCall(.Same { user, ok: true }))
+            word_button(mut v, a, s, "claim_no", 0, a.t("No"), 108.0, ph - 40.0, 84.0, 30.0, s.raise, s.text, .InCall(.Same { user, ok: false }))
         }
         return
     }
     if !near || h < 150.0 { return }
     if a.straight_from(user) is .Some(d) {
-        let text = d.way()
+        let text = d.way(a.lang)
         let pw = width_of(mut v, text, 13.0, ui.FACE_MEDIUM) + 20.0
         if pw + 20.0 > w { return }
         // The buttons of the picture stand at its other end; in a narrow one it goes below them.

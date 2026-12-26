@@ -70,8 +70,8 @@ priv fn App.card_words(mut a: App, i: u64, room: f32) -> Sheet needs { Meter } {
     else if c.said.len() > 0 {
         let m = c.said[c.said.len() - 1]
         guild = m.guild
-        if !a.card_shows(c) { plain = "Streamer mode keeps it to itself" }
-        else if !a.prefs.told_words && !c.trial { plain = "wrote a message" }
+        if !a.card_shows(c) { plain = a.t("Streamer mode keeps it to itself") }
+        else if !a.prefs.told_words && !c.trial { plain = a.t("wrote a message") }
         else if m.kind == 0 || m.kind == 19 { if !m.forwarded && std.text.trim(m.text) != "" && !lone_gif(m) { rich = m.text.clone() } else { plain = told_words(a.store, m) } }
         else { plain = told_words(a.store, m) }
     }
@@ -130,11 +130,11 @@ pub fn App.more_from(a: App, c: Card) -> str {
         let place = a.store.told_place(p)
         names.push(if place != "" { place } else { a.store.title(p) })
     }
-    let head = if c.meanwhile { "while you were away" } else { "" }
-    if names.len() == 0 { return if head != "" { head } else { "from several places" } }
+    let head = if c.meanwhile { a.t("while you were away") } else { "" }
+    if names.len() == 0 { return if head != "" { head } else { a.t("from several places") } }
     let shown = std.text.join([names[i].clone() for i in 0..std.num.min(names.len(), 3)], ", ")
-    if names.len() > 3 { shown.push(" and ${names.len() - 3} more") }
-    if head != "" { "$head, from $shown" } else { "from $shown" }
+    if names.len() > 3 { shown = a.tv("{names} and {n} more", [("names", shown), ("n", "${names.len() - 3}")]) }
+    if head != "" { a.tv("while you were away, from {places}", [("places", shown)]) } else { a.tv("from {places}", [("places", "$shown")]) }
 }
 
 /// The small picture of what was sent, unless it is covered or its words are not to be seen.
@@ -297,9 +297,9 @@ priv fn App.card_caller(a: App, c: Card) -> Option<User> {
 }
 
 /// How long ago, in as few letters as possible.
-pub fn ago(ms: i64) -> str {
+pub fn ago(ms: i64, l: Lang = .English) -> str {
     let min = std.num.max(ms, 0) / 60_000
-    if min < 1 { "now" } else if min < 60 { "$min min" } else if min < 1440 { "${min / 60} h" } else { "${min / 1440} d" }
+    if min < 1 { l.t("now") } else if min < 60 { "$min min" } else if min < 1440 { "${min / 60} h" } else { "${min / 1440} d" }
 }
 
 // ---- drawing ----
@@ -309,7 +309,7 @@ pub fn draw_notices(a: App, mut v: ui.View<Msg>) {
     v.place = PLACE_CARDS
     let fine = std.num.max(a.cards.scale, 1.0)
     v.hair = std.f32.floor(fine + 0.01) / fine
-    let s = Skin { hair: v.hair, ..skin_of(a.prefs.skin) }
+    let s = Skin { hair: v.hair, lang: a.lang, ..skin_of(a.prefs.skin) }
     for i in 0..a.cards.all.len() { if a.cards.all[i].tall_now > 0.0 { draw_notice(a, s, mut v, a.cards.all[i]) } }
 }
 
@@ -377,11 +377,11 @@ priv fn draw_said(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, open: bool) {
         if guild != 0 { draw_sign(a, s, mut v, guild, SLIP_PAD + SLIP_FACE - 15.0, SLIP_PAD + SLIP_FACE - 15.0) }
     } else { draw_mark(s, mut v, .Bell) }
     // The name, where, and how long ago.
-    let time = if c.id == a.cards.on { "" } else { ago(a.now - m.at) }
+    let time = if c.id == a.cards.on { "" } else { ago(a.now - m.at, a.lang) }
     let tw = if time != "" { width_of(mut v, time, 12.0, 0) + 1.0 } else if thumb is .None { 24.0 } else { 0.0 }
     let room = right - left - tw - 7.0
     let place = if shows { a.store.told_place(c.channel) } else { "" }
-    let name = if shows { a.card_name(c) } else { "New message" }
+    let name = if shows { a.card_name(c) } else { a.t("New message") }
     let color = if shows && guild != 0 { a.store.color_in(guild, m.author.id) } else { 0 }
     // A long name leaves the place at least a third of the line.
     let want = if place != "" { std.num.min(width_of(mut v, place, 13.0, 0) + 8.0, room * 0.36) } else { 0.0 }
@@ -392,7 +392,7 @@ priv fn draw_said(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, open: bool) {
     if time != "" { say(mut v, time, right - tw - 4.0, SLIP_PAD, tw + 4.0, SLIP_LINE, Pen { size: 12.0, color: s.own(0x8c8383, s.faint), end: true }) }
     put(mut v, "words", 0, left, SLIP_PAD + SLIP_LINE + 2.0, right - left + 6.0, std.num.max(c.sheet.h, 1.0), ui.Style { blocks_input: false, clip_children: true }) { mut v => draw_card_words(a, s, mut v, c.sheet) }
     let low = SLIP_PAD + SLIP_LINE + 2.0 + c.sheet.h
-    if c.count > 1 { say(mut v, if c.count == 2 { "and 1 more message" } else { "and ${c.count - 1} more messages" }, left, low + 6.0, right - left, SLIP_LINE, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.own(0xff9aa8, s.rose) }) }
+    if c.count > 1 { say(mut v, a.tn(c.count - 1, "and {n} more message", "and {n} more messages"), left, low + 6.0, right - left, SLIP_LINE, Pen { size: 12.0, face: ui.FACE_SEMIBOLD, color: s.own(0xff9aa8, s.rose) }) }
     if thumb is .Some(p) {
         let tx = SLIP_W - SLIP_PAD - SLIP_THUMB
         put(mut v, "thumb", 0, tx, SLIP_PAD, SLIP_THUMB, SLIP_THUMB, ui.Style { radius: 10.0, bg: .Some(s.fade(s.raise, 0.6)), blocks_input: false }) { mut _ => }
@@ -406,16 +406,16 @@ priv fn draw_said(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, open: bool) {
 priv fn draw_answer_row(a: App, s: Skin, mut v: ui.View<Msg>, c: Card, name: str) {
     let id = c.id
     let top = c.tall - SLIP_PAD - SLIP_FIELD
-    let bw = width_of(mut v, "Read", 13.0, ui.FACE_SEMIBOLD) + 49.0
+    let bw = width_of(mut v, a.t("Read"), 13.0, ui.FACE_SEMIBOLD) + 49.0
     let x = SLIP_W - SLIP_PAD - bw
-    if c.wrong != "" { say(mut v, cut(mut v, c.wrong, 12.0, ui.FACE_MEDIUM, SLIP_W - SLIP_PAD * 2.0), SLIP_PAD, top - 24.0, SLIP_W - SLIP_PAD * 2.0, SLIP_LINE, Pen { size: 12.0, face: ui.FACE_MEDIUM, color: s.own(0xff9aa8, s.love) }) }
+    if c.wrong != "" { say(mut v, cut(mut v, a.heard(c.wrong), 12.0, ui.FACE_MEDIUM, SLIP_W - SLIP_PAD * 2.0), SLIP_PAD, top - 24.0, SLIP_W - SLIP_PAD * 2.0, SLIP_LINE, Pen { size: 12.0, face: ui.FACE_MEDIUM, color: s.own(0xff9aa8, s.love) }) }
     press(mut v, "read", 0, x, top, bw, SLIP_FIELD, s, if s.office { .Button } else { .Lit }, .Told(.Read(id))) { mut v =>
         icon(mut v, "i", 0, .Check, 13.0, 10.0, 16.0, s.hi)
-        say(mut v, "Read", 36.0, 0.0, bw - 36.0, SLIP_FIELD, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+        say(mut v, a.t("Read"), 36.0, 0.0, bw - 36.0, SLIP_FIELD, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.hi })
     }
     if !a.card_answers(c) { return }
     let w = x - 8.0 - SLIP_PAD
-    let hint = cut(mut v, "Answer $name", 14.0, 0, w - 36.0)
+    let hint = cut(mut v, a.tv("Answer {name}", [("name", "$name")]), 14.0, 0, w - 36.0)
     if c.writing {
         text_field(mut v, s, "answer", 0, .None, hint, c.text, SLIP_PAD, top, w, SLIP_FIELD, { move t => .Told(.Text { id, text: move t }) })
         v.key(.Enter, ui.Mods {}, .Told(.Send(id)))
@@ -435,7 +435,7 @@ priv fn draw_more(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
     draw_mark(s, mut v, .Inbox)
     let left = SLIP_PAD + SLIP_FACE + 12.0
     let room = SLIP_W - SLIP_PAD - left
-    say(mut v, if c.count == 1 { "1 message" } else { "${c.count} messages" }, left, SLIP_PAD - 1.0, room, SLIP_LINE, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.hi })
+    say(mut v, a.tn(c.count, "{n} message", "{n} messages"), left, SLIP_PAD - 1.0, room, SLIP_LINE, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.hi })
     put(mut v, "words", 0, left, SLIP_PAD + SLIP_LINE + 2.0, room + 6.0, std.num.max(c.sheet.h, 1.0), ui.Style { blocks_input: false }) { mut v => draw_card_words(a, s, mut v, c.sheet) }
 }
 
@@ -510,9 +510,9 @@ priv fn draw_caller(a: App, s: Skin, mut v: ui.View<Msg>, c: Card) {
     } else { slab(mut v, "mark", 0, x, y, RINGS_FACE, RINGS_FACE, s, if s.office { .Button } else { .Lit }) { mut v => icon(mut v, "i", 0, .Call, 18.0, 18.0, 24.0, s.own(0xff4a63, s.love)) } }
     let left = x + RINGS_FACE + 14.0
     let right = SLIP_W - 16.0 - 52.0 - 14.0 - BYE_W - 8.0
-    let name = cut(mut v, if shows { a.store.title(channel) } else { "Someone" }, 17.0, ui.FACE_SEMIBOLD, right - left)
+    let name = cut(mut v, if shows { a.store.title(channel) } else { a.t("Someone") }, 17.0, ui.FACE_SEMIBOLD, right - left)
     tell_line(mut v, a, name, left, 27.0, right - left + 6.0, SLIP_LINE, Pen { size: 17.0, face: ui.FACE_SEMIBOLD, color: s.hi })
-    say(mut v, if people > 1 { "calls all of you" } else { "is calling" }, left, 48.0, right - left + 6.0, SLIP_LINE, Pen { size: 14.0, color: s.own(0xddd6d4, s.text) })
+    say(mut v, if people > 1 { a.t("calls all of you") } else { a.t("is calling") }, left, 48.0, right - left + 6.0, SLIP_LINE, Pen { size: 14.0, color: s.own(0xddd6d4, s.text) })
     let yes = SLIP_W - 16.0 - 52.0
     let no = yes - 12.0 - BYE_W
     if s.office { tap(mut v, "no", 0, no, 25.0, BYE_W, BYE_H, ui.Style { radius: 4.0, bg: .Some(s.love), hover_bg: .Some(mix(s.love, s.text, 0.2)) }, .Told(.Refuse(channel))) { mut v => icon(mut v, "i", 0, .HangUp, 20.0, 11.0, 24.0, s.on_wet) } }

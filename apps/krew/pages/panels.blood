@@ -37,14 +37,14 @@ priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) -> (st
         // A group: everyone in it.
         let who: Vec<u64> = [a.store.me.id]
         if a.store.channels.get_view(a.open) is .Some(c) { for p in c.people { who.push(p) } }
-        if s.office { say(mut v, "People (${who.len()})", 18.0, y + 8.0, w, 24.0, Pen { size: 13.0, color: s.faint }) } else { group_head(a, s, mut v, "People", who.len(), y + 16.0, w) }
+        if s.office { say(mut v, a.tv("People ({n})", [("n", "${who.len()}")]), 18.0, y + 8.0, w, 24.0, Pen { size: 13.0, color: s.faint }) } else { group_head(a, s, mut v, a.t("People"), who.len(), y + 16.0, w) }
         y += a.seat_h(.Head { role: 0, count: 0 })
         for id in who { let whole = person(a, s, mut v, id, y, w); if whole != "" { named = (whole, y) }; y += a.seat_h(.One { user: 0 }) }
         return named
     }
     let rows = a.store.roll.seats
     if rows.len() == 0 {
-        say(mut v, if a.store.bot { "No one to show. The bot needs the “Server Members” intent for this list." } else { "Fetching people…" }, 14.0, 20.0, w - 28.0, 60.0, Pen { size: 12.0, color: s.faint, mid: true })
+        say(mut v, if a.store.bot { a.t("No one to show. The bot needs the “Server Members” intent for this list.") } else { a.t("Fetching people…") }, 14.0, 20.0, w - 28.0, 60.0, Pen { size: 12.0, color: s.faint, mid: true })
         return named
     }
     for i in 0..rows.len() {
@@ -53,7 +53,7 @@ priv fn draw_people(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) -> (st
         if y + k > up && y < up + h {
             match r {
                 .Head { role, count } => {
-                    let name = if role == 0 { "Online" } else if role == 1 { "Offline" } else if a.store.guilds.get_view(g) is .Some(x) { if x.role(role) is .Some(y) { y.name.clone() } else { "Role" } } else { "Role" }
+                    let name = if role == 0 { a.t("Online") } else if role == 1 { a.t("Offline") } else if a.store.guilds.get_view(g) is .Some(x) { if x.role(role) is .Some(y) { y.name.clone() } else { a.t("Role") } } else { a.t("Role") }
                     if s.office { let shown = cut(mut v, name, 13.0, 0, w - 80.0); tell_line(mut v, a, "$shown ($count)", 16.0, y + 10.0, w, 24.0, Pen { size: 13.0, color: s.faint }); y += k; continue }
                     group_head(a, s, mut v, name, count, y + 16.0, w)
                 }
@@ -116,10 +116,10 @@ priv fn person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) ->
             plate(mut v, bx, ny + nh * 0.5 - 8.0, bot, 16.0, 5.0, mix(s.raise, s.text, 0.06))
             say(mut v, "bot", bx, ny + nh * 0.5 - 8.0, bot, 16.0, Pen { size: 13.0, face: FACE_NOTE, color: s.dim, mid: true })
         }
-        if two { let t = cut(mut v, p.doing, 13.0, 0, w - 16.0 - left - 6.0); if t != p.doing { shown = "" }; tell_line(mut v, a, t, left, 22.0, w - 16.0 - left, 18.0, Pen { size: 13.0, color: s.faint }) }
+        if two { let doing = a.doing(p); let t = cut(mut v, doing, 13.0, 0, w - 16.0 - left - 6.0); if t != doing { shown = "" }; tell_line(mut v, a, t, left, 22.0, w - 16.0 - left, 18.0, Pen { size: 13.0, color: s.faint }) }
     }
     let name = a.store.name_in(g, id)
-    if !over || shown == name { "" } else if p.doing != "" && !gone { "$name  ·  ${p.doing}" } else { name }
+    if !over || shown == name { "" } else if p.doing != "" && !gone { "$name  ·  ${a.doing(p)}" } else { name }
 }
 
 priv fn office_person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
@@ -149,7 +149,7 @@ priv fn office_person(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: 
         if u.bot {
             let _ = sign_word(mut v, "BOT", after + tagged + 40.0, if two { 14.0 } else { 21.0 }, if s.office { s.iris } else { s.raise }, if s.office { s.back } else { s.dim })
         }
-        if two { let t = cut(mut v, p.doing, 13.0, 0, w - 76.0); tell_line(mut v, a, t, 50.0, 21.5, w - 72.0, 17.0, Pen { size: 13.0, color: s.faint }) }
+        if two { let t = cut(mut v, a.doing(p), 13.0, 0, w - 76.0); tell_line(mut v, a, t, 50.0, 21.5, w - 72.0, 17.0, Pen { size: 13.0, color: s.faint }) }
     }
 }
 
@@ -164,10 +164,10 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
     let hold = v.open_stack_at("hits", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
     v.stack("in", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: room }, style: clip }) { mut v =>
         if finding && a.hits.len() == 0 { draw_find_empty(a, s, mut v, w); return }
-        if a.hits_busy && a.hits.len() == 0 { say(mut v, "Fetching…", 0.0, 24.0, w, 30.0, Pen { size: 14.0, color: s.dim, mid: true }); return }
+        if a.hits_busy && a.hits.len() == 0 { say(mut v, a.t("Fetching…"), 0.0, 24.0, w, 30.0, Pen { size: 14.0, color: s.dim, mid: true }); return }
         if a.hits.len() == 0 {
-            if a.store.can(a.open, MANAGE_MESSAGES) || a.guild() == 0 { say(mut v, "Pin is in the menu of a message", 0.0, 50.0, w, 22.0, Pen { size: 13.0, color: s.faint, mid: true }) }
-            say(mut v, "Nothing is pinned here", 0.0, 24.0, w, 30.0, Pen { size: 14.0, color: s.dim, mid: true })
+            if a.store.can(a.open, MANAGE_MESSAGES) || a.guild() == 0 { say(mut v, a.t("Pin is in the menu of a message"), 0.0, 50.0, w, 22.0, Pen { size: 13.0, color: s.faint, mid: true }) }
+            say(mut v, a.t("Nothing is pinned here"), 0.0, 24.0, w, 30.0, Pen { size: 14.0, color: s.dim, mid: true })
             return
         }
         let up = a.slides[Pane.Side2.ix()]
@@ -175,11 +175,11 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
         let y: f32 = 12.0
         if !finding {
             let ink = mix(s.faint, s.dim, 0.35)
-            say(mut v, "Pinned", 16.0, 12.0, 100.0, 24.0, Pen { size: 13.0, face: FACE_CAP, color: ink })
-            say(mut v, "${a.hits.len()}", 16.0 + width_of(mut v, "Pinned", 13.0, FACE_CAP) + 7.0, 12.0, 60.0, 24.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: ink })
+            say(mut v, a.t("Pinned"), 16.0, 12.0, 100.0, 24.0, Pen { size: 13.0, face: FACE_CAP, color: ink })
+            say(mut v, "${a.hits.len()}", 16.0 + width_of(mut v, a.t("Pinned"), 13.0, FACE_CAP) + 7.0, 12.0, 60.0, 24.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: ink })
             y += PINNED_H
         }
-        if finding && a.hits_all > 0 { let said = cut(mut v, "${a.hits_all} found in ${a.find_place()}", 13.0, 0, w - 28.0); tell_line(mut v, a, said, 14.0, 4.0, w - 20.0, 22.0, Pen { size: 13.0, color: s.dim }); y += FOUND_H }
+        if finding && a.hits_all > 0 { let said = cut(mut v, a.tv("{n} found in {place}", [("n", "${a.hits_all}"), ("place", "${a.find_place()}")]), 13.0, 0, w - 28.0); tell_line(mut v, a, said, 14.0, 4.0, w - 20.0, 22.0, Pen { size: 13.0, color: s.dim }); y += FOUND_H }
         for i in 0..std.num.min(a.hits.len(), a.hit_sheets.len()) {
             let tall = a.hit_sheets[i].h + HIT_FOOT
             if y + tall > up && y < up + room {
@@ -192,7 +192,7 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
                         let name = cut(mut v, a.found_in(a.hits[i].channel), 13.0, 0, a.hit_w() - 110.0)
                         tell_line(mut v, a, name, 34.0, tall - 30.0, a.hit_w() - 106.0, 28.0, Pen { size: 13.0, color: s.dim })
                     }
-                    tap(mut v, "go", 0, a.hit_w() - 66.0, tall - 30.0, 58.0, 28.0, if s.office { ui.Style { radius: 7.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.14)) } } else { s.make(.Button) }, .Act { id: a.hits[i].id, act: .Jump { channel: a.hits[i].channel, message: a.hits[i].id } }) { mut v => coat(mut v, s, .Button, 58.0, 28.0); say(mut v, "Go to", 0.0, 0.0, 58.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
+                    tap(mut v, "go", 0, a.hit_w() - 66.0, tall - 30.0, 58.0, 28.0, if s.office { ui.Style { radius: 7.0, bg: .Some(s.raise), hover_bg: .Some(mix(s.raise, s.text, 0.14)) } } else { s.make(.Button) }, .Act { id: a.hits[i].id, act: .Jump { channel: a.hits[i].channel, message: a.hits[i].id } }) { mut v => coat(mut v, s, .Button, 58.0, 28.0); say(mut v, a.t("Go to"), 0.0, 0.0, 58.0, 28.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) }
                 }
             }
             y += tall + 12.0
@@ -207,12 +207,12 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
 // ---- friends ----
 
 pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
-    if a.store.bot { nothing(a, s, mut v, w, h, "Signed in as a bot", "Pick a server on the left"); return }
+    if a.store.bot { nothing(a, s, mut v, w, h, a.t("Signed in as a bot"), a.t("Pick a server on the left")); return }
     fold_knob(a, s, mut v, .Friends)
-    if s.office { say(mut v, "Friends", 50.0, 0.0, 100.0, a.head(), Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 50.0, 0.0, 130.0, a.head(), Pen { size: 24.0, face: FACE_TALL, color: s.hi }) }
+    if s.office { say(mut v, a.t("Friends"), 50.0, 0.0, 100.0, a.head(), Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 50.0, 0.0, 130.0, a.head(), Pen { size: 24.0, face: FACE_TALL, color: s.hi }) }
     if s.office { plate(mut v, 0.0, a.head() - 1.0, w, 1.0, 0.0, s.line) }
     let x: f32 = if s.office { 142.0 } else { 50.0 + width_of(mut v, "FRIENDS", 24.0, FACE_TALL) + 18.0 }
-    let tabs: [(Tab, str); 4] = [(.Online, "Online"), (.All, "All"), (.Waiting, "Waiting"), (.Blocked, "Blocked")]
+    let tabs: [(Tab, str); 4] = [(.Online, a.t("Online")), (.All, a.t("All")), (.Waiting, a.t("Waiting")), (.Blocked, a.t("Blocked"))]
     for i in 0..4 {
         let (t, name) = tabs[i]
         let lit = a.tab == t
@@ -229,13 +229,13 @@ pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         x += k + if w < 520.0 { 1.0 } else { 6.0 }
     }
-    line_field(mut v, s, "add", .Search, "Find a friend, or add one by their username", a.friend_name, 18.0, a.head() + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
-    word_button(mut v, a, s, "ask", 0, "Ask", w - 102.0, a.head() + 16.0, 84.0, 42.0, if a.friend_name == "" { s.card } else { s.iris }, if a.friend_name == "" { s.faint } else { s.back }, .FriendGo)
+    line_field(mut v, s, "add", .Search, a.t("Find a friend, or add one by their username"), a.friend_name, 18.0, a.head() + 16.0, w - 36.0 - 92.0, 42.0, { move t => Msg.FriendName(move t) })
+    word_button(mut v, a, s, "ask", 0, a.t("Ask"), w - 102.0, a.head() + 16.0, 84.0, 42.0, if a.friend_name == "" { s.card } else { s.iris }, if a.friend_name == "" { s.faint } else { s.back }, .FriendGo)
     let top = a.head() + 76.0
     let who = a.friends()
     let sought = std.text.trim(a.friend_name)
-    if who.len() == 0 && sought != "" { nothing(a, s, mut v, w, h, "Nobody here is called that", "Ask sends a request to the account with that username"); return }
-    if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => "None of your friends are here right now", .All => "No friends added yet", .Waiting => "No requests are waiting", .Blocked => "No one is blocked" }, match a.tab { .Online => if a.tab_count(.All) > 0 { "All shows the others too" } else { "" }, .All => "Write a username above, and ask", _ => "" }); return }
+    if who.len() == 0 && sought != "" { nothing(a, s, mut v, w, h, a.t("Nobody here is called that"), a.t("Ask sends a request to the account with that username")); return }
+    if who.len() == 0 { nothing(a, s, mut v, w, h, match a.tab { .Online => a.t("None of your friends are here right now"), .All => a.t("No friends added yet"), .Waiting => a.t("No requests are waiting"), .Blocked => a.t("No one is blocked") }, match a.tab { .Online => if a.tab_count(.All) > 0 { a.t("All shows the others too") } else { "" }, .All => a.t("Write a username above, and ask"), _ => "" }); return }
     let clip = v.style(ui.Style { clip_children: true })
     let hold = v.open_stack_at("friendhold", 0, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { top } })
     v.stack("list", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h - top }, style: clip }) { mut v =>
@@ -262,7 +262,7 @@ priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
         tell_line(mut v, a, name, 62.0, 8.0, w - 200.0, 22.0, Pen { size: 15.0, face: ui.FACE_SEMIBOLD, color: s.text })
         let after = 62.0 + width_of(mut v, name, 15.0, ui.FACE_SEMIBOLD)
         draw_tag(a, s, mut v, u.tag, after, 9.0, 21.0)
-        let note = match bond { .Asking => "wants to be friends", .Asked => "has not answered yet", .Blocked => "blocked", _ => if p.doing != "" { p.doing.clone() } else { p.status.label() } }
+        let note = match bond { .Asking => a.t("wants to be friends"), .Asked => a.t("has not answered yet"), .Blocked => a.t("blocked"), _ => if p.doing != "" { a.doing(p) } else { a.t(p.status.label()) } }
         let short = cut(mut v, note, 13.0, 0, w - 240.0)
         tell_line(mut v, a, short, 62.0, 29.5, w - 200.0, 19.0, Pen { size: 13.0, color: s.dim })
     }
@@ -270,9 +270,9 @@ priv fn friend(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, y: f32, w: f32) {
     let cy = y + 10.0
     let r = v.open_stack_at("tools", id, ui.Box { w: .Hug, h: .Hug })
     match bond {
-        .Asking => { knob(mut v, s, "yes", .Check, right - 40.0, cy, 36.0, true, "Accept", .Accept { user: id }); knob(mut v, s, "no", .Cross, right, cy, 36.0, false, "Refuse", .Do(.Unfriend { user: id })) }
-        .Friend => knob(mut v, s, "talk", .Chat, right, cy, 36.0, false, "Message", .Do(.Talk { user: id }))
-        _ => knob(mut v, s, "undo", .Cross, right, cy, 36.0, false, if bond is .Blocked { "Unblock" } else { "Take it back" }, .Do(.Unfriend { user: id }))
+        .Asking => { knob(mut v, s, "yes", .Check, right - 40.0, cy, 36.0, true, a.t("Accept"), .Accept { user: id }); knob(mut v, s, "no", .Cross, right, cy, 36.0, false, a.t("Refuse"), .Do(.Unfriend { user: id })) }
+        .Friend => knob(mut v, s, "talk", .Chat, right, cy, 36.0, false, a.t("Message"), .Do(.Talk { user: id }))
+        _ => knob(mut v, s, "undo", .Cross, right, cy, 36.0, false, if bond is .Blocked { a.t("Unblock") } else { a.t("Take it back") }, .Do(.Unfriend { user: id }))
     }
     v.end(move r)
 }
@@ -305,7 +305,7 @@ pub fn draw_forum(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
                 let again = a.forum.why != ""
                 let x = std.f32.floor((w - k - if again { 98.0 } else { 0.0 }) * 0.5)
                 say(mut v, word, x, y, k + 4.0, 40.0, Pen { size: 14.0, color: s.dim })
-                if again { press(mut v, "again", 0, x + k + 14.0, y + 5.0, 84.0, 30.0, s, .Button, .Forum(.Again)) { mut v => say(mut v, "Try again", 0.0, 0.0, 84.0, 30.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) } }
+                if again { press(mut v, "again", 0, x + k + 14.0, y + 5.0, 84.0, 30.0, s, .Button, .Forum(.Again)) { mut v => say(mut v, a.t("Try again"), 0.0, 0.0, 84.0, 30.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: s.text, mid: true }) } }
             }
         }
         slider(a, s, mut v, .Forum, w, 4.0, room - 8.0)
@@ -323,13 +323,13 @@ priv fn draw_forum_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
     let wide = l.field_w >= 260.0
     let keep: f32 = if wide { 118.0 } else { 34.0 }
     let end = FORUM_EDGE + l.field_w
-    field_with(mut v, s, "query", 0, .Some(.Search), if wide { "Search posts" } else { "Search" }, f.query, FORUM_EDGE, 8.0, l.field_w, BAR_ROW, keep, { move t => Msg.Forum(.Query(move t)) })
+    field_with(mut v, s, "query", 0, .Some(.Search), if wide { a.t("Search posts") } else { a.t("Search") }, f.query, FORUM_EDGE, 8.0, l.field_w, BAR_ROW, keep, { move t => Msg.Forum(.Query(move t)) })
     let cross = f.query != ""
     if word != "" && wide { say(mut v, word, end - 122.0, 8.0, if cross { 84.0 } else { 110.0 }, BAR_ROW, Pen { size: 13.0, color: s.dim, end: true }) }
     if cross {
         let over = on(mut v, "empty", 0)
         tap(mut v, "empty", 0, end - 33.0, 13.0, 28.0, 28.0, soft(s, 8.0), .Forum(.Query(""))) { mut v => icon(mut v, "i", 0, .Cross, 7.0, 7.0, 14.0, if over { s.hi } else { s.dim }) }
-        if over { tip(mut v, s, "Empty the search  ESC", end - 19.0, 50.0) }
+        if over { tip(mut v, s, a.t("Empty the search  ESC"), end - 19.0, 50.0) }
     }
     // One of two, in one sunken row.
     let (ox, oy) = (l.order_x, l.order_y)
@@ -341,7 +341,7 @@ priv fn draw_forum_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
             let k = l.orders[i]
             tap(mut v, "order", i, if i == 0 { 4.0 } else { 4.0 + l.orders[0] }, 4.0, k, BAR_ROW - 8.0, if here { ui.Style { radius: 7.0, ..s.make(.Lit) } } else { soft(s, 7.0) }, .Forum(.Order(i == 1))) { mut v =>
                 if here { coat_as(mut v, s, .Lit, k, BAR_ROW - 8.0, 7.0) }
-                say(mut v, if i == 0 { "Last active" } else { "Newest" }, 0.0, 0.0, k, BAR_ROW - 8.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: if !here { s.dim } else if s.office { s.on_fill() } else { s.hi }, mid: true })
+                say(mut v, if i == 0 { a.t("Last active") } else { a.t("Newest") }, 0.0, 0.0, k, BAR_ROW - 8.0, Pen { size: 13.0, face: ui.FACE_SEMIBOLD, color: if !here { s.dim } else if s.office { s.on_fill() } else { s.hi }, mid: true })
             }
         }
     }
@@ -350,9 +350,9 @@ priv fn draw_forum_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
         let ink = if s.dark { s.back } else { s.ground }
         press(mut v, "newpost", 0, l.new_x, 8.0, l.new_w, BAR_ROW, s, .Lead, .Forum(.New)) { mut v =>
             icon(mut v, "i", 0, .Plus, if alone { 11.0 } else { 13.0 }, 11.0, 16.0, ink)
-            if !alone { say(mut v, "New post", 35.0, 0.0, l.new_w - 36.0, BAR_ROW, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: ink }) }
+            if !alone { say(mut v, a.t("New post"), 35.0, 0.0, l.new_w - 36.0, BAR_ROW, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: ink }) }
         }
-        if alone && on(mut v, "newpost", 0) { tip(mut v, s, "New post", l.new_x + l.new_w * 0.5 - 20.0, 50.0) }
+        if alone && on(mut v, "newpost", 0) { tip(mut v, s, a.t("New post"), l.new_x + l.new_w * 0.5 - 20.0, 50.0) }
     }
     let .Some(c) = a.store.channels.get_view(a.forum_home()) else { return }
     let chosen = a.forum_tags(c.id)
@@ -376,7 +376,7 @@ priv fn draw_forum_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
         let over = on(mut v, "marks", 0)
         let ink = if lit || over { s.hi } else { s.dim }
         tap(mut v, "marks", 0, m.0, m.1, m.2, CHIP_H, if lit { s.make(.ChipMine) } else { soft(s, 9.0) }, .Forum(.Wide)) { mut v =>
-            say(mut v, if f.wide { "Fewer" } else { "${l.hidden} more" }, 10.0, 0.0, m.2 - 28.0, CHIP_H, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: ink })
+            say(mut v, if f.wide { a.t("Fewer") } else { a.tv("{n} more", [("n", "${l.hidden}")]) }, 10.0, 0.0, m.2 - 28.0, CHIP_H, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: ink })
             icon(mut v, "i", 0, if f.wide { .Up } else { .Down }, m.2 - 24.0, 7.0, 14.0, ink)
         }
     }
@@ -400,14 +400,14 @@ priv fn draw_waiting_posts(a: App, s: Skin, mut v: ui.View<Msg>, room: f32) {
 /// A forum with nothing to show: why, and the way on.
 priv fn draw_forum_empty(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, room: f32) {
     let f = a.forum
-    if f.busy { nothing(a, s, mut v, w, room, if f.tries > 0 { "Discord is still sorting this forum" } else { "Looking…" }, if f.tries > 0 { "It is asked again in a moment" } else { "" }); return }
+    if f.busy { nothing(a, s, mut v, w, room, if f.tries > 0 { a.t("Discord is still sorting this forum") } else { a.t("Looking…") }, if f.tries > 0 { a.t("It is asked again in a moment") } else { "" }); return }
     let words = std.text.trim(f.query)
     let marks = a.forum_tags(a.forum_home()).len()
     let may = a.store.can_send(a.forum_home())
     let (text, note, word, what): (str, str, str, ForumDo) =
-        if f.why != "" { (f.why.clone(), "", "Try again", .Again) }
-        else if a.forum_narrow() { (if words != "" { "No post is called “${cut(mut v, words, 17.0, ui.FACE_SEMIBOLD, w * 0.5)}”" } else { "No post has ${if marks > 1 { "one of these marks" } else { "this mark" }}" }, if words != "" && marks > 0 { "At least none with ${if marks > 1 { "one of these marks" } else { "this mark" }}" } else { "" }, "Show all posts", .All) }
-        else { ("Nothing here yet", if may { "Begin with a question, an idea or something you made" } else { "" }, if may { "New post" } else { "" }, .New) }
+        if f.why != "" { (a.heard(f.why), "", a.t("Try again"), .Again) }
+        else if a.forum_narrow() { (if words != "" { a.tv("No post is called “{words}”", [("words", "${cut(mut v, words, 17.0, ui.FACE_SEMIBOLD, w * 0.5)}")]) } else { a.t(if marks > 1 { "No post has one of these marks" } else { "No post has this mark" }) }, if words != "" && marks > 0 { a.t(if marks > 1 { "At least none with one of these marks" } else { "At least none with this mark" }) } else { "" }, a.t("Show all posts"), .All) }
+        else { (a.t("Nothing here yet"), if may { a.t("Begin with a question, an idea or something you made") } else { "" }, if may { a.t("New post") } else { "" }, .New) }
     nothing(a, s, mut v, w, room, text, note)
     if word == "" { return }
     let k = width_of(mut v, word, 14.0, ui.FACE_SEMIBOLD) + 36.0
@@ -443,13 +443,13 @@ priv fn draw_post(a: App, s: Skin, mut v: ui.View<Msg>, p: Post, c: Channel, x: 
         let name = cut(mut v, a.store.name_in(c.guild, p.who), 14.0, ui.FACE_MEDIUM, room * 0.4)
         tell_line(mut v, a, name, left, 38.0, room * 0.4 + 6.0, 20.0, Pen { size: 14.0, face: ui.FACE_MEDIUM, color: mix(s.dim, s.text, 0.45) })
         let after = width_of(mut v, name, 14.0, ui.FACE_MEDIUM) + 8.0
-        let said = if p.first != "" { p.first.clone() } else if p.pic is .Some(_) { "a picture" } else { "" }
+        let said = if p.first != "" { p.first.clone() } else if p.pic is .Some(_) { a.t("a picture") } else { "" }
         if said != "" { tell_line(mut v, a, cut(mut v, said, 14.0, 0, room - after), left + after, 38.0, room - after + 6.0, 20.0, Pen { size: 14.0, color: s.dim }) }
         // How much and when are always there; the marks take what is left.
         let count = if c.count > 9_999 { "${c.count / 1000}k" } else { "${c.count}" }
-        let when = ago_words(if c.last != 0 { made_at(c.last) } else { made_at(c.id) }, a.now)
+        let when = ago_words(a.lang, if c.last != 0 { made_at(c.last) } else { made_at(c.id) }, a.now)
         let new = a.post_new(c.id)
-        let news = if !fresh { "" } else if new > 0 { "$new new" } else { "New" }
+        let news = if !fresh { "" } else if new > 0 { a.tv("{n} new", [("n", "$new")]) } else { a.t("New") }
         let cw = width_of(mut v, count, 13.0, ui.FACE_MEDIUM)
         let nw = if news != "" { width_of(mut v, news, 12.0, ui.FACE_BOLD) + 15.0 } else { 0.0 }
         let ww = width_of(mut v, when, 13.0, 0)
@@ -483,10 +483,10 @@ priv fn draw_post(a: App, s: Skin, mut v: ui.View<Msg>, p: Post, c: Channel, x: 
 }
 
 /// How long ago, in words.
-pub fn ago_words(at: i64, now: i64) -> str { let t = short_ago(at, now); if t == "now" { "just now" } else { "$t ago" } }
+pub fn ago_words(l: Lang, at: i64, now: i64) -> str { if now - at < 60_000 { l.t("just now") } else { l.tv("{time} ago", [("time", short_ago(l, at, now))]) } }
 
 /// How long ago, in as few letters as will do.
-pub fn short_ago(at: i64, now: i64) -> str {
+pub fn short_ago(l: Lang, at: i64, now: i64) -> str {
     let m = std.num.max((now - at) / 60_000, 0)
-    if m < 1 { "now" } else if m < 60 { "$m min" } else if m < 1440 { "${m / 60} h" } else if m < 525_600 { "${m / 1440} d" } else { "${m / 525_600} y" }
+    if m < 1 { l.t("now") } else if m < 60 { "$m min" } else if m < 1440 { "${m / 60} h" } else if m < 525_600 { "${m / 1440} d" } else { l.tv("{n} y", [("n", "${m / 525_600}")]) }
 }

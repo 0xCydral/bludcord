@@ -26,8 +26,8 @@ pub fn draw_log(a: App, s: Skin, mut v: ui.View<Msg>) {
         let .Some(l) = a.store.logs.get_view(a.open) else { return }
         if l.msgs.len() == 0 {
             if l.busy { skeleton(a, s, mut v) }
-            else if l.trouble != "" { nothing(a, s, mut v, a.log_w, a.log_h, "The messages could not be fetched", l.trouble) }
-            else if l.top { nothing(a, s, mut v, a.log_w, a.log_h, "Nothing here yet", "Say the first word") }
+            else if l.trouble != "" { nothing(a, s, mut v, a.log_w, a.log_h, a.t("The messages could not be fetched"), a.heard(l.trouble)) }
+            else if l.top { nothing(a, s, mut v, a.log_w, a.log_h, a.t("Nothing here yet"), a.t("Say the first word")) }
             return
         }
         let timed: (i64, f32) = (0, 0.0)
@@ -76,7 +76,7 @@ priv fn skeleton(a: App, s: Skin, mut v: ui.View<Msg>) {
 priv fn draw_row(a: App, s: Skin, mut v: ui.View<Msg>, r: Seen, top: bool, busy: bool) -> i64 {
     let at: i64 = 0
     let g = v.open_stack_ix(r.ix, ui.Box { w: .Fixed { pt: a.log_w }, h: .Fixed { pt: r.h } })
-    if r.ix == 0 { if top { beginning(a, s, mut v) } else if busy { say(mut v, "Fetching older messages…", 0.0, 0.0, a.log_w, r.h, Pen { size: 13.0, color: s.dim, mid: true }) } }
+    if r.ix == 0 { if top { beginning(a, s, mut v) } else if busy { say(mut v, a.t("Fetching older messages…"), 0.0, 0.0, a.log_w, r.h, Pen { size: 13.0, color: s.dim, mid: true }) } }
     if a.row_message(r) is .Some(m) { if a.laid.get_view(m.id) is .Some(k) { draw_message(a, s, mut v, m, k, r); if on(mut v, "time", 0) { at = m.at } } }
     v.end(move g)
     at
@@ -84,14 +84,14 @@ priv fn draw_row(a: App, s: Skin, mut v: ui.View<Msg>, r: Seen, top: bool, busy:
 
 priv fn beginning(a: App, s: Skin, mut v: ui.View<Msg>) {
     // Beside its channel the head right above has the name already.
-    if a.aside_list() { say(mut v, "This is where ${std.text.lower(a.here_word()).replace("this ", "the ")} begins.", 20.0, 14.0, a.log_w - 40.0, 20.0, Pen { size: 13.0, color: s.faint }); return }
+    if a.aside_list() { say(mut v, a.begins_here(), 20.0, 14.0, a.log_w - 40.0, 20.0, Pen { size: 13.0, color: s.faint }); return }
     let title = a.store.title(a.open)
     let dm = a.guild() == 0
     let other = if a.store.channels.get_view(a.open) is .Some(c) { if c.kind is .Dm && c.people.len() > 0 { c.people[0] } else { 0 } } else { 0 }
     if s.office && other != 0 { face(mut v, a, s, "big", 0, a.store.user(other), 18.0, 26.0, 52.0, AVATAR) } else if other != 0 { face(mut v, a, s, "big", 0, a.store.user(other), 20.0, 24.0, 56.0, AVATAR) } else { put(mut v, "big", 0, 20.0, 24.0, 52.0, 52.0, ui.Style { radius: 18.0, squircle: true, bg: .Some(if s.office { s.fade(s.iris, 0.18) } else { s.card }) }) { mut v => icon(mut v, "i", 0, channel_icon(a, a.open), 12.0, 12.0, 28.0, if s.office { s.iris } else { s.dim }) } }
     let shown = cut(mut v, s.head(title), 34.0, FACE_TALL, a.log_w - 60.0)
     tell_line(mut v, a, shown, 20.0, 82.0, a.log_w - 40.0, 40.0, Pen { size: if s.office { 24.0 } else { 34.0 }, face: FACE_TALL, color: s.text })
-    say(mut v, if dm { "This is where your conversation begins." } else { "This is where ${std.text.lower(a.here_word()).replace("this ", "the ")} begins." }, 20.0, 119.0, a.log_w - 40.0, 20.0, Pen { size: 14.0, color: s.dim })
+    say(mut v, if dm { a.t("This is where your conversation begins.") } else { a.begins_here() }, 20.0, 119.0, a.log_w - 40.0, 20.0, Pen { size: 14.0, color: s.dim })
 }
 
 /// How far down in the window a message of the list begins.
@@ -270,7 +270,7 @@ priv fn draw_bar(a: App, s: Skin, mut v: ui.View<Msg>) {
     // What they do is said above them, so that it does not lie on the message; below where there is no room.
     let home = v.id_at("tools", 0).child("in")
     let x = at_x + 3.0
-    for (key, name, there) in [("react", "React", react), ("reply", "Reply", write), ("chain", "Open chain", chain), ("edit", "Edit", mine), ("more", "More", true)] {
+    for (key, name, there) in [("react", a.t("React"), react), ("reply", a.t("Reply"), write), ("chain", a.t("Open chain"), chain), ("edit", a.t("Edit"), mine), ("more", a.t("More"), true)] {
         if !there { continue }
         let id = home.child(key).index(0).child("in")
         if v.is_hovered(id) { tip(mut v, s, name, x + 16.0, if at_y < 34.0 { at_y + 40.0 } else { at_y - 32.0 }) }
@@ -294,7 +294,7 @@ pub fn draw_compose(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
         put(mut v, "closed", 0, a.box_x(), h - FOOT - (if s.office { a.low() } else { 0.0 }) - 46.0, w, 46.0, if s.office { ui.Style { radius: 13.0, bg: .Some(s.card) } } else { s.make(.Bar) }) { mut v =>
             coat(mut v, s, .Bar, w, 46.0)
             icon(mut v, "i", 0, .Lock, 15.0, 14.0, 18.0, s.faint)
-            say(mut v, if c.archived || c.locked { "This thread is closed" } else if c.kind is .News { "Only some may write in this channel" } else { "You may read here, but not write" }, 42.0, 0.0, w - 50.0, 46.0, Pen { size: 14.0, color: s.dim })
+            say(mut v, if c.archived || c.locked { a.t("This thread is closed") } else if c.kind is .News { a.t("Only some may write in this channel") } else { a.t("You may read here, but not write") }, 42.0, 0.0, w - 50.0, 46.0, Pen { size: 14.0, color: s.dim })
         }
         return
     }
@@ -322,7 +322,7 @@ priv fn draw_writing(a: App, s: Skin, mut v: ui.View<Msg>, c: Channel, y: f32, w
             plate(mut v, w - 49.0, low + 8.0, 1.0, 20.0, 0.0, hue(0xd1d1d1))
             if a.box_on { plate(mut v, 0.0, a.box_h + extra - 2.0, w, 2.0, 0.0, s.iris) }
         }
-        let hint = if s.office { "Type a message" } else if a.guild() == 0 || c.kind is .Thread { "Message ${a.store.title(a.open)}" } else { let voice = c.kind is .Voice | .Stage; "Message ${if voice { "" } else { "#" }}${a.store.title(a.open)}" }
+        let hint = if s.office { a.t("Type a message") } else if a.guild() == 0 || c.kind is .Thread { a.tv("Message {channel}", [("channel", a.store.title(a.open))]) } else { let voice = c.kind is .Voice | .Stage; a.tv("Message {else}{channel}", [("else", "${if voice { "" } else { "#" }}"), ("channel", a.store.title(a.open))]) }
         draw_box(a, s, mut v, a.edit, a.lines, a.stands, a.box_on, false, a.box_in(), top, a.box_w() + 8.0, a.box_h, hint)
         draw_tools(a, s, mut v, w, low)
         let ready = std.text.trim(a.edit.text) != "" || a.files.len() > 0
@@ -344,16 +344,16 @@ priv fn box_tips(a: App, s: Skin, mut v: ui.View<Msg>, x: f32, y: f32, w: f32) {
         let all = a.tools()
         let top = y + a.compose_more() + a.box_h - 41.0 - 33.0
         for i in 0..all.len() {
-            let (key, name) = match all[i] { .Voice => ("voice", "Voice message"), .Gifs => ("gifs", "GIFs  $CTRL G"), .Stickers => ("stickers", "Stickers  $CTRL S"), .Emoji => ("emoji", "Emoji  $CTRL E") }
+            let (key, name) = match all[i] { .Voice => ("voice", a.t("Voice message")), .Gifs => ("gifs", a.t("GIFs  $CTRL G")), .Stickers => ("stickers", a.t("Stickers  $CTRL S")), .Emoji => ("emoji", a.t("Emoji  $CTRL E")) }
             if v.is_hovered(home.child(key).index(0).child("in")) { tip(mut v, s, name, x + std.num.min(w + 12.0 - (all.len() - i).to_f32() * TOOL_STEP, w - 60.0), top) }
         }
-        if v.is_hovered(home.child("attach").index(0).child("in")) { tip(mut v, s, "Files, polls and more", x + 72.0, top) }
-        if v.is_hovered(home.child("send").index(0).child("in")) { tip(mut v, s, if a.editing != 0 { "Save  Enter" } else { "Send  Enter" }, x + a.send_x(w) + 18.0, top) }
+        if v.is_hovered(home.child("attach").index(0).child("in")) { tip(mut v, s, a.t("Files, polls and more"), x + 72.0, top) }
+        if v.is_hovered(home.child("send").index(0).child("in")) { tip(mut v, s, if a.editing != 0 { a.t("Save  Enter") } else { a.t("Send  Enter") }, x + a.send_x(w) + 18.0, top) }
     }
     if a.reply_to == 0 && a.editing == 0 { return }
     let off = home.child("nevermind").index(0).child("in")
     let ping = home.child("ping").index(0).child("in")
-    let t = if v.is_hovered(off) { if a.editing != 0 { "Leave it as it was" } else { "Do not reply" } } else if v.is_hovered(ping) { if a.reply_ping { "They are told of it" } else { "They are not told of it" } } else { return }
+    let t = if v.is_hovered(off) { if a.editing != 0 { a.t("Leave it as it was") } else { a.t("Do not reply") } } else if v.is_hovered(ping) { if a.reply_ping { a.t("They are told of it") } else { a.t("They are not told of it") } } else { return }
     let k = width_of(mut v, t, 13.0, ui.FACE_MEDIUM) * 0.5 + 10.0
     tip(mut v, s, t, std.num.min(x + w - if v.is_hovered(off) { 26.0 } else { 64.0 }, x + w - k), y - 31.0)
 }
@@ -403,7 +403,7 @@ pub fn draw_box(a: App, s: Skin, mut v: ui.View<Msg>, edit: Edit, lines: Vec<Row
             if tts && from == 0 && to >= 4 {
                 let cw = width_of(mut v, "/tts", COMPOSE, 0)
                 tell_line(mut v, a, "/tts", 0.0, ly, w, LINE, Pen { size: COMPOSE, face: 0, color: s.link })
-                if text == "/tts" || text == "/tts " { tell_line(mut v, a, cut(mut v, "What is read aloud to everyone here", COMPOSE, 0, std.num.max(w - cw - 16.0, 0.0)), width_of(mut v, "/tts ", COMPOSE, 0) + 1.0, ly, w, LINE, Pen { size: COMPOSE, color: s.faint }) }
+                if text == "/tts" || text == "/tts " { tell_line(mut v, a, cut(mut v, a.t("What is read aloud to everyone here"), COMPOSE, 0, std.num.max(w - cw - 16.0, 0.0)), width_of(mut v, "/tts ", COMPOSE, 0) + 1.0, ly, w, LINE, Pen { size: COMPOSE, color: s.faint }) }
                 draw_line(a, s, mut v, stands, part(text, 4, to), ly, w, cw)
             } else { draw_line(a, s, mut v, stands, part(text, from, to), ly, w, 0.0) }
             // A fine line under what is spelled wrong.
@@ -469,7 +469,7 @@ priv fn draw_answer(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     let editing = a.editing != 0
     let m = a.find_message(if editing { a.editing } else { a.reply_to })
     icon(mut v, "which", 0, if editing { .Edit } else { .Reply }, 16.0, 9.0, 16.0, s.iris)
-    let head = if editing { "Changing your message" } else { "Replying to " }
+    let head = if editing { a.t("Changing your message") } else { a.t("Replying to ") }
     say(mut v, head, 40.0, 0.0, 200.0, 34.0, Pen { size: 13.0, color: s.dim })
     if !editing {
         let hw = width_of(mut v, head, 13.0, 0)
@@ -498,7 +498,7 @@ pub fn draw_files(a: App, s: Skin, mut v: ui.View<Msg>, files: Vec<str>, veils: 
             coat(mut v, s, .Chip, k, 34.0)
             let veiled = veils.contains(files[i])
             tap(mut v, "veil", 0, 3.0, 3.0, 28.0, 28.0, soft(s, 8.0), if side { .Side(.Veil(i)) } else { .Veil { n: i } }) { mut v => icon(mut v, "i", 0, if veiled { .Lock } else if picture_name(files[i]) { .Eye } else { .File }, 6.0, 5.0, 18.0, if veiled { s.gold } else { s.foam }) }
-            if on(mut v, "veil", 0) { tip(mut v, s, if veiled { "Goes covered" } else { "Cover it" }, 30.0, -30.0) }
+            if on(mut v, "veil", 0) { tip(mut v, s, if veiled { a.t("Goes covered") } else { a.t("Cover it") }, 30.0, -30.0) }
             say(mut v, name, 32.0, 0.0, k, 34.0, Pen { size: 13.0, face: ui.FACE_MEDIUM, color: s.text })
             knob(mut v, s, "off", .Cross, k - 30.0, 3.0, 28.0, false, "", if side { .Side(.Detach(i)) } else { .Detach { n: i } })
         }
@@ -512,20 +512,20 @@ priv fn draw_typists(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
     let left = a.box_x() + if s.office { a.box_in() } else { 0.0 }
     draw_slow(a, s, mut v, y)
     if who.len() == 0 {
-        if a.link is .Down(_) { say(mut v, "Not connected, trying again…", left, y, 320.0, FOOT, Pen { size: 13.0, color: s.gold }) }
+        if a.link is .Down(_) { say(mut v, a.t("Not connected, trying again…"), left, y, 320.0, FOOT, Pen { size: 13.0, color: s.gold }) }
         return
     }
     let g = a.guild()
-    let text = if who.len() == 1 { "${a.store.name_in(g, who[0])} is writing" } else if who.len() == 2 { "${a.store.name_in(g, who[0])} and ${a.store.name_in(g, who[1])} are writing" } else { "${who.len()} people are writing" }
+    let text = if who.len() == 1 { a.tv("{name} is writing", [("name", a.store.name_in(g, who[0]))]) } else if who.len() == 2 { a.tv("{name} and {name2} are writing", [("name", a.store.name_in(g, who[0])), ("name2", a.store.name_in(g, who[1]))]) } else { a.tv("{n} people are writing", [("n", "${who.len()}")]) }
     if !s.office {
         // Three marks that light up one after the other, a step at a time: no more than a few pictures a second.
         let now = (a.tick / 260_000_000) % 4
         for i in 0u64..3 { let on = a.prefs.calm || now == i || now == i + 1; plate(mut v, left + i.to_f32() * 7.0, y + 11.0, 4.0, 4.0, 2.0, fade(s.hi, if on { 1.0 } else { 0.3 })) }
         let g = a.guild()
-        let bold = if who.len() == 1 { a.store.name_in(g, who[0]) } else if who.len() == 2 { "${a.store.name_in(g, who[0])}, ${a.store.name_in(g, who[1])}" } else { "${who.len()} people" }
+        let bold = if who.len() == 1 { a.store.name_in(g, who[0]) } else if who.len() == 2 { "${a.store.name_in(g, who[0])}, ${a.store.name_in(g, who[1])}" } else { a.tv("{n} people", [("n", "${who.len()}")]) }
         let name = cut(mut v, bold, 14.0, ui.FACE_SEMIBOLD, a.log_w - 140.0)
         tell_line(mut v, a, name, left + 26.0, y, a.log_w - 100.0, FOOT, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.hi })
-        say(mut v, if who.len() == 1 { "is typing" } else { "are typing" }, left + 26.0 + width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD) + 6.0, y, 100.0, FOOT, Pen { size: 14.0, color: s.dim })
+        say(mut v, if who.len() == 1 { a.t("is typing") } else { a.t("are typing") }, left + 26.0 + width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD) + 6.0, y, 100.0, FOOT, Pen { size: 14.0, color: s.dim })
         return
     }
     put(mut v, "dots", 0, a.box_x() + 10.0, y, 34.0, FOOT, ui.Style {}) { mut v =>

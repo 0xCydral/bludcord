@@ -170,7 +170,7 @@ pub fn App.tell(mut a: App, m: Message, ping: bool) {
 }
 
 /// The words of a message, or only that there is one.
-pub fn App.words_of(a: App, m: Message) -> str { if a.prefs.told_words { told_words(a.store, m) } else { "wrote a message" } }
+pub fn App.words_of(a: App, m: Message) -> str { if a.prefs.told_words { told_words(a.store, m) } else { a.t("wrote a message") } }
 
 priv fn note_place(mut all: Vec<u64>, channel: u64) { if !all.contains(channel) { all.push(channel) } }
 
@@ -367,7 +367,7 @@ pub fn App.card_do(mut a: App, what: CardDo) {
         .Keyed(on) => { let had = a.cards.keyed; a.cards.keyed = on; if had && !on { a.card_do(.Leave) } }
         .Clear => for c in mut a.cards.all { c.gone = a.tick; c.writing = false }
         .Try => {
-            let m = Message { id: 0, channel: 0, author: a.store.me.clone(), text: "This is how a message looks. It goes by itself, or with a click.", at: a.now }
+            let m = Message { id: 0, channel: 0, author: a.store.me.clone(), text: a.t("This is how a message looks. It goes by itself, or with a click."), at: a.now }
             if a.telling() is .System { a.wish(.Notify { title: "Krew", body: m.text.clone() }) }
             for c in mut a.cards.all { if c.trial { c.gone = a.tick } }
             if a.telling() is .Cards { let _ = a.card_room(); a.new_card(Card { id: 0, said: [m], count: 1, span: STAY, left: STAY, trial: true }) }
@@ -424,7 +424,7 @@ priv fn App.send_card(mut a: App, id: u64) {
     let (channel, to) = (a.cards.all[i].channel, a.cards.all[i].to)
     let text = std.text.trim(a.cards.all[i].text)
     if text == "" || !a.cards.all[i].stays() { return }
-    let wrong = if char_count(text) > 2_000 { "Too long by ${char_count(text) - 2_000}: Discord takes 2000" } else if !a.store.can_send(channel) { "Writing here is not allowed" } else { a.slow_text(channel) }
+    let wrong = if char_count(text) > 2_000 { a.tv("Too long by {n}: Discord takes 2000", [("n", "${char_count(text) - 2_000}")]) } else if !a.store.can_send(channel) { a.t("Writing here is not allowed") } else { a.slow_text(channel) }
     if wrong != "" { a.cards.all[i].wrong = wrong; return }
     let guild = if a.store.channels.get_view(channel) is .Some(c) { c.guild } else { 0 }
     let answers = if guild != 0 && to != 0 { ",\"message_reference\":{\"message_id\":\"$to\",\"fail_if_not_exists\":false}" } else { "" }
@@ -438,8 +438,8 @@ priv fn App.send_card(mut a: App, id: u64) {
 
 /// The answer did not go out: its card is there again with what was written.
 pub fn App.card_refused(mut a: App, channel: u64, to: u64, text: str, why: str) {
-    if a.focused || !(a.telling() is .Cards) { a.fail("Your answer was not sent: $why"); return }
-    let m = Message { id: to, channel, author: a.store.me.clone(), text: "Your answer was not sent" }
+    if a.focused || !(a.telling() is .Cards) { a.fail(a.tv("Your answer was not sent: {why}", [("why", a.heard(why))])); return }
+    let m = Message { id: to, channel, author: a.store.me.clone(), text: a.t("Your answer was not sent") }
     if a.store.message(channel, to) is .Some(old) { m = old.to_owned() }
     let _ = a.card_room()
     a.new_card(Card { id: 0, channel, said: [m], count: 1, span: STAY_LONG, left: STAY_LONG, text: text.clone(), to, wrong: why.clone() })

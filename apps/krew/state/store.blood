@@ -72,6 +72,9 @@ pub struct Store {
     /// Favourite GIFs and emoji, and the settings protos as Discord last sent them.
     pub favorites: Favorites = Favorites {}
     pub proto1: str = ""
+    /// The language of the account, such as `es-419`, and the one the program speaks.
+    pub locale: str = ""
+    pub lang: Lang = .English
     pub proto2: str = ""
     /// Counts changes to servers, their roles and channels, which any layout may show.
     pub epoch: u64 = 0
@@ -215,7 +218,7 @@ pub fn Store.title(s: Store, channel: u64) -> str {
     if c.name != "" { return c.name.clone() }
     let out = ""
     for p in c.people { out = if out == "" { s.name_in(0, p) } else { "$out, ${s.name_in(0, p)}" } }
-    if out == "" { "Unnamed" } else { out }
+    if out == "" { s.t("Unnamed") } else { out }
 }
 
 priv fn Store.put_channel(mut s: Store, c: Channel) {
@@ -652,6 +655,7 @@ priv fn Store.begin(mut s: Store, b: Start) {
     s.inbox = Inbox {}
     s.favorites = Favorites {}
     s.proto1 = b.proto.clone()
+    if b.locale != "" { s.locale = b.locale.clone() }
     s.proto2 = ""
     s.me = b.me.clone()
     s.nitro = std.num.min(b.nitro, 9).to_u8()
@@ -768,6 +772,7 @@ pub fn Store.apply(mut s: Store, e: Event, now: i64) -> Vec<Effect> {
         .GuildDown { id } => { s.guilds.modify(id) { mut g => g.up = false }; s.epoch += 1 }
         .Emojis { guild, emojis, bound } => { s.guilds.modify(guild) { mut g => g.emojis = emojis.clone(); g.bound = [(b.0, b.1.clone()) for b in bound] } }
         .Stickers { guild, stickers } => { s.guilds.modify(guild) { mut g => g.stickers = stickers.clone() } }
+        .Locale(l) => s.locale = l.clone()
         .Folders(all) => { s.sort_rail(all); s.proto1 = "" }
         .InThread { channel, on, tell, hushed } => { s.channels.modify(channel) { mut c => c.joined = on; c.tell = tell; c.hushed = hushed } }
         // For the window, not for what is kept.
