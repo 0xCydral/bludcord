@@ -406,9 +406,13 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     let game_asked: u64 = 0
     // When what came for other places is shown, if anything waits.
     let soon: u64 = 0
+    // The bar as Windows knows it. Told before there is a window, which so never shows the other one.
+    let told_bar: (f32, Vec<(f32, f32, f32, f32)>) = (0.0, [])
+    a.own_bar = if std.sys.Env.var_non_empty("KREW_TEST_BAR") is .Some(x) { x == "1" } else { windows && !hid && !a.prefs.native_bar }
+    if a.own_bar { let _ = ui.WindowHost.set_bar(0, BAR, []); if !hid { high += BAR } }
     while r.next(mut a,
         { a, mut sh =>
-            let spec = ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: wide, h: high }, min: .Some(ui.app.Size { w: 760.0, h: 480.0 }), visible: !a.hidden } }
+            let spec = ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size { w: wide, h: high }, min: .Some(ui.app.Size { w: 760.0, h: if a.own_bar { 480.0 + BAR } else { 480.0 } }), visible: !a.hidden } }
             sh.window_with(FAR, "Krew", spec)
             sh.on_change({ info => Msg.Info(info) })
             sh.on_close(.Stop)
@@ -512,6 +516,16 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if a.log_over(px - a.log_x(), py - a.lip() - a.log_top()) { fresh = true }
             } else if a.log_left() { fresh = true }
             a.turn_to(was)
+        }
+        if known != 0 && windows && !hid {
+            let zoomed = ui.WindowHost.window_do(known, 0) != 0
+            if zoomed != a.zoomed { a.zoomed = zoomed; fresh = true }
+            let bar = (if a.own_bar { std.num.max(a.barred, 1.0) } else { 0.0 }, a.bar_places())
+            if bar != told_bar || fresh && handle != known {
+                let places: Vec<ui.engine.ClipRect> = [ui.engine.clip_rect(ui.Rect.new(p.0, p.1, p.2, p.3)) for p in bar.1]
+                let _ = ui.WindowHost.set_bar(known, bar.0, places)
+                told_bar = move bar
+            }
         }
         let whole = known != 0 && ui.WindowHost.is_fullscreen(known) != 0
         if whole != a.whole { a.whole = whole; fresh = true }
@@ -822,6 +836,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .CheckFiles => a.check_draft_files()
                 .CancelUpload(id) => { let _ = k.key.with_mutex { mut p => p.cancelled.insert(id) } }
                 .Quit => r.request_quit()
+                .Window(what) => if known != 0 { let _ = ui.WindowHost.window_do(known, what.code()) }
                 .WholeScreen => if known != 0 {
                     let _ = ui.WindowHost.toggle_fullscreen(known)
                     // Known at once where it is done at once, so that a picture that ends right after still gives it back.

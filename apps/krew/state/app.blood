@@ -4,6 +4,8 @@ namespace krew
 /// What the window asks of the world. Collected during an update and carried out after it, so an
 /// update can be tested by looking at what it asked for.
 pub enum Wish {
+    /// One of the three buttons of the bar.
+    Window(BarDo)
     /// The window fills the screen, or no longer.
     WholeScreen
     /// What was kept of the last page is to go.
@@ -222,6 +224,8 @@ pub enum Over {
 }
 
 pub enum Msg {
+    /// One of the three buttons of the bar.
+    Window(BarDo)
     /// The mouse takes hold of the drop, or lets it go.
     Info(ui.WindowInfo)
     Frame
@@ -458,6 +462,8 @@ pub struct Prefs {
     /// Which of `SKINS`, and whether the words are in the program's own letters.
     pub skin: u8 = 0
     pub letters: bool = true
+    /// Windows draws the title of the window, and not the program.
+    pub native_bar: bool = false
     pub people: bool = true
     /// How one is told of messages, and whether with their words.
     pub telling: Telling = .Cards
@@ -599,6 +605,9 @@ pub struct App {
     /// Without what a look puts over all of it, which is `barred` high.
     pub h: f32 = 760.0
     pub barred: f32 = 0.0
+    /// The title of the window is the program's own, and whether the window has the screen as Windows gives it.
+    pub own_bar: bool = false
+    pub zoomed: bool = false
     /// Whether the window fills the screen, and whether it does so for the picture under the lens and goes back with it.
     pub whole: bool = false
     pub took: bool = false
@@ -1062,7 +1071,6 @@ pub fn App.side_room(a: App) -> f32 { a.side_h() }
 /// How far down in the rail the first face is, and the first server.
 pub fn App.face_first(a: App) -> f32 { if a.office() { 66.0 } else { 68.0 } }
 pub fn App.rail_first(a: App) -> f32 { (if a.office() { 66.0 } else { 76.0 }) + a.faces.len().to_f32() * a.rung() }
-pub fn App.bar(a: App) -> f32 { if a.office() && a.signed && !(a.lens.wide && a.whole) { OFFICE_BAR } else { 0.0 } }
 
 pub const COMPOSE: f32 = BODY
 /// What the box for writing is higher than its lines.

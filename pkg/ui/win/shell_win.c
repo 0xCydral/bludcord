@@ -320,6 +320,8 @@ typedef struct WinHotkeySlot {
     uint32_t id;
 } WinHotkeySlot;
 
+#define UI_WIN_BAR_RECTS 12u
+
 typedef struct WinShell {
     SRWLOCK           mu;
     // Serializes a11y readers/update/announce against adopt; lock order is always a11y_mu -> mu.
@@ -347,6 +349,10 @@ typedef struct WinShell {
     bool              in_fullscreen_toggle;
     bool              screen_share_private;
     bool              mouse_tracked;
+    float             bar_pt;     // so high is the program's own bar in the place of the title; 0: Windows draws the title
+    float             bar_rects[UI_WIN_BAR_RECTS][4];  // in it, in points: minimise, maximise, close, and what else takes the mouse
+    uint32_t          bar_rect_n;
+    LRESULT           bar_hot;    // the one of the three that the mouse is on, by its HT number
     LPARAM            moved_to;   // where the mouse was last, in the window's pixels
     UiSame            same;       // the frame that is on the screen
     bool              unseen;     // the program asked, and nobody could see the window
@@ -1092,6 +1098,119 @@ static void win_fullscreen_toggle_cleanup(WinShell **sp) {
     s->in_fullscreen_toggle = false;
 }
 
+// ---- the program's own bar in the place of the title ----
+//
+// The window stays one of Windows' own, with its shadow, its round corners and its edges for resizing: only the title is taken from it,
+// by saying that what is in the window begins at the top. Where the bar is, Windows is told what the mouse is on, and does with that what
+// it does with every title: moves the window, snaps it, shows the ways to arrange windows over the button that makes it large. What the
+// three buttons look like, and what they do, is the program's: it hears the mouse on them as anywhere else in it.
+
+static float g_next_bar;
+
+static bool own_bar(const WinShell *s) { return s && s->bar_pt > 0.0f && !s->is_panel && !s->is_overlay; }
+
+static BOOL outer_rect(const WinShell *s, RECT *rc, DWORD style, DWORD ex_style, UINT dpi) {
+    const LONG top = rc->top;
+    const BOOL ok = AdjustWindowRectExForDpi(rc, style, FALSE, ex_style, dpi);
+    if (own_bar(s) && (style & WS_CAPTION) == WS_CAPTION) rc->top = top;
+    return ok;
+}
+
+static UINT hwnd_dpi(HWND hwnd) {
+    const UINT dpi = GetDpiForWindow(hwnd);
+    return dpi < 48u ? 96u : dpi;
+}
+
+static LONG frame_px(HWND hwnd) {
+    const UINT dpi = hwnd_dpi(hwnd);
+    return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
+// A taskbar that hides itself comes when the mouse reaches the edge of the screen, and only if a window leaves it that edge.
+static void leave_hidden_taskbar(HWND hwnd, RECT *rc) {
+    APPBARDATA any = { .cbSize = sizeof any };
+    if ((SHAppBarMessage(ABM_GETSTATE, &any) & ABS_AUTOHIDE) == 0) return;
+    MONITORINFO mi = { .cbSize = sizeof mi };
+    HMONITOR    on = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (!on || !GetMonitorInfoW(on, &mi)) return;
+    for (UINT edge = ABE_LEFT; edge <= ABE_BOTTOM; edge++) {
+        APPBARDATA one = { .cbSize = sizeof one, .uEdge = edge, .rc = mi.rcMonitor };
+        if (!SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &one)) continue;
+        if (edge == ABE_LEFT) rc->left += 1;
+        else if (edge == ABE_TOP) rc->top += 1;
+        else if (edge == ABE_RIGHT) rc->right -= 1;
+        else rc->bottom -= 1;
+    }
+}
+
+static LRESULT bar_calc_size(HWND hwnd, WPARAM wp, LPARAM lp) {
+    NCCALCSIZE_PARAMS *p = (NCCALCSIZE_PARAMS *)lp;
+    // Over the whole screen it has no frame, and all of it is the program's.
+    if (((DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return 0;
+    const LONG    top = p->rgrc[0].top;
+    const LRESULT r = DefWindowProcW(hwnd, WM_NCCALCSIZE, wp, lp);
+    if (r != 0) return r;
+    p->rgrc[0].top = top;
+    if (IsZoomed(hwnd)) {
+        // A window that has the screen hangs over it by its frame on all sides.
+        p->rgrc[0].top += frame_px(hwnd);
+        leave_hidden_taskbar(hwnd, &p->rgrc[0]);
+    }
+    return 0;
+}
+
+static LRESULT bar_hit(const WinShell *s, HWND hwnd, LPARAM lp) {
+    POINT p = { win_lparam_x(lp), win_lparam_y(lp) };
+    RECT  rc;
+    if (s->fullscreen || !ScreenToClient(hwnd, &p) || !GetClientRect(hwnd, &rc)) return HTCLIENT;
+    const float es = effective_scale(s), x = (float)p.x / es, y = (float)p.y / es;
+    int         on = -1;
+    for (uint32_t i = 0u; i < s->bar_rect_n; i++) {
+        const float *r = s->bar_rects[i];
+        if (x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]) { on = (int)i; break; }
+    }
+    if (!IsZoomed(hwnd)) {
+        // The upper edge lies on the bar; over a button it is finer, so that one does not miss that.
+        const LONG frame = frame_px(hwnd), edge = on >= 0 ? (frame + 3) / 4 : (frame + 1) / 2;
+        if (p.y < edge) return p.x < frame * 2 ? HTTOPLEFT : p.x >= rc.right - frame * 2 ? HTTOPRIGHT : HTTOP;
+    }
+    if (on >= 0) return on == 0 ? HTMINBUTTON : on == 1 ? HTMAXBUTTON : on == 2 ? HTCLOSE : HTCLIENT;
+    return y >= 0.0f && y < s->bar_pt ? HTCAPTION : HTCLIENT;
+}
+
+static bool is_bar_button(WPARAM hit) { return hit == HTMINBUTTON || hit == HTMAXBUTTON || hit == HTCLOSE; }
+
+// The mouse on one of the three, told as if it were anywhere else in the window.
+static void bar_mouse(WinShell *s, HWND hwnd, uint32_t kind, LPARAM lp) {
+    POINT p = { win_lparam_x(lp), win_lparam_y(lp) };
+    if (!ScreenToClient(hwnd, &p)) return;
+    const float es = effective_scale(s);
+    (void)push_event_shell(s, (HostEvent){
+        .kind = kind, .mods = win_current_mods(), .a = clamp_fp16((double)p.x / (double)es), .b = clamp_fp16((double)p.y / (double)es), .t_ns = mono_ns(),
+    });
+}
+
+static void bar_left(WinShell *s) {
+    if (s->bar_hot == 0) return;
+    s->bar_hot = 0;
+    (void)push_event_shell(s, (HostEvent){ .kind = EV_MOVE, .mods = win_current_mods(), .a = clamp_fp16(-1.0), .b = clamp_fp16(-1.0), .t_ns = mono_ns() });
+}
+
+// The menu that every title has under the right button.
+static void bar_menu(HWND hwnd, int x, int y) {
+    HMENU menu = GetSystemMenu(hwnd, FALSE);
+    if (!menu) return;
+    const bool large = IsZoomed(hwnd), iconic = IsIconic(hwnd);
+    const struct { UINT id; bool may; } all[] = {
+        { SC_RESTORE, large || iconic }, { SC_MOVE, !large && !iconic }, { SC_SIZE, !large && !iconic }, { SC_MINIMIZE, !iconic }, { SC_MAXIMIZE, !large }, { SC_CLOSE, true },
+    };
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++) (void)EnableMenuItem(menu, all[i].id, MF_BYCOMMAND | (all[i].may ? MF_ENABLED : MF_GRAYED));
+    (void)SetMenuDefaultItem(menu, SC_CLOSE, FALSE);
+    const UINT side = GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN;
+    const int  what = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | side, x, y, 0, hwnd, NULL);
+    if (what != 0) (void)PostMessageW(hwnd, WM_SYSCOMMAND, (WPARAM)what, 0);
+}
+
 static uint64_t toggle_fullscreen_shell(WinShell *s) {
     if (!s || s->headless || s->is_panel || !s->hwnd || s->in_fullscreen_toggle ||
         ui_shell_core_is_closing(&s->core)) return 0uLL;
@@ -1151,7 +1270,7 @@ static void resize_hwnd_for_shell(WinShell *s) {
     DWORD ex_style = (DWORD)GetWindowLongPtrW(s->hwnd, GWL_EXSTYLE);
     UINT dpi = GetDpiForWindow(s->hwnd);
     if (dpi < 48u) dpi = 96u;
-    (void)AdjustWindowRectExForDpi(&rc, style, FALSE, ex_style, dpi);
+    (void)outer_rect(s, &rc, style, ex_style, dpi);
     s->resizing_programmatic_depth++;
     SetWindowPos(s->hwnd, NULL, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     if (s->resizing_programmatic_depth > 0u) s->resizing_programmatic_depth--;
@@ -1252,6 +1371,60 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_NCHITTEST:
             if (s->ignores_mouse) return HTTRANSPARENT;
+            if (own_bar(s)) {
+                // The edges at the sides and below are still Windows' own.
+                const LRESULT hit = DefWindowProcW(hwnd, msg, wp, lp);
+                return hit == HTCLIENT ? bar_hit(s, hwnd, lp) : hit;
+            }
+            return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+
+        case WM_NCCALCSIZE:
+            if (wp && own_bar(s)) return bar_calc_size(hwnd, wp, lp);
+            return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+
+        case WM_NCACTIVATE:
+            // -1: nothing of a title is drawn, as there is none.
+            return own_bar(s) ? DefWindowProcW(hwnd, msg, wp, -1) : def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+
+        case WM_NCMOUSEMOVE:
+            if (own_bar(s) && is_bar_button(wp)) {
+                if (s->bar_hot == 0) {
+                    TRACKMOUSEEVENT tme = { .cbSize = sizeof tme, .dwFlags = TME_LEAVE | TME_NONCLIENT, .hwndTrack = hwnd };
+                    (void)TrackMouseEvent(&tme);
+                }
+                if (s->bar_hot != (LRESULT)wp) {
+                    s->bar_hot = (LRESULT)wp;
+                    bar_mouse(s, hwnd, EV_MOVE, lp);
+                }
+                return 0;
+            }
+            bar_left(s);
+            return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+
+        case WM_NCMOUSELEAVE:
+            bar_left(s);
+            return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+
+        case WM_NCLBUTTONDOWN:
+        case WM_NCLBUTTONDBLCLK:
+            if (own_bar(s) && is_bar_button(wp)) {
+                // From here on the mouse is heard wherever it goes, so that one may let go beside the button.
+                SetCapture(hwnd);
+                bar_mouse(s, hwnd, EV_MOVE, lp);
+                bar_mouse(s, hwnd, EV_DOWN, lp);
+                return 0;
+            }
+            return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+
+        case WM_NCRBUTTONDOWN:
+            if (own_bar(s) && (wp == HTCAPTION || is_bar_button(wp))) return 0;
+            return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
+
+        case WM_NCRBUTTONUP:
+            if (own_bar(s) && (wp == HTCAPTION || is_bar_button(wp))) {
+                bar_menu(hwnd, win_lparam_x(lp), win_lparam_y(lp));
+                return 0;
+            }
             return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
 
         case WM_SYSCOMMAND:
@@ -1314,7 +1487,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 DWORD ex_style = (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
                 UINT dpi = GetDpiForWindow(hwnd);
                 if (dpi < 48u) dpi = 96u;
-                (void)AdjustWindowRectExForDpi(&rc, style, FALSE, ex_style, dpi);
+                (void)outer_rect(s, &rc, style, ex_style, dpi);
                 if (s->min_w_pt > 0.0f) mmi->ptMinTrackSize.x = rc.right - rc.left;
                 if (s->min_h_pt > 0.0f) mmi->ptMinTrackSize.y = rc.bottom - rc.top;
                 return 0;
@@ -1439,6 +1612,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         case WM_MOUSEMOVE: {
             // Windows says it again whenever a window anywhere came, went or changed, also where the mouse lies still.
             const bool inside = s->mouse_tracked;
+            s->bar_hot = 0;
             if (inside && lp == s->moved_to) return 0;
             s->moved_to = lp;
             track_mouse_leave(s, hwnd);
@@ -1457,6 +1631,8 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_MOUSELEAVE:
             s->mouse_tracked = false;
+            // It went from the page to one of the three buttons, and that was told already.
+            if (s->bar_hot != 0) return 0;
             // Match macOS/Wayland: move pointer off-window to clear hover unless captured by a drag.
             if (GetCapture() != hwnd) {
                 (void)push_event_shell(s, (HostEvent){
@@ -2050,6 +2226,7 @@ static void apply_window_icons(WinShell *s, HWND hwnd, UINT dpi) {
 }
 
 static bool init_windowed_surface(WinShell *s) {
+    if (!s->is_panel && !s->is_overlay) s->bar_pt = g_next_bar;
     if (!win_wndclass_acquire()) return false;
 
     wchar_t wtitle[256];
@@ -2071,7 +2248,7 @@ static bool init_windowed_surface(WinShell *s) {
         DWORD ex_style = ex_base | (use_dcomp ? (DWORD)WS_EX_NOREDIRECTIONBITMAP : 0u);
 
         RECT wr = { 0, 0, (LONG)s->w_pt, (LONG)s->h_pt };
-        (void)AdjustWindowRectExForDpi(&wr, style, FALSE, ex_style, 96u);
+        (void)outer_rect(s, &wr, style, ex_style, 96u);
         tl_win_creating_hwnd = NULL;
         HWND hwnd = CreateWindowExW(
             ex_style,
@@ -2104,7 +2281,7 @@ static bool init_windowed_surface(WinShell *s) {
                 (LONG)llround((double)s->w_pt * (double)s->scale),
                 (LONG)llround((double)s->h_pt * (double)s->scale),
             };
-            (void)AdjustWindowRectExForDpi(&dr, style, FALSE, ex_style, dpi);
+            (void)outer_rect(s, &dr, style, ex_style, dpi);
             s->resizing_programmatic_depth++;
             SetWindowPos(hwnd, NULL, 0, 0, dr.right - dr.left, dr.bottom - dr.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             if (s->resizing_programmatic_depth > 0u) s->resizing_programmatic_depth--;
@@ -2920,6 +3097,37 @@ uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_
     if (rects_len > (uint64_t)UI_OVERLAY_HIT_CAP || (rects_len > 0uLL && !rects)) return 0uLL;
     BORROW_SHELL(s, host);
     return s ? 1uLL : 0uLL;
+}
+
+// 7b. The program's own bar; `host` 0: for the windows with a title that are opened from now on.
+uint64_t blood_ui_set_bar(uint64_t host, float height_pt, const ClipRect *rects, uint64_t rects_len) {
+    if (!(height_pt >= 0.0f) || height_pt > 400.0f || rects_len > UI_WIN_BAR_RECTS || (rects_len && !rects)) return 0uLL;
+    if (host == 0uLL) {
+        g_next_bar = height_pt;
+        return 1uLL;
+    }
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd || s->is_panel || s->is_overlay) return 0uLL;
+    const bool was = own_bar(s);
+    s->bar_pt = height_pt;
+    s->bar_rect_n = (uint32_t)rects_len;
+    for (uint32_t i = 0u; i < s->bar_rect_n; i++) memcpy(s->bar_rects[i], &rects[i].rect, sizeof s->bar_rects[i]);
+    if (was != own_bar(s)) {
+        s->bar_hot = 0;
+        SetWindowPos(s->hwnd, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        if (!win_shell_alive(s)) return 0uLL;
+        refit_for_scale(s, effective_scale(s));
+    }
+    return 1uLL;
+}
+
+// 0: whether the window has the screen (1) or not (0). 1: minimise, 2: maximise or restore, 3: close, as by the menu of a title.
+uint64_t blood_ui_window_do(uint64_t host, uint64_t what) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd) return 0uLL;
+    if (what == 0uLL) return IsZoomed(s->hwnd) ? 1uLL : 0uLL;
+    const WPARAM cmd = what == 1uLL ? SC_MINIMIZE : what == 2uLL ? (IsZoomed(s->hwnd) ? SC_RESTORE : SC_MAXIMIZE) : SC_CLOSE;
+    return PostMessageW(s->hwnd, WM_SYSCOMMAND, cmd, 0) ? 1uLL : 0uLL;
 }
 
 // 8. blood_ui_toggle_fullscreen
