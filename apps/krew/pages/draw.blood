@@ -7,11 +7,12 @@ pub fn draw(mut a: App, mut v: ui.View<Msg>) {
     let fine = std.num.max(a.scale, 1.0)
     v.hair = std.f32.floor(fine + 0.01) / fine
     let s = Skin { hair: v.hair, lang: a.lang, ..s }
-    if a.barred > 0.0 { draw_office_bar(a, s, mut v) }
+    if a.own_bar { v.title(a.barred) }
+    if a.barred > 0.0 { if s.office && a.signed { draw_office_bar(a, s, mut v) } else { draw_top(a, s, mut v) } }
     v.stack("all", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h + a.barred }, pad: ui.Insets { top: a.barred } }) { mut v =>
         // Under the bar the ground is laid with it.
         if a.barred == 0.0 { plate(mut v, 0.0, 0.0, a.w, a.h, 0.0, s.back) }
-        if !s.office { draw_breath(a, mut v) }
+        if !s.office && a.barred == 0.0 { draw_breath(a, mut v) }
         // The page lies on the ground that servers and lists are part of.
         if a.signed && !s.office { slab(mut v, "page", 0, a.main_x(), a.lip(), a.main_w(), a.page_h(), s, .Page) { mut _ => } }
         if !a.signed { draw_door(a, s, mut v); draw_toasts(a, s, mut v); return }

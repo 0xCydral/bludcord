@@ -341,8 +341,15 @@ class Krew:
     # The mouse and the keyboard are the owner's: only this window is told of some, by messages.
     def scale(self): return user32.GetDpiForWindow(self.hwnd) / 96
 
+    def bar(self):
+        """How high the bar is that Krew draws itself; the page, whose places are given here, begins below it. None in versions before 0.9.0."""
+        r, p = w.RECT(), w.POINT(0, 0)
+        user32.GetWindowRect(w.HWND(self.hwnd), ctypes.byref(r))
+        user32.ClientToScreen(w.HWND(self.hwnd), ctypes.byref(p))
+        return 32 if p.y == r.top else 0
+
     def mouse(self, x, y, button=None):
-        k = self.scale()
+        k, y = self.scale(), y + self.bar()
         at = int(y * k) << 16 | int(x * k) & 0xFFFF
         user32.PostMessageW(self.hwnd, 0x0200, 0, at)
         if button:
@@ -453,7 +460,7 @@ def prepared(k, case):
             time.sleep(3)
             r = w.RECT()
             user32.GetClientRect(k.hwnd, ctypes.byref(r))
-            k.mouse(316, r.bottom / k.scale() - 133, "left")
+            k.mouse(316, r.bottom / k.scale() - k.bar() - 133, "left")
             print(f"{'':14}   left the call: {until(lambda: not k.inside, 3)}")
         k.mouse(700, 620)
     if not case.endswith(("behind", "tray", "small")):

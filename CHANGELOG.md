@@ -4,6 +4,10 @@ What people who use Krew will notice, newest first.
 
 ## 0.9.0
 
+- **Krew has its own bar at the top of the window**, on Windows, instead of the grey one: on the same dark ground as everything else, with back and
+  forward at the left, the server or the person you are with in the middle, and quiet signs to minimise, maximise and close. It does all that the old one did:
+  drag it, double click it, right click it, pull it to an edge, or rest the mouse on maximise to arrange windows. In the Teams look the buttons stand in its own bar.
+  Should it give you trouble, **Settings, Look, Windows' own title bar** brings the old one back at once.
 - **Check for updates at once**: Settings, About, **Check now**. It says whether there is one, and leads to it.
 - By itself Krew now checks at every start and once an hour, instead of once a day.
 

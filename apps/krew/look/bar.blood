@@ -1,0 +1,140 @@
+/// The strip at the top of the window, in the place of the one Windows would draw: the way back and forward, where one is, and the three
+/// buttons every window has. It lies on the ground that servers and lists lie on, so nothing shows where it begins. What the mouse does on
+/// its empty places is Windows' own business (`set_bar` in `shell_win.c`), and so are the edges, the shadow and the corners.
+namespace krew
+
+/// How high it is, as Windows' own.
+pub const BAR: f32 = 32.0
+/// How wide each of the three buttons is.
+const BAR_KNOB: f32 = 46.0
+/// The two arrows: where the first begins, how far the second is from it, and how large what one clicks is.
+const BAR_WAY: f32 = 10.0
+const BAR_WAY_STEP: f32 = 30.0
+const BAR_WAY_W: f32 = 28.0
+const BAR_WAY_H: f32 = 24.0
+/// The names of the three, as Windows says them.
+const BAR_NAMES: [str; 4] = ["Minimize", "Maximize", "Close", "Restore"]
+
+/// What a button of the bar asks of the window. The numbers are those of `WindowHost.window_do`.
+@derive(Copy, Eq, Show)
+pub enum BarDo { Least, Most, Shut }
+pub fn BarDo.code(d: BarDo) -> u64 { match d { .Least => 1, .Most => 2, .Shut => 3 } }
+
+/// How high what stands above the page is: nothing over the whole screen.
+pub fn App.bar(a: App) -> f32 {
+    if a.whole && (a.own_bar || a.lens.wide) { return 0.0 }
+    if a.office() && a.signed { OFFICE_BAR } else if a.own_bar { BAR } else { 0.0 }
+}
+
+/// How much of the bar the three buttons take at its right.
+pub fn App.knob_room(a: App) -> f32 { if a.own_bar { BAR_KNOB * 3.0 } else { 0.0 } }
+
+/// The three buttons first, then what else in the bar takes the mouse; all the rest of it moves the window.
+pub fn App.bar_places(a: App) -> Vec<(f32, f32, f32, f32)> {
+    let out: Vec<(f32, f32, f32, f32)> = []
+    if !a.own_bar || a.barred <= 0.0 { return out }
+    for i in 0u64..3 { out.push((a.w - BAR_KNOB * (3 - i).to_f32(), 0.0, BAR_KNOB, a.barred)) }
+    if !a.signed { return out }
+    if a.office() { for p in a.office_places() { out.push(p) } }
+    else { for i in 0u64..2 { out.push((BAR_WAY + BAR_WAY_STEP * i.to_f32(), (BAR - BAR_WAY_H) * 0.5, BAR_WAY_W, BAR_WAY_H)) } }
+    out
+}
+
+/// Whether there is somewhere to go back to, and forward.
+pub fn App.steps(a: App) -> (bool, bool) { (a.trail.at > 0 && a.trail.places.len() > 0, a.trail.at + 1 < a.trail.places.len()) }
+
+pub fn draw_top(a: App, s: Skin, mut v: ui.View<Msg>) {
+    // Without the keyboard it steps back.
+    let here: f32 = if a.focused { 1.0 } else { 0.5 }
+    v.stack("bar", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: BAR + a.h } }) { mut v =>
+        plate(mut v, 0.0, 0.0, a.w, BAR + a.h, 0.0, s.back)
+        if !s.office { draw_breath(a, mut v) }
+        if a.signed && !s.office {
+            let (back, on_) = a.steps()
+            bar_way(a, s, mut v, 0, .Left, a.t("Back"), back, here, .Back)
+            bar_way(a, s, mut v, 1, .Right, a.t("Forward"), on_, here, .Forward)
+        }
+        bar_title(a, s, mut v, here)
+        if a.veil(s) is .Some(c) { put(mut v, "veil", 0, 0.0, 0.0, a.w, BAR, ui.Style { bg: .Some(c), overlay: true, blocks_input: false, fade_enter: true }) { mut _ => } }
+        bar_knobs(a, s, mut v, BAR)
+    }
+}
+
+priv fn bar_way(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, sign: Icon, name: str, there: bool, here: f32, move msg: Msg) {
+    let x = BAR_WAY + BAR_WAY_STEP * n.to_f32()
+    let y = (BAR - BAR_WAY_H) * 0.5
+    let ink = if there { fade(s.dim, here) } else { fade(s.faint, 0.45 * here) }
+    if there { bar_button(mut v, "way", n, x, y, BAR_WAY_W, BAR_WAY_H, 7.0, s.fade(s.text, 0.10), s.fade(s.text, 0.16), name, move msg) }
+    let _ = a
+    put(mut v, "arrow", n, x, y, BAR_WAY_W, BAR_WAY_H, ui.Style { blocks_input: false }) { mut v => icon(mut v, "i", 0, sign, 6.0, 4.0, 16.0, ink) }
+}
+
+/// A place that is a button for the mouse and has a name for who does not see it.
+priv fn bar_button(mut v: ui.View<Msg>, key: str, n: u64, x: f32, y: f32, w: f32, h: f32, radius: f32, over: ui.Color, down: ui.Color, name: str, move msg: Msg) {
+    let hold = v.open_stack_at(key, n, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
+    let none = ui.Color.clear()
+    let look = v.style(cornered(v.look, ui.Style { radius, bg: .Some(none), hover_bg: .Some(over), pressed_bg: .Some(down), color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none), cursor: .Some(.Default) }))
+    v.button_box("in", name, .Fixed { pt: w }, .Fixed { pt: h }, look, sited(v.place, move msg))
+    v.end(move hold)
+}
+
+/// Where one is: the server, or the person of a private chat.
+priv fn bar_title(a: App, s: Skin, mut v: ui.View<Msg>, here: f32) {
+    let ink = fade(s.dim, here)
+    let room = a.w - (BAR_KNOB * 3.0 + 24.0) * 2.0
+    let server = if a.signed && a.place != 0 { a.store.guilds.contains(a.place) } else { false }
+    let talk = a.signed && !server && a.open != 0 && a.store.channels.contains(a.open)
+    let name = if server { a.store.guild_name(a.place) } else if talk { a.store.title(a.open) } else { "Krew" }
+    let shown = cut(mut v, name, 12.5, ui.FACE_MEDIUM, std.num.min(room - 23.0, 420.0))
+    let w = std.f32.ceil(width_of(mut v, shown, 12.5, ui.FACE_MEDIUM)) + 1.0
+    let pic: f32 = if server || talk { 23.0 } else { 0.0 }
+    let x = std.f32.floor((a.w - w - pic) * 0.5)
+    if pic > 0.0 {
+        put(mut v, "where", 0, x, (BAR - 16.0) * 0.5, 16.0, 16.0, ui.Style { opacity: 0.55 + 0.35 * (here * 2.0 - 1.0), blocks_input: false }) { mut v =>
+            if server { bar_server(a, s, mut v, name) } else { talk_face(a, s, mut v, a.open, 0.0, 0.0, 16.0) }
+        }
+    }
+    tell_line(mut v, a, shown, x + pic, 0.0, w, BAR, Pen { size: 12.5, face: ui.FACE_MEDIUM, color: ink })
+}
+
+priv fn bar_server(a: App, s: Skin, mut v: ui.View<Msg>, name: str) {
+    let art = if a.store.guilds.get_view(a.place) is .Some(g) { g.icon.clone() } else { "" }
+    if art != "" { if picture(mut v, a, "art", 0, server_pic(a, a.place, art), 0.0, 0.0, 16.0, 16.0, 5.0) { return } }
+    plate(mut v, 0.0, 0.0, 16.0, 16.0, 5.0, mix(s.ground, s.person(a.place), if s.dark { 0.58 } else { 0.3 }))
+    let letters = initials(name)
+    say(mut v, part(letters, 0, after(letters, 0)), 0.0, 0.0, 16.0, 16.0, Pen { size: 9.0, face: ui.FACE_SEMIBOLD, color: s.hi, mid: true })
+}
+
+/// Minimise, maximise or restore, close: at the right end of a bar so high. Their signs are lines of one point.
+pub fn bar_knobs(a: App, s: Skin, mut v: ui.View<Msg>, high: f32) {
+    if !a.own_bar { return }
+    let here: f32 = if a.focused { 1.0 } else { 0.5 }
+    let does: [BarDo; 3] = [.Least, .Most, .Shut]
+    for i in 0u64..3 {
+        let x = a.w - BAR_KNOB * (3 - i).to_f32()
+        // Hovered is the button itself, whose place is what gives way to put it there.
+        let over = v.is_hovered(v.id_at("knob", i).child("in"))
+        let shut = i == 2
+        let red = if s.blood || s.office { hue(0xb3162f) } else { mix(s.love, hue(0x000000), 0.12) }
+        bar_button(mut v, "knob", i, x, 0.0, BAR_KNOB, high, 0.0, if shut { red } else { s.fade(s.text, 0.10) }, if shut { mix(red, hue(0x000000), 0.25) } else { s.fade(s.text, 0.16) }, a.t(BAR_NAMES[if i == 1 && a.zoomed { 3 } else { i }]), .Window(does[i]))
+        let ink = if shut && over { hue(0xffffff) } else if over { s.hi } else { fade(s.dim, here) }
+        put(mut v, "sign", i, x + 18.0, std.f32.floor((high - 10.0) * 0.5), 10.0, 10.0, ui.Style { blocks_input: false }) { mut v =>
+            if i == 0 { plate(mut v, 0.0, 5.0, 10.0, 1.0, 0.0, ink) }
+            else if i == 1 && !a.zoomed { put(mut v, "one", 0, 0.0, 0.0, 10.0, 10.0, ui.Style { radius: 2.0, border_w: 1.0, border: .Some(ink), blocks_input: false }) { mut _ => } }
+            else if i == 1 {
+                put(mut v, "one", 0, 0.0, 2.0, 8.0, 8.0, ui.Style { radius: 2.0, border_w: 1.0, border: .Some(ink), blocks_input: false }) { mut _ => }
+                // What is seen of the one behind it.
+                v.canvas_static("two", ui.Size { w: 10.0, h: 10.0 }) { mut c =>
+                    c.line(pt(3.0, 0.5), pt(8.0, 0.5), pen(1.0, ink))
+                    c.line(pt(9.5, 2.0), pt(9.5, 7.0), pen(1.0, ink))
+                    c.line(pt(8.0, 0.5), pt(9.5, 2.0), pen(1.0, ink))
+                }
+            } else {
+                v.canvas_static("cross", ui.Size { w: 10.0, h: 10.0 }) { mut c =>
+                    c.line(pt(0.4, 0.4), pt(9.6, 9.6), pen(1.05, ink))
+                    c.line(pt(9.6, 0.4), pt(0.4, 9.6), pen(1.05, ink))
+                }
+            }
+        }
+    }
+}

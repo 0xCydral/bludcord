@@ -1,0 +1,36 @@
+namespace krew
+
+test "the bar takes its room from the page, is gone over the whole screen, and Teams' own has the buttons instead" {
+    provide { Meter.Fixed } {
+        let a = office_at(0)
+        assert a.barred == 0.0 && a.bar_places().len() == 0
+        let high = a.h
+        a.own_bar = true
+        a.arrange()
+        assert a.barred == BAR && a.h == high - BAR
+        let all = a.bar_places()
+        assert all.len() == 5 && all[2].0 + all[2].2 == a.w && all[2].1 == 0.0 && all[0].0 == a.w - 138.0
+        a.whole = true
+        a.arrange()
+        assert a.barred == 0.0 && a.h == high && a.bar_places().len() == 0
+        a.whole = false
+        let _ = a.update(.Skin(OFFICE))
+        a.arrange()
+        // The search, the inbox, the settings and oneself still take the mouse, and none of them lies under the three.
+        let there = a.bar_places()
+        assert a.barred == OFFICE_BAR && there.len() == 7
+        for i in 3..there.len() { assert there[i].0 + there[i].2 <= a.w - 138.0 && there[i].0 >= 0.0 }
+        a.own_bar = false
+        a.arrange()
+        assert a.bar_places().len() == 0 && a.barred == OFFICE_BAR
+    }
+}
+
+test "the arrows know where there is something to go to" {
+    let a = App { trail: Trail { places: [Place { guild: 1 }, Place { guild: 2 }, Place { guild: 3 }], at: 0 } }
+    assert a.steps() == (false, true)
+    a.trail.at = 1
+    assert a.steps() == (true, true)
+    a.trail.at = 2
+    assert a.steps() == (true, false) && App {}.steps() == (false, false)
+}
