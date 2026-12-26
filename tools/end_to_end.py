@@ -163,6 +163,8 @@ def freeze(pid, seconds):
     nt.NtResumeProcess(h)
     k.CloseHandle(h)
     return True
+
+
 def like_appdata(folder):
     """Gives a folder the rights that Windows gives a person's own %APPDATA%: them, the system and administrators, and nothing from above."""
     subprocess.run(["icacls", folder, "/inheritance:r", "/grant:r", f"*{own_sid()}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], check=True, capture_output=True)
