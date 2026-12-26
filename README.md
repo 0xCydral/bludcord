@@ -126,7 +126,7 @@ address. A click on a voice channel joins it, as in Discord: a second click open
 or that is full only opens and says why, and a stage is joined as a listener. On Windows the
 microphone can open only while a key is held (settings, Voice and video).
 
-Once an hour Krew asks GitHub for the number of the newest release, and says so when there is one. It sends the name
+At the start and once an hour Krew asks GitHub for the number of the newest release, and says so when there is one. It sends the name
 `krew` and no more, and never fetches or starts anything by itself. **Tell of a new version** in the settings, under
 About, turns it off. While **Streamer mode** may come on by itself, Krew looks every 15 seconds whether a program
 called OBS or Streamlabs runs; nothing of that is kept or sent.

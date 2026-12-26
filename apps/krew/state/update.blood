@@ -1879,6 +1879,7 @@ pub fn App.deed(mut a: App, d: Deed) {
         // Asked for while a picture is looked at, that stays.
         .CopyPicture(k) => { a.copy_picture(k); if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
         .SavePicture(k) => { a.save_picture(k); if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
+        .AskNewer => { if was is .Settings { a.over = .Settings }; a.newer_ask() }
         .TryCard => { a.card_do(.Try); if was is .Settings { a.over = .Settings } }
         .Web(url) => { a.browse(url); if was is .Settings { a.over = .Settings } else if was is .View { .. } { a.over = std.mem.replace(mut was, .None) } }
         .Card { user } => if was is .Menu { x, y, .. } { a.show_card(user, x, y) } else { a.show_card(user, a.w * 0.5 - 150.0, a.h * 0.2) }

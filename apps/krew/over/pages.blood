@@ -124,11 +124,12 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(flag("hide_told", "What notifications say", "They only tell that there is a new message", p.hide_told))
         }
         .About => {
-            if a.prefs.newer && newer_than(p.newer_is, VERSION) { f.entries.push(way("Version ${p.newer_is.replace("v", "")} is out", "What is new in it, and how to get it", "Look", .Web(RELEASES))) }
+            if (p.newer || a.newer_asked is .Newer) && newer_than(p.newer_is, VERSION) { f.entries.push(way("Version ${p.newer_is.replace("v", "")} is out", "What is new in it, and how to get it", "Get it", .Web(RELEASES))) }
             f.entries.push(Entry { kind: .Sign })
             f.entries.push(Entry { label: "A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
             f.entries.push(way("Its source and what is new", "Opens in your browser", "Open", .Web(HOME_PAGE)))
-            f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub once an hour, and says nothing of you", p.newer))
+            f.entries.push(way("Check for updates", a.newer_hint(), "Check now", .AskNewer))
+            f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub at the start and once an hour, and says nothing of you", p.newer))
         }
     }
     f

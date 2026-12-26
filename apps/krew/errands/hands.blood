@@ -101,7 +101,7 @@ pub fn hands_worker(site: Site, home: Home, key: std.sync.Shared<std.sync.Mutex<
             }
             .Sweep => sweep(home.cache)
             .Films => tell(news, .Films(any_films(home)))
-            .Newest => if newest(site) is .Some(tag) { tell(news, .Newest(tag)) }
+            .Newest => tell(news, .Newest(newest(site) ?? ""))
         }
     }
 }

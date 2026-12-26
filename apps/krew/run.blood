@@ -781,6 +781,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 .Spell(all) => { let _ = k.spells.try_send(.Words([w.clone() for w in all])) }
                 .SpellAdd(word) => { let _ = k.spells.try_send(.Add(word.clone())) }
                 .PickFiles => { let _ = k.chores.try_send(.PickFiles) }
+                .Newest => { let _ = k.chores.try_send(.Newest) }
                 // On Linux the program that shows it can say that it was clicked.
                 .Notify { title, body, channel, message } => if channel != 0 && std.os.target() is .Linux { let _ = k.notes.try_send(Notice { title: title.clone(), body: body.clone(), channel, message }) }
                     else { let _ = k.chores.try_send(.Notify { title: title.clone(), body: body.clone() }) }

@@ -8,6 +8,8 @@ pub enum Wish {
     WholeScreen
     /// What was kept of the last page is to go.
     NoPast
+    /// GitHub is asked which release is the newest.
+    Newest
     Say(str)
     Ask(Job)
     /// Messages go out one after the other, in the order they were written.
@@ -90,6 +92,8 @@ pub enum Deed {
     Known { user: u64 }
     /// Shows a card, to see how they look.
     TryCard
+    /// Asks at once whether there is a newer Krew.
+    AskNewer
     Reply { id: u64 }
     /// Shows the conversation a message is part of by itself.
     Chain { id: u64 }
@@ -561,6 +565,9 @@ pub struct App {
     /// A program for streaming was seen running, and when it is looked for again.
     pub filmed: bool = false
     pub film_at: u64 = 0
+    /// Whether this run has asked for a newer version yet, and what came of the user's own asking.
+    pub newer_begun: bool = false
+    pub newer_asked: Asked = .No
     /// The account shown is made up and nothing leaves the program.
     pub demo: bool = false
     /// There is an icon beside the clock for this run.

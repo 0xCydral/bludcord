@@ -2,6 +2,11 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.0
+
+- **Check for updates at once**: Settings, About, **Check now**. It says whether there is one, and leads to it.
+- By itself Krew now checks at every start and once an hour, instead of once a day.
+
 ## 0.8.2
 
 - **The chat of a voice channel opens without joining it.** Rest the mouse on the channel and click the bubble at its right, or right click and choose

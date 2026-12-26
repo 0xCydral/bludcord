@@ -1,4 +1,4 @@
-/// A quiet word about a new version. GitHub is asked for the newest release at most once an hour, and told nothing: not who asks, and
+/// A quiet word about a new version. GitHub is asked for the newest release at the start, then at most once an hour, and when the user wants to know; it is told nothing: not who asks, and
 /// not which version is here. Nothing is fetched or started; the word leads to the page of releases.
 namespace krew
 
@@ -26,20 +26,58 @@ pub fn newer_than(tag: str, here: str) -> bool {
     false
 }
 
+/// What came of asking because the user wanted to know.
+@derive(Copy, Eq, Show)
+pub enum Asked { No, Now, Same, Newer, Failed }
+
+/// The button in the settings: asks at once, whatever was asked before, and also when Krew does not ask by itself.
+pub fn App.newer_ask(mut a: App) {
+    if a.newer_asked is .Now { return }
+    a.newer_asked = .Now
+    a.prefs.newer_at = a.now
+    // Who asks wants to be told, also of one that was put away.
+    a.prefs.newer_put = ""
+    a.wish(.Save)
+    // The made-up account asks nobody.
+    if a.demo { a.newer_asked = .Same } else { a.wish(.Newest) }
+    a.newer_page()
+}
+
+/// What stands beside that button.
+pub fn App.newer_hint(a: App) -> str {
+    match a.newer_asked {
+        .No => "This one is $VERSION"
+        .Now => "Asking GitHub…"
+        .Same => "You have the newest one, $VERSION"
+        .Newer => "There is one: ${a.prefs.newer_is.replace("v", "")}"
+        .Failed => "GitHub did not answer. Try again in a moment"
+    }
+}
+
+/// The page it stands on tells what is new at once.
+priv fn App.newer_page(mut a: App) {
+    if !(a.over is .Settings) || !(a.page is .About) { return }
+    a.form.entries = a.page_form(.About).entries
+}
+
 /// Whether it is time to ask. It counts as asked even if no answer comes, so that an hour is an hour.
 pub fn App.newer_due(mut a: App) -> bool {
     if a.demo || !a.signed || !a.prefs.newer || a.now < 1 { return false }
     // A clock that was set back does not keep it from asking for good.
-    if a.now >= a.prefs.newer_at && a.now - a.prefs.newer_at < NEWER_EVERY { return false }
+    if a.newer_begun && a.now >= a.prefs.newer_at && a.now - a.prefs.newer_at < NEWER_EVERY { return false }
+    a.newer_begun = true
     a.prefs.newer_at = a.now
     a.wish(.Save)
     true
 }
 
+/// GitHub's answer; "" when there was none.
 pub fn App.newer_came(mut a: App, tag: str) {
-    if !newer_than(tag, VERSION) || a.prefs.newer_is == tag { return }
-    a.prefs.newer_is = tag.clone()
-    a.wish(.Save)
+    let more = newer_than(tag, VERSION)
+    let wanted = a.newer_asked is .Now
+    if wanted { a.newer_asked = if tag == "" { .Failed } else if more { .Newer } else { .Same } }
+    if more && a.prefs.newer_is != tag { a.prefs.newer_is = tag.clone(); a.wish(.Save) } else if !wanted { return }
+    a.newer_page()
 }
 
 /// The version there is a word about, unless it was put away.
@@ -88,4 +126,41 @@ test "only a higher number is newer, and it is asked for once an hour" {
     // The one after that is told of again.
     a.newer_came("v9.0.1")
     assert a.newer_word() == .Some("9.0.1")
+    // A Krew that starts asks, however short ago the last one did.
+    let b = App { signed: true, now: a.now }
+    b.prefs.newer_at = b.now - 1
+    assert b.newer_due() && !b.newer_due()
+}
+
+/// The button's word and what stands under it, for the test.
+priv fn beside(a: App) -> str { for e in a.form.entries { if e.deed is .Some(.AskNewer) { return "${e.text}: ${e.hint}" } }; "" }
+
+test "the button asks at once and says what came of it" {
+    let a = App { signed: true, now: 1_800_000_000_000 }
+    a.prefs.newer = false
+    a.open_page(.About)
+    assert beside(a) == "Check now: This one is $VERSION"
+    let many = a.form.entries.len()
+    a.newer_ask()
+    a.newer_ask()
+    let asks: u64 = 0
+    for w in a.wishes { if w is .Newest { asks += 1 } }
+    assert asks == 1 && beside(a) == "Check now: Asking GitHub…"
+    a.newer_came("")
+    assert beside(a).contains("did not answer")
+    a.newer_ask()
+    a.newer_came("v$VERSION")
+    assert beside(a) == "Check now: You have the newest one, $VERSION"
+    // One that was put away is told of again, on top of the page.
+    a.prefs.newer_is = "v9.0.0"
+    a.prefs.newer_put = "v9.0.0"
+    a.newer_ask()
+    a.newer_came("v9.0.0")
+    assert beside(a) == "Check now: There is one: 9.0.0" && a.form.entries[0].label == "Version 9.0.0 is out" && a.form.entries.len() == many + 1
+    a.prefs.newer = true
+    assert a.newer_word() == .Some("9.0.0")
+    // What Krew asks by itself says nothing there.
+    a.newer_asked = .No
+    a.newer_came("")
+    assert a.newer_asked is .No
 }

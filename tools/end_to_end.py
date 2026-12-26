@@ -1766,6 +1766,19 @@ def main():
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}}),
             (2.8, {"say": "are you there", "in": "3001"})])
 
+    def newest():
+        # Whether there is a newer Krew: asked at the start, and again at once with the button in the settings.
+        out["newest"] = Run("newest", """
+            wait 2500
+            key ctrl+,
+            wait 700
+            pick About
+            wait 400
+            pick Check for updates
+            wait 1500
+            shot 1.png
+        """, token="test-token")
+
     def shift():
         # In a server of one's own a channel goes under another category, where the rights are others, and takes them over. Then that
         # category goes over the first.
@@ -1801,7 +1814,7 @@ def main():
                                                       ("6020", 4, "Quiet", 1, None, [{"id": "6000", "type": 0, "allow": "0", "deny": "1024"}]), ("6021", 0, "attic", 3, "6020", []))],
                                                   "members": [{"user": {"id": "1000001", "username": "me", "global_name": "Me", "discriminator": "0", "avatar": None}, "roles": []}], "emojis": [], "presences": [], "voice_states": [], "threads": []}})])
 
-    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift)]
+    all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift, newest)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
     # On Windows without a graphics card one run alone keeps every core busy with drawing, for --play draws without a pause; a browser
@@ -2175,6 +2188,11 @@ def main():
         # The server that came last stood first.
         check("rail: a server that is pulled under the next is put there at Discord, once", len(put) == 1 and 0 <= at(put[0], 2000) < at(put[0], 6000), put)
         check("rail: a click on the face opens the conversation, which is read then", any("/channels/3001/messages/" in l["path"] and l["path"].endswith("/ack") for l in c.lines if l.get("rest") == "POST"), [l for l in c.lines if l.get("rest") == "POST"])
+
+    if "newest" in out:
+        c = out["newest"]
+        asks = [l["release"] for l in c.lines if "release" in l]
+        check("newest: asked at the start and with the button", len(asks) == 2 and all(x.get("User-Agent") == "krew" for x in asks), asks)
 
     if "shift" in out:
         c = out["shift"]
