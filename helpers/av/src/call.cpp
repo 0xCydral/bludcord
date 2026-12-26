@@ -339,7 +339,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     }
     bool ended() const { return ended_; }
 
-    void look(const std::string& user, bool on, int w, int h);
+    void look(const std::string& user, bool on, int w, int h, bool rest);
     void share(Share::Plan plan, bool on);
 
     void voice(const uint8_t* opus, size_t size, uint32_t time, int level) override;
@@ -368,8 +368,11 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
         std::unique_ptr<Watcher> watcher;
         int64_t asked = 0;  // for a key picture, when last
         int asks = 0;       // and how often since the last picture that could be shown
+        bool rest = false;  // nobody can see the window: none are sent to us, and the last one stays
         direct::Way way = direct::Way::Discord;
         bool loud = false;  // their sound comes directly too
+        // One that comes directly from a friend does not rest: its sound comes the same way.
+        bool resting() const { return rest && way == direct::Way::Discord; }
         std::shared_ptr<std::atomic<bool>> bad = std::make_shared<std::atomic<bool>>(false);
     };
 
@@ -703,7 +706,7 @@ void Call::turn(int most)
     if (line && beat_every_) due(beat_at_);
     if (udp_ != kNoSocket) {
         bool watching = false, talking_now = false;
-        for (auto& [u, k] : looks_) watching |= k.ssrc != 0;
+        for (auto& [u, k] : looks_) watching |= k.ssrc != 0 && !k.resting();
         for (auto& [u, x] : users_) talking_now |= x.talking;
         if (step_ == Step::Discover) due(discover_at_);
         if (watching) wait = std::min(wait, 20);
@@ -1080,7 +1083,7 @@ void Call::video_state(const Json& d)
 
 // ---- looking at people
 
-void Call::look(const std::string& user, bool on, int w, int h)
+void Call::look(const std::string& user, bool on, int w, int h, bool rest)
 {
     if (user == server_.user) {
         // What we show ourselves, straight from the camera.
@@ -1096,6 +1099,12 @@ void Call::look(const std::string& user, bool on, int w, int h)
     auto& k = looks_[user];
     k.w = w;
     k.h = h;
+    if (std::exchange(k.rest, rest) != rest && k.way == direct::Way::Discord) {
+        // It goes on with a whole picture, asked for at once.
+        k.in.reset();
+        k.asks = 0;
+        k.asked = 0;
+    }
     if (k.watcher) k.watcher->size(w, h);
     choose(user);
 }
@@ -1150,11 +1159,11 @@ void Call::send_wants()
     for (auto& [user, u] : users_) {
         auto look = looks_.find(user);
         for (auto& l : u.layers)
-            if (look == looks_.end() || look->second.ssrc != l.ssrc) o.i(std::to_string(l.ssrc), 0);
+            if (look == looks_.end() || look->second.ssrc != l.ssrc || look->second.resting()) o.i(std::to_string(l.ssrc), 0);
         if (look != looks_.end() && look->second.loud && u.audio) o.i(std::to_string(u.audio), 0);
     }
     for (auto& [user, k] : looks_) {
-        if (!k.ssrc) continue;
+        if (!k.ssrc || k.resting()) continue;
         if (k.way == direct::Way::Direct) {
             o.i(std::to_string(k.ssrc), 0);
             continue;
@@ -1319,6 +1328,7 @@ void Call::video_packet(const Rtp& h, const uint8_t* payload)
 {
     for (auto& [user, k] : looks_) {
         if (!k.ssrc || (h.ssrc != k.ssrc && h.ssrc != k.rtx)) continue;
+        if (k.resting()) return;
         if (k.way == direct::Way::Direct) return;  // what was still under way
         Rtp r = h;
         if (h.ssrc == k.rtx) {
@@ -1957,7 +1967,7 @@ void Call::timers()
     uint32_t self = out_.audio.ssrc;
     for (auto& [user, k] : looks_) {
         if (k.way == direct::Way::Direct && direct_ && k.bad->exchange(false)) direct_->need_key(user);
-        if (!k.ssrc || k.way == direct::Way::Direct) continue;
+        if (!k.ssrc || k.way == direct::Way::Direct || k.resting()) continue;
         if (k.in) {
             if (k.bad->exchange(false)) k.in->need_key();
             frames(user, k);
@@ -2046,8 +2056,8 @@ void hang(const std::string& id)
 void look(const Json& c)
 {
     if (auto call = find(c.str("id")))
-        call->post([call = call.get(), user = c.str("user"), on = c.flag("on"), w = c.integer("w", 0, 0, 16384), h = c.integer("h", 0, 0, 16384)] {
-            call->look(user, on, w, h);
+        call->post([call = call.get(), user = c.str("user"), on = c.flag("on"), w = c.integer("w", 0, 0, 16384), h = c.integer("h", 0, 0, 16384), rest = c.flag("rest")] {
+            call->look(user, on, w, h, rest);
         });
 }
 

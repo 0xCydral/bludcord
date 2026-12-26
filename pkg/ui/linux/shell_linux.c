@@ -464,6 +464,7 @@ static void wayland_gpu_dims(LinuxShell *s, float es, uint32_t *gw_out, uint32_t
 }
 
 UI_LINUX_INTERNAL void resize_gpu_for_shell(LinuxShell *s) {
+    s->same.known = false;
     if (!s || !s->gpu) return;
     float es = effective_scale(s);
     uint32_t gw = s->w_pt;
@@ -1661,11 +1662,28 @@ static uint64_t present_scene(
         bool active = (flags & 1uLL) != 0;
         if (active && !s->animating) s->next_tick_ns = mono_ns() + TICK_NS;
         s->animating = active;
+        if (active) s->same.known = false;
+    }
+    if (!offscreen_only && (flags & 1uLL) == 0uLL && !limited_live) {
+        uint64_t sig = ui_same_mix(0uLL, quads, quads ? quad_count * sizeof *quads : 0uLL);
+        sig = ui_same_mix(sig, tris, tris ? tri_count * sizeof *tris : 0uLL);
+        sig = ui_same_mix(sig, icons, icons ? icon_count * sizeof *icons : 0uLL);
+        sig = ui_same_mix(sig, runs, runs ? run_count * sizeof *runs : 0uLL);
+        sig = ui_same_mix(sig, text_bytes, text_bytes ? text_len : 0uLL);
+        sig = ui_same_mix(sig, strokes, strokes ? stroke_count * sizeof *strokes : 0uLL);
+        sig = ui_same_mix(sig, images, images ? image_count * sizeof *images : 0uLL);
+        sig = ui_same_mix(sig, clips, clips ? clip_count * sizeof *clips : 0uLL);
+        sig = ui_same_mix(sig, &sidebar_w_milli, sizeof sidebar_w_milli);
+        const uint64_t more[4] = { s->w_pt, s->h_pt, (uint64_t)(effective_scale(s) * 65536.0f), (uint64_t)s->wl_scale_pending };
+        if (ui_same_frame(&s->same, ui_same_mix(sig, more, sizeof more), mono_ns())) return 0;
     }
     if (s->kind == UI_SURFACE_WAYLAND) {
         // A resize that arrived during the wait is queued, and this scene is laid out for the old size.
         uint32_t w = s->w_pt, h = s->h_pt;
-        if (!wayland_frame_ready(s) || s->w_pt != w || s->h_pt != h) return 0;
+        if (!wayland_frame_ready(s) || s->w_pt != w || s->h_pt != h) {
+            ui_same_failed(&s->same);
+            return 0;
+        }
         wayland_request_frame(s);
     }
     uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
@@ -1700,6 +1718,7 @@ static uint64_t present_scene(
         eff_strokes, eff_sn, eff_images, eff_in, eff_clips, eff_cn, (float)sidebar_w_milli / 256.0f
     );
     linux_oob_filter_free(&oob_owned);
+    if (us == 0) ui_same_failed(&s->same);
     // No frame, no commit: the compositor will never answer this request.
     if (us == 0 && s->kind == UI_SURFACE_WAYLAND) wayland_drop_frame(s);
     if (us > 0) s->wl_scale_pending = false;
@@ -1752,6 +1771,7 @@ uint64_t blood_linux_set_visible(uint64_t host, uint64_t visible) {
     bool want_visible = visible != 0;
     if (!s || s->dead || s->kind == UI_SURFACE_HEADLESS || ui_shell_core_is_visible(&s->core) == want_visible) return 0;
     ui_shell_core_set_visible(&s->core, want_visible);
+    s->same.known = false;
     if (s->kind == UI_SURFACE_XCB) {
         x11_set_visible(s);
         return 1;
@@ -1762,23 +1782,27 @@ uint64_t blood_linux_set_visible(uint64_t host, uint64_t visible) {
 
 uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     return s ? toggle_fullscreen(s) : 0;
 }
 
 uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || face > 255u) return 0;
     return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 3u ? 3u : weight)) ? 1u : 0u;
 }
 
 uint64_t blood_linux_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || image > UINT32_MAX || w > UINT32_MAX || h > UINT32_MAX) return 0;
     return ui_gpu_upload_image(s->gpu, (uint32_t)image, rgba, rgba_len, (uint32_t)w, (uint32_t)h);
 }
 
 uint64_t blood_linux_image_release(uint64_t host, uint64_t image) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || !s->gpu || image == 0 || image > UINT32_MAX) return 0;
     ui_gpu_release_image(s->gpu, (uint32_t)image);
     return 1;
@@ -1796,6 +1820,7 @@ uint64_t blood_linux_screenshot(uint64_t host, const uint8_t *path, uint64_t pat
 
 uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     return s && s->gpu && ui_gpu_post_next(s->gpu, fn, ctx);
 }
 
@@ -2040,6 +2065,7 @@ uint64_t blood_ui_set_title(uint64_t host, const uint8_t *title, uint64_t title_
 
 uint64_t blood_ui_set_theme(uint64_t host, uint64_t light) {
     BORROW_SHELL(s, host);
+    if (s) s->same.known = false;
     if (!s || s->dead || light > 1uLL) return 0u;
     s->theme_light = light != 0uLL;
     if (s->gpu) ui_gpu_set_theme(s->gpu, s->theme_light);

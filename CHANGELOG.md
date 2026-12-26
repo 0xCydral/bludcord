@@ -7,6 +7,12 @@ What people who use Krew will notice, newest first.
 - **Signing in with your browser works on slow computers too.** Krew waits a minute for the browser instead of 20 seconds, loads Discord's page again
   when a part of it was lost, however long the browser took to start, and no longer stumbles over a browser window that has not quite closed yet.
 - While the browser opens, the page for signing in says so, says what takes long and what else you can do, and tells you to use the window only once it is there.
+- **A Krew that stands still costs nothing.** What is on the screen already is not drawn again: with the same picture in it the window took 6 % of a
+  processor core on a computer without a graphics card, and now takes nothing that can be measured. The graphics card is left alone too, also in busy servers.
+- Behind other windows nothing is drawn at all.
+- **A stream you cannot see costs almost nothing**: behind a game, minimised or beside the clock Krew stops fetching and unpacking its pictures after
+  five seconds. You still hear it, and when you come back the last picture is there until the next one comes, a moment later. A screen that comes
+  straight from a friend goes on as before.
 
 ## 0.8.0
 

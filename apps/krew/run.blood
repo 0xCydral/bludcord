@@ -208,6 +208,7 @@ pub fn App.beat(a: App) -> i64 { std.num.min(a.beat_seen(), if a.has_icon { a.tr
 
 priv fn App.beat_seen(a: App) -> i64 {
     let next = a.beat_of()
+    if a.looks_beat() is .Some(ns) { next = std.num.min(next, ns) }
     // The helper is tried again then, also beside the clock.
     if a.av_again != 0 { next = std.num.min(next, std.num.max(a.av_again - a.now, 0) * 1_000_000 + 1_000_000) }
     if a.hidden || !a.seen { return next }
@@ -385,7 +386,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     // With KREW_TIMES: how often it woke, placed everything and drew in the last while.
     let woke: u64 = 0
     let shown: u64 = 0
-    let counted: (u64, u64, u64, u64) = (a.tick, 0, 0, 0)
+    let counted: (u64, u64, u64, u64, u64) = (a.tick, 0, 0, 0, 0)
     let carded: u64 = 0
     // Where the cards' window is, in pixels, how much of it is there, and when the system was last asked about its screen.
     let slip: (i64, i64, i64, i64) = (0, 0, 0, 0)
@@ -443,8 +444,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         a.tell_time()
         woke += 1
         if a.tick >= counted.0 + 4_000_000_000 {
-            desk.stamp("counted in ${(a.tick - counted.0) / 1_000_000} ms: woke ${woke - counted.1}, laid out ${a.turns - counted.2}, drew ${drawn - counted.3}")
-            counted = (a.tick, woke, a.turns, drawn)
+            desk.stamp("counted in ${(a.tick - counted.0) / 1_000_000} ms: woke ${woke - counted.1}, laid out ${a.turns - counted.2}, drew ${drawn - counted.3}, showed again ${shown - counted.4}")
+            counted = (a.tick, woke, a.turns, drawn, shown)
         }
         let fresh = handle != known
         // Only blood or a moving picture changed: drawn anew without laying out the window.
@@ -465,6 +466,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if seen { fresh = true; for (key, w, h) in late { let _ = k.news.try_send(.Av(.Frame { key: key.clone(), w, h })) }; late = [] }
             }
         }
+        a.looks_turn()
         // Beside a game nothing moves that nobody asked for.
         if windows && !hid && (a.focused || a.tick >= game_asked && (a.game || a.blood_beat() is .Some(_))) {
             game_asked = a.tick + 1_000_000_000
