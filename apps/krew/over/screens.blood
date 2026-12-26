@@ -533,10 +533,11 @@ priv fn draw_sight(a: App, s: Skin, mut v: ui.View<Msg>, k: Sight, i: u64, r: ui
         if chosen { icon(mut v, "yes", 0, .Check, right - 18.0, high + (cap - 18.0) * 0.5, 18.0, if s.office { s.iris } else { s.on_wet }); right -= 26.0 }
         if live && wet {
             // On red the word stands on what is light there.
-            plate(mut v, right - 38.0, high + cap * 0.5 - 9.0, 38.0, 18.0, 6.0, s.on_wet)
-            say(mut v, a.t("Live"), right - 38.0, high + cap * 0.5 - 9.0, 38.0, 18.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: s.love, mid: true })
-            right -= 46.0
-        } else if live { right -= sign_word(mut v, "LIVE", right, high + cap * 0.5, s.love, s.on_wet) + 8.0 }
+            let k = std.num.max(std.f32.ceil(width_of(mut v, a.t("Live"), 12.0, ui.FACE_BOLD)) + 14.0, 38.0)
+            plate(mut v, right - k, high + cap * 0.5 - 9.0, k, 18.0, 6.0, s.on_wet)
+            say(mut v, a.t("Live"), right - k, high + cap * 0.5 - 9.0, k, 18.0, Pen { size: 12.0, face: ui.FACE_BOLD, color: s.love, mid: true })
+            right -= k + 8.0
+        } else if live { right -= sign_word(mut v, std.text.upper(a.t("Live")), right, high + cap * 0.5, s.love, s.on_wet) + 8.0 }
         let ink = if wet { s.on_wet } else { s.text }
         let note = if wet { s.fade(s.on_wet, 0.92) } else { s.dim }
         let title = plain_title(k.name, k.app)

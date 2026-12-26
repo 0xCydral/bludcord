@@ -209,9 +209,9 @@ priv fn draw_hits(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32, finding:
 pub fn draw_friends(a: App, s: Skin, mut v: ui.View<Msg>, w: f32, h: f32) {
     if a.store.bot { nothing(a, s, mut v, w, h, a.t("Signed in as a bot"), a.t("Pick a server on the left")); return }
     fold_knob(a, s, mut v, .Friends)
-    if s.office { say(mut v, a.t("Friends"), 50.0, 0.0, 100.0, a.head(), Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, "FRIENDS", 50.0, 0.0, 130.0, a.head(), Pen { size: 24.0, face: FACE_TALL, color: s.hi }) }
+    if s.office { say(mut v, a.t("Friends"), 50.0, 0.0, 100.0, a.head(), Pen { size: 18.0, face: ui.FACE_BOLD, color: s.text }) } else { say(mut v, s.head(a.t("Friends")), 50.0, 0.0, 130.0, a.head(), Pen { size: 24.0, face: FACE_TALL, color: s.hi }) }
     if s.office { plate(mut v, 0.0, a.head() - 1.0, w, 1.0, 0.0, s.line) }
-    let x: f32 = if s.office { 142.0 } else { 50.0 + width_of(mut v, "FRIENDS", 24.0, FACE_TALL) + 18.0 }
+    let x: f32 = if s.office { 142.0 } else { 50.0 + width_of(mut v, s.head(a.t("Friends")), 24.0, FACE_TALL) + 18.0 }
     let tabs: [(Tab, str); 4] = [(.Online, a.t("Online")), (.All, a.t("All")), (.Waiting, a.t("Waiting")), (.Blocked, a.t("Blocked"))]
     for i in 0..4 {
         let (t, name) = tabs[i]

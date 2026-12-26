@@ -87,7 +87,7 @@ pub fn tide_start(now: i64, zone: i64) -> Event {
         if news { reads.push((TIDE + i + 1 + 2_000_000, Read { last: 1, pings })) }
     }
     let seen: Vec<(u64, Presence)> = []
-    for (name, status, doing) in [("Maren", Status.Online, "In engine room"), ("Okto", .Busy, "Writing lua"), ("Juniper", .Online, "Playing Saltmarsh"), ("Sable", .Online, "Back from the shore"), ("Tadeo", .Online, "In engine room"), ("Wren", .Online, "Reading tide tables"), ("Bruno", .Online, "Listening to B-Sides"), ("Drip", .Online, "Keeping time"), ("Edda", .Idle, ""), ("Fen", .Online, "Playing Saltmarsh"), ("Ilse", .Idle, "back at nine"), ("Noor", .Online, "")] { seen.push((at_shore(name), Presence { status, doing: doing.clone() })) }
+    for (name, status, doing) in [("Maren", Status.Online, "In engine room"), ("Okto", .Busy, "Writing lua"), ("Juniper", .Online, "Playing Saltmarsh"), ("Sable", .Online, "Back from the shore"), ("Tadeo", .Online, "In engine room"), ("Wren", .Online, "Reading tide tables"), ("Bruno", .Online, "Listening to B-Sides"), ("Drip", .Online, "Keeping time"), ("Edda", .Idle, ""), ("Fen", .Online, "Playing Saltmarsh"), ("Ilse", .Idle, "back at nine"), ("Noor", .Online, "")] { seen.push((at_shore(name), Presence { status, doing: doing.clone(), plays: doing.starts_with("Playing ") || doing.starts_with("Listening to ") })) }
     .Start(Start { me: all[all.len() - 1].clone(), guilds, folders, session: "demo", people: tide_people(), reads, seen, status: "online" })
 }
 

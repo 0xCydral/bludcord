@@ -124,7 +124,7 @@ pub fn demo_start(now: i64) -> Event {
         reads: [(SHIP, Read { last: id_at(now - 9 * 60_000) }), (8_000_003, Read { last: 1 }), (8_000_006, Read { last }), (DIRECT, Read { last: 1, pings: 2 }), (DIRECT + 1, Read { last }), (DIRECT + 2, Read { last }), (DIRECT + 3, Read { last }), (BOOKS + 2_000_000, Read { last: 1 }), (7_000_004 + 2_000_000, Read { last: 1, pings: 3 })]
         bonds: [(u[1].id, .Friend), (u[5].id, .Friend), (u[2].id, .Friend), (u[3].id, .Friend), (u[10].id, .Asking), (u[11].id, .Asked)]
         seen: [
-            (u[1].id, Presence { status: .Online, doing: "Listening to Harmonia" }), (u[2].id, Presence { status: .Busy }), (u[3].id, Presence { status: .Online, doing: "Playing Outer Wilds" })
+            (u[1].id, Presence { status: .Online, doing: "Listening to Harmonia", plays: true }), (u[2].id, Presence { status: .Busy }), (u[3].id, Presence { status: .Online, doing: "Playing Outer Wilds", plays: true })
             (u[4].id, Presence { status: .Idle }), (u[5].id, Presence { status: .Online }), (u[6].id, Presence { status: .Online, doing: "soldering 🔥 back soon" }), (u[8].id, Presence { status: .Online })
         ]
         status: "online"

@@ -513,7 +513,7 @@ To the call
     Ir a la llamada
 
 Meet now
-    Reunirse ahora
+    Reunirse
 
 Posts
     Publicaciones
@@ -1407,7 +1407,7 @@ It is asked again in a moment
     Se pregunta de nuevo en un momento
 
 Try again
-    Intentar de nuevo
+    Reintentar
 
 Nothing found
     No se encontró nada
@@ -1536,7 +1536,7 @@ Unread
     Sin leer
 
 Mark all as read
-    Marcar todo como leído
+    Marcar todo leído
 
 Everything is read
     Todo está leído
@@ -1968,7 +1968,7 @@ Microphone
     Micrófono
 
 How loud others hear you
-    Volumen con que te oyen
+    Volumen de tu voz
 
 Your voice
     Tu voz
@@ -2013,7 +2013,7 @@ Speakers
     Altavoces
 
 How loud you hear others
-    Volumen con que oyes a los demás
+    Volumen de los demás
 
 Even out how loud people are
     Igualar el volumen de las personas
@@ -2538,7 +2538,7 @@ Keep it
     Mantener
 
 On a busy line, keep it
-    Si la red va lenta, mantener
+    Con red lenta
 
 Smooth
     Fluido
@@ -3291,7 +3291,7 @@ connecting…
     conectando…
 
 reconnecting…
-    reconectando…
+    volviendo…
 
 not connected
     sin conexión
@@ -4248,7 +4248,7 @@ Mark everything as read
     Marcar todo como leído
 
 Hide muted channels
-    Ocultar canales silenciados
+    Ocultar silenciados
 
 My name here
     Mi apodo aquí

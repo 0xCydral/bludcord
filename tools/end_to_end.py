@@ -424,6 +424,7 @@ class Run:
 
 
 # What Discord sends when the account is put to English: field 12 of the settings, in it 1, in it the name.
+SPANISH = os.path.join(os.path.dirname(here), "apps", "krew", "words", "es.txt")
 ENGLISH = base64.b64encode(b"\x62\x09\x0a\x07\x0a\x05en-US").decode()
 
 
@@ -2375,7 +2376,7 @@ def main():
     if "spanish" in out:
         c = out["spanish"]
         words = {}
-        with open(os.path.join(os.path.dirname(here), "apps", "krew", "words", "es.txt"), encoding="utf-8") as f:
+        with open(SPANISH, encoding="utf-8") as f:
             last = ""
             for line in f.read().split("\n"):
                 if line.startswith("    "):

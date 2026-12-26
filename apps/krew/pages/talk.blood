@@ -525,7 +525,7 @@ priv fn draw_typists(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
         let bold = if who.len() == 1 { a.store.name_in(g, who[0]) } else if who.len() == 2 { "${a.store.name_in(g, who[0])}, ${a.store.name_in(g, who[1])}" } else { a.tv("{n} people", [("n", "${who.len()}")]) }
         let name = cut(mut v, bold, 14.0, ui.FACE_SEMIBOLD, a.log_w - 140.0)
         tell_line(mut v, a, name, left + 26.0, y, a.log_w - 100.0, FOOT, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.hi })
-        say(mut v, if who.len() == 1 { a.t("is typing") } else { a.t("are typing") }, left + 26.0 + width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD) + 6.0, y, 100.0, FOOT, Pen { size: 14.0, color: s.dim })
+        say(mut v, if who.len() == 1 { a.t("is typing") } else { a.t("are typing") }, left + 26.0 + width_of(mut v, name, 14.0, ui.FACE_SEMIBOLD) + 6.0, y, 160.0, FOOT, Pen { size: 14.0, color: s.dim })
         return
     }
     put(mut v, "dots", 0, a.box_x() + 10.0, y, 34.0, FOOT, ui.Style {}) { mut v =>

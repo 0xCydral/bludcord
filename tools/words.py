@@ -229,6 +229,8 @@ def gather():
             # The table has the keys of Windows and Linux; a Mac's shortcuts stay as they are.
             t.body = t.body.replace("$CTRL", "Ctrl")
         spans = []
+        # A word in capitals looks like a sign of the program, but not where it is drawn.
+        loose += [(f, m.group()) for m in re.finditer(r'(say|cut|sign_word|width_of)\(mut v, "(?!KREW)[A-Z]{4,}"', src)]
         for m in CALL.finditer(src):
             args = arguments(src, m.end() - 1)
             pick = {"t": args[:1], "tc": args[1:2], "tv": args[:1], "tn": args[1:3]}[m.group(1)]

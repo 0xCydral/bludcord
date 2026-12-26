@@ -205,7 +205,8 @@ def ready():
     overwrite = []
     ch = lambda i, t, name, pos, **k: {"id": i, "type": t, "name": name, "position": pos, "permission_overwrites": overwrite,
                                        "last_message_id": channels[i][-1]["id"] if channels.get(i) else None, **k}
-    return {"v": 9, "session_id": "s1", "resume_gateway_url": f"{WS}/gateway", "user": ME,
+    settings = {"user_settings_proto": base64.b64encode(SETTINGS["1"]).decode()} if "spanish" in sys.argv else {}
+    return {**settings, "v": 9, "session_id": "s1", "resume_gateway_url": f"{WS}/gateway", "user": ME,
             "guilds": [{"id": GUILD, "name": "Test Hall", "icon": "i1", "owner_id": ME["id"] if KEEPER else ANA["id"], "member_count": 3,
                         "roles": [{"id": GUILD, "name": "@everyone", "permissions": str(((1 << 21 | 1 << 20 | 1 << 9) if CALLS else 0) | ((1 << 46) if CALLS or VOICE_MESSAGES else 0) | ((1 << 12) if TTS else 0) | 1 << 49 | 1 << 38 | 1 << 31 | 1 << 10 | 1 << 11 | 1 << 6 | 1 << 15 | 1 << 16), "position": 0, "color": 0, "hoist": False, "mentionable": False},
                                   {"id": "2100", "name": "Hosts", "permissions": "0", "position": 2, "color": 0x3E8FB0, "hoist": True, "mentionable": True}],

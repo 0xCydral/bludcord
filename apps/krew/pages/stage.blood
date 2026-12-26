@@ -408,7 +408,7 @@ priv fn draw_seat(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, here: bool) {
             if tight { plate(mut v, SEAT_H - 18.0, SEAT_H - 18.0, 18.0, 18.0, if s.office { 0.0 } else { 9.0 }, fade(hue(0x080606), 0.82)); icon(mut v, "m", 0, k, SEAT_H - 16.0, SEAT_H - 16.0, 14.0, hue(BONE)) }
             else { icon(mut v, "m", 0, k, right - 16.0, 12.0, 16.0, s.dim); right -= 24.0 }
         }
-        if screen && here && !tight { right -= sign_word(mut v, "WATCH", right, SEAT_H * 0.5, s.iris, s.back) + 8.0 }
+        if screen && here && !tight { right -= sign_word(mut v, std.text.upper(a.t("Watch")), right, SEAT_H * 0.5, s.iris, s.back) + 8.0 }
         let size: f32 = if tight { 13.0 } else { 14.0 }
         let plain: u8 = if s.office { ui.FACE_MEDIUM } else { FACE_NOTE }
         let left = SEAT_H + if tight { 7.0 } else { 10.0 }
