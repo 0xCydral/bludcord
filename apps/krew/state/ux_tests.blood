@@ -116,6 +116,19 @@ test "mouse thumb buttons are told apart on the wire" {
 
 // ---- voice channels by a click ----
 
+test "the chat of a voice channel opens without joining it" {
+    let a = ux_app()
+    a.open = 0
+    assert a.reads_beside(203) && !a.reads_beside(202) && !a.reads_beside(0)
+    let labels: Vec<str> = [i.label.clone() for i in a.call_items(203)]
+    assert labels.contains("Open chat") && labels[0] == "Join the call"
+    a.call_do(.Read(203))
+    assert a.open == 203 && a.call.state is .Off && ux_calls(a).len() == 0
+    // Already in it, the page is the call's own.
+    a.join(203)
+    assert !a.reads_beside(203)
+}
+
 test "a click on a voice channel joins it and a second click only opens its page" {
     let a = ux_app()
     a.open = 0

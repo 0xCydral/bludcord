@@ -457,20 +457,23 @@ pub fn channel_icon(a: App, id: u64) -> Icon {
 priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, y: f32) -> bool {
     if s.office { office_channel(a, s, mut v, id, deep, y); return false }
     let here = id == a.page_open()
-    let over = on(mut v, "line", id)
+    let to_chat = on(mut v, "tochat", id)
+    let over = on(mut v, "line", id) || to_chat
     let news = a.store.unread(id)
+    // The messages of a call without joining it: a click on the line itself joins, as in Discord.
+    let chat = !here && a.reads_beside(id) && (over || news)
     let pings = a.store.pings(id)
     let w = a.side_w() - 16.0
     let color = if here || news { s.hi } else if over { s.text } else if a.store.is_muted(id) { s.faint } else { s.dim }
     if news && !here { dash(mut v, s, id, y + 13.0) }
-    let st = if here { ui.Style { radius: 9.0 } } else if a.two() && id == a.aside_open() { ui.Style { bg: .Some(s.fade(s.text, 0.08)), ..s.row(false) } } else { s.row(false) }
+    let st = if here { ui.Style { radius: 9.0 } } else if to_chat { ui.Style { bg: .Some(s.fade(s.text, 0.06)), ..s.row(false) } } else if a.two() && id == a.aside_open() { ui.Style { bg: .Some(s.fade(s.text, 0.08)), ..s.row(false) } } else { s.row(false) }
     let whole = true
     if a.carry is .Some(_) { st.opacity = a.room_pale(id) }
     tap_in(mut v, "line", id, 8.0, y, w, 34.0, st, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
         let x: f32 = if deep { 36.0 } else { 8.0 }
         let k: f32 = if deep { 16.0 } else { 20.0 }
         icon(mut v, "i", 0, channel_icon(a, id), x, (34.0 - k) * 0.5, k, if here { s.on_wet } else if news { s.hi } else { s.faint })
-        let right = w - 8.0
+        let right = w - if chat { 38.0 } else { 8.0 }
         let mine = a.in_call(id) && a.call.state is .Up
         if mine && a.call.began != 0 {
             let time = call_time(a.now - a.call.began)
@@ -491,7 +494,14 @@ priv fn channel_line(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool, 
         whole = width_of(mut v, a.store.title(id), 15.0, heavy) <= right - left
         tell_line(mut v, a, name, left, 0.0, right - left + 6.0, 34.0, Pen { size: 15.0, face: heavy, color: if here { s.on_wet } else { color } })
     }
-    over && !whole
+    if chat { chat_way(mut v, s, id, w - 25.0, y + 2.0, to_chat, news) }
+    over && !to_chat && !whole
+}
+
+/// On a voice channel: the way to its messages, without joining. It stays while something there is new.
+pub fn chat_way(mut v: ui.View<Msg>, s: Skin, id: u64, x: f32, y: f32, over: bool, news: bool) {
+    tap(mut v, "tochat", id, x, y, 30.0, 30.0, s.ghost(), .InCall(.Read(id))) { mut v => icon(mut v, "i", 0, .Chat, 6.0, 6.0, 18.0, if over || news { s.hi } else { s.dim }) }
+    if over { tip(mut v, s, "Open chat", x - 14.0, y + 34.0) }
 }
 
 /// The way to the server's events.

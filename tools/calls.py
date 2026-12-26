@@ -1138,6 +1138,49 @@ def small():
     return r
 
 
+def reads():
+    """The chat of a voice channel is read and written without joining its call, by its bubble and by the menu."""
+    def told(r, op, d):
+        if op == 4:
+            r.let_in(d)
+
+    r = Run("reads", """
+        wait 1200
+        click 40 105
+        wait 1500
+        shot 0.png
+        move 200 188
+        wait 500
+        shot 1.png
+        click 323 188
+        wait 1500
+        shot 2.png
+        type read without joining
+        key enter
+        wait 1200
+        shot 3.png
+        click 142 86
+        wait 900
+        right 160 190
+        wait 400
+        shot 4.png
+        pick Open chat
+        wait 900
+        type and by the menu
+        key enter
+        wait 1200
+        shot 5.png
+    """, told).go()
+    shot = lambda n: os.path.join(shots, f"reads-{n}.png")
+    knob, head = (308, 173, 338, 203), (360, 20, 700, 60)
+    r.check("the bubble comes when the mouse is on the channel", changed(shot(0), shot(1), knob) > 0.03, changed(shot(0), shot(1), knob))
+    r.check("a click opens its chat", changed(shot(1), shot(2), head) > 0.02, changed(shot(1), shot(2), head))
+    texts = [l["body"]["content"] for l in r.rest("POST", f"/channels/{ROOM}/messages")]
+    r.check("one writes there, both ways", texts == ["read without joining", "and by the menu"], texts)
+    r.check("nobody joined", not [d for d in r.said(4) if d.get("channel_id")], r.said(4))
+    return r
+
+
 def ring():
     """Someone calls; the call is taken from its card."""
     def told(r, op, d):
@@ -1574,7 +1617,7 @@ def whole(name="whole"):
     return r
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole, "rested": rested, "parts": parts,
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole, "rested": rested, "parts": parts, "reads": reads,
         "straight": straight, "straight-1": lambda: straight(1)}
 if not WINDOWS:
     runs["falls"] = falls

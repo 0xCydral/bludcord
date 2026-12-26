@@ -2,6 +2,11 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.8.2
+
+- **The chat of a voice channel opens without joining it.** Rest the mouse on the channel and click the bubble at its right, or right click and choose
+  **Open chat**. The bubble stays there while something in it is new. A click on the channel itself joins, as before.
+
 ## 0.8.1
 
 - **Signing in with your browser works on slow computers too.** Krew waits a minute for the browser instead of 20 seconds, loads Discord's page again

@@ -286,6 +286,8 @@ pub fn office_channel(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool,
     let news = a.store.unread(id)
     let pings = a.store.pings(id)
     let h: f32 = if deep { 29.0 } else { 32.0 }
+    let to_chat = on(mut v, "tochat", id)
+    let chat = !here && a.reads_beside(id) && (on(mut v, "line", id) || to_chat || news)
     tap_in(mut v, "line", id, 8.0, y + 1.0, w, h, ui.Style { opacity: a.room_pale(id), ..if a.two() && id == a.aside_open() { ui.Style { bg: .Some(s.fade(s.ground, 0.65)), ..row_style(s, false) } } else { row_style(s, here) } }, .Open { id }, { move ev => menu_reply(a, .Side, .Channel(id), move ev) }) { mut v =>
         // Only what is not plain talk is told apart.
         let kind = channel_icon(a, id)
@@ -293,11 +295,12 @@ pub fn office_channel(a: App, s: Skin, mut v: ui.View<Msg>, id: u64, deep: bool,
         if !(kind is .Hash) || deep { icon(mut v, "i", 0, kind, x - 25.0, (h - 18.0) * 0.5, 18.0, s.dim) }
         else if news && !here { plate(mut v, 33.0, h * 0.5 - 2.5, 5.0, 5.0, 2.5, s.text) }
         let heavy: u8 = if news && !here { ui.FACE_BOLD } else { 0 }
-        let room = w - x - if pings > 0 { 56.0 } else { 12.0 }
+        let room = w - x - if pings > 0 { 56.0 } else { 12.0 } - if chat { 30.0 } else { 0.0 }
         let name = cut(mut v, a.store.title(id), 14.0, heavy, room)
         tell_line(mut v, a, name, x, 0.0, room + 6.0, h, Pen { size: 14.0, face: heavy, color: if a.store.is_muted(id) && !here { hue(0xa0a0a0) } else { s.text } })
-        call_mark(mut v, pings, w - 12.0, h)
+        call_mark(mut v, pings, w - if chat { 42.0 } else { 12.0 }, h)
     }
+    if chat { chat_way(mut v, s, id, w - 25.0, y + 1.0, to_chat, news) }
 }
 
 pub fn office_talks(a: App, s: Skin, mut v: ui.View<Msg>, h: f32) {
