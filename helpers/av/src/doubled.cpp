@@ -17,6 +17,17 @@ constexpr double kSharp = 10;      // times the usual unevenness; a game alone w
 constexpr int kLooks = 8, kSure = 4;  // of the last looks with voices in them, so many must agree
 constexpr int kNear = Doubled::kSlow / 50;  // 20 ms: a buffer that grows or shrinks moves the place a little
 
+// FFmpeg's transforms are written in assembler, whose functions stand in no table of Windows' Control Flow Guard: called
+// through a pointer from guarded code, the program is ended at the first one. So these calls, and only these, go unguarded.
+// The pointer comes from FFmpeg a moment after the start and is changed by nothing.
+#ifdef _WIN32
+__attribute__((guard(nocf), noinline))
+#endif
+void transform(av_tx_fn fn, AVTXContext* tx, std::complex<float>* to, std::complex<float>* from)
+{
+    fn(tx, to, from, sizeof(std::complex<float>));
+}
+
 } // namespace
 
 struct Doubled::Fft {
@@ -94,9 +105,9 @@ bool Doubled::look(const Sounds& s)
         double w = i < kMost ? 0 : 0.5 - 0.5 * std::cos(2 * M_PI * (i - kMost) / kPart);
         f.b[i] = float(s.stream[size_t(i)] * w);
     }
-    f.there_fn(f.there, f.out, f.a, sizeof(std::complex<float>));
+    transform(f.there_fn, f.there, f.out, f.a);
     std::copy(f.out, f.out + kSize, f.a);
-    f.there_fn(f.there, f.out, f.b, sizeof(std::complex<float>));
+    transform(f.there_fn, f.there, f.out, f.b);
     std::copy(f.out, f.out + kSize, f.b);
     // Every pitch counts alike, or the loudest hum would decide.
     for (int i = 0; i < kSize; ++i) {
@@ -105,7 +116,7 @@ bool Doubled::look(const Sounds& s)
         float size = std::abs(both);
         f.a[i] = hz < 150 || hz > 4000 || size < 1e-12f ? 0.0f : both / size;
     }
-    f.back_fn(f.back, f.out, f.a, sizeof(std::complex<float>));
+    transform(f.back_fn, f.back, f.out, f.a);
     double sum = 0, best = 0;
     int place = -1;
     for (int i = 0; i < kMost; ++i) {

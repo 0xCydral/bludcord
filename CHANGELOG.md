@@ -33,17 +33,21 @@ What people who use Krew will notice, newest first.
   while somebody calls. Never with Calm, with Windows' own animations off, or while a game has the screen, and the red dot stays on it.
 - On Windows the wheel moves the list under the mouse at once, also when the mouse has not moved since the window came up.
 - The number on the taskbar button is no longer lost for good when Windows does not hand over the taskbar at once: Krew keeps trying.
-- `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one starts
-  Krew again as it was. `krew --forget` takes the sign-in, drafts and last messages from this computer; removing Krew does that too.
+- `krew --quit` ends the Krew that runs and waits for it; the setup uses it, so that an update leaves a call properly, and a silent one
+  with `/RESTARTAPP` starts Krew again as it was. `krew --forget` takes the sign-in, drafts and last messages from this computer; removing Krew does that too.
 - Quitting saves settings and drafts before anything else, and the window is gone at once.
 - Krew does far less while nobody touches it, above all in busy servers and out of sight: the window is no longer built anew for every step of the blood, for every
   picture of a stream, or for what is said where you are not looking. Out of sight it does nothing at all.
 - While a game or a film has the whole screen nothing in Krew moves by itself. A stream you watch goes on.
+- **A stream you cannot see costs almost nothing**: behind a game, minimised or beside the clock Krew stops fetching and unpacking its pictures after
+  five seconds. You still hear it, and when you come back the last picture is there until the next one comes, a moment later.
 - The blood in Krew's sign sways at most every half minute, also in servers where messages never stop.
 - In a call where nobody speaks Krew sleeps: it no longer hears ten times a second how loud your room is, unless you look at the level.
 - Quitting never takes long any more: once everything is saved, Krew is gone within a third of a second, whatever hangs. Only a short message on its
   way gets two seconds. If something did hang, `quit.log` in Krew's cache folder says what.
 - Alt+Left and Alt+Right go back and forward also while a field has the keyboard, so also out of a forum.
+- Quitting Krew in a call, also for an update, tells Discord first, so the others see you leave at once.
+- On Windows, Krew that is started again right after it was quit comes up. Before, nothing happened.
 
 ## 0.6.0
 

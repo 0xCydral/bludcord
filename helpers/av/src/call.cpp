@@ -335,7 +335,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
     }
     bool ended() const { return ended_; }
 
-    void look(const std::string& user, bool on, int w, int h);
+    void look(const std::string& user, bool on, int w, int h, bool rest);
     void share(Share::Plan plan, bool on);
 
     void voice(const uint8_t* opus, size_t size, uint32_t time, int level) override;
@@ -364,6 +364,7 @@ class Call : public Talker, public std::enable_shared_from_this<Call> {
         std::unique_ptr<Watcher> watcher;
         int64_t asked = 0;  // for a key picture, when last
         int asks = 0;       // and how often since the last picture that could be shown
+        bool rest = false;  // nobody can see the window: none are sent to us, and the last one stays
         std::shared_ptr<std::atomic<bool>> bad = std::make_shared<std::atomic<bool>>(false);
     };
 
@@ -599,7 +600,7 @@ void Call::turn(int most)
     if (line && beat_every_) due(beat_at_);
     if (udp_ != kNoSocket) {
         bool watching = false, talking_now = false;
-        for (auto& [u, k] : looks_) watching |= k.ssrc != 0;
+        for (auto& [u, k] : looks_) watching |= k.ssrc != 0 && !k.rest;
         for (auto& [u, x] : users_) talking_now |= x.talking;
         if (step_ == Step::Discover) due(discover_at_);
         if (watching) wait = std::min(wait, 20);
@@ -974,7 +975,7 @@ void Call::video_state(const Json& d)
 
 // ---- looking at people
 
-void Call::look(const std::string& user, bool on, int w, int h)
+void Call::look(const std::string& user, bool on, int w, int h, bool rest)
 {
     if (user == server_.user) {
         // What we show ourselves, straight from the camera.
@@ -990,6 +991,12 @@ void Call::look(const std::string& user, bool on, int w, int h)
     auto& k = looks_[user];
     k.w = w;
     k.h = h;
+    if (std::exchange(k.rest, rest) != rest) {
+        // It goes on with a whole picture, asked for at once.
+        k.in.reset();
+        k.asks = 0;
+        k.asked = 0;
+    }
     if (k.watcher) k.watcher->size(w, h);
     choose(user);
 }
@@ -1043,10 +1050,10 @@ void Call::send_wants()
     for (auto& [user, u] : users_) {
         auto look = looks_.find(user);
         for (auto& l : u.layers)
-            if (look == looks_.end() || look->second.ssrc != l.ssrc) o.i(std::to_string(l.ssrc), 0);
+            if (look == looks_.end() || look->second.ssrc != l.ssrc || look->second.rest) o.i(std::to_string(l.ssrc), 0);
     }
     for (auto& [user, k] : looks_) {
-        if (!k.ssrc) continue;
+        if (!k.ssrc || k.rest) continue;
         o.i(std::to_string(k.ssrc), 100);
         if (k.w > 0 && k.h > 0) pixels.i(std::to_string(k.ssrc), int64_t(k.w) * k.h);
     }
@@ -1206,6 +1213,7 @@ void Call::video_packet(const Rtp& h, const uint8_t* payload)
 {
     for (auto& [user, k] : looks_) {
         if (!k.ssrc || (h.ssrc != k.ssrc && h.ssrc != k.rtx)) continue;
+        if (k.rest) return;
         Rtp r = h;
         if (h.ssrc == k.rtx) {
             if (h.size < 2 || !k.in) return;
@@ -1792,7 +1800,7 @@ void Call::timers()
             emit(Obj().s("on", "echo").s("id", id_).s("user", who).done());
     uint32_t self = out_.audio.ssrc;
     for (auto& [user, k] : looks_) {
-        if (!k.ssrc) continue;
+        if (!k.ssrc || k.rest) continue;
         if (k.in) {
             if (k.bad->exchange(false)) k.in->need_key();
             frames(user, k);
@@ -1880,8 +1888,8 @@ void hang(const std::string& id)
 void look(const Json& c)
 {
     if (auto call = find(c.str("id")))
-        call->post([call = call.get(), user = c.str("user"), on = c.flag("on"), w = c.integer("w", 0, 0, 16384), h = c.integer("h", 0, 0, 16384)] {
-            call->look(user, on, w, h);
+        call->post([call = call.get(), user = c.str("user"), on = c.flag("on"), w = c.integer("w", 0, 0, 16384), h = c.integer("h", 0, 0, 16384), rest = c.flag("rest")] {
+            call->look(user, on, w, h, rest);
         });
 }
 

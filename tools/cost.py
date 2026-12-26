@@ -5,7 +5,13 @@
 
 Cases: front (a still channel, in sight, with the keyboard), blur (in sight, another window has the keyboard), behind (another window
 covers it), small (minimised), tray (beside the clock), call (in a call, everybody silent), talk (somebody speaks), watch (a stream among the
-others), large (the stream has the window), demo and tide (the made-up accounts, in which somebody speaks all the time).
+others), large (the stream has the window), both (a stream, and somebody speaks), watchbehind and
+watchtray (a stream that nobody can see), left (after a call), demo and tide (the made-up accounts,
+in which somebody speaks all the time).
+
+--ears own gives the helper what people have by default, noise and echo taken out, with the first real microphone and speakers of this
+computer: only where nobody is, as in a made-up Windows. Else the sound is made up and neither is done.
+--where also samples what the busiest threads are doing, by module and offset.
 
 With --game the made-up game of tools/frames_win.c, built by `clang -O2 frames_win.c -ld3d11 -ldxgi -ldxguid -luser32`, draws beside each
 case and without Krew before and after it: how much longer its pictures take is said for each, and it fails where the slowest hundredth is
@@ -21,6 +27,8 @@ here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(here, "..", "helpers", "av", "test"))
 user32, kernel32, ntdll = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
 pdh, psapi = ctypes.WinDLL("pdh"), ctypes.WinDLL("psapi")
+# Where "Watch" stands on the third place in the call.
+WATCH = [(893, 126), (893, 118), (893, 138)]
 ME, ANA, HALL, ROOM = "1000001", "1000002", "2000", "2004"
 user32.SetWindowPos.argtypes = [w.HWND, w.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, w.UINT]
 user32.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
@@ -28,6 +36,8 @@ user32.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
 user32.ShowWindow.argtypes = [w.HWND, ctypes.c_int]
 user32.GetClientRect.argtypes = [w.HWND, ctypes.POINTER(w.RECT)]
 user32.IsWindowVisible.argtypes = [w.HWND]
+for f in (psapi.EnumProcessModulesEx, psapi.GetModuleInformation, psapi.GetModuleBaseNameW):
+    f.restype = w.DWORD
 kernel32.OpenThread.restype = kernel32.OpenProcess.restype = w.HANDLE
 kernel32.CloseHandle.argtypes = [w.HANDLE]
 kernel32.GetThreadDescription.argtypes = [w.HANDLE, ctypes.POINTER(ctypes.c_wchar_p)]
@@ -68,14 +78,78 @@ def threads_of(pids):
         at += step
 
 
-def thread_name(tid):
-    h = kernel32.OpenThread(0x0800, False, tid)
+def modules_of(pid):
+    """[(start, end, name)] of all that is loaded there."""
+    h = kernel32.OpenProcess(0x0410, False, pid)
+    if not h:
+        return []
+    all_, need = (ctypes.c_void_p * 1024)(), w.DWORD()
+    psapi.EnumProcessModulesEx(w.HANDLE(h), all_, ctypes.sizeof(all_), ctypes.byref(need), 3)
+    out = []
+    for m in all_[:need.value // 8]:
+        info, name = (ctypes.c_uint64 * 3)(), ctypes.create_unicode_buffer(260)
+        psapi.GetModuleInformation(w.HANDLE(h), ctypes.c_void_p(m), info, 24)
+        psapi.GetModuleBaseNameW(w.HANDLE(h), ctypes.c_void_p(m), name, 260)
+        out.append((m, m + (info[1] & 0xFFFFFFFF), name.value))
+    kernel32.CloseHandle(h)
+    return out
+
+
+def place(at, modules):
+    for a, b, name in modules:
+        if a <= at < b:
+            return f"{name}+0x{at - a:x}"
+    return "?"
+
+
+def thread_name(tid, modules=()):
+    """What it is called, or where it begins."""
+    h = kernel32.OpenThread(0x0840, False, tid)
     if not h:
         return "gone"
-    name = ctypes.c_wchar_p()
+    name, start = ctypes.c_wchar_p(), ctypes.c_uint64()
     kernel32.GetThreadDescription(h, ctypes.byref(name))
+    ntdll.NtQueryInformationThread(w.HANDLE(h), 9, ctypes.byref(start), 8, None)
     kernel32.CloseHandle(h)
-    return name.value or "-"
+    return name.value or place(start.value, modules)
+
+
+def where(pid, tids, seconds=4):
+    """{thread: [(share of its running, module+offset)]}: looks at each every few milliseconds, and counts what it sees when it has run since."""
+    from collections import Counter
+    modules, seen, open_ = modules_of(pid), {t: Counter() for t in tids}, {}
+    room = ctypes.create_string_buffer(1232 + 16)
+    ctx = (ctypes.addressof(room) + 15) & ~15
+    for t in tids:
+        if h := kernel32.OpenThread(0x004A, False, t):
+            open_[t] = (w.HANDLE(h), ctypes.c_uint64())
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        for t, (h, last) in open_.items():
+            now = ctypes.c_uint64()
+            kernel32.QueryThreadCycleTime(h, ctypes.byref(now))
+            # Looking at it takes a little of its time too.
+            if now.value - last.value < 40000:
+                last.value = now.value
+                continue
+            last.value = now.value
+            if kernel32.SuspendThread(h) == 0xFFFFFFFF:
+                continue
+            ctypes.memset(ctx, 0, 1232)
+            ctypes.c_uint32.from_address(ctx + 48).value = 0x100001
+            if kernel32.GetThreadContext(h, ctypes.c_void_p(ctx)):
+                seen[t][place(ctypes.c_uint64.from_address(ctx + 248).value, modules)] += 1
+            kernel32.ResumeThread(h)
+        time.sleep(0.001)
+    for h, _ in open_.values():
+        kernel32.CloseHandle(h)
+    out = {}
+    for t, c in seen.items():
+        by = Counter()
+        for p, n in c.items():
+            by[p.split("+")[0]] += n
+        out[t] = {"modules": by.most_common(4), "places": c.most_common(60), "seen": sum(c.values())}
+    return out
 
 
 def memory(pid):
@@ -121,16 +195,32 @@ def measure(pids, seconds):
     after, t1 = threads_of(pids), time.perf_counter()
     out = {"seconds": t1 - t0, "card": card.used(), "of": {}}
     for pid, now in after.items():
-        rows = []
+        rows, modules = [], modules_of(pid)
         for tid, (used, woken) in now.items():
             u0, w0 = before.get(pid, {}).get(tid, (0, 0))
-            rows.append((100 * (used - u0) / (t1 - t0), (woken - w0) / (t1 - t0), thread_name(tid)))
+            rows.append((100 * (used - u0) / (t1 - t0), (woken - w0) / (t1 - t0), thread_name(tid, modules), tid))
         rows.sort(reverse=True)
-        out["of"][pid] = {"processor": sum(r[0] for r in rows), "wakes": sum(r[1] for r in rows), "threads": rows[:6], **memory(pid)}
+        out["of"][pid] = {"processor": sum(r[0] for r in rows), "wakes": sum(r[1] for r in rows), "threads": rows[:12], **memory(pid)}
+        if WHERE:
+            out["of"][pid]["where"] = where(pid, [r[3] for r in rows[:4] if r[0] > 0.05])
     return out
 
 
 # ---- one Krew with a world of its own
+
+WHERE, OWN = "--where" in sys.argv, "--ears own" in " ".join(sys.argv)
+
+
+def real_ears(helper, folder):
+    """The first microphone and speakers there are."""
+    from helper import Helper
+    h = Helper(helper, folder, name="ask")
+    h.do("devices")
+    d = h.wait(on="devices")
+    h.close()
+    first = lambda all_: next((x["id"] if isinstance(x, dict) else x for x in all_), "")
+    return first(d["inputs"]), first(d["outputs"])
+
 
 def until(what, seconds=10):
     end = time.monotonic() + seconds
@@ -170,7 +260,12 @@ class Krew:
             self.log = at("discord.log")
             self.discord = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(self.port), self.log, "calls"], creationflags=0x08000000)
             until(lambda: self.reach())
-            json.dump({"notify": False, "ears": {"input": "quiet:", "output": "raw:" + at("heard.f32"), "gate": 1, "clean": False, "echo": False}}, open(at("config/krew/prefs.json"), "w"))
+            ears = {"input": "quiet:", "output": "raw:" + at("heard.f32"), "gate": 1, "clean": False, "echo": False}
+            if OWN:
+                inp, out = real_ears(helper, at("run"))
+                print(f"{'':14}   microphone {inp!r}, speakers {out!r}")
+                ears = {"input": inp, "output": out}
+            json.dump({"notify": False, "ears": ears}, open(at("config/krew/prefs.json"), "w"))
             e.update(KREW_TEST_SERVER=f"127.0.0.1:{self.port}", KREW_TOKEN="test-token", KREW_AV=helper, KREW_AV_TEST="1", KREW_TEST_TRAY=f"cost{os.getpid()}")
             from server import Server
             self.voice = Server()
@@ -273,7 +368,7 @@ class Krew:
             self.discord.kill()
             self.discord.wait()
         self.said.close()
-        text = open(self.said.name, errors="replace").read()
+        text = open(self.said.name, encoding="utf-8", errors="replace", newline="").read()
         time.sleep(0.4)
         shutil.rmtree(self.home, ignore_errors=True)
         return text
@@ -296,6 +391,16 @@ def children(pid):
     return out
 
 
+def front(hwnd):
+    """Gives a window the front and the keyboard. Windows lets only whoever was used last do that, so a key is pressed for it: only where nobody is."""
+    if OWN:
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(w.HWND(hwnd))
+        time.sleep(0.3)
+        print(f"{'':14}   in front: {user32.GetForegroundWindow() == hwnd}")
+
+
 def prepared(k, case):
     """Brings Krew to what the case is about."""
     if case in ("demo", "tide"):
@@ -305,19 +410,20 @@ def prepared(k, case):
     k.mouse(40, 105, "left")  # the server; its first channel opens
     time.sleep(1.2)
     k.mouse(700, 420)
-    if case in ("call", "talk", "watch", "large"):
+    streams, speaks = case.startswith(("watch", "large", "both")), case in ("talk", "both")
+    if streams or speaks or case in ("call", "left"):
         from helper import Helper
         from window import TestWindow
         folder = os.path.join(k.home, "ana")
         os.makedirs(folder)
         env = {}
-        if case in ("watch", "large"):
+        if streams:
             film = TestWindow(width=1920, height=1080, busy=True, offscreen=True)
             k.extra.append(film)
             env["KREW_AV_TEST_WINDOW"] = str(film.hwnd)
         k.voice.groups.update({"900": 899})
-        k.place(ANA, self_stream=case in ("watch", "large"))
-        a = Helper(os.path.join(os.path.dirname(k.exe), "krew-av.exe"), folder, name="ana", mic="tone:1000" if case == "talk" else "quiet:", env=env)
+        k.place(ANA, self_stream=streams)
+        a = Helper(os.path.join(os.path.dirname(k.exe), "krew-av.exe"), folder, name="ana", mic="tone:1000" if speaks else "quiet:", env=env)
         k.extra.insert(0, a)
 
         def go(room, group, kind, name, own):
@@ -329,14 +435,31 @@ def prepared(k, case):
         k.mouse(200, 212, "left")  # "Join the call" is the first in the menu
         until(lambda: k.inside, 6)
         time.sleep(1.5)
-        if case in ("watch", "large"):
+        if streams:
             go("900", "899", "stream", "mine", True)
             a.do("screen", id="mine", on=True, source=f"w:{film.hwnd}", w=1920, h=1080, fps=60, sound=False)
             time.sleep(1)
             k.pictures = lambda: len(k.voice.rooms["900"].conns)
+        if streams:
+            # "Watch" stands in the middle of the place where the stream will be.
+            r = w.RECT()
+            user32.GetClientRect(k.hwnd, ctypes.byref(r))
+            for x, y in WATCH:
+                k.mouse(x, y, "left")
+                if until(lambda: any(l.get("gateway") == 20 for l in k.lines), 2):
+                    break
+            print(f"{'':14}   watching: {any(l.get('gateway') == 20 for l in k.lines)}")
+        if case == "left":
+            time.sleep(3)
+            r = w.RECT()
+            user32.GetClientRect(k.hwnd, ctypes.byref(r))
+            k.mouse(316, r.bottom / k.scale() - 133, "left")
+            print(f"{'':14}   left the call: {until(lambda: not k.inside, 3)}")
         k.mouse(700, 620)
-    k.keyboard(case != "blur")
-    if case == "behind":
+    if not case.endswith(("behind", "tray", "small")):
+        front(k.hwnd if case not in ("blur", "watch") else user32.GetShellWindow())
+    k.keyboard(case != "blur" and not case.startswith("watch"))
+    if case.endswith("behind"):
         from window import TestWindow
         x, y = last_screen()
         over = TestWindow(width=1400, height=900, x=x + 20, y=y + 20)
@@ -344,10 +467,11 @@ def prepared(k, case):
         user32.SetWindowPos(k.hwnd, -2, 0, 0, 0, 0, 0x0013)
         user32.SetWindowPos(over.hwnd, -1, 0, 0, 0, 0, 0x0013)
         k.keyboard(False)
+        front(over.hwnd)
     if case == "small":
         user32.ShowWindow(k.hwnd, 7)  # minimised, and nobody else gets the keyboard
         k.keyboard(False)
-    if case == "tray":
+    if case.endswith("tray"):
         user32.PostMessageW(k.hwnd, 0x0010, 0, 0)
         k.keyboard(False)
 
@@ -367,6 +491,7 @@ def main():
         i = words.index("--game")
         game = os.path.abspath(words[i + 1])
         del words[i:i + 2]
+    words = [x for x in words if x not in ("--where", "--ears", "own")]
     exe, cases = os.path.abspath(words[0]), words[1:] or ["front", "blur", "behind", "small", "tray", "call", "talk", "demo", "tide"]
     got, slower = {}, []
 
@@ -389,7 +514,10 @@ def main():
                 shot(k.hwnd, os.path.join(os.environ["KREW_COST_SHOT"], case + ".png"))
             time.sleep(14)  # what the last things did has settled, the blood in the sign as well
             pids = [k.p.pid, *children(k.p.pid)]
+            began = os.path.getsize(k.said.name)
             m = got[case] = measure(set(pids), seconds)
+            time.sleep(0.2)
+            ended = os.path.getsize(k.said.name)
             beside = play() if game else None
         finally:
             text = k.close()
@@ -409,12 +537,12 @@ def main():
             o = m["of"][pid]
             print(f"{case if not i else '':7}{'krew' if not i else 'helper':7} processor {o['processor']:6.2f} %  wakes {o['wakes']:6.0f}/s  private {o['private']:5.0f} MB  set {o['set']:5.0f} MB"
                   + (f"  card {m['card']:.1f} %" if not i else ""), flush=True)
-            for u, n, name in o["threads"][:3]:
+            for u, n, name, tid in o["threads"][:7]:
                 if u > 0.02 or n > 5:
-                    print(f"{'':14}   {name[:18]:18} {u:6.2f} %  {n:6.0f}/s")
-        counted = [l for l in text.splitlines() if "counted" in l][-1:]
-        if counted:
-            print(f"{'':14}   {counted[0].strip()}")
+                    seen = o.get("where", {}).get(tid)
+                    print(f"{'':14}   {name[:34]:34} {u:6.2f} %  {n:6.0f}/s" + (("   " + ", ".join(f"{m} {100 * c // max(seen['seen'], 1)} %" for m, c in seen["modules"])) if seen else ""))
+        for l in text.encode("utf-8", "replace")[began:ended].decode("utf-8", "replace").splitlines()[:14]:
+            print(f"{'':14}   {l.strip()}")
     if out:
         json.dump(got, open(out, "w"), indent=1)
     if slower:
@@ -440,4 +568,15 @@ def shot(hwnd, path):
 
 
 if __name__ == "__main__":
-    main()
+    # Threads of the made-up servers and windows would keep it alive.
+    code = 1
+    try:
+        main()
+        code = 0
+    except SystemExit as e:
+        print(e)
+    except BaseException:
+        import traceback
+        traceback.print_exc(file=sys.stdout)
+    sys.stdout.flush()
+    os._exit(code)

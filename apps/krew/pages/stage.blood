@@ -233,6 +233,42 @@ pub fn App.arrange_looks(mut a: App) {
         if !same { a.looked = a.tick; a.av("look", "\"id\":\"${w.0}\",\"user\":\"${w.1}\",\"on\":true,\"w\":${w.2},\"h\":${w.3}") }
     }
     a.looks = move want
+    if a.looks_rest { a.looks_rest = false; a.unseen_at = a.tick }
+}
+
+/// So long nobody has to see the window before the pictures in it are no longer sent here: whoever only changes windows does not notice.
+const LOOKS_REST: u64 = 5_000_000_000
+
+/// Behind a game or beside the clock nobody sees a stream, but it would be received and unpacked all the same. So it rests: its sound goes on,
+/// and its last picture stays until the next one is there.
+pub fn App.looks_turn(mut a: App) {
+    let away = a.hidden || !a.seen
+    if !away { a.unseen_at = 0 } else if a.unseen_at == 0 { a.unseen_at = a.tick }
+    let rest = away && a.looks.len() > 0 && a.tick >= a.unseen_at + LOOKS_REST
+    if rest == a.looks_rest || !(a.call.state is .Up) { return }
+    a.looks_rest = rest
+    for l in a.looks { a.av("look", "\"id\":\"${l.0}\",\"user\":\"${l.1}\",\"on\":true,\"w\":${l.2},\"h\":${l.3},\"rest\":$rest") }
+}
+
+/// When that is to be looked at again.
+pub fn App.looks_beat(a: App) -> Option<i64> {
+    if a.looks_rest || a.looks.len() == 0 || !a.hidden && a.seen || !(a.call.state is .Up) { return .None }
+    .Some((a.unseen_at + LOOKS_REST).saturating_sub(a.tick).to_i64() + 1_000_000)
+}
+
+test "a stream nobody can see rests after a while, and goes on at once when it is seen" {
+    let a = App { signed: true, open: 9, seen: false, tick: 1_000_000_000, call: Call { state: .Up, channel: 9 }, looks: [("s7", 7, 1280, 720)], helper: .Up }
+    a.looks_turn()
+    a.tick += 3_000_000_000
+    a.looks_turn()
+    assert !a.looks_rest && a.wishes.len() == 0 && a.looks_beat() == .Some(2_001_000_000)
+    a.tick += 2_001_000_000
+    a.looks_turn()
+    a.looks_turn()
+    assert a.looks_rest && a.wishes.len() == 1 && a.looks_beat() is .None && a.wishes.any { w => if w is .Av(l) { l.contains("\"rest\":true") } else { false } }
+    a.seen = true
+    a.looks_turn()
+    assert !a.looks_rest && a.wishes.len() == 2 && a.wishes.any { w => if w is .Av(l) { l.contains("\"rest\":false") } else { false } }
 }
 
 // ---- moving pictures ----

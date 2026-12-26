@@ -36,6 +36,8 @@ struct Lines {
     av: view std.sync.Channel<desk.Child>
     notes: view std.sync.Channel<Notice>
     speaks: view std.sync.Channel<SpeakJob>
+    /// Says that Krew quits out of a call.
+    leaves: view std.sync.Channel<bool>
     news: view std.sync.Channel<News>
     key: view std.sync.Shared<std.sync.Mutex<Pass>>
 }
@@ -79,6 +81,8 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     let loads = std.sync.Channel.unbounded<Load>()
     let secrets = std.sync.Channel.unbounded<Secret>()
     let done = std.sync.Channel.unbounded<bool>()
+    let parted = std.sync.Channel.unbounded<bool>()
+    let leaves = std.sync.Channel.unbounded<bool>()
     let knocks = std.sync.Channel.unbounded<Knock>()
     let spells = std.sync.Channel.unbounded<SpellAsk>()
     let av = std.sync.Channel.unbounded<desk.Child>()
@@ -93,7 +97,7 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     let cache = if demo { "" } else { home.cache.clone() }
     if cache != "" { std.sys.Fs.make_dir_all(cache) catch { _ => {} }; let _ = chores.try_send(.Sweep) }
     let code = scope {
-        let line = fork { keeper(site, key, orders, news) }
+        let line = fork { keeper(site, key, orders, news); let _ = parted.try_send(true) }
         let post = fork { rest_worker(site, key, jar, mail, gauge, news) }
         let r1 = fork { rest_worker(site, key, jar, jobs, gauge, news) }
         let r2 = fork { rest_worker(site, key, jar, jobs, gauge, news) }
@@ -112,12 +116,18 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
         let eye = fork { note_worker(notes, news) }
         let pen = fork { spell_worker(home, spells, news) }
         let voice = fork { speech_worker(speaks, news) }
-        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, spells, av, notes, speaks, news, key })
+        let code = show(site, home, demo, script, hidden, Lines { orders, jobs, mail, asks, chores, loads, secrets, knocks, spells, av, notes, speaks, leaves, news, key })
         let _ = orders.try_send(.Stop)
         orders.close(); jobs.close(); mail.close(); asks.close(); chores.close(); loads.close(); secrets.close(); knocks.close(); spells.close(); av.close(); notes.close(); speaks.close()
         // Whether the token stays is seen through, unless the keyring keeps everyone waiting: `show` has set the program a time to end by.
         let by = std.sys.Clock.now() + OWED_WAITS * 1_000_000
         while !(done.try_recv() is .Ok(_)) && std.sys.Clock.now() < by { std.sys.Clock.sleep(std.time.millis(5)) }
+        // And out of a call so is the good-bye to Discord, for a second: without it the others go on seeing the user there for a while.
+        if leaves.try_recv() is .Ok(_) {
+            let soon = std.sys.Clock.now() + BYE_WAITS * 1_000_000
+            while !(parted.try_recv() is .Ok(_)) && std.sys.Clock.now() < soon { std.sys.Clock.sleep(std.time.millis(10)) }
+            desk.stamp("Discord knows")
+        }
         desk.stamp("the end")
         // A request may still wait for Discord; there is nobody left to tell the answer.
         let _ = desk.Native.leave(code.to_u64())
@@ -137,6 +147,8 @@ pub fn open(site: Site, demo: bool, script: str, hidden: bool) -> u8 needs { std
     std.sync.Channel.release(move secrets)
     std.sync.Channel.release(move spells)
     std.sync.Channel.release(move done)
+    std.sync.Channel.release(move parted)
+    std.sync.Channel.release(move leaves)
     std.sync.Channel.release(move knocks)
     std.sync.Channel.release(move av)
     std.sync.Channel.release(move notes)
@@ -172,6 +184,8 @@ const END_WAITS: u64 = 300
 const OWED_WAITS: u64 = 5_000
 /// How long a short text on its way may take to arrive.
 const TEXT_WAITS: u64 = 2_000
+/// And the good-bye to Discord out of a call.
+const BYE_WAITS: u64 = 1_000
 
 /// Settings, drafts and the last messages, as they are at the end.
 priv fn keep_all(home: Home, a: App) needs { std.sys.Fs } {
@@ -194,6 +208,7 @@ pub fn App.beat(a: App) -> i64 { std.num.min(a.beat_seen(), if a.has_icon { a.tr
 
 priv fn App.beat_seen(a: App) -> i64 {
     let next = a.beat_of()
+    if a.looks_beat() is .Some(ns) { next = std.num.min(next, ns) }
     // The helper is tried again then, also beside the clock.
     if a.av_again != 0 { next = std.num.min(next, std.num.max(a.av_again - a.now, 0) * 1_000_000 + 1_000_000) }
     if a.hidden || !a.seen { return next }
@@ -371,7 +386,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     // With KREW_TIMES: how often it woke, placed everything and drew in the last while.
     let woke: u64 = 0
     let shown: u64 = 0
-    let counted: (u64, u64, u64, u64) = (a.tick, 0, 0, 0)
+    let counted: (u64, u64, u64, u64, u64) = (a.tick, 0, 0, 0, 0)
     let carded: u64 = 0
     // Where the cards' window is, in pixels, how much of it is there, and when the system was last asked about its screen.
     let slip: (i64, i64, i64, i64) = (0, 0, 0, 0)
@@ -429,8 +444,8 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
         a.tell_time()
         woke += 1
         if a.tick >= counted.0 + 4_000_000_000 {
-            desk.stamp("counted in ${(a.tick - counted.0) / 1_000_000} ms: woke ${woke - counted.1}, laid out ${a.turns - counted.2}, drew ${drawn - counted.3}")
-            counted = (a.tick, woke, a.turns, drawn)
+            desk.stamp("counted in ${(a.tick - counted.0) / 1_000_000} ms: woke ${woke - counted.1}, laid out ${a.turns - counted.2}, drew ${drawn - counted.3}, showed again ${shown - counted.4}")
+            counted = (a.tick, woke, a.turns, drawn, shown)
         }
         let fresh = handle != known
         // Only blood or a moving picture changed: drawn anew without laying out the window.
@@ -451,6 +466,7 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
                 if seen { fresh = true; for (key, w, h) in late { let _ = k.news.try_send(.Av(.Frame { key: key.clone(), w, h })) }; late = [] }
             }
         }
+        a.looks_turn()
         // Beside a game nothing moves that nobody asked for.
         if windows && !hid && (a.focused || a.tick >= game_asked && (a.game || a.blood_beat() is .Some(_))) {
             game_asked = a.tick + 1_000_000_000
@@ -961,8 +977,16 @@ priv fn show(site: Site, home: Home, demo: bool, script: str, hidden: bool, k: L
     if !demo { desk.speech_stop(a.speech.turn); keep_all(home, a) }
     let code: u8 = if amiss { 3 } else { 0 }
     let texts = !demo && a.waiting_text()
-    let _ = desk.Native.leave_within(if texts { TEXT_WAITS + END_WAITS } else { END_WAITS }, OWED_WAITS, code.to_u64(), std.bytes.of_str(if demo { "" } else { "${home.cache}/quit.log" }))
+    let calls = !demo && !(a.call.state is .Off)
+    let _ = desk.Native.leave_within(END_WAITS + if texts { TEXT_WAITS } else { 0 } + if calls { BYE_WAITS } else { 0 }, OWED_WAITS, code.to_u64(), std.bytes.of_str(if demo { "" } else { "${home.cache}/quit.log" }))
     desk.stamp("all is kept")
+    // Out of a call it goes by the door.
+    if calls {
+        a.wishes.clear()
+        a.hang_up(true)
+        for w in a.wishes { if w is .Say(text) { let _ = k.orders.try_send(.Say(text.clone())) } }
+        let _ = k.leaves.try_send(true)
+    }
     // The window and the icon are gone at once, also when the graphics card takes its time to let go.
     let _ = r.with_window(FAR) { mut win => let _ = win.set_visible(false) }
     desk.stamp("the window is gone")

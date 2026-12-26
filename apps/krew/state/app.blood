@@ -708,6 +708,9 @@ pub struct App {
     pub made_up_drag: bool = false
     /// A script says that something stands over the whole window.
     pub made_up_cover: bool = false
+    /// Since when nobody can see the window, and whether the streams in it rest for that.
+    pub unseen_at: u64 = 0
+    pub looks_rest: bool = false
     /// A game or a film has the screen, and the keyboard.
     pub game: bool = false
     /// Where short-lived files go that the helper program writes.
