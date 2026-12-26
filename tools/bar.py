@@ -281,11 +281,11 @@ def part_whole(k, run):
 
 def part_teams(k, run):
     """The look with a bar of its own, of 48: the three buttons stand in that one."""
-    k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(621, 200)); time.sleep(0.9); keys("esc"); time.sleep(0.8); go(*k.at(600, 400)); time.sleep(0.4); k.shot("teams")
+    k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(621, 301)); time.sleep(0.9); keys("esc"); time.sleep(0.8); go(*k.at(600, 400)); time.sleep(0.4); k.shot("teams")
     got = [k.hit(*k.at(x, y)) for x, y in ((-115, 40), (-69, 40), (-23, 40), (250, 40), (500, 24), (-160, 24), (300, 60))]
     check("teams: its bar moves the window, and its search and what stands at its right take the mouse", got == ["minimise", "maximise", "close", "caption", "client", "client", "client"], got)
     a = k.rect; click(*k.at(250, 24), times=2); check("teams: a double click makes it large", until(lambda: k.large, 2)); time.sleep(0.6); check("teams: and nothing is cut off", full(k), (k.inside, k.screen[1])); k.shot("teams-large"); click(*k.at(250, 24), times=2); check("teams: and back", until(lambda: k.rect == a, 2), (a, k.rect)); time.sleep(0.4)
-    front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(505, 200)); time.sleep(0.9); keys("esc"); time.sleep(0.8); k.shot("blood-again"); check("teams: back in the first look the bar is as before", k.hit(*k.bare()) == "caption" and k.hit(*k.at(300, 40)) == "client", (k.hit(*k.bare()), k.hit(*k.at(300, 40))))
+    front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(505, 301)); time.sleep(0.9); keys("esc"); time.sleep(0.8); k.shot("blood-again"); check("teams: back in the first look the bar is as before", k.hit(*k.bare()) == "caption" and k.hit(*k.at(300, 40)) == "client", (k.hit(*k.bare()), k.hit(*k.at(300, 40))))
 
 
 class CONTRAST(ctypes.Structure): _fields_ = [("cb", w.UINT), ("flags", w.DWORD), ("scheme", w.LPWSTR)]
@@ -299,11 +299,11 @@ def part_contrast(k, run):
 
 def part_native(k, run):
     """The switch in Settings, Look; its place is that of a window of 1240 by 830."""
-    a = k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.2); k.shot("settings"); flag = (999, 563)
+    a = k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.2); k.shot("settings"); flag = (999, 664)
     click(*k.at(*flag)); went = until(lambda: k.inside[1] - k.rect[1] >= 28 * k.k, 2); time.sleep(0.6); k.shot("native")
     check("native: the switch in Settings brings Windows' own title at once, and the window does not move", went and k.rect == a, (a, k.rect, k.inside)); check("native: and Krew's bar is gone", k.hit(*k.at(300, 4)) == "client", k.hit(*k.at(300, 4)))
     # The page is lower by one bar and smaller by the other, so the switch stands half of that higher in what is left.
-    x, y = k.at(999, 548); click(x, y); back = until(lambda: k.inside[1] == k.rect[1], 2); time.sleep(0.5); k.shot("again")
+    x, y = k.at(999, 649); click(x, y); back = until(lambda: k.inside[1] == k.rect[1], 2); time.sleep(0.5); k.shot("again")
     check("native: and gone again at once", back and k.rect == a, (k.rect, k.inside)); keys("esc"); time.sleep(0.4)
 
 
