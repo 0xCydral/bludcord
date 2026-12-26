@@ -128,7 +128,7 @@ pub fn App.page_form(a: App, page: Leaf) -> Form {
             f.entries.push(Entry { kind: .Sign })
             f.entries.push(Entry { label: "A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.", kind: .Note })
             f.entries.push(way("Its source and what is new", "Opens in your browser", "Open", .Web(HOME_PAGE)))
-            f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub once a day, and says nothing of you", p.newer))
+            f.entries.push(flag("newer", "Tell of a new version", "Asks GitHub once an hour, and says nothing of you", p.newer))
         }
     }
     f
