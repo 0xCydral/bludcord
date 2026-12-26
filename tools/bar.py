@@ -4,7 +4,7 @@
     tools/bar.py path/to/krew.exe [FOLDER FOR PICTURES [PART ...]]
 
 It takes the mouse, the keyboard and the screen while it runs, so it is only for a Windows that nobody sits at (it wants KREW_TEST_MACHINE=1).
-Parts: look names hits move edges large snap menu press whole native touch taskbar sizes screens cost close; all of them when none is named.
+Parts: look names hits move edges large snap menu press typing whole native teams contrast touch taskbar sizes screens cost close; all of them when none is named.
 """
 import ctypes, os, re, subprocess, sys, threading, time
 from ctypes import wintypes as w
@@ -13,15 +13,20 @@ if os.environ.get("KREW_TEST_MACHINE") != "1":
     sys.exit("tools/bar.py takes the mouse and the keyboard: only on a machine for tests, with KREW_TEST_MACHINE=1")
 ctypes.WinDLL("user32").SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 import tray as t
-from tray import check, until, user32
-from PIL import ImageGrab
+from tray import check, user32
+from PIL import ImageGrab, ImageStat
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 dwm = ctypes.WinDLL("dwmapi")
 BAR, KNOB = 32, 46
 HT = {1: "client", 2: "caption", 8: "minimise", 9: "maximise", 10: "left", 11: "right", 12: "top", 13: "top left", 14: "top right", 15: "bottom", 16: "bottom left", 17: "bottom right", 20: "close"}
-VK = {"win": 0x5B, "alt": 0x12, "space": 0x20, "esc": 0x1B, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "ctrl": 0x11, "shift": 0x10, "comma": 0xBC, "f11": 0x7A}
+VK = {"win": 0x5B, "alt": 0x12, "space": 0x20, "esc": 0x1B, "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "ctrl": 0x11, "shift": 0x10, "comma": 0xBC, "f11": 0x7A, "a": 0x41, "back": 0x08}
+
+
+def until(what, seconds):
+    """A Windows without a graphics card draws a large window in half a second: only what never comes is wrong."""
+    return t.until(what, seconds * 4)
 
 
 class MOUSE(ctypes.Structure): _fields_ = [("dx", w.LONG), ("dy", w.LONG), ("data", w.DWORD), ("flags", w.DWORD), ("time", w.DWORD), ("extra", ctypes.c_size_t)]
@@ -102,7 +107,15 @@ class Window:
     def bare(self): return self.at(300, BAR / 2)
     def place(self, x, y, wide, high):
         if self.large: user32.ShowWindow(self.h, 9)
-        user32.SetWindowPos(self.h, None, x, y, int(wide), int(high), 0x14); time.sleep(0.3); return self.rect
+        area = self.screen[1]; x = max(area[0], min(x, area[2] - int(wide)))
+        user32.SetWindowPos(self.h, None, x, y, int(wide), int(high), 0x14); time.sleep(0.3); self.still(); return self.rect
+    def still(self):
+        """Until it is drawn as it is now: two pictures alike, one after the other."""
+        last, end = None, time.time() + 6
+        while time.time() < end:
+            now = self.shot(box=self.seen).tobytes()
+            if now == last: break
+            last = now; time.sleep(0.25)
     def shot(self, name=None, box=None):
         im = ImageGrab.grab(box or self.seen, all_screens=True)
         if name: im.save(os.path.join(t.shots, f"bar-{name}.png"))
@@ -179,9 +192,9 @@ def full(k): i = k.inside; return close_to(i, k.screen[1], 0)
 def part_large(k, run):
     a = k.place(200, 120, 1240 * k.k, 800 * k.k)
     def on(what, act, there=None):
-        act(); check(f"large: {what} makes it large", until(lambda: k.large, 2)); time.sleep(0.5); check(f"large: {what}: it fills the screen but for the taskbar, and nothing is cut off", full(k), (k.inside, k.screen[1]))
+        act(); check(f"large: {what} makes it large", until(lambda: k.large, 2)); time.sleep(0.3); k.still(); check(f"large: {what}: it fills the screen but for the taskbar, and nothing is cut off", full(k), (k.inside, k.screen[1]))
     def off(what, act):
-        act(); check(f"large: {what} puts it back", until(lambda: not k.large, 2)); time.sleep(0.4); check(f"large: {what}: exactly where it was", k.rect == a, (a, k.rect))
+        act(); check(f"large: {what} puts it back", until(lambda: not k.large, 2)); time.sleep(0.3); k.still(); check(f"large: {what}: exactly where it was", k.rect == a, (a, k.rect))
     on("a double click", lambda: click(*k.bare(), times=2)); k.shot("large"); part_names(k, run)
     top = k.at(-1, 0)
     check("large: “Close” reaches into the corner of the screen", k.hit(top[0], top[1]) == "close", k.hit(top[0], top[1]))
@@ -209,7 +222,7 @@ def part_snap(k, run):
     k.place(*a[:2], a[2] - a[0], a[3] - a[1]); x, y = k.bare(); drag(x, y, area[0], y + 200, steps=25); time.sleep(0.6); keys("esc"); s = k.seen
     check("snap: pulled to the left edge it takes that half", s[0] == area[0] and s[3] == area[3], (s, area))
     k.place(*a[:2], a[2] - a[0], a[3] - a[1]); front(k); go(*k.at(300, 300)); time.sleep(0.4); x, y = k.knob(1); box = (int(x - 60 * k.k), int(y + 40 * k.k), int(x + 40 * k.k), int(y + 90 * k.k))
-    light = lambda: sum(k.shot(box=box).convert("L").getdata()) / ((box[2] - box[0]) * (box[3] - box[1])); dark = light(); go(x, y); came = until(lambda: light() > dark + 60, 4); time.sleep(0.6)
+    light = lambda: ImageStat.Stat(k.shot(box=box).convert("L")).mean[0]; dark = light(); go(x, y); came = until(lambda: light() > dark + 60, 4); time.sleep(0.6)
     k.shot("layouts", (k.seen[2] - 700, k.seen[1] - 20, min(k.seen[2] + 300, k.screen[0][2]), k.seen[1] + 500)); check("snap: the ways to arrange windows come over its button", came, (dark, light())); go(*k.at(300, 300)); time.sleep(0.8); keys("esc")
 
 
@@ -241,6 +254,20 @@ def part_press(k, run):
     go(*k.knob(2)); until(lambda: spot(2) != rest[2], 1); go(k.rect[2] + 60, k.rect[1] + 60); check("press: outside of the window none stays lit", until(lambda: spot(2) == rest[2], 1.5), spot(2))
 
 
+def part_typing(k, run):
+    """Who writes, makes the window large and writes on, has not lost the place."""
+    k.place(200, 120, 1240 * k.k, 800 * k.k); front(k); click(*k.at(600, 132)); time.sleep(0.5); keys("a"); time.sleep(0.5)
+    field = lambda: k.shot(box=tuple(int(v) for v in (*k.at(400, 118), *k.at(560, 148)))).convert("L").point(lambda v: 255 if v > 190 else 0)
+    one = ImageStat.Stat(field()).sum[0]; click(*k.knob(1)); until(lambda: k.large, 2); k.still(); click(*k.knob(1)); until(lambda: not k.large, 2); k.still()
+    x, y = k.knob(2); go(x, y); down(); go(*k.at(300, 300)); up(); time.sleep(0.4); keys("a"); keys("a"); keys("a"); time.sleep(0.8); more = ImageStat.Stat(field()).sum[0]; k.shot("typing")
+    check("typing: what is typed after the buttons of the bar were used still goes where it went before", more > one * 2, (one, more)); [keys("back") for _ in range(4)]; keys("esc")
+
+
+def counts(run):
+    """How often Krew built its window, in each of the last few seconds that it tells about."""
+    return [int(n) for n in re.findall(r"counted in \d+ ms: woke \d+, laid out \d+, drew (\d+)", open(os.path.join(run.home, "said.txt"), encoding="utf-8", errors="replace").read())]
+
+
 def part_whole(k, run):
     a = k.place(200, 120, 1240 * k.k, 800 * k.k)
     for large in (False, True):
@@ -250,6 +277,24 @@ def part_whole(k, run):
         s = k.screen[0]; check(f"whole: {what}and nothing of the bar is left", k.hit(s[2] - 5, s[1] + 5) == "client" and k.hit(s[0] + 700, s[1] + 5) == "client", (k.hit(s[2] - 5, s[1] + 5), k.hit(s[0] + 700, s[1] + 5)))
         keys("f11"); check(f"whole: {what}and back exactly", until(lambda: k.rect == b and k.large == large, 3), (b, k.rect, k.large)); time.sleep(0.5); check(f"whole: {what}with its bar", k.hit(*k.bare()) == "caption" and k.inside[1] == max(k.rect[1], k.screen[0][1]))
     check("whole: and it fills the screen but for the taskbar", full(k), (k.inside, k.screen[1])); click(*k.knob(1)); check("whole: and small again it is where it was", until(lambda: k.rect == a, 2), (a, k.rect))
+
+
+def part_teams(k, run):
+    """The look with a bar of its own, of 48: the three buttons stand in that one."""
+    k.place(200, 120, 1240 * k.k, 830 * k.k); front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(621, 200)); time.sleep(0.9); keys("esc"); time.sleep(0.8); go(*k.at(600, 400)); time.sleep(0.4); k.shot("teams")
+    got = [k.hit(*k.at(x, y)) for x, y in ((-115, 40), (-69, 40), (-23, 40), (250, 40), (500, 24), (-160, 24), (300, 60))]
+    check("teams: its bar moves the window, and its search and what stands at its right take the mouse", got == ["minimise", "maximise", "close", "caption", "client", "client", "client"], got)
+    a = k.rect; click(*k.at(250, 24), times=2); check("teams: a double click makes it large", until(lambda: k.large, 2)); time.sleep(0.6); check("teams: and nothing is cut off", full(k), (k.inside, k.screen[1])); k.shot("teams-large"); click(*k.at(250, 24), times=2); check("teams: and back", until(lambda: k.rect == a, 2), (a, k.rect)); time.sleep(0.4)
+    front(k); keys("ctrl", "comma"); time.sleep(1.0); click(*k.at(505, 200)); time.sleep(0.9); keys("esc"); time.sleep(0.8); k.shot("blood-again"); check("teams: back in the first look the bar is as before", k.hit(*k.bare()) == "caption" and k.hit(*k.at(300, 40)) == "client", (k.hit(*k.bare()), k.hit(*k.at(300, 40))))
+
+
+class CONTRAST(ctypes.Structure): _fields_ = [("cb", w.UINT), ("flags", w.DWORD), ("scheme", w.LPWSTR)]
+
+
+def part_contrast(k, run):
+    k.place(200, 120, 1240 * k.k, 800 * k.k); c = CONTRAST(ctypes.sizeof(CONTRAST), 0, None); user32.SystemParametersInfoW(0x42, c.cb, ctypes.byref(c), 0); was = c.flags
+    try: c.flags = was | 1; user32.SystemParametersInfoW(0x43, c.cb, ctypes.byref(c), 0); time.sleep(4); front(k); r, i = k.rect, k.inside; k.shot("contrast"); check("contrast: with high contrast the bar is still Krew's own and the only one", i[1] == r[1], (r, i)); part_hits(k, run)
+    finally: c.flags = was & ~1; user32.SystemParametersInfoW(0x43, c.cb, ctypes.byref(c), 0); time.sleep(3)
 
 
 def part_native(k, run):
@@ -360,16 +405,16 @@ def cycles(pid):
 
 
 def part_cost(k, run):
-    """What the program itself works while the mouse goes to and fro over the empty bar: with the same over the desktop beside it."""
-    k.place(200, 120, 1240 * k.k, 800 * k.k); front(k); got = {}
-    for what, y in (("still", None), ("bar", 16), ("page", 330)):
-        go(*k.at(300, 16)); time.sleep(3); a, b = cycles(run.p.pid), time.time(); n = 0
-        while time.time() - b < 5:
-            if y: go(*k.at(300 + n % 600, y)); n += 7
+    """What the program itself works, and how often it builds its window, while the mouse goes to and fro over the empty bar."""
+    k.place(200, 120, 1240 * k.k, 800 * k.k); front(k); got, drew = {}, {}
+    for what, y in (("still", None), ("bar", 16), ("page", 200)):
+        go(*k.at(300, 16)); time.sleep(1); had = len(counts(run)); a, b = cycles(run.p.pid), time.time(); n = 0
+        while time.time() - b < 13:
+            if y: go(*k.at(300 + n % 600, y - 8 + n // 600 % 2 * 14)); n += 7
             else: time.sleep(0.1)
-        got[what] = (cycles(run.p.pid) - a) / (time.time() - b) * 100
-    print("      of one core: " + ", ".join(f"{n} {v:.2f} %" for n, v in got.items()))
-    check("cost: the mouse over the empty bar builds nothing: it costs as little as none, unlike over the page", got["bar"] < got["still"] + max(1.5, got["page"] * 0.2), got)
+        got[what] = (cycles(run.p.pid) - a) / (time.time() - b) * 100; drew[what] = counts(run)[had + 1:]
+    print("      of one core: " + ", ".join(f"{n} {v:.2f} %" for n, v in got.items()) + f"; built in some seconds each: {drew}")
+    check("cost: the mouse over the empty bar builds nothing, and over the page it does", drew["bar"] and max(drew["bar"]) <= max(drew["still"] + [1]) and max(drew["page"] + [0]) > 3, drew)
 
 
 def part_close(k, run):
@@ -379,7 +424,7 @@ def part_close(k, run):
     front(k); go(*k.at(300, 300)); time.sleep(0.4); x, y = k.knob(2); im = k.shot(box=(int(x - 16 * k.k), int(y - 10 * k.k), int(x - 13 * k.k), int(y))).convert("RGB").getpixel((1, 3)); check("close: and its button is not lit then", im[0] < 100, im)
 
 
-ORDER = ["look", "names", "hits", "move", "edges", "large", "snap", "menu", "press", "whole", "native", "touch", "taskbar", "cost", "sizes", "screens", "close"]
+ORDER = ["look", "names", "hits", "move", "edges", "large", "snap", "menu", "press", "typing", "whole", "native", "teams", "contrast", "touch", "taskbar", "cost", "sizes", "screens", "close"]
 
 
 def main():

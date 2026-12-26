@@ -71,11 +71,9 @@ priv fn bar_way(a: App, s: Skin, mut v: ui.View<Msg>, n: u64, sign: Icon, name: 
 
 /// A place that is a button for the mouse and has a name for who does not see it.
 priv fn bar_button(mut v: ui.View<Msg>, key: str, n: u64, x: f32, y: f32, w: f32, h: f32, radius: f32, over: ui.Color, down: ui.Color, name: str, move msg: Msg) {
-    let lit = v.is_hovered(v.id_at(key, n).child("in"))
     let hold = v.open_stack_at(key, n, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } })
     let none = ui.Color.clear()
-    // A button that was clicked has the keyboard, and with that the toolkit shows it as held down. These show only what the mouse does, as Windows' own.
-    let look = v.style(cornered(v.look, ui.Style { radius, bg: .Some(none), hover_bg: .Some(if lit { over } else { none }), pressed_bg: .Some(if lit { down } else { none }), color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none), cursor: .Some(.Default) }))
+    let look = v.style(cornered(v.look, ui.Style { radius, bg: .Some(none), hover_bg: .Some(over), pressed_bg: .Some(down), color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none), cursor: .Some(.Default) }))
     v.button_box("in", name, .Fixed { pt: w }, .Fixed { pt: h }, look, sited(v.place, move msg))
     v.end(move hold)
 }

@@ -2,6 +2,13 @@
 
 What people who use Krew will notice, newest first.
 
+## 0.9.0
+
+- **Krew has its own bar at the top of the window**, on Windows, instead of the grey one: on the same dark ground as everything else, with back and
+  forward at the left, the server or the person you are with in the middle, and quiet signs to minimise, maximise and close. It does all that the old one did:
+  drag it, double click it, right click it, pull it to an edge, or rest the mouse on maximise to arrange windows. In the Teams look the buttons stand in its own bar.
+  Should it give you trouble, **Settings, Look, Windows' own title bar** brings the old one back at once.
+
 ## 0.8.2
 
 - **The chat of a voice channel opens without joining it.** Rest the mouse on the channel and click the bubble at its right, or right click and choose

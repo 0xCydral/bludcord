@@ -7,6 +7,7 @@ pub fn draw(mut a: App, mut v: ui.View<Msg>) {
     let fine = std.num.max(a.scale, 1.0)
     v.hair = std.f32.floor(fine + 0.01) / fine
     let s = Skin { hair: v.hair, ..s }
+    if a.own_bar { v.title(a.barred) }
     if a.barred > 0.0 { if s.office && a.signed { draw_office_bar(a, s, mut v) } else { draw_top(a, s, mut v) } }
     v.stack("all", ui.Box { w: .Fixed { pt: a.w }, h: .Fixed { pt: a.h + a.barred }, pad: ui.Insets { top: a.barred } }) { mut v =>
         // Under the bar the ground is laid with it.

@@ -365,3 +365,13 @@ URL`, `do upload name|about|veil|move …`, `do back|forward`, `do left jump|new
   width (`Prefs.post_w`), the head with its cross and arrows, `close_post` and `post_whole` are those of a post beside its forum. `fit_lists` gives the thread the page where there is no room.
 - What is opened in the panel belongs to the list it was asked in (`a.panel_of`, `turn_to_panel`); it covers the thread, and what is covered is not marked as read (`log_seen`).
 - In a script: `seen` has `page` and `other` (what is written in the box that is not worked in); `pick` finds words in both lists, those of the one that is worked in first.
+
+## The bar at the top of the window
+
+`look/bar.blood` draws it, `App.own_bar` says whether there is one (Windows, unless `Prefs.native_bar`), `App.bar()` how high what stands above the page is, and
+`App.barred` how far the page is moved down for it: `BAR` (32), the Teams look's 48 with the three buttons in it, or nothing over the whole screen.
+`App.bar_places()` is what of it takes the mouse, the three buttons first; `WindowHost.set_bar` tells Windows that, and the rest of the bar moves the window.
+The window stays one with a title for Windows: `bar_calc_size` and `bar_hit` in `pkg/ui/win/shell_win.c` only take the title's room and say what the mouse is on.
+So nothing is asked of Krew while the mouse passes the empty bar. `KREW_TEST_BAR` is `1` for the bar where it would not be (with `--play`, on Linux, for pictures)
+and `0` for Windows' own. `tools/bar.py` tries it with a real mouse, on a machine that nobody sits at.
+Linux and macOS keep the bar of their desktop: `set_bar` does nothing there.
