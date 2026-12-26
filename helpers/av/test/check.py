@@ -1406,6 +1406,36 @@ def window_silent():
     finally:
         win.close()
 
+def window_rests():
+    """A stream that nobody can see is not fetched: its sound and the voices go on, so does a share of one's own, and it is back at once."""
+    from window import TestWindow
+    theirs, own = TestWindow(animate=True), TestWindow(title="krew-av own", x=520, animate=True)
+    try:
+        s = server(); s.groups.update({"900": 899, "901": 899})
+        a = person("1", "tone:1000", env={"KREW_AV_TEST_WINDOW": str(theirs.hwnd)}); b = person("2", env={"KREW_AV_TEST_WINDOW": str(own.hwnd)})
+        join(a, s); join(b, s)
+        for x, win, room in ((a, theirs, "900"), (b, own, "901")):
+            join(x, s, room=room, kind="stream", own=True, id="mine", group="899")
+            x.do("screen", id="mine", on=True, source=f"w:{win.hwnd}", w=400, h=300, fps=30, sound=False)
+            x.wait(on="sharing", what="screen", id="mine", **{"is": True})
+        look = lambda x, user, rest: x.do("look", id="theirs", user=user, on=True, w=400, h=300, rest=rest)
+        for x, user, room in ((b, "1", "900"), (a, "2", "901")):
+            join(x, s, room=room, kind="stream", id="theirs", group="899"); x.wait(on="video", user=user); look(x, user, False); x.wait(on="frame")
+        back = []
+        for n in range(6):
+            look(b, "1", True); time.sleep(0.6 + n * 0.17)
+            b.mark(); a.mark(); hears(b, 1000, seconds=1.5)
+            ok(not b.all(on="frame", key="call:theirs:1"), "pictures came all the same", len(b.all(on="frame", key="call:theirs:1")))
+            ok(len(a.all(on="frame", key="call:theirs:2")) > 10 / SLOW, "one's own share stood still", len(a.all(on="frame", key="call:theirs:2")))
+            sees(b, "call:theirs:1")                          # the last picture is still there
+            b.mark(); start = time.monotonic(); look(b, "1", False); b.wait(on="frame", key="call:theirs:1"); back.append(int((time.monotonic() - start) * 1000))
+            sees(b, "call:theirs:1")
+        print("note: back after", back, "ms", flush=True)
+        ok(max(back) < 1500 * SLOW, "came back late, in ms:", back)
+        a.close(); b.close()
+    finally:
+        theirs.close(); own.close()
+
 def window_share():
     """A window of the test's own, shared into a call by source: the colours arrive, closing it ends sharing."""
     from window import TestWindow
@@ -2329,6 +2359,7 @@ def main():
                      "try_mic_desk": "needs Linux's desktop (PulseAudio)"})
         tests["screen_refused"] = screen_refused_windows
         tests["window_silent"] = window_silent
+        tests["window_rests"] = window_rests
         tests["window_share"] = window_share
         tests["choosing"] = choosing
         tests["window_change"] = window_change
@@ -2356,7 +2387,7 @@ def main():
     if WINDOWS:
         from window import capture_refused
         why = capture_refused()
-        if why: skip.update(dict.fromkeys(("screen_share", "comes_back", "window_silent", "window_share", "window_change", "window_still", "window_encoders", "window_codecs", "window_auto"), why))
+        if why: skip.update(dict.fromkeys(("screen_share", "comes_back", "window_silent", "window_rests", "window_share", "window_change", "window_still", "window_encoders", "window_codecs", "window_auto"), why))
     explicit = bool(sys.argv[3:])
     names = sys.argv[3:] or list(tests)
     default_jobs = min(4, max(2, (os.cpu_count() or 4) // 4)) if WINDOWS else 10

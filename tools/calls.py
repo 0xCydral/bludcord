@@ -93,9 +93,10 @@ class Run:
         self.extra_env = extra_env or {}
         self.port, self.log = free_port(), os.path.join(work.name, f"{name}.log")
         self.home = os.path.join(work.name, name)
-        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole") else None
+        self.window = TestWindow() if WINDOWS and name in ("screens", "zoom", "leave", "loudness", "share", "beside", "again", "small", "whole", "rested") else None
         # As wide as the picture of Linux' made-up screen, so that all stands in the same place, and always moving.
         if WINDOWS and name.startswith("straight"): self.window = TestWindow(width=640, height=360, busy=True)
+        if self.window and name == "rested": self.window.close(); self.window = TestWindow(animate=True)
         self.other = TestWindow(left=window.BLUE, right=window.RED, x=520) if WINDOWS and name == "share" else None
         os.makedirs(os.path.join(self.home, "config", "krew"), exist_ok=True)
         self.voice, self.web = Server(dave=dave), Web(media) if media else None
@@ -104,7 +105,7 @@ class Run:
         prefs = {"ears": {"input": "tone:440", "output": "raw:" + self.heard, "gate": 1, "clean": False, "echo": False, **(ears or {})}}
         if WINDOWS and name != "beside":
             prefs["notify"] = False
-        if name == "whole":
+        if name in ("whole", "rested"):
             prefs["keep"] = False
         json.dump(prefs, open(os.path.join(self.home, "config", "krew", "prefs.json"), "w"))
         open(os.path.join(self.home, "play"), "w").write("\n".join(l.strip().replace("shot ", f"shot {os.path.join(shots, name)}-") for l in play.strip().split("\n")))
@@ -1367,7 +1368,12 @@ def trial():
     """, told).go(during)
 
 
-def whole():
+def rested():
+    """The window lies behind a game: the stream in it is not fetched any more, its last picture is there at once afterwards, and it goes on."""
+    return whole("rested")
+
+
+def whole(name="whole"):
     """A shared screen over the window takes the whole screen of a made-up desktop, tells who speaks, and gives it back."""
     def told(r, op, d):
         if op == 4:
@@ -1389,6 +1395,9 @@ def whole():
         click(862, 118)
         until(lambda: ME in r.voice.rooms["900"].conns)
         time.sleep(3)
+        if name == "rested":
+            behind(r)
+            return end()
         # A click gives it the stage, two the window; then the mouse rests.
         move(660, 170)
         click(660, 170)
@@ -1434,10 +1443,60 @@ def whole():
     env = {"KREW_TEST_RUN": f"krew-whole-{os.getpid()}"} if WINDOWS else {k: os.environ.get(k, "") for k in ("DISPLAY", "XAUTHORITY")}
     if not os.environ.get("KREW_TEST_SCREEN") if WINDOWS else "xvfb" not in os.environ.get("XAUTHORITY", ""):
         r = Run.__new__(Run)
-        r.checks = [f"skip  whole: needs {'a screen that may be taken, KREW_TEST_SCREEN=1' if WINDOWS else 'xvfb-run'} (not measured)"]
+        r.checks = [f"skip  {name}: needs {'a screen that may be taken, KREW_TEST_SCREEN=1' if WINDOWS else 'xvfb-run'} (not measured)"]
         return r
-    r = Run("whole", "", told, extra_env=env)
-    size, shot = {}, lambda n: os.path.join(shots, f"whole-{n}.png")
+    if name == "rested" and not WINDOWS:
+        r = Run.__new__(Run)
+        r.checks = ["skip  rested: covers the window as Windows does it (not measured)"]
+        return r
+
+    def behind(r):
+        from PIL import ImageChops, ImageGrab
+        spot, move_to = wintypes.POINT(0, 0), lambda h, after, flags: u.SetWindowPos(wintypes.HWND(h), wintypes.HWND(after), 0, 0, 0, 0, flags)
+        u.ClientToScreen(wintypes.HWND(r.id), ctypes.byref(spot))
+        look("window")
+        w, h = size["window"]
+
+        def grab(n):
+            """What stands on the screen where the window is."""
+            im = ImageGrab.grab((spot.x, spot.y, spot.x + w, spot.y + h)).convert("RGB")
+            if n: im.save(shot(n))
+            return im
+
+        def red(im):
+            small = im.resize((w // 6, h // 6), 0)
+            spots = [small.getpixel((x, y)) for y in range(small.height) for x in range(small.width)]
+            return sum(a > 195 and b < 60 and c < 60 for a, b, c in spots) / len(spots)
+
+        def moves():
+            one = grab("")
+            time.sleep(0.12)
+            return ImageChops.difference(one, grab("")).getbbox() is not None
+        wanted = lambda: [c.wants for c in list(r.voice.rooms["900"].conns.values()) if c.user == ME]
+        # All is wanted but what is named with 0.
+        fetched = lambda: bool(wanted()) and all(v != 0 for x in wanted() for k, v in x.items() if k != "any")
+        move_to(r.id, -1, 0x13); move_to(r.id, -2, 0x13)
+        time.sleep(1)
+        there = red(grab("before"))
+        r.check("the stream is seen and fetched", there > 0.02 and fetched(), (there, wanted()))
+        for n in range(4):
+            game = TestWindow(left=window.GREEN, right=window.GREEN, title="a game", width=1920, height=1080, x=0, y=0)
+            move_to(game.hwnd, -1, 0x13)
+            r.check(f"{n}: behind a game it is fetched no more", until(lambda: not fetched(), 9), wanted())
+            time.sleep(1 + n)
+            r.check(f"{n}: the voices are heard all the time", tone(r.own_sound(48000), 1000)[0] > 0.9, tone(r.own_sound(48000), 1000))
+            game.close()
+            time.sleep(0.25)
+            now = red(grab(f"back{n}"))
+            r.check(f"{n}: its picture is there at once", now > there * 0.8, (now, there))
+            began = time.monotonic()
+            r.check(f"{n}: it is fetched again", until(fetched, 2), wanted())
+            r.check(f"{n}: and it moves", until(moves, 3), "stands still")
+            r.checks.append(f"      rested: it moved again after {time.monotonic() - began:.1f} s")
+            time.sleep(1)
+
+    r = Run(name, "", told, extra_env=env)
+    size, shot = {}, lambda n: os.path.join(shots, f"{name}-{n}.png")
     if WINDOWS:
         from ctypes import wintypes
         u = ctypes.WinDLL("user32")
@@ -1515,7 +1574,7 @@ def whole():
     return r
 
 
-runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole, "parts": parts,
+runs = {"voice": voice, "screens": screens, "zoom": zoom, "leave": leave, "loudness": loudness, "beside": beside, "again": again, "share": share_screen, "ring": ring, "media": media, "board": board, "small": small, "trial": trial, "whole": whole, "rested": rested, "parts": parts,
         "straight": straight, "straight-1": lambda: straight(1)}
 if not WINDOWS:
     runs["falls"] = falls
