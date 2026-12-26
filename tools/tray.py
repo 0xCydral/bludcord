@@ -2,9 +2,10 @@
 """Runs a built krew.exe on Windows against tools/fake_discord.py and checks its window icon and
 the icon beside the clock.
 
-    tools/tray.py path/to/krew.exe [FOLDER FOR PICTURES [cards|badge]]
+    tools/tray.py path/to/krew.exe [FOLDER FOR PICTURES [cards|badge|sight]]
 
 With `badge` only a taskbar that comes late is tried, with `cards` only the cards for what came. They stand off the screen, where nobody sees them.
+With `sight` only what hides the window and what does not.
 
 Its settings, cache and saved files go to a temporary folder of their own, and the tray and the one
 copy of the program use a name of their own, so a Krew that is already running is left alone.
@@ -553,6 +554,64 @@ def try_badge(port, log, control, runs):
     check("late taskbar: and that was the last try", ui_lines(ui)[-1].startswith("overlay again") is False and len(put()) == 1, ui_lines(ui)[-4:])
 
 
+def try_sight(port, runs):
+    """While another window has the keyboard: what one sees through never counts as hiding the window, for then streams and all else in it would
+    stand still in plain sight. What does hide it still does."""
+    r = Run("sight", port)
+    runs.append(r)
+    r.launch()
+    w = r.open_main()
+    check("sight: opens its window", w is not None, r.said_text())
+    if not w:
+        return
+    hwnd = w["hwnd"]
+    told = lambda: [l for l in open(os.path.join(r.home, "said.txt"), encoding="utf-8", errors="replace") if "sight" in l]
+    unseen = lambda: bool(told()) and "out of sight" in told()[-1]
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD] + [ctypes.c_int] * 4 + [wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    user32.SetWindowRgn.argtypes = [wintypes.HWND, wintypes.HANDLE, wintypes.BOOL]
+    gdi32.CreateRectRgn.restype = wintypes.HANDLE
+    dwm = ctypes.WinDLL("dwmapi")
+    rect = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    x, y, wide, high = rect.left - 8, rect.top - 8, rect.right - rect.left + 16, rect.bottom - rect.top + 16
+    # The keyboard goes to a small window of ours, as it does to a game on another screen. It is ordinary, so it is not in the way.
+    small = user32.CreateWindowExW(0, "Static", "", 0x90000000, 0, 0, 40, 40, None, None, None, None)
+    user32.SetForegroundWindow(wintypes.HWND(small))
+    if not until(lambda: user32.GetForegroundWindow() != hwnd, 3):
+        skip("sight: overlays", "Windows left the keyboard with Krew, and then it counts as seen")
+        user32.DestroyWindow(wintypes.HWND(small))
+        return
+    TOPMOST, TOOL, NOACTIVATE, BARE = 0x8, 0x80, 0x08000000, 0x00200000
+
+    def corner(h):
+        user32.SetWindowRgn(h, gdi32.CreateRectRgn(0, 0, 60, 30), True)
+
+    def glass(h):
+        dwm.DwmExtendFrameIntoClientArea(h, (ctypes.c_int * 4)(-1, -1, -1, -1))
+
+    # name, extended style, what is done to it, whether it hides the window
+    kinds = [("one drawn by the graphics card with light through it", TOPMOST | TOOL | NOACTIVATE | BARE, None, False),
+             ("one of glass, always on top", TOPMOST | TOOL | NOACTIVATE, glass, False),
+             ("one cut to a corner", NOACTIVATE, corner, False),
+             ("an ordinary window", NOACTIVATE, None, True)]
+    for name, ex, more, hides in kinds:
+        # Krew first of all ordinary windows, then the other one above it.
+        user32.SetWindowPos(hwnd, wintypes.HWND(0), 0, 0, 0, 0, 0x13)
+        until(lambda: not unseen(), 4)
+        over = wintypes.HWND(user32.CreateWindowExW(ex, "Static", "", 0x80000000, x, y, wide, high, None, None, None, None))
+        if more:
+            more(over)
+        user32.SetWindowPos(over, wintypes.HWND(-1 if ex & TOPMOST else 0), 0, 0, 0, 0, 0x53)
+        try:
+            # Idle it looks every ten seconds.
+            gone = bool(until(unseen, 12))
+            check(f"sight: {name} {'hides it' if hides else 'does not hide it'}", gone == hides and user32.GetForegroundWindow() != hwnd, told()[-2:])
+        finally:
+            user32.DestroyWindow(over)
+    user32.DestroyWindow(wintypes.HWND(small))
+
+
 def main():
     port, log = free_port(), os.path.join(work.name, "fake.log")
     server = subprocess.Popen([sys.executable, os.path.join(here, "fake_discord.py"), str(port), log], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -570,14 +629,16 @@ def main():
     runs = []
     try:
         only = sys.argv[3:]
-        if only != ["badge"]:
+        if only in ([], ["sight"]):
+            try_sight(port, runs)
+        if only in ([], ["cards"]):
             try_cards(port, log, control, runs)
-        if only != ["cards"]:
+        if only in ([], ["badge"]):
             try_badge(port, log, control, runs)
         for r in runs:
             r.stop()
         if only:
-            return
+            sys.exit(1 if failed else 0)
         # ---- closing leaves it beside the clock, the icon is the exe's, a second start brings it back ----
         r = Run("keep", port)
         runs.append(r)
@@ -611,8 +672,8 @@ def main():
         user32.GetWindowRect(hwnd, ctypes.byref(rect))
         user32.CreateWindowExW.restype = wintypes.HWND
         user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD] + [ctypes.c_int] * 4 + [wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
-        # A plain one on top that takes no focus: WS_POPUP | WS_VISIBLE, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE.
-        over = user32.CreateWindowExW(0x08000088, "Static", "", 0x90000000, rect.left - 8, rect.top - 8, rect.right - rect.left + 16, rect.bottom - rect.top + 16, None, None, None, None)
+        # A plain one above it that takes no focus: WS_POPUP | WS_VISIBLE, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE.
+        over = user32.CreateWindowExW(0x08000080, "Static", "", 0x90000000, rect.left - 8, rect.top - 8, rect.right - rect.left + 16, rect.bottom - rect.top + 16, None, None, None, None)
         try:
             noticed = until(lambda: told() and "out of sight" in told()[-1], 12)
             if not noticed and user32.GetForegroundWindow() == hwnd:

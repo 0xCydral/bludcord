@@ -2876,10 +2876,18 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
     return ui_win_set_cursor(host, win_kind);
 }
 
-// Whether another window hides all of `r`. One that lets the mouse or light through hides nothing.
+// Whether another window hides all of `r`. One that lets the mouse or light through hides nothing, and in doubt a window counts as
+// seen: drawing what nobody sees costs a little, while a window that stands still in plain sight looks broken.
 static bool win_hides(HWND over, const RECT *r) {
     if (!IsWindowVisible(over) || IsIconic(over)) return false;
-    if (GetWindowLongPtrW(over, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) return false;
+    const LONG_PTR ex = GetWindowLongPtrW(over, GWL_EXSTYLE);
+    // Without a bitmap of its own it is put together by the graphics card, mostly because one sees through it.
+    if (ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP)) return false;
+    // The overlays of graphics drivers and games lie over the whole screen, always on top, and need not say that they are of glass. A
+    // game that is always on top has the keyboard.
+    if ((ex & WS_EX_TOPMOST) && over != GetForegroundWindow()) return false;
+    RECT cut;
+    if (GetWindowRgnBox(over, &cut) != ERROR) return false;  // it has a shape
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(over, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return false;
     RECT o;
