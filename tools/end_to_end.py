@@ -163,6 +163,23 @@ def freeze(pid, seconds):
     nt.NtResumeProcess(h)
     k.CloseHandle(h)
     return True
+def like_appdata(folder):
+    """Gives a folder the rights that Windows gives a person's own %APPDATA%: them, the system and administrators, and nothing from above."""
+    subprocess.run(["icacls", folder, "/inheritance:r", "/grant:r", f"*{own_sid()}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], check=True, capture_output=True)
+
+
+def own_sid():
+    return subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, check=True).stdout.strip().split('","')[1].strip('"')
+
+
+def for_its_owner_alone(path):
+    """Whether only the user may read a file, and on Windows the system and administrators, who may read everything."""
+    if not WINDOWS:
+        return os.stat(path).st_mode & 0o777 == 0o600
+    ps = ("$a = (Get-Acl -LiteralPath $env:KREW_TEST_FILE).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]);"
+          " $a | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $_.IdentityReference.Value }")
+    who = set(subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, env=dict(os.environ, KREW_TEST_FILE=path)).stdout.split())
+    return own_sid() in who and who <= {own_sid(), "S-1-5-18", "S-1-5-32-544"}
 
 
 def browsers(name):
@@ -240,6 +257,8 @@ class Run:
                 run_dir = os.path.join(self.home, "run")
                 for folder in (config, cache, user, run_dir):
                     os.makedirs(folder, exist_ok=True)
+                if name == "phone":
+                    like_appdata(config)
                 # Edge looks up the local app data folder under the user profile; without these it
                 # sometimes refuses remote debugging as if this were the default data directory.
                 for folder in ("AppData/Local", "AppData/Roaming"):
@@ -1783,7 +1802,9 @@ def main():
     all_ = [threading.Thread(target=f) for f in (daily, peeps, spells, filmed, shaky, day, acts, files, phone, page, left, late, quits, captcha, wrong, bot, gone, plays, pictures, bots, keeper, stickers, names, chain, noticed, forum, found, beside, strand, calls, inbox, unread, uploads, drafts, unkept, unsent, tts, favs, board, rail, shift)]
     if only: all_ = [threading.Thread(target=locals()[n]) for n in only]
     # A slow machine is not given everything at once.
-    few = len(all_) if SLOW == 1 else 2
+    # On Windows without a graphics card one run alone keeps every core busy with drawing, for --play draws without a pause; a browser
+    # beside two of them took 30 s to show its page.
+    few = len(all_) if SLOW == 1 else 1 if WINDOWS else 2
     for i in range(0, len(all_), few):
         for t in all_[i:i + few]: t.start()
         for t in all_[i:i + few]: t.join()
@@ -2027,7 +2048,7 @@ def main():
             print("skip  phone: zbarimg is not here to scan the code")
         check("phone: signs in with the token", any(l.get("gateway") == 2 and l["d"]["token"] == "test-token" for l in p.lines))
         kept = f"{p.home}/config/krew/token"
-        check("phone: keeps the token where only the user can read it", os.path.exists(kept) and open(kept).read() == "test-token-2" and os.stat(kept).st_mode & 0o777 == 0o600,
+        check("phone: keeps the token where only the user can read it", os.path.exists(kept) and open(kept).read() == "test-token-2" and for_its_owner_alone(kept),
               [os.path.join(a, x) for a, _, c in os.walk(p.home) for x in c] + [open(kept).read() if os.path.exists(kept) else ""])
 
     if "page" in out and "left" in out and CHROME:
