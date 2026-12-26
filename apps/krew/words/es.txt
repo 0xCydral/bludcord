@@ -1,0 +1,5025 @@
+# Krew in Latin American Spanish. The English text, and under it, four spaces in, its Spanish. A `~` before it: the sentence is put down in
+# English by a task or the helper, with values in it. `about|text`: the word means something else there. The values stand in {}, and may change places.
+# After a change: python tools/words.py --write
+
+Settings could not be saved. Krew keeps trying
+    No se pudieron guardar los ajustes. Krew lo sigue intentando
+
+No connection to Discord
+    Sin conexión con Discord
+
+Discord did not answer in time
+    Discord no respondió a tiempo
+
+The connection to Discord failed
+    La conexión con Discord falló
+
+The connection to Discord was lost
+    Se perdió la conexión con Discord
+
+Discord did not accept the token
+    Discord no aceptó el token
+
+Discord allows this bot none of the events it needs
+    Discord no le permite a este bot ninguno de los eventos que necesita
+
+Asking for fewer events
+    Pidiendo menos eventos
+
+The session ran out
+    La sesión caducó
+
+Discord closed the connection
+    Discord cerró la conexión
+
+Discord asked to connect again
+    Discord pidió conectarse de nuevo
+
+~Discord refused the connection: {why}
+    Discord rechazó la conexión: {why}
+
+See channels
+    Ver canales
+
+The server
+    El servidor
+
+Manage channels
+    Gestionar canales
+
+Create, change and delete them
+    Crearlos, cambiarlos y eliminarlos
+
+Manage roles
+    Gestionar roles
+
+Those below their own
+    Los que están por debajo del suyo
+
+Create emoji
+    Crear emojis
+
+Stickers and sounds too
+    También stickers y sonidos
+
+Manage emoji
+    Gestionar emojis
+
+See the audit log
+    Ver el registro de auditoría
+
+Manage webhooks
+    Gestionar webhooks
+
+Manage the server
+    Gestionar el servidor
+
+Its name, picture and more
+    Su nombre, imagen y más
+
+Invite people
+    Invitar personas
+
+People
+    Personas
+
+Change their own name
+    Cambiar su propio apodo
+
+Change names
+    Cambiar apodos
+
+Those of others
+    Los de otras personas
+
+Kick
+    Expulsar
+
+Ban
+    Banear
+
+Time out
+    Aislar
+
+Write
+    Escribir
+
+Messages
+    Mensajes
+
+Write in threads
+    Escribir en hilos
+
+Start threads
+    Crear hilos
+
+Start private threads
+    Crear hilos privados
+
+Show links
+    Mostrar enlaces
+
+With a preview
+    Con vista previa
+
+Send files
+    Enviar archivos
+
+React
+    Reaccionar
+
+With new emoji
+    Con emojis nuevos
+
+Use emoji from elsewhere
+    Usar emojis de otros servidores
+
+Use stickers from elsewhere
+    Usar stickers de otros servidores
+
+Address everyone
+    Mencionar a todos
+
+@everyone, @here and all roles
+    @everyone, @here y todos los roles
+
+Manage messages
+    Gestionar mensajes
+
+Delete what others wrote
+    Eliminar lo que escribieron otros
+
+Pin messages
+    Fijar mensajes
+
+Manage threads
+    Gestionar hilos
+
+Read older messages
+    Leer mensajes anteriores
+
+Have messages read aloud
+    Hacer leer mensajes en voz alta
+
+Send voice messages
+    Enviar mensajes de voz
+
+Send polls
+    Enviar encuestas
+
+Use commands
+    Usar comandos
+
+Of bots
+    De los bots
+
+Join calls
+    Unirse a llamadas
+
+Voice
+    Voz
+
+Speak
+    Hablar
+
+Share video
+    Compartir video
+
+Camera and screen
+    Cámara y pantalla
+
+Use the soundboard
+    Usar el panel de sonidos
+
+Speak without a key
+    Hablar sin pulsar una tecla
+
+Priority speaker
+    Orador prioritario
+
+Mute others
+    Silenciar a otros
+
+Deafen others
+    Ensordecer a otros
+
+Move others
+    Mover a otros
+
+Ask to speak on a stage
+    Pedir la palabra en un escenario
+
+Manage events
+    Gestionar eventos
+
+Events
+    Eventos
+
+Administrator
+    Administrador
+
+Everything, whatever channels say
+    Todo, digan lo que digan los canales
+
+Beware
+    Cuidado
+
+Discord no longer accepts this sign-in. Sign in again.
+    Discord ya no acepta esta sesión. Inicia sesión de nuevo.
+
+The file could not be read
+    No se pudo leer el archivo
+
+The request could not be made
+    No se pudo hacer la solicitud
+
+Discord wants the code of your two-factor app for this, which only its own app can ask for
+    Para esto Discord pide el código de tu app de autenticación, y solo su propia app puede pedirlo
+
+Discord asks to slow down
+    Discord pide ir más despacio
+
+Discord wants a captcha for this, which only its own app can show
+    Para esto Discord pide un captcha, y solo su propia app puede mostrarlo
+
+Discord's answer made no sense
+    No se entendió la respuesta de Discord
+
+this group
+    este grupo
+
+~Discord answered {code}
+    Discord respondió {code}
+
+Online
+    En línea
+
+Idle
+    Ausente
+
+Do not disturb
+    No molestar
+
+Invisible
+    Invisible
+
+Offline
+    Desconectado
+
+~Playing {name}
+    Jugando a {name}
+
+~Streaming {name}
+    Transmitiendo {name}
+
+~Listening to {name}
+    Escuchando {name}
+
+~Watching {name}
+    Viendo {name}
+
+~Competing in {name}
+    Compitiendo en {name}
+
+Discord wants a captcha first. Solve it in the window that opens.
+    Discord pide primero un captcha. Resuélvelo en la ventana que se abre.
+
+Discord is slow to answer. You can use your browser instead.
+    Discord tarda en responder. También puedes usar tu navegador.
+
+Discord lets you in…
+    Discord te deja entrar…
+
+Discord did not answer. Try again in a moment.
+    Discord no respondió. Inténtalo de nuevo en un momento.
+
+No key could be made
+    No se pudo crear una clave
+
+Discord's answer could not be read
+    No se pudo leer la respuesta de Discord
+
+Discord's answer was for someone else
+    La respuesta de Discord era para otra persona
+
+The phone said no
+    El teléfono dijo que no
+
+Discord did not let the phone's sign-in through
+    Discord no dejó pasar el inicio de sesión del teléfono
+
+Discord dropped that code. Scan the new one in the window.
+    Discord descartó ese código. Escanea el nuevo en la ventana.
+
+Discord takes no code now. Use e-mail and password in that window.
+    Discord no acepta códigos ahora. Usa tu correo y contraseña en esa ventana.
+
+Discord's page is slow to load. Wait a little, or go back and use your phone.
+    La página de Discord tarda en cargar. Espera un poco, o vuelve y usa tu teléfono.
+
+Part of Discord's page did not load, so it is loaded again.
+    Una parte de la página de Discord no cargó, así que se carga otra vez.
+
+Discord's page did not load whole. If it stays empty, go back and try again.
+    La página de Discord no cargó completa. Si sigue vacía, vuelve e inténtalo de nuevo.
+
+You are in. Closing the browser window…
+    Ya entraste. Cerrando la ventana del navegador…
+
+No folder could be made for the browser window. Use the QR code or paste a token instead.
+    No se pudo crear una carpeta para la ventana del navegador. Usa el código QR o pega un token.
+
+No Chrome, Edge, Brave, Vivaldi or Chromium was found. Use the QR code or a token instead.
+    No se encontró Chrome, Edge, Brave, Vivaldi ni Chromium. Usa el código QR o un token.
+
+The browser window could not be prepared: Krew cannot write into its folder. Use the QR code or paste a token instead.
+    No se pudo preparar la ventana del navegador: Krew no puede escribir en su carpeta. Usa el código QR o pega un token.
+
+The browser could not be opened. Use the QR code or a token instead.
+    No se pudo abrir el navegador. Usa el código QR o un token.
+
+The browser did not answer. Use the QR code or a token instead.
+    El navegador no respondió. Usa el código QR o un token.
+
+Nobody signed in for 15 minutes, so the window was closed. Use the QR code or a token instead.
+    Nadie inició sesión en 15 minutos, así que se cerró la ventana. Usa el código QR o un token.
+
+The browser window was lost. Use the QR code or a token instead.
+    Se perdió la ventana del navegador. Usa el código QR o un token.
+
+The browser could not show Discord's page. Use the QR code or a token instead.
+    El navegador no pudo mostrar la página de Discord. Usa el código QR o un token.
+
+The browser window was closed before anyone signed in. Use the QR code or a token instead.
+    La ventana del navegador se cerró antes de iniciar sesión. Usa el código QR o un token.
+
+The browser window could not open Discord's page. Use the QR code or a token instead.
+    La ventana del navegador no pudo abrir la página de Discord. Usa el código QR o un token.
+
+Discord refused, without a reason
+    Discord se negó, sin dar una razón
+
+~Opening {browser}…
+    Abriendo {browser}…
+
+~{browser} is slow to open. Give it a minute, or go back and use your phone.
+    {browser} tarda en abrir. Dale un minuto, o vuelve y usa tu teléfono.
+
+~{browser} cannot be steered and no other browser was found. Use the QR code or a token instead.
+    Krew no puede manejar {browser} y no encontró otro navegador. Usa el código QR o un token.
+
+~Discord's page could not be shown. Tried: {browsers}. Use the QR code or a token instead.
+    No se pudo mostrar la página de Discord. Se probó con: {browsers}. Usa el código QR o un token.
+
+~Discord wants a captcha ({kind})
+    Discord pide un captcha ({kind})
+
+~Discord did not take the captcha and wants another ({kind})
+    Discord no aceptó el captcha y pide otro ({kind})
+
+~Discord: {said}
+    Discord: {said}
+
+~Your default browser is {browser}, which cannot be steered, so Krew opened {other} instead.
+    Tu navegador predeterminado es {browser}, que Krew no puede manejar, así que abrió {other}.
+
+Copy link
+    Copiar enlace
+
+Copy image
+    Copiar imagen
+
+Save GIF
+    Guardar GIF
+
+Save image
+    Guardar imagen
+
+Open in the browser
+    Abrir en el navegador
+
+Copy image address
+    Copiar dirección de la imagen
+
+This picture cannot be copied
+    Esta imagen no se puede copiar
+
+This picture cannot be saved
+    Esta imagen no se puede guardar
+
+Saving {name}
+    Guardando {name}
+
+No keyring here: the token is in a file only you can read
+    Aquí no hay un almacén de claves: el token está en un archivo que solo tú puedes leer
+
+The token could not be kept: next time you will have to sign in again
+    No se pudo guardar el token: la próxima vez tendrás que iniciar sesión de nuevo
+
+No browser could be opened
+    No se pudo abrir ningún navegador
+
+Image copied
+    Imagen copiada
+
+The image could not be fetched
+    No se pudo descargar la imagen
+
+~Saved as {file}
+    Guardado como {file}
+
+~{file} could not be saved
+    No se pudo guardar {file}
+
+The word could not be added
+    No se pudo agregar la palabra
+
+Minimize
+    Minimizar
+
+Maximize
+    Maximizar
+
+Close
+    Cerrar
+
+Restore
+    Restaurar
+
+Back
+    Atrás
+
+Forward
+    Reenviar
+
+way|Forward
+    Adelante
+
+Blood
+    Sangre
+
+Teams
+    Teams
+
+Night
+    Noche
+
+Moon
+    Luna
+
+Dawn
+    Alba
+
+Search (Ctrl+K)
+    Buscar (Ctrl+K)
+
+Loading…
+    Cargando…
+
+Connecting…
+    Conectando…
+
+Reconnecting…
+    Reconectando…
+
+Not connected
+    Sin conexión
+
+Chat
+    Chat
+
+Apps
+    Apps
+
+Go anywhere  Ctrl K
+    Ir a cualquier lugar  Ctrl K
+
+New group
+    Grupo nuevo
+
+Friends
+    Amigos
+
+Chats
+    Chats
+
+Search  Ctrl SHIFT F
+    Buscar  Ctrl SHIFT F
+
+Search  Ctrl F
+    Buscar  Ctrl F
+
+To the call
+    Ir a la llamada
+
+Meet now
+    Reunirse ahora
+
+Posts
+    Publicaciones
+
+Threads
+    Hilos
+
+Pinned
+    Fijados
+
+Size {n} %
+    Tamaño {n} %
+
+Size {n} %, of which {most} % fit into this window
+    Tamaño {n} %, de los que caben {most} % en esta ventana
+
+Smileys and Emotion
+    Caritas y emociones
+
+People and Body
+    Personas y cuerpo
+
+Animals and Nature
+    Animales y naturaleza
+
+Food and Drink
+    Comida y bebida
+
+Travel and Places
+    Viajes y lugares
+
+Activities
+    Actividades
+
+Objects
+    Objetos
+
+Symbols
+    Símbolos
+
+Flags
+    Banderas
+
+Close  Esc
+    Cerrar  Esc
+
+Never mind
+    Cancelar
+
+if you like
+    opcional
+
+Press a key or mouse button…
+    Pulsa una tecla o un botón del mouse…
+
+Choose
+    Elegir
+
+Find
+    Buscar
+
+Nothing by that name
+    Nada con ese nombre
+
+How loud
+    Volumen
+
+Its address is on your clipboard
+    Su dirección está en tu portapapeles
+
+Looking…
+    Buscando…
+
+Fetching…
+    Cargando…
+
+Nothing here yet
+    Aún no hay nada aquí
+
+{n} chosen
+    {n} elegidos
+
+An invitation
+    Una invitación
+
+Not at hand any more
+    Dejar de tener a mano
+
+Keep at hand
+    Tener a mano
+
+Save
+    Guardar
+
+Off
+    Desactivado
+
+5 seconds
+    5 segundos
+
+10 seconds
+    10 segundos
+
+15 seconds
+    15 segundos
+
+30 seconds
+    30 segundos
+
+1 minute
+    1 minuto
+
+2 minutes
+    2 minutos
+
+5 minutes
+    5 minutos
+
+10 minutes
+    10 minutos
+
+15 minutes
+    15 minutos
+
+30 minutes
+    30 minutos
+
+1 hour
+    1 hora
+
+6 hours
+    6 horas
+
+As the system has it
+    El del sistema
+
+{now} (not there now)
+    {now} (no está ahora)
+
+Saved
+    Guardado
+
+Ask everyone
+    Preguntar a todos
+
+Send
+    Enviar
+
+Sent
+    Enviado
+
+Question
+    Pregunta
+
+What do you want to know?
+    ¿Qué quieres saber?
+
+Answer {n}
+    Respuesta {n}
+
+One more, if you like
+    Una más, si quieres
+
+Open for
+    Abierta durante
+
+4 hours
+    4 horas
+
+8 hours
+    8 horas
+
+1 day
+    1 día
+
+3 days
+    3 días
+
+1 week
+    1 semana
+
+2 weeks
+    2 semanas
+
+More than one answer
+    Más de una respuesta
+
+Everyone may choose several
+    Cada quien puede elegir varias
+
+What are you up to?
+    ¿En qué andas?
+
+Your status is set
+    Tu estado quedó puesto
+
+Status
+    Estado
+
+Soldering, do not disturb the bench
+    Soldando, no mover la mesa
+
+Emoji
+    Emoji
+
+One emoji, or :its_name:
+    Un emoji, o :su_nombre:
+
+Clear it after
+    Borrarlo después de
+
+Never
+    Nunca
+
+Today
+    Hoy
+
+Your profile
+    Tu perfil
+
+Your profile is changed
+    Tu perfil cambió
+
+Display name
+    Nombre visible
+
+Pronouns
+    Pronombres
+
+About me
+    Sobre mí
+
+Colour
+    Color
+
+Picture
+    Imagen
+
+Keep the one there is
+    Dejar la que hay
+
+No picture
+    Sin imagen
+
+Take the picture away
+    Quitar la imagen
+
+Your name in {server}
+    Tu nombre en {server}
+
+Name in {server}
+    Nombre en {server}
+
+The name is changed
+    El nombre cambió
+
+Nickname
+    Apodo
+
+Note about {name}
+    Nota sobre {name}
+
+Only you can see this.
+    Solo tú puedes ver esto.
+
+Noted
+    Anotado
+
+Note
+    Nota
+
+What you call {name}
+    Cómo llamas a {name}
+
+In private and among your friends. Only you see it.
+    En privado y entre tus amigos. Solo tú lo ves.
+
+Name
+    Nombre
+
+A server of your own
+    Un servidor propio
+
+Create
+    Crear
+
+Your server is there
+    Tu servidor está listo
+
+{name}'s server
+    Servidor de {name}
+
+None yet
+    Ninguna todavía
+
+Join a server
+    Unirse a un servidor
+
+Join
+    Unirse
+
+You are in
+    Ya entraste
+
+Invitation
+    Invitación
+
+To #{channel}
+    A #{channel}
+
+Make a link
+    Crear enlace
+
+The link is on the clipboard
+    El enlace está en el portapapeles
+
+Good for
+    Válida durante
+
+12 hours
+    12 horas
+
+7 days
+    7 días
+
+Ever
+    Siempre
+
+How often
+    Cuántas veces
+
+As often as wanted
+    Sin límite
+
+Once
+    Una vez
+
+5 times
+    5 veces
+
+10 times
+    10 veces
+
+25 times
+    25 veces
+
+50 times
+    50 veces
+
+100 times
+    100 veces
+
+For a visit
+    Solo de visita
+
+Who comes with it leaves again when they go offline, unless they got a role
+    Quien entra con ella sale al desconectarse, salvo que reciba un rol
+
+Server settings
+    Ajustes del servidor
+
+The server is changed
+    El servidor cambió
+
+Description
+    Descripción
+
+Greetings and notices go to
+    Bienvenidas y avisos van a
+
+Nowhere
+    Ninguna parte
+
+Channel for people who are away
+    Canal para quienes están ausentes
+
+None
+    Ninguno
+
+category|None
+    Ninguna
+
+Notifications, unless people choose otherwise
+    Notificaciones, si cada quien no elige otra cosa
+
+For every message
+    De todos los mensajes
+
+Only for mentions
+    Solo de menciones
+
+Who may write
+    Quién puede escribir
+
+Anyone
+    Cualquiera
+
+With a confirmed email
+    Con correo verificado
+
+…and on Discord for 5 minutes
+    …y en Discord desde hace 5 minutos
+
+…and here for 10 minutes
+    …y aquí desde hace 10 minutos
+
+With a confirmed phone
+    Con teléfono verificado
+
+Check pictures for adult content
+    Revisar si hay contenido adulto en las imágenes
+
+From people without a role
+    De quienes no tienen rol
+
+From everyone
+    De todos
+
+New category
+    Categoría nueva
+
+The category is there
+    La categoría está lista
+
+Workshop
+    Taller
+
+Private
+    Privado
+
+Only for you and roles you let in
+    Solo para ti y los roles que dejes entrar
+
+New channel
+    Canal nuevo
+
+The channel is there
+    El canal está listo
+
+Kind
+    Tipo
+
+Text
+    Texto
+
+Announcements
+    Anuncios
+
+Forum
+    Foro
+
+Stage
+    Escenario
+
+Category
+    Categoría
+
+Start a thread
+    Crear un hilo
+
+Start
+    Crear
+
+The thread is there
+    El hilo está listo
+
+What is it about?
+    ¿De qué trata?
+
+Only for people you bring in
+    Solo para quienes agregues
+
+Put away after
+    Archivar tras
+
+An hour of silence
+    Una hora de silencio
+
+A day
+    Un día
+
+A week
+    Una semana
+
+Name this conversation
+    Ponle nombre a esta conversación
+
+Renamed
+    Nombre cambiado
+
+New post
+    Publicación nueva
+
+In #{channel}
+    En #{channel}
+
+Post
+    Publicar
+
+Posted
+    Publicado
+
+Title
+    Título
+
+Marks, at least one
+    Etiquetas, al menos una
+
+Marks
+    Etiquetas
+
+Up to five
+    Hasta cinco
+
+Files
+    Archivos
+
+Pictures or other files, if you like
+    Imágenes u otros archivos, si quieres
+
+One more
+    Uno más
+
+In #{channel}. The middle leaves it to the server's roles.
+    En #{channel}. El medio lo deja a los roles del servidor.
+
+Changed
+    Cambiado
+
+Take away
+    Quitar
+
+That could not be taken away
+    No se pudo quitar
+
+Time out {name}
+    Aislar a {name}
+
+They can read, but neither write nor speak.
+    Puede leer, pero no escribir ni hablar.
+
+They are timed out
+    Quedó en aislamiento
+
+For
+    Durante
+
+4 weeks
+    4 semanas
+
+Reason
+    Motivo
+
+For the audit log
+    Para el registro de auditoría
+
+Kick {name}?
+    ¿Expulsar a {name}?
+
+They can come back with a new invitation.
+    Puede volver con una invitación nueva.
+
+They are out
+    Ya no está en el servidor
+
+Ban {name}?
+    ¿Banear a {name}?
+
+They cannot come back until the ban is lifted.
+    No podrá volver hasta que se quite el baneo.
+
+They are banned
+    Quedó en la lista de baneos
+
+Delete what they wrote
+    Eliminar lo que escribió
+
+Nothing
+    Nada
+
+In the last hour
+    En la última hora
+
+In the last 6 hours
+    En las últimas 6 horas
+
+In the last day
+    En el último día
+
+In the last 3 days
+    En los últimos 3 días
+
+In the last week
+    En la última semana
+
+New event
+    Evento nuevo
+
+Change the event
+    Cambiar el evento
+
+The event is set
+    El evento está listo
+
+Repair night
+    Noche de reparaciones
+
+Where
+    Dónde
+
+Somewhere else
+    En otro lugar
+
+Which place, if somewhere else
+    Qué lugar, si es en otro
+
+The workshop, or a link
+    El taller, o un enlace
+
+Starts
+    Empieza
+
+Ends, needed for somewhere else
+    Termina, necesario si es en otro lugar
+
+What happens there
+    Qué va a pasar
+
+New emoji
+    Emoji nuevo
+
+Add
+    Agregar
+
+The emoji is there
+    El emoji está listo
+
+letters, digits and _
+    letras, números y _
+
+Up to 256 KB
+    Hasta 256 KB
+
+New sticker
+    Sticker nuevo
+
+The sticker is there
+    El sticker está listo
+
+Emoji it stands for
+    Emoji que representa
+
+PNG or GIF, 320 by 320, up to 512 KB
+    PNG o GIF, 320 por 320, hasta 512 KB
+
+New folder
+    Carpeta nueva
+
+Folder
+    Carpeta
+
+Done
+    Listo
+
+Work
+    Trabajo
+
+This file
+    Este archivo
+
+Keep
+    Guardar
+
+Description, for who cannot see it
+    Descripción, para quien no puede verlo
+
+Spoiler
+    Spoiler
+
+It is covered until someone clicks on it
+    Queda oculto hasta que alguien haga clic
+
+Thread
+    Hilo
+
+Channel
+    Canal
+
+Rules for posts
+    Reglas para publicar
+
+Topic
+    Tema
+
+Slow mode
+    Modo pausado
+
+Sound quality
+    Calidad de sonido
+
+Small, 32 kbit/s
+    Baja, 32 kbit/s
+
+Normal, 64 kbit/s
+    Normal, 64 kbit/s
+
+Good, 96 kbit/s
+    Buena, 96 kbit/s
+
+Better, 128 kbit/s
+    Mejor, 128 kbit/s
+
+Best, 256 kbit/s
+    Muy buena, 256 kbit/s
+
+Everything, 384 kbit/s
+    La máxima, 384 kbit/s
+
+Most people, 0 for any number
+    Máximo de personas, 0 sin límite
+
+For adults
+    Para adultos
+
+Asks people for their age first
+    Primero pregunta la edad
+
+Locked
+    Bloqueado
+
+Only moderators can open it again
+    Solo los moderadores pueden reabrirlo
+
+New role
+    Rol nuevo
+
+Everyone
+    Todos
+
+The role is set
+    El rol está listo
+
+What anyone in the server may do.
+    Lo que puede hacer cualquiera en el servidor.
+
+Bench crew
+    Equipo del taller
+
+Listed apart
+    Mostrar aparte
+
+Has a heading of its own in the list of people
+    Tiene su propio título en la lista de personas
+
+Anyone may address it
+    Cualquiera puede mencionarlo
+
+With @ and its name
+    Con @ y su nombre
+
+A role that is gone
+    Un rol que ya no existe
+
+Role
+    Rol
+
+Choose at least one mark
+    Elige al menos una etiqueta
+
+“{name}” is still empty
+    «{name}» aún está vacío
+
+“{name}” is too long by {n}
+    «{name}» se pasa por {n}
+
+A colour looks like #c4a7e7
+    Un color se escribe como #c4a7e7
+
+Ten files at most go with one post
+    Una publicación lleva diez archivos como máximo
+
+A poll needs two answers or more
+    Una encuesta necesita dos respuestas o más
+
+Your profile could not be changed
+    No se pudo cambiar tu perfil
+
+That is no invitation: it looks like discord.gg/abc123
+    Eso no es una invitación: son como discord.gg/abc123
+
+The text is too long by {n}
+    El texto se pasa por {n}
+
+{file} is {size}; the limit here is {size2}
+    {file} pesa {size}; aquí el límite es {size2}
+
+The start is written like 2026-12-24 20:00
+    El inicio se escribe como 2026-12-24 20:00
+
+The start has passed already
+    El inicio ya pasó
+
+It has to end after it starts
+    Tiene que terminar después de empezar
+
+Say where it is
+    Di dónde es
+
+Say when it ends
+    Di cuándo termina
+
+has: takes link, file, picture, video, sound, sticker, poll or embed
+    tiene: acepta enlace, archivo, imagen, video, sonido, sticker, encuesta o tarjeta
+
+A day is written like 2026-12-24
+    Un día se escribe como 2026-12-24
+
+~Nobody here is called “{name}”
+    Aquí nadie se llama «{name}»
+
+~No channel here is called “{name}”
+    Aquí ningún canal se llama «{name}»
+
+you
+    ti
+
+From {name}
+    De {name}
+
+To {name}
+    A {name}
+
+In {channel}
+    En {channel}
+
+With an {what}
+    Con {what}
+
+With a {what}
+    Con {what}
+
+Not pinned
+    Sin fijar
+
+Discord is still sorting what was written here
+    Discord aún está ordenando lo que se escribió aquí
+
+Discord does not let you search here
+    Discord no te deja buscar aquí
+
+Discord asks to wait a little
+    Discord pide esperar un poco
+
+Discord did not answer
+    Discord no respondió
+
+This channel
+    Este canal
+
+This is where the channel begins.
+    Aquí empieza el canal.
+
+This forum
+    Este foro
+
+This is where the forum begins.
+    Aquí empieza el foro.
+
+This post
+    Esta publicación
+
+This is where the post begins.
+    Aquí empieza la publicación.
+
+This thread
+    Este hilo
+
+This is where the thread begins.
+    Aquí empieza el hilo.
+
+A channel you do not see
+    Un canal que no ves
+
+Search
+    Buscar
+
+Discord is still sorting what was written
+    Discord aún está ordenando los mensajes
+
+It is asked again in a moment
+    Se pregunta de nuevo en un momento
+
+Try again
+    Intentar de nuevo
+
+Nothing found
+    No se encontró nada
+
+in {place}
+    en {place}
+
+Look in the whole server
+    Buscar en todo el servidor
+
+A click on a filter lets go of it
+    Un clic en un filtro lo quita
+
+Look for what was written
+    Busca lo que se escribió
+
+in {place}. Enter searches
+    en {place}. Enter busca
+
+who wrote it
+    quién lo escribió
+
+a channel
+    un canal
+
+a picture, a link, a file
+    una imagen, un enlace, un archivo
+
+who is named in it
+    a quién menciona
+
+a day
+    un día
+
+yes or no
+    sí o no
+
+a preview card
+    una vista previa
+
+from:
+    de:
+
+in:
+    en:
+
+has:
+    tiene:
+
+mentions:
+    menciona:
+
+before:
+    antes:
+
+after:
+    después:
+
+during:
+    durante:
+
+pinned:
+    fijado:
+
+link
+    enlace
+
+picture
+    imagen
+
+file
+    archivo
+
+video
+    video
+
+sound
+    sonido
+
+sticker
+    sticker
+
+poll
+    encuesta
+
+embed
+    tarjeta
+
+image
+    imagen
+
+yes
+    sí
+
+no
+    no
+
+today
+    hoy
+
+yesterday
+    ayer
+
+a week ago
+    hace una semana
+
+a month ago
+    hace un mes
+
+a year ago
+    hace un año
+
+me
+    yo
+
+Inbox  Ctrl I
+    Bandeja de entrada  Ctrl I
+
+Inbox
+    Bandeja de entrada
+
+Mentions
+    Menciones
+
+Unread
+    Sin leer
+
+Mark all as read
+    Marcar todo como leído
+
+Everything is read
+    Todo está leído
+
+Muted channels are left out
+    Los canales silenciados no aparecen
+
+Nobody called you
+    Nadie te mencionó
+
+Mentions of the last seven days are kept here
+    Aquí quedan las menciones de los últimos siete días
+
+Mark as read
+    Marcar como leído
+
+Show older
+    Ver anteriores
+
+{n} files
+    {n} archivos
+
+A preview
+    Una vista previa
+
+Put away
+    Ocultar
+
+threads|Put away
+    Archivados
+
+thread|Put away
+    Archivar
+
+Found
+    Encontrados
+
+Not for you to use here
+    No puedes usarlos aquí
+
+Used lately
+    Usados hace poco
+
+Server
+    Servidor
+
+Friend
+    Amigo
+
+In {server}
+    En {server}
+
+Settings
+    Ajustes
+
+Settings  ·  {page}
+    Ajustes  ·  {page}
+
+Tells the whole channel
+    Avisa a todo el canal
+
+Streamer mode keeps it to itself
+    El modo de streamer no lo muestra
+
+wrote a message
+    escribió un mensaje
+
+while you were away
+    mientras no estabas
+
+from several places
+    de varios lugares
+
+{names} and {n} more
+    {names} y {n} más
+
+while you were away, from {places}
+    mientras no estabas, de {places}
+
+from {places}
+    de {places}
+
+now
+    ahora
+
+New message
+    Mensaje nuevo
+
+and {n} more message
+    y {n} mensaje más
+
+and {n} more messages
+    y {n} mensajes más
+
+Read
+    Leído
+
+Answer {name}
+    Responder a {name}
+
+{n} message
+    {n} mensaje
+
+{n} messages
+    {n} mensajes
+
+Someone
+    Alguien
+
+calls all of you
+    los llama a todos
+
+is calling
+    te llama
+
+Where to?
+    ¿A dónde vamos?
+
+channels
+    canales
+
+people
+    personas
+
+servers
+    servidores
+
+Enter goes there
+    Enter te lleva
+
+account hidden
+    cuenta oculta
+
+On Discord since {date}
+    En Discord desde el {date}
+
+In this server since {date}
+    En este servidor desde el {date}
+
+Live
+    En vivo
+
+Watch
+    Ver
+
+{n} server
+    {n} servidor
+
+{n} servers
+    {n} servidores
+
+{n} friend
+    {n} amigo
+
+{n} friends
+    {n} amigos
+
+{servers} and {friends} in common
+    {servers} y {friends} en común
+
+{things} in common
+    {things} en común
+
+Edit profile
+    Editar perfil
+
+Set a status
+    Poner estado
+
+Change status
+    Cambiar estado
+
+Message
+    Mensaje
+
+{at} of {all}
+    {at} de {all}
+
+Save the GIF
+    Guardar el GIF
+
+Copy
+    Copiar
+
+Discord does not allow other programs to use a person's account, and may close it for that.
+    Discord no permite que otros programas usen la cuenta de una persona, y puede cerrarla por eso.
+
+With your browser
+    Con tu navegador
+
+Scan the code in that window or use e-mail and password there. It closes by itself.
+    Escanea el código en esa ventana o usa ahí tu correo y contraseña. Se cierra sola.
+
+Opens Discord's own page in a window of its own. If Discord asks for a captcha, this is the way.
+    Abre la página de Discord en una ventana aparte. Si Discord pide un captcha, este es el camino.
+
+Your password is typed into Discord's own page
+    Escribes tu contraseña en la página de Discord
+
+Krew never looks at it, nor at your codes
+    Krew nunca la mira, ni tampoco tus códigos
+
+What keeps you signed in lies in Windows' own safe
+    Tu sesión queda guardada en la caja fuerte de Windows
+
+What keeps you signed in lies in the system's own safe
+    Tu sesión queda guardada en la caja fuerte del sistema
+
+Sign in with your browser
+    Iniciar sesión con tu navegador
+
+Or paste a token
+    O pega un token
+
+Bot accounts are allowed: put “Bot ” before the token.
+    Las cuentas de bot sí se permiten: escribe «Bot » antes del token.
+
+Hello, {name}
+    Hola, {name}
+
+Say yes on the phone
+    Di que sí en el teléfono
+
+New code
+    Código nuevo
+
+Waits for the browser
+    Esperando al navegador
+
+Asking for a code…
+    Pidiendo un código…
+
+With your phone
+    Con tu teléfono
+
+Open Discord
+    Abre Discord
+
+You › Settings
+    Tú › Ajustes
+
+Scan QR code
+    Escanear código QR
+
+Look
+    Apariencia
+
+Habits
+    Comportamiento
+
+Notifications
+    Notificaciones
+
+Voice and video
+    Voz y video
+
+Keys
+    Teclas
+
+Streamer mode
+    Modo de streamer
+
+About
+    Acerca de
+
+Language / Idioma
+    Idioma / Language
+
+Like Discord
+    Como en Discord
+
+English
+    English
+
+Español (Latinoamérica)
+    Español (Latinoamérica)
+
+Size of everything
+    Tamaño de todo
+
+Ctrl and plus or minus; Ctrl 0 puts it back. Up to what fits
+    Ctrl y más o menos; Ctrl 0 lo restaura. Hasta donde quepa
+
+Messages close together
+    Mensajes compactos
+
+Each on a line with its name, without pictures of people
+    Cada uno en una línea con su nombre, sin avatares
+
+Its own letters
+    Letra propia
+
+Otherwise the system's
+    Si no, la del sistema
+
+Calm
+    Calma
+
+No moving pictures, no gliding
+    Sin imágenes animadas ni deslizamientos
+
+Windows' own title bar
+    Barra de título de Windows
+
+Instead of the one of Krew, if that gives you trouble
+    En lugar de la de Krew, si esa te da problemas
+
+List of people
+    Lista de personas
+
+Beside a server's messages
+    Junto a los mensajes de un servidor
+
+Check spelling
+    Revisar la ortografía
+
+In the languages of Windows, Spanish and English at once
+    En los idiomas de Windows, español e inglés a la vez
+
+Start where you left
+    Empezar donde lo dejaste
+
+Keeps the last page on this disk
+    Guarda la última página en este disco
+
+Keep running when closed
+    Seguir abierto al cerrar la ventana
+
+Quit it from the icon beside the clock
+    Para salir, usa el ícono junto al reloj
+
+Start with Windows
+    Iniciar con Windows
+
+Beside the clock, without a window
+    Junto al reloj, sin ventana
+
+How you are told
+    Cómo te avisa
+
+By Krew's own cards
+    Con tarjetas de Krew
+
+By Windows
+    Con avisos de Windows
+
+By the system
+    Con avisos del sistema
+
+Not at all
+    Nada
+
+For messages meant for you
+    De mensajes dirigidos a ti
+
+Show what was written
+    Mostrar lo que se escribió
+
+Otherwise only who wrote, and where
+    Si no, solo quién escribió y dónde
+
+Where they stand
+    Dónde aparecen
+
+At the bottom right
+    Abajo a la derecha
+
+At the top right
+    Arriba a la derecha
+
+At the bottom left
+    Abajo a la izquierda
+
+At the top left
+    Arriba a la izquierda
+
+Over a stream in the whole window
+    Sobre una transmisión en toda la ventana
+
+What is written in the call's channel passes there too
+    Ahí también pasa lo que se escribe en la llamada
+
+See how it looks
+    Ver cómo se ve
+
+Nobody else gets it
+    Nadie más la recibe
+
+Show one
+    Mostrar una
+
+Besides
+    Además
+
+Message sounds
+    Sonidos de mensajes
+
+A soft sound when a message is meant for you
+    Un sonido suave cuando un mensaje es para ti
+
+Badge for what is unread
+    Insignia de mensajes sin leer
+
+On the taskbar button and beside the clock
+    En la barra de tareas y junto al reloj
+
+Flashing taskbar button
+    Botón parpadeante en la barra de tareas
+
+Until you look
+    Hasta que mires
+
+Read /tts messages aloud
+    Leer mensajes /tts en voz alta
+
+In the channel I look at
+    En el canal que estoy viendo
+
+In every channel
+    En todos los canales
+
+No voice reads aloud on this computer
+    Esta computadora no tiene una voz que lea
+
+What others hear
+    Lo que oyen los demás
+
+Microphone
+    Micrófono
+
+How loud others hear you
+    Volumen con que te oyen
+
+Your voice
+    Tu voz
+
+Take the noise out
+    Quitar el ruido
+
+Heard from
+    Se oye desde
+
+Quieter than this does not go out
+    Lo más bajo que esto no se transmite
+
+Take the echo out
+    Quitar el eco
+
+What your speakers play is kept from going back
+    Lo que suena en tus altavoces no vuelve a la llamada
+
+How the microphone opens
+    Cómo se abre el micrófono
+
+By voice
+    Con la voz
+
+Push to talk
+    Pulsar para hablar
+
+Key to talk
+    Tecla para hablar
+
+Press a key or mouse button
+    Pulsa una tecla o un botón del mouse
+
+Stay open after you let go
+    Seguir abierto al soltarla
+
+What you hear
+    Lo que oyes
+
+Speakers
+    Altavoces
+
+How loud you hear others
+    Volumen con que oyes a los demás
+
+Even out how loud people are
+    Igualar el volumen de las personas
+
+Who speaks softly is turned up, who shouts is turned down
+    Sube a quien habla bajo y baja a quien grita
+
+How loud the soundboard is
+    Volumen del panel de sonidos
+
+Sounds people play in calls
+    Sonidos que ponen en las llamadas
+
+What others see
+    Lo que ven los demás
+
+Camera
+    Cámara
+
+Your screen, straight to friends in Overlan
+    Tu pantalla, directo a amigos en Overlan
+
+At most for all who watch
+    Máximo para todos los que miran
+
+What the line has
+    Lo que dé la conexión
+
+50 Mbit/s
+    50 Mbit/s
+
+25 Mbit/s
+    25 Mbit/s
+
+10 Mbit/s
+    10 Mbit/s
+
+Its sound
+    Su sonido
+
+Very good
+    Muy bueno
+
+As good as it gets
+    El mejor posible
+
+Small
+    Básico
+
+All of it by Overlan's server too
+    Todo también por el servidor de Overlan
+
+Somebody pays for that server, so it gets 8 Mbit/s for each otherwise
+    Alguien paga ese servidor; si no, usa 8 Mbit/s por persona
+
+While another program has the keyboard
+    Mientras usas otro programa
+
+Mute
+    Silenciar
+
+None. Press a key or mouse button
+    Ninguna. Pulsa una tecla o un botón del mouse
+
+Hear nothing
+    Ensordecer
+
+When it is on
+    Cuándo está activo
+
+Keeps off the screen what a stream should not show
+    Oculta lo que no debe verse en una transmisión
+
+By itself, with OBS or Streamlabs
+    Automático, con OBS o Streamlabs
+
+Looks now and then whether one of them runs, by name alone
+    Mira de vez en cuando si alguno está abierto, solo por el nombre
+
+What it hides
+    Qué oculta
+
+Names of accounts
+    Nombres de cuentas
+
+Yours and others'; the names people show stay
+    El tuyo y los de otros; los nombres visibles se quedan
+
+Invitations
+    Invitaciones
+
+The codes in a server's list, and those you make
+    Los códigos de la lista de un servidor y los que creas
+
+What notifications say
+    Lo que dicen las notificaciones
+
+They only tell that there is a new message
+    Solo dicen que hay un mensaje nuevo
+
+Version {version} is out
+    Ya salió la versión {version}
+
+What is new in it, and how to get it
+    Qué trae de nuevo y cómo obtenerla
+
+Get it
+    Obtener
+
+A client for Discord, written in Blood. It is not made by Discord, and Discord does not allow other programs to use a person's account. It grew out of bludcord by binoverfl0w.
+    Un cliente para Discord, escrito en Blood. No lo hace Discord, y Discord no permite que otros programas usen la cuenta de una persona. Nació de bludcord, de binoverfl0w.
+
+Its source and what is new
+    Su código y sus novedades
+
+Opens in your browser
+    Se abre en tu navegador
+
+Open
+    Abrir
+
+Check for updates
+    Buscar actualizaciones
+
+Check now
+    Buscar ahora
+
+Tell of a new version
+    Avisar de una versión nueva
+
+Asks GitHub at the start and once an hour, and says nothing of you
+    Pregunta a GitHub al iniciar y cada hora, y no dice nada de ti
+
+Going somewhere
+    Moverse
+
+Go to a server, channel or person
+    Ir a un servidor, canal o persona
+
+Ctrl K
+    Ctrl K
+
+Back, forward
+    Atrás, adelante
+
+Alt Left, Alt Right
+    Alt Izquierda, Alt Derecha
+
+Next channel
+    Canal siguiente
+
+Alt Up, Alt Down
+    Alt Arriba, Alt Abajo
+
+Next unread channel
+    Siguiente canal sin leer
+
+Alt Shift Up, Alt Shift Down
+    Alt Shift Arriba, Alt Shift Abajo
+
+Next server
+    Servidor siguiente
+
+Ctrl Alt Up, Ctrl Alt Down
+    Ctrl Alt Arriba, Ctrl Alt Abajo
+
+Search what was written
+    Buscar en los mensajes
+
+Ctrl F
+    Ctrl F
+
+The same, from a forum too
+    Lo mismo, también desde un foro
+
+Ctrl Shift F
+    Ctrl Shift F
+
+What is pinned
+    Lo que está fijado
+
+Ctrl P
+    Ctrl P
+
+Ctrl I
+    Ctrl I
+
+Put the list of channels away, or back
+    Ocultar o mostrar la lista de canales
+
+Ctrl L
+    Ctrl L
+
+A server or folder up or down, on its sign
+    Subir o bajar un servidor o carpeta, sobre su ícono
+
+Ctrl Up, Ctrl Down
+    Ctrl Arriba, Ctrl Abajo
+
+The menu of what is marked
+    El menú de lo que está marcado
+
+Shift F10
+    Shift F10
+
+Reading
+    Leer
+
+Up and down a page
+    Subir y bajar una página
+
+PageUp, PageDown
+    RePág, AvPág
+
+To the newest message, and mark as read
+    Ir al mensaje más nuevo y marcar como leído
+
+Mark all of the server as read
+    Marcar todo el servidor como leído
+
+Shift Esc
+    Shift Esc
+
+In a forum
+    En un foro
+
+Search its posts
+    Buscar en sus publicaciones
+
+From post to post, in an empty box or the search
+    De publicación en publicación, con el cuadro vacío o en la búsqueda
+
+Up, Down
+    Arriba, Abajo
+
+Open the marked one, or the first that was found
+    Abrir la marcada, o la primera que se encontró
+
+Enter
+    Enter
+
+Close the post beside it
+    Cerrar la publicación de al lado
+
+In a film
+    En un video
+
+Pause
+    Pausa
+
+Space
+    Espacio
+
+Five seconds back, on
+    Cinco segundos atrás, adelante
+
+Left, Right
+    Izquierda, Derecha
+
+Writing
+    Escribir
+
+New line
+    Línea nueva
+
+Shift Enter
+    Shift Enter
+
+Edit your last message, in an empty box
+    Editar tu último mensaje, con el cuadro vacío
+
+Up
+    Arriba
+
+Reply to the last message, or one above
+    Responder al último mensaje, o a uno anterior
+
+Shift Up
+    Shift Arriba
+
+GIFs, stickers, emoji
+    GIF, stickers, emojis
+
+Ctrl G, Ctrl S, Ctrl E
+    Ctrl G, Ctrl S, Ctrl E
+
+Take one and keep it open for more
+    Elegir uno y dejarlo abierto para más
+
+Shift Click
+    Shift Clic
+
+Pick files, in an empty box
+    Elegir archivos, con el cuadro vacío
+
+Ctrl U
+    Ctrl U
+
+A file before or after the next, on its card
+    Mover un archivo antes o después, sobre su tarjeta
+
+An emoji or GIF among the favourites
+    Poner un emoji o GIF en favoritos
+
+Alt Enter
+    Alt Enter
+
+Bold, italic, underlined
+    Negrita, cursiva, subrayado
+
+Ctrl B, Ctrl I, Ctrl U
+    Ctrl B, Ctrl I, Ctrl U
+
+In a call
+    En una llamada
+
+Ctrl Shift M
+    Ctrl Shift M
+
+Messages, open or closed
+    Abrir o cerrar los mensajes
+
+Ctrl J
+    Ctrl J
+
+Ctrl Shift D
+    Ctrl Shift D
+
+A shared screen nearer, farther, fitted
+    Acercar, alejar o ajustar una pantalla compartida
+
+Ctrl +, Ctrl -, Ctrl 0
+    Ctrl +, Ctrl -, Ctrl 0
+
+A shared screen for itself, over the window
+    Una pantalla compartida sola, en toda la ventana
+
+Click, Double_click
+    Clic, Doble_clic
+
+Over the window: the whole screen, who is speaking
+    En toda la ventana: pantalla completa, quién habla
+
+Over the window: the picture before, the next
+    En toda la ventana: la imagen anterior, la siguiente
+
+The program
+    El programa
+
+Everything larger, smaller, as it was
+    Todo más grande, más pequeño, como estaba
+
+Ctrl ,
+    Ctrl ,
+
+This page
+    Esta página
+
+Ctrl /
+    Ctrl /
+
+From one thing to the next
+    De una cosa a la siguiente
+
+Tab, Shift Tab
+    Tab, Shift Tab
+
+Use what is marked
+    Usar lo que está marcado
+
+Enter, Space
+    Enter, Espacio
+
+Close what is on top
+    Cerrar lo que está encima
+
+Quit
+    Salir
+
+Ctrl Q
+    Ctrl Q
+
+Choose a key: until then the microphone opens by voice
+    Elige una tecla: hasta entonces el micrófono se abre con la voz
+
+Trying the microphone
+    Probar el micrófono
+
+A voice message is being spoken
+    Se está grabando un mensaje de voz
+
+made-up account
+    cuenta inventada
+
+{name} · bot
+    {name} · bot
+
+Sign out
+    Cerrar sesión
+
+Sign out?
+    ¿Cerrar sesión?
+
+To come back you need your phone, or your password.
+    Para volver necesitas tu teléfono o tu contraseña.
+
+Click another corner to move them
+    Haz clic en otra esquina para moverlas
+
+by itself
+    automático
+
+Try it
+    Probar
+
+Hear it
+    Oírlo
+
+Stop
+    Detener
+
+Say something, then hear yourself. Nothing of it is kept
+    Di algo y luego escúchate. No se guarda nada
+
+Say something, then hear yourself. The call does not hear it
+    Di algo y luego escúchate. La llamada no lo oye
+
+This is how others hear you
+    Así te oyen los demás
+
+Nothing came through
+    No llegó nada
+
+What it hears now
+    Lo que oye ahora
+
+Speak, and hear yourself as others do
+    Habla y escúchate como te oyen los demás
+
+Version {version}
+    Versión {version}
+
+The full size needs Nitro
+    El tamaño completo necesita Nitro
+
+1080p needs Nitro Basic or a server boosted to level 2
+    1080p necesita Nitro Basic o un servidor mejorado al nivel 2
+
+1080p needs Nitro Basic
+    1080p necesita Nitro Basic
+
+{lines}p needs Nitro
+    {lines}p necesita Nitro
+
+{n} frames need Nitro Basic or a server boosted to level 1
+    {n} cuadros necesitan Nitro Basic o un servidor mejorado al nivel 1
+
+{n} frames need Nitro Basic
+    {n} cuadros necesitan Nitro Basic
+
+As it is
+    Original
+
+You may not show anything in this call
+    No puedes mostrar nada en esta llamada
+
+The line to the call is lost right now
+    Ahora mismo no hay conexión con la llamada
+
+It could not be shown
+    No se pudo mostrar
+
+Discord has no room for another stream here
+    Discord no tiene lugar para otra transmisión aquí
+
+Discord did not let the stream begin
+    Discord no dejó empezar la transmisión
+
+What you chose is not there any more
+    Lo que elegiste ya no está
+
+a window
+    una ventana
+
+your screen
+    tu pantalla
+
+~Screen {n}
+    Pantalla {n}
+
+You are live
+    Estás en vivo
+
+Share your screen
+    Compartir pantalla
+
+Choose something else to change that.
+    Elige otra cosa para cambiarlo.
+
+Everybody here sees
+    Todos aquí ven
+
+Nobody sees anything before you go live.
+    Nadie ve nada antes de que transmitas.
+
+Only you see these pictures. Nobody sees anything before you go live.
+    Solo tú ves estas imágenes. Nadie ve nada antes de que transmitas.
+
+Stop sharing
+    Dejar de compartir
+
+Sharpness
+    Nitidez
+
+Frames
+    Cuadros
+
+Frames a second
+    Cuadros por segundo
+
+Keep it
+    Mantener
+
+On a busy line, keep it
+    Si la red va lenta, mantener
+
+Smooth
+    Fluido
+
+Clear
+    Nítido
+
+Sound
+    Sonido
+
+One moment…
+    Un momento…
+
+Update
+    Actualizar
+
+Show this
+    Mostrar esto
+
+Go live
+    Transmitir
+
+Do not say this again
+    No decir esto otra vez
+
+Shared screens
+    Compartir pantalla
+
+To show something else, stop and go live again
+    Para mostrar otra cosa, detén la transmisión y empieza de nuevo
+
+Your desktop asks what to show, once you go live
+    Tu escritorio pregunta qué mostrar cuando transmitas
+
+This computer has not said what there is to show
+    Esta computadora no ha dicho qué se puede mostrar
+
+Look again
+    Buscar de nuevo
+
+Looking at what is open…
+    Viendo qué hay abierto…
+
+There is nothing open to show
+    No hay nada abierto para mostrar
+
+Windows
+    Ventanas
+
+Screens
+    Pantallas
+
+That did not work
+    Eso no funcionó
+
+Roles
+    Roles
+
+The higher one counts for the colour
+    El más alto decide el color
+
+Stickers
+    Stickers
+
+Banned
+    Baneos
+
+Audit log
+    Registro de auditoría
+
+Who changed what, newest first
+    Quién cambió qué, primero lo más nuevo
+
+Members
+    Miembros
+
+Find someone
+    Buscar a alguien
+
+With {name}
+    Con {name}
+
+As far as they are known here
+    Hasta donde se conocen aquí
+
+Channels
+    Canales
+
+Who may do what
+    Quién puede hacer qué
+
+In #{channel}, where it differs from their roles
+    En #{channel}, donde es distinto a sus roles
+
+Someone else
+    Alguien más
+
+For whom?
+    ¿Para quién?
+
+New thread
+    Hilo nuevo
+
+Open ones
+    Abiertos
+
+Older ones
+    Anteriores
+
+Who chose {name}
+    Quién eligió {name}
+
+Who chose :{name}:
+    Quién eligió :{name}:
+
+Who chose this
+    Quién eligió esto
+
+In common with {name}
+    En común con {name}
+
+GIFs
+    GIF
+
+Find a GIF
+    Buscar un GIF
+
+Find a sticker
+    Buscar un sticker
+
+Soundboard
+    Panel de sonidos
+
+Find a sound
+    Buscar un sonido
+
+Forward to
+    Reenviar a
+
+Send the invitation
+    Enviar la invitación
+
+Up to nine friends
+    Hasta nueve amigos
+
+Bring people in
+    Agregar personas
+
+Roles of {name}
+    Roles de {name}
+
+Tags
+    Etiquetas
+
+Move to
+    Mover a
+
+One member
+    Un miembro
+
+{n} members
+    {n} miembros
+
+Name, picture, where greetings go
+    Nombre, imagen, dónde van las bienvenidas
+
+New ones, their order and rights
+    Crear nuevos, su orden y permisos
+
+What people may do
+    Lo que puede hacer cada quien
+
+Names, roles, who has to go
+    Apodos, roles, quién se tiene que ir
+
+{n} of its own
+    {n} propios
+
+What is planned
+    Lo que está planeado
+
+Who let whom in
+    Quién invitó a quién
+
+And letting them back in
+    Y dejarlos volver
+
+Who changed what
+    Quién cambió qué
+
+Delete the server
+    Eliminar el servidor
+
+For everyone, for good
+    Para todos, para siempre
+
+Delete {name}?
+    ¿Eliminar {name}?
+
+Everything in it is gone for everyone, and nobody can bring it back.
+    Todo lo que hay en él desaparece para todos, y nadie puede recuperarlo.
+
+Delete
+    Eliminar
+
+The server could not be deleted
+    No se pudo eliminar el servidor
+
+The server is gone
+    El servidor ya no existe
+
+Who has it
+    Quién lo tiene
+
+Higher
+    Subir
+
+Lower
+    Bajar
+
+Copy id
+    Copiar ID
+
+Everyone who has this role loses it.
+    Todos los que tienen este rol lo pierden.
+
+The role could not be deleted
+    No se pudo eliminar el rol
+
+The role is gone
+    El rol ya no existe
+
+What anyone may do
+    Lo que puede hacer cualquiera
+
+Above yours
+    Por encima del tuyo
+
+The order could not be changed
+    No se pudo cambiar el orden
+
+Moves
+    Animado
+
+Copy its name
+    Copiar su nombre
+
+Delete :{name}:?
+    ¿Eliminar :{name}:?
+
+Where it was used, only its name remains.
+    Donde se usó, solo queda su nombre.
+
+The emoji could not be deleted
+    No se pudo eliminar el emoji
+
+The emoji is gone
+    El emoji ya no existe
+
+It disappears from the messages it is in.
+    Desaparece de los mensajes donde está.
+
+The sticker could not be deleted
+    No se pudo eliminar el sticker
+
+The sticker is gone
+    El sticker ya no existe
+
+Change the name here
+    Cambiar el apodo aquí
+
+End the time-out
+    Quitar el aislamiento
+
+The time-out could not be ended
+    No se pudo quitar el aislamiento
+
+{name} may speak again
+    {name} ya puede hablar
+
+Change
+    Cambiar
+
+Open again
+    Reabrir
+
+The thread could not be changed
+    No se pudo cambiar el hilo
+
+Delete this thread?
+    ¿Eliminar este hilo?
+
+All of its messages go with it.
+    Se van con él todos sus mensajes.
+
+The thread could not be deleted
+    No se pudo eliminar el hilo
+
+New channel in it
+    Canal nuevo aquí
+
+Its channels stay, without a category.
+    Sus canales se quedan, sin categoría.
+
+The channel could not be deleted
+    No se pudo eliminar el canal
+
+Nothing differs
+    Sin diferencias
+
+{n} allowed
+    permite {n}
+
+{n} denied
+    niega {n}
+
+Servers
+    Servidores
+
+Not yours to give
+    No lo puedes dar
+
+They could not be moved
+    No se pudo mover a esa persona
+
+Let back in
+    Quitar el baneo
+
+The ban could not be lifted
+    No se pudo quitar el baneo
+
+The ban is lifted
+    Se quitó el baneo
+
+Take back
+    Anular
+
+The invitation could not be taken back
+    No se pudo anular la invitación
+
+The invitation no longer works
+    La invitación ya no funciona
+
+I am interested
+    Me interesa
+
+That could not be noted
+    No se pudo anotar
+
+Not interested
+    No me interesa
+
+End it
+    Terminarlo
+
+The event could not be ended
+    No se pudo terminar el evento
+
+Start it now
+    Empezarlo ahora
+
+The event could not be started
+    No se pudo empezar el evento
+
+Cancel it
+    Cancelarlo
+
+Cancel {name}?
+    ¿Cancelar {name}?
+
+Everyone interested is told.
+    Se avisa a todos los interesados.
+
+The event could not be cancelled
+    No se pudo cancelar el evento
+
+At hand
+    A mano
+
+From Discord
+    De Discord
+
+Leave
+    Salir
+
+{n} of {most} came
+    vinieron {n} de {most}
+
+{n} came
+    vinieron {n}
+
+by {name}
+    por {name}
+
+{n} interested
+    {n} con interés
+
+changed the server
+    cambió el servidor
+
+made the channel
+    creó el canal
+
+changed the channel
+    cambió el canal
+
+deleted the channel
+    eliminó el canal
+
+set rights in the channel
+    puso permisos en el canal
+
+changed rights in the channel
+    cambió permisos en el canal
+
+took away rights in the channel
+    quitó permisos en el canal
+
+removed people who were away for long
+    quitó a quienes llevaban mucho tiempo ausentes
+
+lifted the ban of
+    quitó el baneo de
+
+changed the member
+    cambió al miembro
+
+changed roles:
+    cambió roles:
+
+moved someone to another call
+    movió a alguien a otra llamada
+
+ended someone's call
+    sacó a alguien de la llamada
+
+added the bot
+    agregó el bot
+
+made the role
+    creó el rol
+
+changed the role
+    cambió el rol
+
+deleted the role
+    eliminó el rol
+
+made an invitation
+    creó una invitación
+
+changed an invitation
+    cambió una invitación
+
+took back an invitation
+    anuló una invitación
+
+made the webhook
+    creó el webhook
+
+changed the webhook
+    cambió el webhook
+
+deleted the webhook
+    eliminó el webhook
+
+added the emoji
+    agregó el emoji
+
+renamed the emoji
+    cambió el nombre del emoji
+
+deleted the emoji
+    eliminó el emoji
+
+deleted a message of
+    eliminó un mensaje de
+
+deleted many messages
+    eliminó muchos mensajes
+
+pinned a message of
+    fijó un mensaje de
+
+unpinned a message of
+    desfijó un mensaje de
+
+added an integration
+    agregó una integración
+
+changed an integration
+    cambió una integración
+
+removed an integration
+    quitó una integración
+
+started the stage
+    empezó el escenario
+
+changed the stage
+    cambió el escenario
+
+ended the stage
+    terminó el escenario
+
+added the sticker
+    agregó el sticker
+
+changed the sticker
+    cambió el sticker
+
+deleted the sticker
+    eliminó el sticker
+
+planned the event
+    planeó el evento
+
+changed the event
+    cambió el evento
+
+cancelled the event
+    canceló el evento
+
+started the thread
+    creó el hilo
+
+changed the thread
+    cambió el hilo
+
+deleted the thread
+    eliminó el hilo
+
+changed who may use a command
+    cambió quién puede usar un comando
+
+added the sound
+    agregó el sonido
+
+changed the sound
+    cambió el sonido
+
+deleted the sound
+    eliminó el sonido
+
+made an AutoMod rule
+    creó una regla de AutoMod
+
+changed an AutoMod rule
+    cambió una regla de AutoMod
+
+deleted an AutoMod rule
+    eliminó una regla de AutoMod
+
+AutoMod stopped a message of
+    AutoMod detuvo un mensaje de
+
+AutoMod reported
+    AutoMod reportó a
+
+AutoMod timed out
+    AutoMod aisló a
+
+did something else
+    hizo otra cosa
+
+kicked
+    expulsó a
+
+banned
+    baneó a
+
+No more than {most}
+    No más de {most}
+
+Choose someone
+    Elige a alguien
+
+Choose {least} or more
+    Elige {least} o más
+
+The message could not be forwarded
+    No se pudo reenviar el mensaje
+
+Forwarded
+    Reenviado
+
+Forwarded to {n}
+    Reenviado a {n}
+
+The invitation could not be sent
+    No se pudo enviar la invitación
+
+Someone could not be added
+    No se pudo agregar a alguien
+
+Asked for
+    Solicitud enviada
+
+A role could not be given
+    No se pudo dar un rol
+
+A role could not be taken
+    No se pudo quitar un rol
+
+The tags could not be changed
+    No se pudieron cambiar las etiquetas
+
+Favourites
+    Favoritos
+
+{name}   right click: no favourite
+    {name}   clic derecho: quitar de favoritos
+
+{name}   right click: favourite
+    {name}   clic derecho: favorito
+
+No favourite any more
+    Ya no es favorito
+
+Among your favourites
+    Está en tus favoritos
+
+needs Nitro
+    necesita Nitro
+
+not allowed in this channel
+    no se permite en este canal
+
+the server has too few boosts
+    al servidor le faltan mejoras
+
+only for some roles
+    solo para algunos roles
+
+Voice message
+    Mensaje de voz
+
+GIFs  Ctrl G
+    GIF  Ctrl G
+
+Stickers  Ctrl S
+    Stickers  Ctrl S
+
+Emoji  Ctrl E
+    Emojis  Ctrl E
+
+Find among your favourites
+    Buscar en tus favoritos
+
+All GIFs
+    Todos los GIF
+
+Only favourites
+    Solo favoritos
+
+The star on a GIF keeps it here
+    La estrella de un GIF lo guarda aquí
+
+Find an emoji
+    Buscar un emoji
+
+No emoji by that name
+    Ningún emoji con ese nombre
+
+Shift keeps this open for more than one
+    Con Shift queda abierto para elegir más
+
+since {time}
+    desde las {time}
+
+since yesterday {time}
+    desde ayer {time}
+
+since {date}
+    desde el {date}
+
+{n} new message below
+    {n} mensaje nuevo abajo
+
+{n} new messages below
+    {n} mensajes nuevos abajo
+
+You are reading older messages
+    Estás leyendo mensajes anteriores
+
+To the newest
+    Ir al más nuevo
+
+Write again in {time}
+    Escribe de nuevo en {time}
+
+Slow mode, but not for you
+    Modo pausado, pero no para ti
+
+Slow mode: one message every {time}
+    Modo pausado: un mensaje cada {time}
+
+Close the messages  Ctrl J
+    Cerrar los mensajes  Ctrl J
+
+Messages  Ctrl J
+    Mensajes  Ctrl J
+
+Back to everyone
+    Volver a todos
+
+{name}'s screen
+    Pantalla de {name}
+
+trying again…
+    reintentando…
+
+Stop watching
+    Dejar de ver
+
+{name} is unavailable
+    {name} no está disponible
+
+Make or join a server
+    Crear un servidor o unirse a uno
+
+Go anywhere
+    Ir a cualquier lugar
+
+Open chat
+    Abrir chat
+
+Show fewer
+    Mostrar menos
+
+Show {n} more
+    Mostrar {n} más
+
+Conversations
+    Conversaciones
+
+{n} person
+    {n} persona
+
+{n} people
+    {n} personas
+
+streamer
+    streamer
+
+loading…
+    cargando…
+
+connecting…
+    conectando…
+
+reconnecting…
+    reconectando…
+
+not connected
+    sin conexión
+
+Speak  Ctrl Shift M
+    Hablar  Ctrl Shift M
+
+Mute  Ctrl Shift M
+    Silenciar  Ctrl Shift M
+
+Hear  Ctrl Shift D
+    Volver a oír  Ctrl Shift D
+
+Hear nothing  Ctrl Shift D
+    Ensordecer  Ctrl Shift D
+
+Settings  Ctrl ,
+    Ajustes  Ctrl ,
+
+No channel here that you may read
+    Aquí no hay ningún canal que puedas leer
+
+Finding the way in…
+    Buscando la entrada…
+
+Fetching everything…
+    Cargando todo…
+
+Lost the line, trying again…
+    Se perdió la conexión, reintentando…
+
+Discord said no
+    Discord dijo que no
+
+Show the channels  Ctrl L
+    Mostrar los canales  Ctrl L
+
+Hide the channels  Ctrl L
+    Ocultar los canales  Ctrl L
+
+Search {channel}
+    Buscar en {channel}
+
+Search messages
+    Buscar mensajes
+
+Call
+    Llamar
+
+Silence the stream
+    Silenciar la transmisión
+
+Goes covered
+    Se envía oculto
+
+Cover it
+    Ocultarlo
+
+Name and description
+    Nombre y descripción
+
+Remove
+    Quitar
+
+{size}, over {limit} MB
+    {size}, más de {limit} MB
+
+{size} · described
+    {size} · descrito
+
+{size} of {size2}
+    {size} de {size2}
+
+{what} did not go: {why}
+    {what} no se envió: {why}
+
+Once more
+    Reintentar
+
+Back into the box
+    De vuelta al cuadro
+
+Into this form
+    A este formulario
+
+Nothing can be sent here
+    Aquí no se puede enviar nada
+
+To the chain beside
+    A la cadena de al lado
+
+Into a new post
+    A una publicación nueva
+
+To {channel}
+    A {channel}
+
+The first of them is taken
+    Se toma el primero
+
+Its form opens with them. Up to {limit} MB each, ten at most.
+    Se abre su formulario con ellos. Hasta {limit} MB cada uno, diez como máximo.
+
+They wait in the box until you send. Up to {limit} MB each, ten at most.
+    Esperan en el cuadro hasta que envíes. Hasta {limit} MB cada uno, diez como máximo.
+
+Open a channel in which you may write
+    Abre un canal en el que puedas escribir
+
+How loud this screen is
+    Volumen de esta pantalla
+
+People ({n})
+    Personas ({n})
+
+No one to show. The bot needs the “Server Members” intent for this list.
+    Nadie que mostrar. Para esta lista el bot necesita el permiso «Server Members».
+
+Fetching people…
+    Cargando personas…
+
+Pin is in the menu of a message
+    Fijar está en el menú de un mensaje
+
+Nothing is pinned here
+    Aquí no hay nada fijado
+
+{n} found in {place}
+    {n} encontrados en {place}
+
+Go to
+    Ir
+
+Signed in as a bot
+    Sesión de un bot
+
+Pick a server on the left
+    Elige un servidor a la izquierda
+
+All
+    Todos
+
+Waiting
+    Pendientes
+
+Blocked
+    Bloqueados
+
+Find a friend, or add one by their username
+    Busca a un amigo, o agrega uno por su nombre de usuario
+
+Ask
+    Solicitar
+
+Nobody here is called that
+    Aquí nadie se llama así
+
+Ask sends a request to the account with that username
+    Solicitar envía una solicitud a la cuenta con ese nombre de usuario
+
+None of your friends are here right now
+    Ninguno de tus amigos está aquí ahora
+
+No friends added yet
+    Aún no has agregado amigos
+
+No requests are waiting
+    No hay solicitudes pendientes
+
+No one is blocked
+    No has bloqueado a nadie
+
+All shows the others too
+    Todos muestra también a los demás
+
+Write a username above, and ask
+    Escribe arriba un nombre de usuario y solicita
+
+wants to be friends
+    quiere ser tu amigo
+
+has not answered yet
+    aún no ha respondido
+
+blocked
+    bloqueado
+
+Accept
+    Aceptar
+
+Refuse
+    Rechazar
+
+Unblock
+    Desbloquear
+
+Take it back
+    Retirarla
+
+Search posts
+    Buscar publicaciones
+
+Empty the search  ESC
+    Vaciar la búsqueda  ESC
+
+Last active
+    Actividad
+
+Newest
+    Más nuevas
+
+Fewer
+    Menos
+
+{n} more
+    {n} más
+
+Discord is still sorting this forum
+    Discord aún está ordenando este foro
+
+No post is called “{words}”
+    Ninguna publicación se llama «{words}»
+
+No post has one of these marks
+    Ninguna publicación tiene una de estas etiquetas
+
+No post has this mark
+    Ninguna publicación tiene esta etiqueta
+
+At least none with one of these marks
+    Al menos ninguna con una de estas etiquetas
+
+At least none with this mark
+    Al menos ninguna con esta etiqueta
+
+Show all posts
+    Mostrar todas las publicaciones
+
+Begin with a question, an idea or something you made
+    Empieza con una pregunta, una idea o algo que hiciste
+
+a picture
+    una imagen
+
+{n} new
+    {n} nuevos
+
+New
+    Nuevo
+
+just now
+    justo ahora
+
+{time} ago
+    hace {time}
+
+{n} y
+    {n} a
+
+Close  ESC
+    Cerrar  ESC
+
+Open whole
+    Abrir en grande
+
+{channel} could not be put there
+    No se pudo poner {channel} ahí
+
+Same rights as {into}?
+    ¿Mismos permisos que {into}?
+
+{name} is in {into} now, but who may see it and write in it is as before. It can take over the rights of {into} instead.
+    {name} ya está en {into}, pero quién puede verlo y escribir en él sigue igual. También puede tomar los permisos de {into}.
+
+Take over
+    Tomarlos
+
+The rights could not be taken over
+    No se pudieron tomar los permisos
+
+{name} has the rights of {into} now
+    {name} ya tiene los permisos de {into}
+
+Nobody is in here
+    No hay nadie aquí
+
+One person is in here
+    Hay una persona aquí
+
+{n} people are in here
+    Hay {n} personas aquí
+
+Take the call
+    Contestar
+
+You
+    Tú
+
+You show
+    Muestras
+
+Your screen
+    Tu pantalla
+
+{name}’s screen
+    Pantalla de {name}
+
+Watch {name}
+    Ver a {name}
+
+You are showing your screen
+    Estás mostrando tu pantalla
+
+One moment
+    Un momento
+
+Shows their screen
+    Comparte su pantalla
+
+Stop showing
+    Dejar de mostrar
+
+Joining…
+    Entrando…
+
+The whole window
+    Toda la ventana
+
+Camera off
+    Apagar cámara
+
+Camera on
+    Encender cámara
+
+Stop, or show something else
+    Detener o mostrar otra cosa
+
+Smaller
+    Más pequeño
+
+Larger
+    Más grande
+
+Back to listening
+    Volver a escuchar
+
+Take the word
+    Tomar la palabra
+
+Ask for the word
+    Pedir la palabra
+
+Encrypted
+    Cifrada
+
+Not end to end
+    Sin cifrado de extremo a extremo
+
+You hear nobody
+    No oyes a nadie
+
+Nobody hears you
+    Nadie te oye
+
+Nobody else is here yet
+    Aún no hay nadie más
+
+In the call
+    En la llamada
+
+Trying again…
+    Reintentando…
+
+In call · {ms} ms
+    En llamada · {ms} ms
+
+Not now
+    Ahora no
+
+Answer
+    Contestar
+
+Throw it away  Esc
+    Descartarlo  Esc
+
+The messages could not be fetched
+    No se pudieron cargar los mensajes
+
+Say the first word
+    Di la primera palabra
+
+Fetching older messages…
+    Cargando mensajes anteriores…
+
+This is where your conversation begins.
+    Aquí empieza tu conversación.
+
+Reply
+    Responder
+
+Open chain
+    Abrir cadena
+
+Edit
+    Editar
+
+More
+    Más
+
+This thread is closed
+    Este hilo está cerrado
+
+Only some may write in this channel
+    Solo algunos pueden escribir en este canal
+
+You may read here, but not write
+    Aquí puedes leer, pero no escribir
+
+Type a message
+    Escribe un mensaje
+
+Message {channel}
+    Mensaje a {channel}
+
+Message {sign}{channel}
+    Mensaje en {sign}{channel}
+
+Files, polls and more
+    Archivos, encuestas y más
+
+Save  Enter
+    Guardar  Enter
+
+Send  Enter
+    Enviar  Enter
+
+Leave it as it was
+    Dejarlo como estaba
+
+Do not reply
+    No responder
+
+They are told of it
+    Recibe un aviso
+
+They are not told of it
+    No recibe un aviso
+
+What is read aloud to everyone here
+    Lo que se leerá en voz alta a todos aquí
+
+Changing your message
+    Cambiando tu mensaje
+
+Replying to
+    Respondiendo a
+
+Not connected, trying again…
+    Sin conexión, reintentando…
+
+{name} is writing
+    {name} está escribiendo
+
+{name} and {name2} are writing
+    {name} y {name2} están escribiendo
+
+{n} people are writing
+    {n} personas están escribiendo
+
+is typing
+    está escribiendo
+
+are typing
+    están escribiendo
+
+Whole window
+    Toda la ventana
+
+Voice connected
+    Voz conectada
+
+encrypted end to end
+    cifrada de extremo a extremo
+
+not end to end
+    sin cifrado de extremo a extremo
+
+Noise is taken out of your voice
+    Se quita el ruido de tu voz
+
+Your voice goes as it is
+    Tu voz sale tal como es
+
+played last
+    últimos sonidos
+
+silent here
+    aquí en silencio
+
+Back to the call
+    Volver a la llamada
+
+Back to the call  Esc
+    Volver a la llamada  Esc
+
+Hide who is speaking  S
+    Ocultar quién habla  S
+
+Show who is speaking  S
+    Mostrar quién habla  S
+
+Back to the window  F
+    Volver a la ventana  F
+
+The whole screen  F
+    Pantalla completa  F
+
+This is how a message looks. It goes by itself, or with a click.
+    Así se ve un mensaje. Se va solo, o con un clic.
+
+Too long by {n}: Discord takes 2000
+    Se pasa por {n}: Discord acepta 2000
+
+Writing here is not allowed
+    No se permite escribir aquí
+
+Your answer was not sent: {why}
+    Tu respuesta no se envió: {why}
+
+Your answer was not sent
+    Tu respuesta no se envió
+
+The program ended before it was sent
+    El programa se cerró antes de enviarlo
+
+A file is gone, so it was left out
+    Un archivo ya no existe, así que se quitó
+
+{n} files are gone, so they were left out
+    {n} archivos ya no existen, así que se quitaron
+
+The favourites could not be changed
+    No se pudieron cambiar los favoritos
+
+The favourites changed elsewhere, and Discord did not take the change
+    Los favoritos cambiaron en otro lugar, y Discord no aceptó el cambio
+
+The folders changed elsewhere, and Discord did not take the change
+    Las carpetas cambiaron en otro lugar, y Discord no aceptó el cambio
+
+The servers could not be put there
+    No se pudieron poner ahí los servidores
+
+The folders could not be changed
+    No se pudieron cambiar las carpetas
+
+Looking for more…
+    Buscando más…
+
+Discord does not let you look through the posts here
+    Discord no te deja ver las publicaciones de aquí
+
+{n} post
+    {n} publicación
+
+{n} posts
+    {n} publicaciones
+
+The channels could not be marked as read
+    No se pudieron marcar los canales como leídos
+
+50+ new messages
+    Más de 50 mensajes nuevos
+
+{n} new message
+    {n} mensaje nuevo
+
+{n} new messages
+    {n} mensajes nuevos
+
+This one is {version}
+    Esta es la {version}
+
+Asking GitHub…
+    Preguntando a GitHub…
+
+You have the newest one, {version}
+    Tienes la más nueva, {version}
+
+There is one: {version}
+    Hay una: {version}
+
+GitHub did not answer. Try again in a moment
+    GitHub no respondió. Inténtalo de nuevo en un momento
+
+Opens the page of releases in your browser
+    Abre la página de versiones en tu navegador
+
+~Slow mode: write again in {n}s
+    Modo pausado: escribe de nuevo en {n} s
+
+hidden words
+    palabras ocultas
+
+a link
+    un enlace
+
+someone
+    alguien
+
+a role
+    un rol
+
+{name} said {words}
+    {name} dijo {words}
+
+Add to dictionary
+    Agregar al diccionario
+
+Ignore
+    Ignorar
+
+Cut
+    Cortar
+
+Paste
+    Pegar
+
+Select all
+    Seleccionar todo
+
+Unnamed
+    Sin nombre
+
+Someone is calling
+    Alguien te llama
+
+A new message
+    Un mensaje nuevo
+
+Streamer mode is on, as a program for streaming runs
+    El modo de streamer está activo, porque hay un programa de transmisión abierto
+
+Streamer mode is off again
+    El modo de streamer se desactivó
+
+called you
+    te llamó
+
+Forwarded: {what}
+    Reenviado: {what}
+
+sent a GIF
+    envió un GIF
+
+sent a voice message, {time}
+    envió un mensaje de voz, {time}
+
+sent a voice message
+    envió un mensaje de voz
+
+asks: {question}
+    pregunta: {question}
+
+sent the sticker {name}
+    envió el sticker {name}
+
+sent something covered
+    envió algo oculto
+
+sent a picture
+    envió una imagen
+
+sent a video
+    envió un video
+
+sent {name}
+    envió {name}
+
+sent {n} pictures
+    envió {n} imágenes
+
+sent {n} files
+    envió {n} archivos
+
+sent something this program does not know
+    envió algo que este programa no conoce
+
+Only files can be dropped here
+    Aquí solo se pueden soltar archivos
+
+Ten files at most go with one message
+    Un mensaje lleva diez archivos como máximo
+
+Opening your browser…
+    Abriendo tu navegador…
+
+That does not look like a token
+    Eso no parece un token
+
+The message could not be taken back
+    No se pudo retirar el mensaje
+
+Join {name}?
+    ¿Unirte a {name}?
+
+{total} members, {online} of them here now.
+    {total} miembros, {online} de ellos en línea ahora.
+
+The request could not be sent
+    No se pudo enviar la solicitud
+
+Asking {name}
+    Enviando solicitud a {name}
+
+The request could not be accepted
+    No se pudo aceptar la solicitud
+
+Silent now. How loud it is stands in the menu of {name}
+    Ya no suena. El volumen está en el menú de {name}
+
+Krew is still running. Quit it from its icon beside the clock.
+    Krew sigue abierto. Para salir, usa su ícono junto al reloj.
+
+From
+    De
+
+In
+    En
+
+With
+    Con
+
+To
+    A
+
+Before
+    Antes
+
+After
+    Después
+
+During
+    Durante
+
+The reaction could not be changed
+    No se pudo cambiar la reacción
+
+Copied
+    Copiado
+
+The vote was not counted
+    El voto no se contó
+
+All private chats are read
+    Todos los mensajes directos están leídos
+
+All of {server} is read
+    Todo {server} está leído
+
+The message could not be changed
+    No se pudo cambiar el mensaje
+
+Too long by {n} characters: Discord takes 2000
+    Se pasa por {n} caracteres: Discord acepta 2000
+
+Not a favourite any more
+    Quitar de favoritos
+
+Favourite GIF
+    GIF favorito
+
+Copy text
+    Copiar texto
+
+Unpin
+    Desfijar
+
+Pin
+    Fijar
+
+Mark unread from here
+    Marcar sin leer desde aquí
+
+Copy message link
+    Copiar enlace del mensaje
+
+Who reacted
+    Quién reaccionó
+
+Who voted
+    Quién votó
+
+End the poll now
+    Terminar la encuesta ahora
+
+The poll could not be ended
+    No se pudo terminar la encuesta
+
+Show previews
+    Mostrar vistas previas
+
+Hide previews
+    Ocultar vistas previas
+
+The previews could not be changed
+    No se pudieron cambiar las vistas previas
+
+Publish
+    Publicar
+
+The message could not be published
+    No se pudo publicar el mensaje
+
+Published to everyone who follows this channel
+    Publicado para todos los que siguen este canal
+
+Discard
+    Descartar
+
+Sticker
+    Sticker
+
+Command of a bot
+    Comando de un bot
+
+Poll
+    Encuesta
+
+File
+    Archivo
+
+For 15 minutes
+    Durante 15 minutos
+
+For an hour
+    Durante una hora
+
+For 8 hours
+    Durante 8 horas
+
+For a day
+    Durante un día
+
+For a week
+    Durante una semana
+
+Until I say so
+    Hasta que yo diga
+
+Unmute · {time}
+    Quitar silencio · {time}
+
+Unmute
+    Quitar silencio
+
+Every message
+    Todos los mensajes
+
+Only what is meant for me
+    Solo lo que es para mí
+
+As in the server
+    Como en el servidor
+
+As the server suggests
+    Como sugiere el servidor
+
+@everyone does not mean me
+    @everyone no me incluye
+
+Roles do not mean me
+    Los roles no me incluyen
+
+Out of the folder
+    Sacar de la carpeta
+
+Into {folder}
+    A {folder}
+
+What you call them
+    Cómo le dices
+
+In common
+    En común
+
+Remove friend
+    Eliminar amigo
+
+Remove {name}?
+    ¿Quitar a {name}?
+
+You are no longer friends then. They are not told.
+    Dejarán de ser amigos. No recibe ningún aviso.
+
+Take request back
+    Retirar solicitud
+
+Accept as a friend
+    Aceptar como amigo
+
+Add friend
+    Agregar amigo
+
+Block
+    Bloquear
+
+Block {name}?
+    ¿Bloquear a {name}?
+
+They cannot write to you, and you no longer see what they write. They are not told.
+    No podrá escribirte y dejarás de ver lo que escribe. No recibe ningún aviso.
+
+Copy username
+    Copiar nombre de usuario
+
+Name and colour
+    Nombre y color
+
+Take apart
+    Deshacer carpeta
+
+Profile
+    Perfil
+
+Fold every category
+    Plegar todas las categorías
+
+Open every category
+    Abrir todas las categorías
+
+What it is about
+    De qué trata
+
+Rename
+    Cambiar nombre
+
+Leave the group
+    Salir del grupo
+
+Leave {channel}?
+    ¿Salir de {channel}?
+
+Someone in it has to bring you back.
+    Alguien del grupo tendrá que agregarte de nuevo.
+
+Make a server
+    Crear un servidor
+
+Join with an invitation
+    Unirse con una invitación
+
+Mark everything as read
+    Marcar todo como leído
+
+Hide muted channels
+    Ocultar canales silenciados
+
+My name here
+    Mi apodo aquí
+
+Leave the server
+    Salir del servidor
+
+Mention
+    Mencionar
+
+Take out of the group
+    Sacar del grupo
+
+They could not be removed
+    No se pudo sacar a esa persona
+
+In this server
+    En este servidor
+
+Delete this message?
+    ¿Eliminar este mensaje?
+
+It cannot be brought back.
+    No se puede recuperar.
+
+The message could not be deleted
+    No se pudo eliminar el mensaje
+
+The pin could not be changed
+    No se pudo fijar ni desfijar el mensaje
+
+Everything was read already
+    Ya estaba todo leído
+
+The conversation could not be closed
+    No se pudo cerrar la conversación
+
+Leave {server}?
+    ¿Salir de {server}?
+
+You need a new invitation to come back.
+    Para volver necesitas una invitación nueva.
+
+The server could not be left
+    No se pudo salir del servidor
+
+Request sent
+    Solicitud enviada
+
+That could not be changed
+    No se pudo cambiar eso
+
+The user could not be blocked
+    No se pudo bloquear a esa persona
+
+The sound could not be played
+    No se pudo poner el sonido
+
+The thread could not be joined
+    No se pudo entrar al hilo
+
+The thread could not be left
+    No se pudo salir del hilo
+
+You left it
+    Ya saliste
+
+{name} sent to {app}
+    {name} enviado a {app}
+
+{file} is {size}; the limit here is {limit} MB
+    {file} pesa {size}; aquí el límite es {limit} MB
+
+Called off
+    Cancelado
+
+January
+    enero
+
+February
+    febrero
+
+March
+    marzo
+
+April
+    abril
+
+May
+    mayo
+
+June
+    junio
+
+July
+    julio
+
+August
+    agosto
+
+September
+    septiembre
+
+October
+    octubre
+
+November
+    noviembre
+
+December
+    diciembre
+
+Sunday
+    domingo
+
+Monday
+    lunes
+
+Tuesday
+    martes
+
+Wednesday
+    miércoles
+
+Thursday
+    jueves
+
+Friday
+    viernes
+
+Saturday
+    sábado
+
+Yesterday
+    Ayer
+
+Yesterday {time}
+    Ayer {time}
+
+tomorrow {time}
+    mañana {time}
+
+Today at {time}
+    Hoy a las {time}
+
+Yesterday at {time}
+    Ayer a las {time}
+
+{day}, {date} at {time}
+    {day}, {date}, {time}
+
+{n} second
+    {n} segundo
+
+{n} seconds
+    {n} segundos
+
+{n} minute
+    {n} minuto
+
+{n} minutes
+    {n} minutos
+
+{n} hour
+    {n} hora
+
+{n} hours
+    {n} horas
+
+{n} day
+    {n} día
+
+{n} days
+    {n} días
+
+{n} month
+    {n} mes
+
+{n} months
+    {n} meses
+
+{n} year
+    {n} año
+
+{n} years
+    {n} años
+
+in {time}
+    en {time}
+
+Run
+    Ejecutar
+
+Yes
+    Sí
+
+No
+    No
+
+“{name}” has to be a whole number
+    «{name}» tiene que ser un número entero
+
+“{name}” has to be a number
+    «{name}» tiene que ser un número
+
+That command is gone
+    Ese comando ya no existe
+
+The command could not be sent
+    No se pudo enviar el comando
+
+That is for sale, which Krew leaves out
+    Eso es una compra, y Krew no las ofrece
+
+A bot cannot use another bot's buttons
+    Un bot no puede usar los botones de otro
+
+The bot could not be reached
+    No se pudo contactar al bot
+
+Up to {most}
+    Hasta {most}
+
+The bot did not answer
+    El bot no respondió
+
+Goes to {name}. Tell it no passwords.
+    Va a {name}. No le des contraseñas.
+
+Goes to a bot. Tell it no passwords.
+    Va a un bot. No le des contraseñas.
+
+~“{name}”: this bot asks for a file here, which Krew cannot hand in
+    «{name}»: este bot pide aquí un archivo, y Krew no puede entregarlo
+
+There is nothing left here to answer
+    Aquí ya no queda nada que responder
+
+Chain
+    Cadena
+
+Just us
+    Solo nosotros
+
+Leave {name} out · {account}
+    Dejar fuera a {name} · {account}
+
+Take {name} in · {account}
+    Incluir a {name} · {account}
+
+Fetching what came before…
+    Cargando lo anterior…
+
+What came before
+    Lo anterior
+
+To it
+    Ir ahí
+
+yourself
+    ti
+
+Answer the last again
+    Responder otra vez al último
+
+Pings
+    Con aviso
+
+No ping
+    Sin aviso
+
+Go on
+    Continúa
+
+reached
+    conectado
+
+Direct
+    Directo
+
+no loss
+    sin pérdida
+
+{n} % lost
+    {n} % perdido
+
+{names} and {names2}
+    {names} y {names2}
+
+{names}, {names2} and {n} more
+    {names}, {names2} y {n} más
+
+Straight to {name}: up to 1440p and 60 a second, whatever you choose here.
+    Directo a {name}: hasta 1440p y 60 por segundo, elijas lo que elijas aquí.
+
+Friends who have Krew and are in Overlan with you get it finer, straight from this computer.
+    Tus amigos con Krew que están contigo en Overlan la ven mejor, directo desde esta computadora.
+
+direct
+    directo
+
+Straight from them, over Overlan's server, {n} ms
+    Directo desde su computadora, por el servidor de Overlan, {n} ms
+
+Straight from them, over Overlan, {n} ms
+    Directo desde su computadora, por Overlan, {n} ms
+
+{name} in Overlan: is that {name2}?
+    {name} en Overlan: ¿es {name2}?
+
+Is {name} in Overlan the same as {name2}?
+    ¿{name} en Overlan es {name2}?
+
+Then their screen comes straight from them, and finer.
+    Entonces su pantalla llega directo y se ve mejor.
+
+No picture of it yet
+    Aún no hay imagen
+
+{names} and {n} other
+    {names} y {n} más
+
+{names} and {n} others
+    {names} y {n} más
+
+{names} and {last}
+    {names} y {last}
+
+Click takes yours back, right click lists all
+    Un clic quita la tuya, clic derecho las muestra todas
+
+Click adds yours, right click lists all
+    Un clic agrega la tuya, clic derecho las muestra todas
+
+Voice isolation
+    Aislar la voz
+
+Only your voice
+    Solo tu voz
+
+Studio
+    Estudio
+
+All of it, untouched
+    Todo, sin cambios
+
+Custom
+    A tu gusto
+
+Your own mix
+    Tu propia mezcla
+
+Strongly
+    Mucho
+
+Gently
+    Poco
+
+Krew joins calls only for people
+    Krew solo entra a llamadas con cuentas de personas
+
+You may not join that call
+    No puedes unirte a esa llamada
+
+That call is full
+    Esa llamada está llena
+
+Calls
+    Las llamadas
+
+a sound
+    un sonido
+
+The call is over for you
+    La llamada terminó para ti
+
+Another of your devices took over the call
+    Otro de tus dispositivos tomó la llamada
+
+You were moved to {channel}
+    Te movieron a {channel}
+
+Too many are watching already
+    Ya hay demasiada gente viendo
+
+Discord did not let you into the call
+    Discord no te dejó entrar a la llamada
+
+The call could not be turned down
+    No se pudo rechazar la llamada
+
+The stage did not take that
+    El escenario no lo aceptó
+
+Their screen
+    Su pantalla
+
+Their voice
+    Su voz
+
+Watch their screen
+    Ver su pantalla
+
+Mute for me
+    Silenciar para mí
+
+Mute their sounds
+    Silenciar sus sonidos
+
+Try the microphone
+    Probar el micrófono
+
+Hear what you said
+    Oír lo que dijiste
+
+Sound and films
+    El sonido y los videos
+
+The sound program ended, and the call with it
+    El programa de sonido se cerró, y con él la llamada
+
+It cannot be played here
+    No se puede reproducir aquí
+
+You hear the call twice: {name}’s stream has it too
+    Oyes la llamada dos veces: también suena en la transmisión de {name}
+
+That cannot be played here
+    Eso no se puede reproducir aquí
+
+Nothing was recorded
+    No se grabó nada
+
+They could not be rung
+    No se pudo hacer sonar la llamada
+
+The call broke off
+    La llamada se cortó
+
+Voice messages
+    Los mensajes de voz
+
+~{what} need krew-av, which is missing beside Krew or does not start
+    Falta krew-av junto a Krew, o no arranca. Sin él no funciona: {what}
+
+~{what} need krew-av.exe, which is missing beside Krew or does not start
+    Falta krew-av.exe junto a Krew, o no arranca. Sin él no funciona: {what}
+
+~{what} work only on Linux and Windows so far
+    Por ahora solo en Linux y Windows: {what}
+
+Leave the call
+    Salir de la llamada
+
+Join the call
+    Unirse a la llamada
+
+You cannot move yourself
+    No puedes moverte a ti mismo
+
+They are not in a call
+    No está en una llamada
+
+You may not move them there
+    No puedes moverlo ahí
+
+Moved to {channel}
+    Movido a {channel}
+
+Let them speak
+    Dejar que hable
+
+Mute for everyone
+    Silenciar para todos
+
+They could not be muted
+    No se pudo silenciar a esa persona
+
+Let them hear
+    Dejar que oiga
+
+Deafen
+    Ensordecer
+
+They could not be deafened
+    No se pudo ensordecer a esa persona
+
+Move to another call
+    Mover a otra llamada
+
+Put out of the call
+    Sacar de la llamada
+
+They could not be put out
+    No se pudo sacar a esa persona
+
+deleted role
+    rol eliminado
+
+unknown
+    desconocido
+
+Show what is hidden
+    Mostrar lo oculto
+
+Play or pause
+    Reproducir o pausar
+
+{asker} used /{command}
+    {asker} usó /{command}
+
+(edited)
+    (editado)
+
+Stop reading aloud
+    Dejar de leer en voz alta
+
+is thinking…
+    está pensando…
+
+Only you can see this
+    Solo tú puedes ver esto
+
+Open thread
+    Abrir hilo
+
+Not sent: {why}
+    No se envió: {why}
+
+Last read  ·  {day}
+    Última lectura  ·  {day}
+
+Last read
+    Última lectura
+
+The tag of a server
+    La etiqueta de un servidor
+
+sending…
+    enviando…
+
+bot
+    bot
+
+Bot
+    Bot
+
+The original message was deleted
+    El mensaje original se eliminó
+
+a picture or a file
+    una imagen o un archivo
+
+added {name}
+    agregó a {name}
+
+left
+    salió
+
+removed {name}
+    sacó a {name}
+
+started a call
+    empezó una llamada
+
+changed the name to {text}
+    cambió el nombre a {text}
+
+changed the picture
+    cambió la imagen
+
+pinned a message
+    fijó un mensaje
+
+joined the server
+    se unió al servidor
+
+boosted the server
+    mejoró el servidor
+
+follows {text} here
+    sigue {text} aquí
+
+started a thread: {text}
+    creó un hilo: {text}
+
+had a message held back by AutoMod
+    AutoMod retuvo un mensaje suyo
+
+had a poll end
+    terminó su encuesta
+
+did something this program does not know
+    hizo algo que este programa no conoce
+
+Play {name}
+    Reproducir {name}
+
+Play
+    Reproducir
+
+Download
+    Descargar
+
+Show the hidden picture
+    Mostrar la imagen oculta
+
+This poll has ended
+    Esta encuesta terminó
+
+Choose one or more
+    Elige una o más
+
+Choose one
+    Elige una
+
+{n} vote
+    {n} voto
+
+{n} votes
+    {n} votos
+
+click again to take yours back
+    haz clic otra vez para quitar el tuyo
+
+Add a reaction
+    Agregar una reacción
+
+Sending…
+    Enviando…
+
+Choosing files needs zenity
+    Para elegir archivos hace falta zenity
+
+Files can not be chosen here
+    Aquí no se pueden elegir archivos
+
+Copying an image needs wl-copy, or xclip under X11
+    Para copiar una imagen hace falta wl-copy, o xclip en X11
+
+The clipboard did not take the image
+    El portapapeles no aceptó la imagen
+
+Open Krew
+    Abrir Krew
+
+Quit Krew
+    Salir de Krew
+
+Discord did not accept the call's key.
+    Discord no aceptó la clave de la llamada.
+
+The call's session is no longer valid.
+    La sesión de la llamada ya no es válida.
+
+The voice server was not found.
+    No se encontró el servidor de voz.
+
+You were disconnected from the call.
+    Te desconectaron de la llamada.
+
+This call needs end-to-end encryption that this program could not offer.
+    Esta llamada necesita un cifrado de extremo a extremo que este programa no pudo ofrecer.
+
+Discord is limiting how often calls can be joined. Try again later.
+    Discord limita cuántas veces se puede entrar a llamadas. Inténtalo más tarde.
+
+The call has ended.
+    La llamada terminó.
+
+The connection to the call was lost.
+    Se perdió la conexión con la llamada.
+
+The voice server could not be reached.
+    No se pudo contactar al servidor de voz.
+
+The camera could not be opened.
+    No se pudo abrir la cámara.
+
+Another program is using the camera.
+    Otro programa está usando la cámara.
+
+The camera refused the picture size.
+    La cámara rechazó el tamaño de imagen.
+
+The camera has no kind of picture we understand.
+    La cámara no ofrece ningún formato que Krew entienda.
+
+The camera's pictures cannot be decoded.
+    No se pueden decodificar las imágenes de la cámara.
+
+The camera did not start.
+    La cámara no arrancó.
+
+The camera stopped.
+    La cámara se detuvo.
+
+There is no camera.
+    No hay ninguna cámara.
+
+There is no such camera.
+    No existe esa cámara.
+
+Windows' sound service does not answer.
+    El servicio de sonido de Windows no responde.
+
+There is no sound server (PipeWire or PulseAudio).
+    No hay servidor de sonido (PipeWire o PulseAudio).
+
+This kind of file cannot be played.
+    Este tipo de archivo no se puede reproducir.
+
+Too much is playing already.
+    Ya se están reproduciendo demasiadas cosas.
+
+The desktop did not share the screen.
+    El escritorio no compartió la pantalla.
+
+The desktop has no way to share the screen (xdg-desktop-portal).
+    El escritorio no tiene cómo compartir la pantalla (xdg-desktop-portal).
+
+The desktop's picture stream could not be opened.
+    No se pudo abrir la imagen del escritorio.
+
+Could not start recording.
+    No se pudo empezar a grabar.
+
+Could not write the recording.
+    No se pudo guardar la grabación.
+
+The microphone could not be opened.
+    No se pudo abrir el micrófono.
+
+The speakers could not be opened.
+    No se pudieron abrir los altavoces.
+
+The screen could not be captured.
+    No se pudo capturar la pantalla.
+
+There is no H.264 encoder on this computer.
+    Esta computadora no tiene un codificador H.264.
+
+There is not enough memory.
+    No hay suficiente memoria.
+
+Only https addresses can be played.
+    Solo se pueden reproducir direcciones https.
+
+The file is not there any more.
+    El archivo ya no está.
+
+The server stopped answering.
+    El servidor dejó de responder.
+
+~The server answered {code}.
+    El servidor respondió {code}.
+
+~The connection failed: {why}.
+    La conexión falló: {why}.
+
+The server's address is not one we may use.
+    No se puede usar la dirección del servidor.
+
+Windows does not let desktop programs use the camera (Settings, Privacy, Camera).
+    Windows no deja que los programas de escritorio usen la cámara (Configuración, Privacidad, Cámara).
+
+This Windows can not share the screen; it takes Windows 10 version 1903 or newer.
+    Este Windows no puede compartir la pantalla; hace falta Windows 10 versión 1903 o más nueva.
+
+Nothing was chosen.
+    No se eligió nada.
+
+That window is not there any more.
+    Esa ventana ya no está.

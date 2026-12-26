@@ -502,7 +502,7 @@ priv fn draw_chain_head(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
             if lit { plate(mut v, x, 42.0, 29.0, 2.0, 0.0, s.iris) }
             if over {
                 let name = a.store.name_in(a.guild(), id)
-                tip(mut v, s, cut(mut v, if fixed || p.0 == a.store.me.id { "$name · ${p.1}" } else if lit { a.tv("Leave {name} out · {file}", [("name", "$name"), ("file", "${p.1}")]) } else { a.tv("Take {name} in · {file}", [("name", "$name"), ("file", "${p.1}")]) }, 13.0, ui.FACE_MEDIUM, 260.0), std.num.max(x + 14.5, 110.0), 46.0)
+                tip(mut v, s, cut(mut v, if fixed || p.0 == a.store.me.id { "$name · ${p.1}" } else if lit { a.tv("Leave {name} out · {account}", [("name", "$name"), ("account", "${p.1}")]) } else { a.tv("Take {name} in · {account}", [("name", "$name"), ("account", "${p.1}")]) }, 13.0, ui.FACE_MEDIUM, 260.0), std.num.max(x + 14.5, 110.0), 46.0)
             }
             x += 33.0
         }

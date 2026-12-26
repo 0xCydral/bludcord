@@ -50,6 +50,9 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
         // Another look, another size, as from the settings.
         "look" => if w.len() > 1 { a.prefs.skin = num_in(w[1]).to_u8(); a.measure_anew(); true } else { false }
         "size" => if w.len() > 1 { a.prefs.size = num_in(w[1]); true } else { false }
+        // The setting of the language: 0 as Discord, 1 English, 2 Spanish; and a page of the settings by its number.
+        "tongue" => if w.len() > 1 { a.prefs.lang = num_in(w[1]).to_u8(); a.speak(); true } else { false }
+        "page" => if w.len() > 1 { a.open_page(PAGES[std.num.min(num_in(w[1]), PAGES.len() - 1)].0); true } else { false }
         "calm" => { a.prefs.calm = !a.prefs.calm; true }
         "around" => { a.screen_is(if w.len() > 1 { .Covered } else { .Free }); true }
         "stars" => { a.show_stars(w.len() > 1 && w[1] == "on"); true }
@@ -140,4 +143,26 @@ pub fn App.script_do(mut a: App, line: str) -> bool {
         }
         _ => false
     }
+}
+
+/// What Krew says of its own in what lies over the page, for tests: the language, and every text of an open form, page, menu, shelf or question.
+pub fn App.texts_seen(a: App) -> str {
+    let all: Vec<str> = [t.text.clone() for t in a.toasts]
+    match a.over {
+        .Form | .Settings => {
+            if a.over is .Settings { for (_, _, name) in PAGES { all.push(a.t(name)) } }
+            for t in [a.form.title.clone(), a.form.note.clone(), a.t(a.form.yes), a.heard(a.form.wrong)] { all.push(t.clone()) }
+            for e in a.form.entries { all.push(e.label.clone()); all.push(e.hint.clone()); for p in e.picks { all.push(p.label.clone()); all.push(p.note.clone()) } }
+            for i in a.form.also { all.push(i.label.clone()) }
+        }
+        .Menu { items, .. } => for i in items { all.push(i.label.clone()); if i.deed is .More(more) { for x in more { all.push(x.label.clone()) } } }
+        .Shelf => {
+            for t in [a.shelf.title.clone(), a.shelf.note.clone(), a.t(a.shelf.hint), a.t(a.shelf.yes)] { all.push(t.clone()) }
+            for r in a.shelf.rows { all.push(r.label.clone()); all.push(r.note.clone()); for i in r.more { all.push(i.label.clone()) } }
+            for i in a.shelf.also { all.push(i.label.clone()) }
+        }
+        .Ask { title, text, yes, .. } => for t in [title.clone(), text.clone(), yes.clone()] { all.push(t.clone()) }
+        _ => {}
+    }
+    "{\"lang\":\"${if a.lang is .Spanish { "es" } else { "en" }}\",\"texts\":[${std.text.join([quoted(t) for t in all if t != ""], ",")}]}"
 }

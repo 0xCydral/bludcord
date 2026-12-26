@@ -67,7 +67,9 @@ def proto1_bytes(version=4):
     f0 = _fld_msg(1, ids)
     positions = struct.pack("<QQ", 2000, 2001)
     gf = _fld_msg(1, f0) + _fld_msg(2, positions) + _fld_msg(9, b"inside-unknown")
-    return _fld_msg(1, v) + _fld_msg(14, gf) + _fld_msg(20, b"keep")
+    # The language of the account, for the run that has one.
+    tongue = _fld_msg(12, _fld_msg(1, _fld_msg(1, b"es-419"))) if "spanish" in sys.argv else b""
+    return _fld_msg(1, v) + tongue + _fld_msg(14, gf) + _fld_msg(20, b"keep")
 
 
 SETTINGS = {"1": proto1_bytes(), "2": proto2_bytes()}

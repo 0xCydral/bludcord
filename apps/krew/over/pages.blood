@@ -528,7 +528,7 @@ pub fn draw_page_entry(a: App, s: Skin, mut v: ui.View<Msg>, i: u64, e: Entry, x
         .Sign => {
             draw_sign_large(a, mut v, a.sign.x - x - 44.0, a.sign.y - y - 58.0)
             say(mut v, "KREW", x + 112.0, y + 26.0, w - 120.0, 44.0, Pen { size: 38.0, face: FACE_TALL, color: s.hi })
-            say(mut v, a.t("Version $VERSION"), x + 113.0, y + 69.0, w - 120.0, 20.0, Pen { size: 14.0, color: s.dim })
+            say(mut v, a.tv("Version {version}", [("version", VERSION)]), x + 113.0, y + 69.0, w - 120.0, 20.0, Pen { size: 14.0, color: s.dim })
         }
         .Caps => {
             let from = caps(mut v, s, e.text, x + w, y + 4.0)

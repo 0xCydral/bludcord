@@ -82,7 +82,7 @@ pub fn lone_gif(m: Message) -> bool {
 
 priv fn sent_what(s: Store, m: Message) -> str {
     if lone_gif(m) { return s.t("sent a GIF") }
-    if (m.flags & FLAG_VOICE) != 0 { return if m.files.len() > 0 && m.files[0].ms > 0 { s.tv("sent a voice message, {ms}", [("ms", short_time(m.files[0].ms))]) } else { s.t("sent a voice message") } }
+    if (m.flags & FLAG_VOICE) != 0 { return if m.files.len() > 0 && m.files[0].ms > 0 { s.tv("sent a voice message, {time}", [("time", short_time(m.files[0].ms))]) } else { s.t("sent a voice message") } }
     if m.poll is .Some(p) { return s.tv("asks: {question}", [("question", flat_text(s, m.guild, p.ask))]) }
     if m.stickers.len() > 0 { return s.tv("sent the sticker {name}", [("name", "${m.stickers[0].name}")]) }
     let n = m.files.len()

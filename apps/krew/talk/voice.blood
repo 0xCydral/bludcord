@@ -496,9 +496,9 @@ pub fn App.board_got(mut a: App, guild: u64, defaults: bool, move sounds: Vec<Bo
     // A sound that was played before the names came is named now, and its emoji filled in.
     for i in 0..a.heard.len() {
         let h = a.heard[i].clone()
-        if h.guild == key || defaults && h.name == "a sound" {
+        if h.guild == key || defaults && h.name == A_SOUND {
             let name = a.board_name(h.guild, h.sound)
-            if name != "a sound" { a.heard[i].name = name }
+            if name != A_SOUND { a.heard[i].name = name }
             if h.emoji == "" && h.emoji_id == 0 {
                 let em = a.board_emoji(h.guild, h.sound)
                 if em.name != "" || em.id != 0 { a.heard[i].emoji = em.name; a.heard[i].emoji_id = em.id }
@@ -507,12 +507,15 @@ pub fn App.board_got(mut a: App, guild: u64, defaults: bool, move sounds: Vec<Bo
     }
 }
 
-/// The name of a sound of this server, or of Discord's own; "a sound" when it is not known.
+/// What stands for the name of a sound that is not known.
+pub const A_SOUND: str = "a sound"
+
+/// The name of a sound of this server, or of Discord's own; `A_SOUND` when it is not known.
 pub fn App.board_name(a: App, guild: u64, sound: u64) -> str {
     for g in [guild, 0] {
         if a.board_sounds.get_view(g) is .Some(all) { for i in 0..all.len() { let s = all[i]; if s.id == sound { return s.name.clone() } } }
     }
-    a.t("a sound")
+    A_SOUND
 }
 
 pub fn App.board_emoji(a: App, guild: u64, sound: u64) -> Emoji {

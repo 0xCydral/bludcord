@@ -322,7 +322,7 @@ priv fn draw_writing(a: App, s: Skin, mut v: ui.View<Msg>, c: Channel, y: f32, w
             plate(mut v, w - 49.0, low + 8.0, 1.0, 20.0, 0.0, hue(0xd1d1d1))
             if a.box_on { plate(mut v, 0.0, a.box_h + extra - 2.0, w, 2.0, 0.0, s.iris) }
         }
-        let hint = if s.office { a.t("Type a message") } else if a.guild() == 0 || c.kind is .Thread { a.tv("Message {channel}", [("channel", a.store.title(a.open))]) } else { let voice = c.kind is .Voice | .Stage; a.tv("Message {else}{channel}", [("else", "${if voice { "" } else { "#" }}"), ("channel", a.store.title(a.open))]) }
+        let hint = if s.office { a.t("Type a message") } else if a.guild() == 0 || c.kind is .Thread { a.tv("Message {channel}", [("channel", a.store.title(a.open))]) } else { let voice = c.kind is .Voice | .Stage; a.tv("Message {sign}{channel}", [("sign", "${if voice { "" } else { "#" }}"), ("channel", a.store.title(a.open))]) }
         draw_box(a, s, mut v, a.edit, a.lines, a.stands, a.box_on, false, a.box_in(), top, a.box_w() + 8.0, a.box_h, hint)
         draw_tools(a, s, mut v, w, low)
         let ready = std.text.trim(a.edit.text) != "" || a.files.len() > 0
@@ -469,7 +469,7 @@ priv fn draw_answer(a: App, s: Skin, mut v: ui.View<Msg>, w: f32) {
     let editing = a.editing != 0
     let m = a.find_message(if editing { a.editing } else { a.reply_to })
     icon(mut v, "which", 0, if editing { .Edit } else { .Reply }, 16.0, 9.0, 16.0, s.iris)
-    let head = if editing { a.t("Changing your message") } else { a.t("Replying to ") }
+    let head = if editing { a.t("Changing your message") } else { "${a.t("Replying to")} " }
     say(mut v, head, 40.0, 0.0, 200.0, 34.0, Pen { size: 13.0, color: s.dim })
     if !editing {
         let hw = width_of(mut v, head, 13.0, 0)

@@ -339,7 +339,7 @@ priv fn halves(text: str, keep: u64) -> str {
     "${std.text.trim_end(part(text, 0, first))}…${std.text.trim(part(text, std.num.max(last, first), b.len()))}"
 }
 
-pub fn Sight.called(k: Sight, l: Lang = .English) -> str { if k.window && k.app != "" { k.app.clone() } else if k.name != "" { k.name.clone() } else if k.window { l.t("a window") } else { l.t("your screen") } }
+pub fn Sight.called(k: Sight, l: Lang = .English) -> str { if k.window && k.app != "" { k.app.clone() } else if k.name != "" { if k.window { k.name.clone() } else { l.heard(k.name) } } else if k.window { l.t("a window") } else { l.t("your screen") } }
 
 /// What is shown, after some words; where the program alone does not tell which, its title follows, cut in its middle.
 pub fn sight_line(mut v: ui.View<Msg>, l: Lang, before: str, k: Sight, size: f32, face: u8, room: f32) -> str {

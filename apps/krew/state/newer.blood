@@ -46,9 +46,9 @@ pub fn App.newer_ask(mut a: App) {
 /// What stands beside that button.
 pub fn App.newer_hint(a: App) -> str {
     match a.newer_asked {
-        .No => a.t("This one is $VERSION")
+        .No => a.tv("This one is {version}", [("version", VERSION)])
         .Now => a.t("Asking GitHub…")
-        .Same => a.t("You have the newest one, $VERSION")
+        .Same => a.tv("You have the newest one, {version}", [("version", VERSION)])
         .Newer => a.tv("There is one: {version}", [("version", "${a.prefs.newer_is.replace("v", "")}")])
         .Failed => a.t("GitHub did not answer. Try again in a moment")
     }

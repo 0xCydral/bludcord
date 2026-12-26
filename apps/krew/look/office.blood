@@ -110,7 +110,8 @@ pub fn office_button(mut v: ui.View<Msg>, s: Skin, key: str, ix: u64, label: str
     let bright = fill == s.iris || fill == s.love || fill == s.foam || fill == hue(0x107c10)
     let st = if bright { ui.Style { radius: 4.0, bg: .Some(fill), hover_bg: .Some(mix(fill, s.text, 0.2)), pressed_bg: .Some(mix(fill, s.text, 0.35)) } }
         else { ui.Style { radius: 4.0, bg: .Some(s.ground), border_w: 1.0, border: .Some(hue(EDGE_OF_FIELDS)), hover_bg: .Some(hue(0xf5f5f5)), pressed_bg: .Some(hue(0xe0e0e0)) } }
-    tap(mut v, key, ix, x, y, w, h, st, move msg) { mut v => say(mut v, label, 0.0, 0.0, w, h, Pen { size: 13.5, face: ui.FACE_SEMIBOLD, color: if bright { s.ground } else if color == s.love { s.love } else { s.text }, mid: true }) }
+    let size = fitting(mut v, label, 13.5, ui.FACE_SEMIBOLD, w - 10.0)
+    tap(mut v, key, ix, x, y, w, h, st, move msg) { mut v => say(mut v, cut(mut v, label, size, ui.FACE_SEMIBOLD, w - 8.0), 0.0, 0.0, w, h, Pen { size, face: ui.FACE_SEMIBOLD, color: if bright { s.ground } else if color == s.love { s.love } else { s.text }, mid: true }) }
 }
 
 // ---- over the window ----

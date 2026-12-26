@@ -138,8 +138,8 @@ priv fn draw_letter(a: App, s: Skin, mut v: ui.View<Msg>, l: Letter, y: f32, w: 
             if art == "" || !picture(mut v, a, "home", id, server_pic(a, id, art), 18.0, y + 13.0, 20.0, 20.0, 4.0) { plate(mut v, 18.0, y + 13.0, 20.0, 20.0, 4.0, s.raise) }
             let name = cut(mut v, a.store.guild_name(id), 14.0, ui.FACE_SEMIBOLD, w - 200.0)
             tell_line(mut v, a, name, 47.0, y + 8.0, w - 190.0, 30.0, Pen { size: 14.0, face: ui.FACE_SEMIBOLD, color: s.dim })
-            let near = on(mut v, a.t("home read"), id)
-            tap(mut v, a.t("home read"), id, w - 122.0, y + 9.0, 106.0, 28.0, s.ghost(), .Inbox(.ReadGuild(id))) { mut v => say(mut v, a.t("Mark as read"), 0.0, 0.0, 98.0, 28.0, Pen { size: 13.0, color: if near { s.hi } else { s.dim }, end: true }) }
+            let near = on(mut v, "home read", id)
+            tap(mut v, "home read", id, w - 122.0, y + 9.0, 106.0, 28.0, s.ghost(), .Inbox(.ReadGuild(id))) { mut v => say(mut v, a.t("Mark as read"), 0.0, 0.0, 98.0, 28.0, Pen { size: 13.0, color: if near { s.hi } else { s.dim }, end: true }) }
         }
         .Room(id) => {
             let open = a.store.inbox.looking == id

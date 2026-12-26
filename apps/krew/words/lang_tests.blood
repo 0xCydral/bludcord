@@ -1,0 +1,116 @@
+namespace krew
+
+/// Whether a text is one of Krew's own that is still in English.
+priv fn is_english(text: str) -> bool { if word_at(text) is .Some(n) { WORDS[n].1 != text } else { false } }
+
+test "every word is found, and what is none stays as it is" {
+    for i in 0..WORDS.len() { assert word_at(WORDS[i].0) == .Some(i) }
+    assert Lang.Spanish.t("Mute") == "Silenciar" && Lang.English.t("Mute") == "Mute"
+    assert Lang.Spanish.t("Zelda and friends") == "Zelda and friends" && Lang.Spanish.t("") == ""
+    // One English word that is two in Spanish.
+    assert Lang.Spanish.t("Put away") == "Ocultar" && Lang.Spanish.tc("thread", "Put away") == "Archivar" && Lang.Spanish.tc("nothing", "Put away") == "Ocultar"
+    assert Lang.English.tc("thread", "Put away") == "Put away"
+}
+
+test "values go to their places, and stay what they are" {
+    assert Lang.English.tv("Delete {name}?", [("name", "x")]) == "Delete x?" && Lang.Spanish.tv("Delete {name}?", [("name", "x")]) == "¿Eliminar x?"
+    // What looks like a place in a value is none.
+    assert Lang.Spanish.tv("{name} and {name2} are writing", [("name", "{name2}"), ("name2", "ñandú")]) == "{name2} y ñandú están escribiendo"
+    assert Lang.Spanish.tn(1, "{n} post", "{n} posts") == "1 publicación" && Lang.Spanish.tn(2, "{n} post", "{n} posts") == "2 publicaciones" && Lang.English.tn(0, "{n} post", "{n} posts") == "0 posts"
+}
+
+test "what a task wrote down in English is said in Spanish" {
+    let l = Lang.Spanish
+    assert l.heard("Discord answered 503") == "Discord respondió 503"
+    assert l.heard("Slow mode: write again in 12s") == "Modo pausado: escribe de nuevo en 12 s"
+    assert l.heard("Opening Brave…") == "Abriendo Brave…"
+    assert l.heard("The camera stopped.") == "La cámara se detuvo."
+    assert l.heard(no_av(.Windows, "Calls")) == "Falta krew-av.exe junto a Krew, o no arranca. Sin él no funciona: Las llamadas"
+    // Discord's own words, and those of people, are nobody's here.
+    assert l.heard("Unknown Message") == "Unknown Message" && l.heard("") == "" && Lang.English.heard("Discord answered 503") == "Discord answered 503"
+}
+
+test "the language of an account and of a system" {
+    for name in ["es-419", "es-ES", "es", "es_MX.UTF-8", "ES-co"] { assert lang_of(name) == .Some(Lang.Spanish) }
+    for name in ["en-US", "de", "pt-BR", "et", "en_US.UTF-8"] { assert lang_of(name) == .Some(Lang.English) }
+    for name in ["", "C", "C.UTF-8", "POSIX"] { assert lang_of(name) is .None }
+}
+
+test "Discord's settings say which language it is" {
+    // Field 12, in it field 1, in it the text.
+    let one: Vec<u8> = []
+    put_bytes(mut one, 1, std.bytes.of_str("es-419"))
+    let two: Vec<u8> = []
+    put_bytes(mut two, 1, one)
+    let all: Vec<u8> = []
+    put_bytes(mut all, 12, two)
+    assert taste_of(proto_encode(all)).locale == "es-419" && taste_of("").locale == ""
+}
+
+test "the setting goes before Discord, and Discord before the system" {
+    let a = App { system_lang: "es-MX" }
+    a.speak()
+    assert a.lang is .Spanish && a.store.lang is .Spanish
+    a.signed = true
+    a.store.locale = "en-US"
+    a.speak()
+    assert a.lang is .English
+    a.prefs.lang = 2
+    a.speak()
+    assert a.lang is .Spanish && prefs_of(prefs_json(a.prefs)).lang == 2
+    a.prefs.lang = 1
+    a.store.locale = "es-ES"
+    a.speak()
+    assert a.lang is .English
+    // Whoever signs out is spoken to as the system is.
+    a.prefs.lang = 0
+    a.signed = false
+    a.speak()
+    assert a.lang is .Spanish
+}
+
+test "an open page of the settings changes at once, and what Discord is told does not" {
+    let a = App { signed: true }
+    a.open_page(.Look)
+    assert a.form.entries[0].label == "Language / Idioma" && a.form.entries[0].picks[0].label == "Like Discord"
+    a.form.entries[0].chosen = ["2"]
+    a.settle(0)
+    assert a.lang is .Spanish && a.form.entries[0].label == "Idioma / Language" && a.form.entries[0].picks[0].label == "Como en Discord"
+    // A language is named in itself.
+    assert a.form.entries[0].picks[1].label == "English" && a.form.entries[0].picks[2].label == "Español (Latinoamérica)"
+    assert Face {}.locale == "en-US"
+    for (page, _, name) in PAGES {
+        assert is_english(name)
+        a.open_page(page)
+        for e in a.form.entries {
+            assert !is_english(e.label) && !is_english(e.hint)
+            for p in e.picks { assert !is_english(p.label) && !is_english(p.note) }
+        }
+    }
+}
+
+test "days and hours in Spanish" {
+    let now = 1767323045678
+    let l = Local { lang: .Spanish }
+    assert whole_time(now, l) == "viernes, 2 de enero de 2026, 03:04"
+    assert date_of(now, Local { lang: .Spanish, dates: dates_of("M/d/yyyy", "h:mm tt") }) == "2 de enero de 2026"
+    assert day_name(now, now, l) == "Hoy" && day_name(now - DAY, now, l) == "Ayer" && day_name(now - 3 * DAY, now, l) == "martes"
+    assert relative(now - 60_000, now, .Spanish) == "hace 1 minuto" && relative(now + 2 * DAY, now, .Spanish) == "en 2 días"
+}
+
+test "a search written in Spanish asks what the English one asks" {
+    assert plain_filter("de:ana") == "from:ana" && plain_filter("Tiene:enlace") == "has:link" && plain_filter("después:2026-12-24") == "after:2026-12-24"
+    assert plain_filter("despues:2026-12-24") == "after:2026-12-24" && plain_filter("fijado:sí") == "pinned:yes" && plain_filter("menciona:yo") == "mentions:me"
+    assert plain_filter("from:ana") == "from:ana" && plain_filter("https://a.b") == "https://a.b" && plain_filter("hola") == "hola"
+}
+
+test "the settings are found by the words of both languages" {
+    for l in [Lang.English, Lang.Spanish] {
+        for (query, page) in [("microphone", Leaf.Voice), ("microfono", Leaf.Voice), ("notificaciones", Leaf.Told), ("notifications", Leaf.Told)] {
+            let a = App { signed: true, lang: l, query }
+            a.store.lang = l
+            a.gather_leads()
+            assert a.leads.any { x => if x.what is .Page { leaf, .. } { leaf == page } else { false } }
+        }
+    }
+}

@@ -4,7 +4,8 @@ namespace krew
 pub enum Chore {
     Browse(str)
     Notify { title: str, body: str }
-    PickFiles
+    /// With what the window of the system says on top.
+    PickFiles(str)
     /// A picture on the clipboard becomes a file to send.
     PastePicture
     /// The first of these addresses that can be had goes to the clipboard as a picture.
@@ -79,8 +80,8 @@ pub fn hands_worker(site: Site, home: Home, key: std.sync.Shared<std.sync.Mutex<
         match c {
             .Browse(url) => if is_web(url) && !desk.Desk.browse(url) { tell(news, .Note { text: "No browser could be opened", bad: true }) }
             .Notify { title, body } => desk.Desk.notify("Krew", title, body)
-            .PickFiles => try {
-                let paths = desk.Desk.pick_files("Send files")?
+            .PickFiles(title) => try {
+                let paths = desk.Desk.pick_files(title)?
                 tell(news, .Picked { paths })
             } catch { desk.Error.Cannot(why) => tell(news, .Note { text: why, bad: true }) }
             .PastePicture => if desk.Desk.picture_held() is .Some(png) {

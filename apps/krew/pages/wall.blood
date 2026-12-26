@@ -521,7 +521,7 @@ pub fn draw_voice_panel(a: App, s: Skin, mut v: ui.View<Msg>) {
             let c = a.call.channel
             // Who played what stands in place of the channel's name for a moment, wherever one looks.
             let h = a.heard_now()
-            let name = if h is .Some(k) { cut(mut v, "${a.store.name_in(a.call.guild, k.user)}: ${k.name}", 13.0, 0, w - 122.0) }
+            let name = if h is .Some(k) { cut(mut v, "${a.store.name_in(a.call.guild, k.user)}: ${a.t(k.name)}", 13.0, 0, w - 122.0) }
                 else { let home = if a.call.guild != 0 { " / ${std.text.lower(a.store.guild_name(a.call.guild))}" } else { "" }; cut(mut v, "${a.store.title(c)}$home", 13.0, 0, w - 122.0) }
             let ink = if h is .Some(k) { if k.silent { s.faint } else { s.text } } else { s.faint }
             tell_line(mut v, a, name, 34.0, 22.0, w - 116.0, 18.0, Pen { size: 13.0, color: ink })
@@ -578,7 +578,7 @@ priv fn tip_board(a: App, s: Skin, mut v: ui.View<Msg>, mid: f32, top: f32) {
                 let signed = p.emoji != "" || p.emoji_id != 0
                 if signed { sound_sign(mut v, a, p, 40.0, 19.0, 15.0, 1.0) }
                 let left: f32 = if signed { 60.0 } else { 40.0 }
-                let name = cut(mut v, "${p.name}${if p.silent { ", ${a.t("silent here")}" } else { "" }}", 13.0, 0, w - 32.0 - left)
+                let name = cut(mut v, "${a.t(p.name)}${if p.silent { ", ${a.t("silent here")}" } else { "" }}", 13.0, 0, w - 32.0 - left)
                 tell_line(mut v, a, name, left, 18.0, w - 28.0 - left, 18.0, Pen { size: 13.0, color: s.dim })
             }
         }

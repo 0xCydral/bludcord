@@ -154,7 +154,7 @@ priv fn App.shelf_for(a: App, stock: Stock) -> Shelf {
         .Rooms { guild } => Shelf { title: a.t("Channels"), also: [Item { label: a.t("New channel"), icon: .Plus, deed: .Fill(.NewRoom { guild, parent: 0, group: false }) }, Item { label: a.t("New category"), icon: .Plus, deed: .Fill(.NewRoom { guild, parent: 0, group: true }) }, back_to(a.lang, guild)] }
         .Access { channel } => Shelf { title: a.t("Who may do what"), note: a.tv("In #{channel}, where it differs from their roles", [("channel", a.store.title(channel))]), also: [Item { label: a.t("Someone else"), icon: .Plus, deed: .List(.NewAccess { channel }) }] }
         .NewAccess { channel } => Shelf { title: a.t("For whom?"), also: [Item { label: a.t("Back"), icon: .Left, deed: .List(.Access { channel }) }] }
-        .Threads { channel, old } => Shelf { title: if old { a.t("Put away") } else { a.t("Threads") }, note: a.tv("In #{channel}", [("channel", a.store.title(channel))]), also: [Item { label: a.t("New thread"), icon: .Plus, deed: .Fill(.Thread { channel, message: 0 }) }, Item { label: if old { a.t("Open ones") } else { a.t("Older ones") }, icon: .Thread, deed: .List(.Threads { channel, old: !old }) }] }
+        .Threads { channel, old } => Shelf { title: if old { a.tc("threads", "Put away") } else { a.t("Threads") }, note: a.tv("In #{channel}", [("channel", a.store.title(channel))]), also: [Item { label: a.t("New thread"), icon: .Plus, deed: .Fill(.Thread { channel, message: 0 }) }, Item { label: if old { a.t("Open ones") } else { a.t("Older ones") }, icon: .Thread, deed: .List(.Threads { channel, old: !old }) }] }
         .Reacted { channel, message, emoji } => {
             // The other reactions of the message are one click away.
             let also: Vec<Item> = []
@@ -377,7 +377,7 @@ pub fn App.room_items(a: App, id: u64) -> Vec<Item> {
     if thread && (own || a.store.can(id, MANAGE_THREADS)) || !thread && a.store.can(id, MANAGE_CHANNELS) { out.push(Item { label: a.t("Change"), icon: .Gear, deed: .Fill(.Room { id }) }) }
     if thread {
         if own || a.store.can(id, MANAGE_THREADS) {
-            out.push(Item { label: if c.archived { a.t("Open again") } else { a.t("Put away") }, icon: .Check, deed: call(.Patch, "/channels/$id", "{\"archived\":${!c.archived}}", a.t("The thread could not be changed"), "") })
+            out.push(Item { label: if c.archived { a.t("Open again") } else { a.tc("thread", "Put away") }, icon: .Check, deed: call(.Patch, "/channels/$id", "{\"archived\":${!c.archived}}", a.t("The thread could not be changed"), "") })
             if a.store.channels.get_view(c.parent) is .Some(p) { if p.tags.len() > 0 { out.push(Item { label: a.t("Tags"), icon: .Hash, deed: .List(.Tags { channel: id }) }) } }
         }
         if a.store.can(id, MANAGE_THREADS) { out.push(Item { label: a.t("Delete"), icon: .Trash, hot: true, deed: sure(a.t("Delete this thread?"), a.t("All of its messages go with it."), a.t("Delete"), call(.Delete, "/channels/$id", "", a.t("The thread could not be deleted"), "")) }) }
@@ -581,7 +581,7 @@ pub fn App.stocked(mut a: App, turn: u64, what: Stock, slips: Vec<Slip>, people:
             let (was, now) = (Lang.English.tv(key, with), a.tv(key, with))
             if k.note.starts_with(was) { k.note = "$now${part(k.note, was.len(), k.note.len())}" } else if k.note.ends_with(was) { k.note = "${part(k.note, 0, k.note.len() - was.len())}$now" }
         }
-        if k.label == "Someone" { k.label = a.t("Someone") }
+        if k.label == SOMEONE { k.label = a.t(SOMEONE) }
         if k.user != 0 && k.label == "" { k.label = a.store.name_in(a.guild(), k.user); k.note = if k.note == "" { a.store.user(k.user).name.clone() } else { k.note } }
         match what {
             .Bans { guild } => k.more = [Item { label: a.t("Let back in"), icon: .Check, deed: call(.Delete, "/guilds/$guild/bans/${k.user}", "", a.t("The ban could not be lifted"), a.t("The ban is lifted")) }]
@@ -627,6 +627,9 @@ pub fn App.thread_items(a: App, id: u64) -> Vec<Item> {
     out
 }
 
+/// Who is not known by name.
+const SOMEONE: str = "Someone"
+
 /// Reads an answer into slips. What needs the rest of the account is filled in later.
 pub fn slips_of(what: Stock, n: std.json.DocNode, mut people: Vec<User>) -> Vec<Slip> {
     let out: Vec<Slip> = []
@@ -668,7 +671,7 @@ pub fn slips_of(what: Stock, n: std.json.DocNode, mut people: Vec<User>) -> Vec<
                 let what_done = audit_words(jnum(e, "action_type"))
                 let whom = names.get_cloned(to) ?? ""
                 let why = jstr(e, "reason")
-                out.push(Slip { label: names.get_cloned(jid(e, "user_id")) ?? "Someone", user: jid(e, "user_id"), words: [(what_done.clone(), [])], note: "$what_done$changed${if whom != "" { " · $whom" } else { "" }}${if why != "" { " · “$why”" } else { "" }}", at: made_at(jid(e, "id")), channel: if jnum(e, "action_type") / 10 == 1 { to } else { 0 } })
+                out.push(Slip { label: names.get_cloned(jid(e, "user_id")) ?? SOMEONE, user: jid(e, "user_id"), words: [(what_done.clone(), [])], note: "$what_done$changed${if whom != "" { " · $whom" } else { "" }}${if why != "" { " · “$why”" } else { "" }}", at: made_at(jid(e, "id")), channel: if jnum(e, "action_type") / 10 == 1 { to } else { 0 } })
             }
         }
         .Gifs { .. } => {

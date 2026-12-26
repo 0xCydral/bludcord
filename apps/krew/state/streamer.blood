@@ -13,7 +13,7 @@ pub fn Prefs.shows_plain(p: Prefs) -> bool { p.stream && p.hide_told }
 
 /// A notification as it may be seen by everybody.
 pub fn App.told_plainly(a: App, title: str, body: str) -> (str, str) {
-    if a.prefs.stream && a.prefs.hide_told { ("Krew", if body == a.t("is calling") { "Someone is calling" } else { "A new message" }) } else { (title.clone(), body.clone()) }
+    if a.prefs.stream && a.prefs.hide_told { ("Krew", if body == a.t("is calling") { a.t("Someone is calling") } else { a.t("A new message") }) } else { (title.clone(), body.clone()) }
 }
 
 /// Whether it is time to look for such a program: only when the setting asks for it, and never with the made-up account.

@@ -324,7 +324,7 @@ pub fn App.select_slips(a: App, channel: u64, message: u64, n: u64) -> Vec<Slip>
     let e = Entry { from, kinds: k.kinds.clone(), picks: [c.clone() for c in k.choices] }
     [Slip {
         label: c.label.clone(), note: c.note.clone(), value: c.value.clone(), color: c.color, icon: match from { .Roles => .Shield, .Rooms => .Hash, _ => .Dot }
-        user: if (from is .People | .Both) && c.color == 0 && c.note != "Role" { num_in(c.value) } else { 0 }
+        user: if (from is .People | .Both) && c.color == 0 && c.note != a.t("Role") { num_in(c.value) } else { 0 }
         pic: if c.emoji.name != "" { Option<Pic>.Some(emoji_pic(c.emoji, 26.0, sc)) } else { .None }
     } for c in a.picks(e, "")]
 }

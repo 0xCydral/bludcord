@@ -343,7 +343,7 @@ priv fn App.form_for(a: App, duty: Duty) -> Form {
         .NewRoom { guild, parent, group } => if group { Form { title: a.t("New category"), yes: a.t("Create"), said: a.t("The category is there"), entries: [line("name", a.t("Name"), "", a.t("Workshop"), true, 100), flag("private", a.t("Private"), a.t("Only for you and roles you let in"), false)] } } else { Form { title: a.t("New channel"), yes: a.t("Create"), said: a.t("The channel is there"), entries: [
             pick("kind", a.t("Kind"), [(a.t("Text"), "0"), (a.t("Voice"), "2"), (a.t("Announcements"), "5"), (a.t("Forum"), "15"), (a.t("Stage"), "13")], "0")
             line("name", a.t("Name"), "", "new-channel", true, 100)
-            pick("parent", a.t("Category"), a.rooms(guild, [.Category], a.t("None")), "$parent")
+            pick("parent", a.t("Category"), a.rooms(guild, [.Category], a.tc("category", "None")), "$parent")
             flag("private", a.t("Private"), a.t("Only for you and roles you let in"), false)
         ] } }
         .Room { id } => a.room_form(id)
@@ -435,7 +435,7 @@ priv fn App.room_form(a: App, id: u64) -> Form {
         f.entries.push(line("limit", a.t("Most people, 0 for any number"), "${c.limit}", "0", false, 2))
     }
     if !(c.kind is .Thread | .Category) {
-        f.entries.push(pick("parent", a.t("Category"), a.rooms(c.guild, [.Category], a.t("None")), "${c.parent}"))
+        f.entries.push(pick("parent", a.t("Category"), a.rooms(c.guild, [.Category], a.tc("category", "None")), "${c.parent}"))
         f.entries.push(flag("nsfw", a.t("For adults"), a.t("Asks people for their age first"), c.nsfw))
     }
     if c.kind is .Thread { f.entries.push(flag("locked", a.t("Locked"), a.t("Only moderators can open it again"), c.locked)) }

@@ -52,7 +52,7 @@ pub fn draw_top(a: App, s: Skin, mut v: ui.View<Msg>) {
         if a.signed && !s.office {
             let (back, on_) = a.steps()
             bar_way(a, s, mut v, 0, .Left, a.t("Back"), back, here, .Back)
-            bar_way(a, s, mut v, 1, .Right, a.t("Forward"), on_, here, .Forward)
+            bar_way(a, s, mut v, 1, .Right, a.tc("way", "Forward"), on_, here, .Forward)
         }
         bar_title(a, s, mut v, here)
         if a.veil(s) is .Some(c) { put(mut v, "veil", 0, 0.0, 0.0, a.w, BAR, ui.Style { bg: .Some(c), overlay: true, blocks_input: false, fade_enter: true }) { mut _ => } }
